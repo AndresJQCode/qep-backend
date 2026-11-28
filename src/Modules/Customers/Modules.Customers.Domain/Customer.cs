@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Identification;
+
 namespace Modules.Customers.Domain;
 
 /// <summary>
@@ -1584,25 +1586,45 @@ public sealed class Customer
     /// aplica y la regla tampoco. Se comprueba **antes** de asignar nada, dentro de la garantía de
     /// todo-o-nada de <see cref="Update"/> y <see cref="Complete"/>. Marca <c>IdentificationType</c> porque es el
     /// campo que la persona corrige en el formulario.
+    /// <para>
+    /// Spec 2026-11-28: en Costa Rica pasa lo mismo con la cédula jurídica: una jurídica se identifica con
+    /// <c>CED_JUR</c>, y una persona natural no puede usarla. Un cliente sin tipo de persona no entra en la regla.
+    /// </para>
     /// </summary>
     private static void EnsurePersonTypeMatches(
         PersonType? personType, IdentificationType identificationType, string country)
     {
-        if (personType != Domain.PersonType.Juridica
-            || identificationType == Domain.IdentificationType.Nit
-            || !string.Equals(country, ColombiaCountryCode, StringComparison.OrdinalIgnoreCase))
+        if (personType == Domain.PersonType.Natural && identificationType == Domain.IdentificationType.CedJur)
+        {
+            throw IdentificationTypeError(
+                CustomersErrorCodes.CedJurRequiresJuridica, "The legal entity identification is only for legal entities.");
+        }
+
+        if (personType != Domain.PersonType.Juridica)
         {
             return;
         }
 
-        throw new CustomersDomainException(
-            CustomersErrorCodes.PersonTypeRequiresNit,
-            "A legal entity is identified by its NIT.",
-            new Dictionary<string, string[]>(StringComparer.Ordinal)
-            {
-                ["IdentificationType"] = ["A legal entity is identified by its NIT."]
-            });
+        if (string.Equals(country, ColombiaCountryCode, StringComparison.OrdinalIgnoreCase)
+            && identificationType != Domain.IdentificationType.Nit)
+        {
+            throw IdentificationTypeError(CustomersErrorCodes.PersonTypeRequiresNit, "A legal entity is identified by its NIT.");
+        }
+
+        if (string.Equals(country, DocumentTypesByCountry.CostaRicaCountryCode, StringComparison.OrdinalIgnoreCase)
+            && identificationType != Domain.IdentificationType.CedJur)
+        {
+            throw IdentificationTypeError(
+                CustomersErrorCodes.PersonTypeRequiresCedJur, "A legal entity is identified by its CED_JUR.");
+        }
     }
+
+    // Marca IdentificationType, el campo que la persona corrige en el formulario.
+    private static CustomersDomainException IdentificationTypeError(string code, string message) =>
+        new(
+            code,
+            message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["IdentificationType"] = [message] });
 
     // Nulo es un cliente sin clasificacion y vale. Un Guid.Empty, en cambio, es un id roto y no
     // una forma de decir "ninguna": se sigue rechazando.

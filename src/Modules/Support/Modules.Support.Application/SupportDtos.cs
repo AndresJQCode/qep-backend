@@ -109,7 +109,7 @@ public sealed record SupportFormSettingsDto(
     IReadOnlyList<SupportFormOrganizationDto> OrganizationOptions);
 
 /// <summary>A tenant company in the public form settings. <c>DocumentTypeCode</c> ∈ <c>NIT</c>, <c>CC</c>, <c>CE</c>,
-/// <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>; <c>DocumentNumber</c> is the company's tax id. <c>IsActive</c> false can only
+/// <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>, <c>CED_FIS</c>, <c>DIMEX</c>, <c>CED_JUR</c>; <c>DocumentNumber</c> is the company's tax id. <c>IsActive</c> false can only
 /// come in <c>Organization</c> (one chosen and deactivated later), never in <c>OrganizationOptions</c>.</summary>
 public sealed record SupportFormOrganizationDto(Guid Id, string Name, string DocumentTypeCode, string DocumentNumber, bool IsActive);
 

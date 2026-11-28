@@ -1312,6 +1312,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.ListAdjustmentsQuery, Modules.Wms.Application.AdjustmentPageDto>,
             Modules.Wms.Application.ListAdjustmentsHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetAdjustmentQuery, Modules.Wms.Application.AdjustmentDto>,
+            Modules.Wms.Application.GetAdjustmentHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ProposeAdjustmentCommand, Modules.Wms.Application.AdjustmentDto>,
             Modules.Wms.Application.ProposeAdjustmentHandler>();
         services.AddScoped<

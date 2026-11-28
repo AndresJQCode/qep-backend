@@ -39,7 +39,7 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
 
     /// <summary>
     /// La importación es colombiana: ofrece y acepta sólo los códigos de <c>CO</c>, aunque Customers ya conozca
-    /// los siete. Un NIF o un NIE se da de alta a mano, donde se ve el país.
+    /// los diez. Un NIF, un NIE o un documento de Costa Rica se da de alta a mano, donde se ve el país.
     /// </summary>
     public static IReadOnlyList<string> IdentificationTypes => DocumentTypesByCountry.AllowedFor("CO");
 

@@ -66,6 +66,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OperatorLineRunner>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
+        services.AddScoped<IncidentReferenceReader>();
         services.AddScoped<IncidentDtoComposer>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();

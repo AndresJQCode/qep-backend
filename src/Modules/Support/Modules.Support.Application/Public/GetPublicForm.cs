@@ -58,6 +58,7 @@ public sealed class GetPublicFormHandler(
             {
                 ["CO"] = DocumentTypesByCountry.AllowedFor("CO"),
                 ["ES"] = DocumentTypesByCountry.AllowedFor("ES"),
+                [DocumentTypesByCountry.CostaRicaCountryCode] = DocumentTypesByCountry.AllowedFor(DocumentTypesByCountry.CostaRicaCountryCode),
                 [OtherCountries] = DocumentTypesByCountry.AllowedFor(OtherCountries),
             },
             legal.ToDto(),

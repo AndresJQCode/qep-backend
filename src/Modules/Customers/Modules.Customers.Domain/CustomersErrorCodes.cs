@@ -25,6 +25,12 @@ public static class CustomersErrorCodes
     /// <summary>Spec 2026-10-26: una jurídica colombiana se identifica con NIT.</summary>
     public const string PersonTypeRequiresNit = "customers.customer.person_type_requires_nit";
 
+    /// <summary>Spec 2026-11-28: una jurídica de Costa Rica se identifica con CED_JUR, como la colombiana con NIT.</summary>
+    public const string PersonTypeRequiresCedJur = "customers.customer.person_type_requires_ced_jur";
+
+    /// <summary>Spec 2026-11-28: la cédula jurídica (CED_JUR) es de personas jurídicas; una persona natural no la usa.</summary>
+    public const string CedJurRequiresJuridica = "customers.customer.ced_jur_requires_juridica";
+
     /// <summary>El tipo de documento no está en la lista del país del cliente.</summary>
     public const string DocumentTypeNotAllowed = "customers.customer.document_type_not_allowed";
 

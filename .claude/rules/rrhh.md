@@ -26,7 +26,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   de la segunda pregunta y de R2, y un reintento que lo encuentra así retoma la purga. Por eso un camino nuevo que suelte un PDF
   de Hr (reemplazarlo, quitarlo, borrar un examen médico; <https://trello.com/c/HguYDih9>) no lo borra por su cuenta: publica
   `hr.employee.documents-released.v1` con `{ tenantId, fileIds }` en la misma transacción (`IHrDocumentReleases`) y deja que
-  Storage decida. Hoy sólo lo publica `RemoveAssignment`; los demás caminos dejan el archivo en R2.
+  Storage decida. Lo publican `RemoveAssignment`, `SetHrDocumentHandler`, `SetMedicalExamDocumentHandler`, `DeleteMedicalExamHandler` y `DeleteEmployeeHandler` (los ids salen de `HrReleasedFiles`; un camino que no suelta nada no publica). Los PDF que quedaron huérfanos antes los recoge `HrDocumentOrphanSweep` de Storage, un barrido más de `UnreferencedFileSweepWorker` (más de 24 h, `Available`, que Hr no nombra) que llama a la misma `HrDocumentPurge`; spec `2026-11-28-hr-pdf-soltados-se-purgan-design.md`.
 - **Si la referencia aparece después de la marca y el objeto ya no está en R2, el archivo queda `Purged` con un `Error` en el
   log** (decisión del owner): devolverlo a `Available` dejaría una fila sin objeto. Es la ventana residual del spec; ese `Error`
   («used by Hr but its object was already deleted from R2») es la única señal de un registro que nombra un PDF purgado.

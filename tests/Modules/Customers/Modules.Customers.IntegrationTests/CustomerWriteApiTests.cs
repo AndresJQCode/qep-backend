@@ -921,6 +921,46 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal("NIF", saved?.IdentificationType);
     }
 
+    // Spec 2026-11-28: Costa Rica tiene sus propios documentos; un cliente de allá guarda CED_FIS y lo devuelve igual.
+    [Fact]
+    public async Task ACostaRicanCedFisRoundTripsThroughPostAndGet()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var body = NewForeignCustomerBody(
+            classification.Id, country: "CR", cityName: "San José", name: "Verde Esencial S.A.",
+            identificationType: "CED_FIS", identificationNumber: "102340567", address: "Avenida Central 100",
+            phone: "+506 2222 3333", email: "compras@verde.cr");
+
+        var created = await client.PostAsJsonAsync(CustomersUrl(), body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var customer = await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(customer);
+        var read = await client.GetFromJsonAsync<CustomerResponse>(
+            $"{CustomersUrl()}/{customer.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal("CED_FIS", read?.IdentificationType);
+        Assert.Equal("CR", read?.Country);
+    }
+
+    [Fact]
+    public async Task ATaxIdForACostaRicanCustomerIsA422OnIdentificationType()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var body = NewForeignCustomerBody(
+            classification.Id, country: "CR", cityName: "San José", identificationType: "TAX_ID",
+            identificationNumber: "102340567", phone: "+506 2222 3333");
+
+        var response = await client.PostAsJsonAsync(CustomersUrl(), body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
     [Fact]
     public async Task AColombianTypeForASpanishCustomerIsA422OnIdentificationType()
     {

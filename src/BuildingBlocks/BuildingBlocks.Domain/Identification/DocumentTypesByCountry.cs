@@ -9,10 +9,24 @@ public static class DocumentTypesByCountry
 {
     private static readonly string[] Colombia = ["NIT", "CC", "CE", "PASAPORTE"];
     private static readonly string[] Spain = ["NIF", "NIE", "PASAPORTE"];
+    private static readonly string[] CostaRica = [CedFis, Dimex, CedJur, "PASAPORTE"];
     private static readonly string[] Other = ["TAX_ID", "PASAPORTE"];
 
-    /// <summary>Los siete códigos, en orden estable.</summary>
-    public static IReadOnlyList<string> All { get; } = ["NIT", "CC", "CE", "PASAPORTE", "NIF", "NIE", "TAX_ID"];
+    /// <summary>Código ISO de Costa Rica, el país de los tres documentos propios (spec 2026-11-28).</summary>
+    public const string CostaRicaCountryCode = "CR";
+
+    /// <summary>Cédula física, de los ciudadanos costarricenses (9 dígitos). Código corto: el POS guarda hasta 10 caracteres.</summary>
+    public const string CedFis = "CED_FIS";
+
+    /// <summary>DIMEX, de los residentes extranjeros en Costa Rica (11 o 12 dígitos).</summary>
+    public const string Dimex = "DIMEX";
+
+    /// <summary>Cédula jurídica, de las personas jurídicas de Costa Rica (10 dígitos): lo que el NIT es en Colombia.</summary>
+    public const string CedJur = "CED_JUR";
+
+    /// <summary>Los diez códigos, en orden estable.</summary>
+    public static IReadOnlyList<string> All { get; } =
+        ["NIT", "CC", "CE", "PASAPORTE", "NIF", "NIE", "TAX_ID", CedFis, Dimex, CedJur];
 
     /// <summary>
     /// Códigos permitidos para el país, en orden fijo (es una lista: la plantilla de importación
@@ -23,10 +37,11 @@ public static class DocumentTypesByCountry
         {
             "CO" => Colombia,
             "ES" => Spain,
+            CostaRicaCountryCode => CostaRica,
             _ => Other,
         };
 
-    /// <summary>Si el código es uno de los siete, sin importar mayúsculas ni espacios.</summary>
+    /// <summary>Si el código es uno de los diez, sin importar mayúsculas ni espacios.</summary>
     public static bool IsKnown(string? type) =>
         type is not null && All.Contains(type.Trim(), StringComparer.OrdinalIgnoreCase);
 
