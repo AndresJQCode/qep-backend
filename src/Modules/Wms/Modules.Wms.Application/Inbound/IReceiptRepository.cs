@@ -12,6 +12,10 @@ public interface IReceiptRepository
     /// <c>BeginTransactionAsync</c>. Devuelve <c>false</c> si la recepción no existe en el tenant.</summary>
     Task<bool> LockAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken);
 
+    /// <summary>El documento de la recepción, sin rastreo y sin bloquear: confirmar y descartar lo necesitan para tomar el candado del
+    /// documento <b>antes</b> del de la fila de la recepción. <c>null</c> si la recepción no existe en el tenant.</summary>
+    Task<Guid?> FindDocumentIdAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken);
+
     /// <summary>Rastreada.</summary>
     Task<Receipt?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 

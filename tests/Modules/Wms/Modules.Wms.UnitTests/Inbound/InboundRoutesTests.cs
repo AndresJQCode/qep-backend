@@ -42,7 +42,6 @@ public sealed class InboundRoutesTests
             ("GET", "/inbound-documents", read),
             ("POST", "/inbound-documents", perform),
             ("GET", "/inbound-documents/{id:guid}", read),
-            ("POST", "/inbound-documents/{id:guid}/close", WmsPermissions.DiscrepancyResolve),
             ("POST", "/inbound-documents/{id:guid}/receipts", perform),
             ("GET", "/inbound/receivable-orders", perform),
             ("GET", "/receipts/{id:guid}", read),
@@ -50,14 +49,7 @@ public sealed class InboundRoutesTests
             ("POST", "/receipts/{id:guid}/counts", perform),
             ("POST", "/receipts/{id:guid}/discard", perform),
         ];
-        Assert.Equal(expected.Where(item => !Pending.Contains(item.Route)), routes);
+        Assert.Equal(expected, routes);
     }
 
-    // Cada tarea de B agrega sus rutas aquí y las quita de la lista: así el RED/GREEN de B1 sólo exige las suyas.
-    private static readonly HashSet<string> Pending =
-    [
-        "/inbound-documents/{id:guid}/close",
-        "/receipts/{id:guid}/confirm",
-        "/receipts/{id:guid}/discard",
-    ];
 }

@@ -62,6 +62,20 @@ public sealed class DocumentStockState
         UpdatedAt = now;
     }
 
+    /// <summary>La recepción del WMS tomó la orden (spec T3a §5.6.3): el recibo manual del inventario básico no vuelve a sumar. No toca
+    /// <see cref="LastVersion"/>: esa versión es la del último evento de Compras visto. Una orden que el inventario básico ya sumó
+    /// (<see cref="DocumentStockStatus.Received"/>) no se marca: quien llama lo comprueba antes y responde <c>wms.inbound.already_received</c>.</summary>
+    public void MarkReceivedByWms(DateTimeOffset now)
+    {
+        if (Status == DocumentStockStatus.Received)
+        {
+            throw new InvalidOperationException("The basic inventory already received this order; the WMS receipt cannot take it.");
+        }
+
+        Status = DocumentStockStatus.ReceivedByWms;
+        UpdatedAt = now;
+    }
+
     /// <summary>Anota dónde y cómo quedó el asiento del documento.</summary>
     public void RecordPosting(Guid warehouseId, Guid locationId, Guid? postingBatchId, DateTimeOffset? postingOccurredAt)
     {

@@ -273,6 +273,78 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(ct);
     }
 
+    public Task<HttpResponseMessage> ConfirmRawAsync(Guid receiptId, long version, HttpClient? client = null) =>
+        (client ?? Manager).PostAsJsonAsync($"{Url}/receipts/{receiptId}/confirm", new { version }, TestContext.Current.CancellationToken);
+
+    public async Task<ReceiptConfirmationDto> ConfirmAsync(Guid receiptId, long version, HttpClient? client = null)
+    {
+        var response = await ConfirmRawAsync(receiptId, version, client);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<ReceiptConfirmationDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    public Task<HttpResponseMessage> DiscardRawAsync(Guid receiptId, long version, HttpClient? client = null) =>
+        (client ?? Manager).PostAsJsonAsync($"{Url}/receipts/{receiptId}/discard", new { version }, TestContext.Current.CancellationToken);
+
+    public Task<Guid> DockAsync() =>
+        ScalarAsync<Guid>(_database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", WarehouseId));
+
+    /// <summary>Lo que hay en el muelle de la bodega para esa variante y ese estado (todos los lotes).</summary>
+    public async Task<decimal> OnHandAtDockAsync(Guid variantId, string status) =>
+        await ScalarAsync<decimal>(
+            _database,
+            """
+            SELECT coalesce(sum(on_hand), 0) FROM wms.stock_balances
+            WHERE location_id = (SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w) AND variant_id = @v AND status = @s
+            """,
+            ("w", WarehouseId),
+            ("v", variantId),
+            ("s", status));
+
+    /// <summary>Lo que hay en la ubicación virtual SUPPLIER de la bodega para esa variante (negativo: lo que entró).</summary>
+    public async Task<decimal> OnHandAtSupplierAsync(Guid variantId) =>
+        await ScalarAsync<decimal>(
+            _database,
+            """
+            SELECT coalesce(sum(b.on_hand), 0) FROM wms.stock_balances b JOIN wms.locations l ON l.id = b.location_id
+            WHERE l.warehouse_id = @w AND l.role = 'Supplier' AND b.variant_id = @v
+            """,
+            ("w", WarehouseId),
+            ("v", variantId));
+
+    public sealed record IncidentRow(
+        Guid Id, string Type, string Status, Guid ReportedBy, decimal? ExpectedQty, decimal? ActualQty, string? Resolution, Guid? InboundSourceLineId);
+
+    public async Task<IReadOnlyList<IncidentRow>> IncidentsOfAsync(Guid documentId, string? type = null)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(_database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(
+            """
+            SELECT id, type, status, reported_by, expected_qty, actual_qty, resolution, inbound_source_line_id FROM wms.incidents
+            WHERE inbound_document_id = @d AND (@t::text IS NULL OR type = @t) ORDER BY number
+            """,
+            connection);
+        command.Parameters.AddWithValue("d", documentId);
+        command.Parameters.AddWithValue("t", (object?)type ?? DBNull.Value);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        var rows = new List<IncidentRow>();
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+        {
+            rows.Add(new IncidentRow(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetGuid(3),
+                reader.IsDBNull(4) ? null : reader.GetDecimal(4),
+                reader.IsDBNull(5) ? null : reader.GetDecimal(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetGuid(7)));
+        }
+
+        return rows;
+    }
+
     // --- Siembra por los mismos puertos que usa un handler ---
 
     /// <summary>Un documento ya <c>Closed</c> de la orden (la consumidora de Compras todavía no la marcó recibida).</summary>

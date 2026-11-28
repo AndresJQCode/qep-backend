@@ -25,6 +25,13 @@ internal sealed class ReceiptRepository(WmsDbContext dbContext) : IReceiptReposi
         return locked.Count == 1;
     }
 
+    public async Task<Guid?> FindDocumentIdAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Receipt>()
+            .AsNoTracking()
+            .Where(receipt => receipt.TenantId == tenantId && receipt.Id == receiptId)
+            .Select(receipt => (Guid?)receipt.InboundDocumentId)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public Task<Receipt?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Set<Receipt>().FirstOrDefaultAsync(receipt => receipt.TenantId == tenantId && receipt.Id == id, cancellationToken);
 

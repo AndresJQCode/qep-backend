@@ -72,6 +72,29 @@ internal static class InboundEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // confirm es SK (receipt:{id}:confirm:{version}): repetirla con la misma versión devuelve el lote guardado.
+        group.MapPost("/receipts/{id:guid}/confirm", ConfirmAsync)
+            .UseServerIdempotencyKey("receipt", "confirm")
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<ReceiptVersionRequest>("application/json")
+            .Produces<ReceiptConfirmationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/receipts/{id:guid}/discard", DiscardAsync)
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<ReceiptVersionRequest>("application/json")
+            .Produces<ReceiptDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
     }
 
     private static async Task<IResult> ListReceivableAsync(
@@ -119,4 +142,12 @@ internal static class InboundEndpoints
     private static async Task<IResult> CountAsync(
         Guid tenantId, Guid id, RecordReceiptCountRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(RecordReceiptCountCommand.From(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> ConfirmAsync(
+        Guid tenantId, Guid id, ReceiptVersionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new ConfirmReceiptCommand(tenantId, id, request.Version), cancellationToken));
+
+    private static async Task<IResult> DiscardAsync(
+        Guid tenantId, Guid id, ReceiptVersionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DiscardReceiptCommand(tenantId, id, request.Version), cancellationToken));
 }

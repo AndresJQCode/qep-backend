@@ -10,6 +10,7 @@ namespace Modules.Wms.Application;
 public sealed class ReceivingIncidents(
     IIncidentRepository incidents,
     IWarehouseRepository warehouses,
+    IWmsUnitOfWork unitOfWork,
     WmsNumberingDay numberingDay)
 {
     private readonly Dictionary<Guid, LocationId?> _docks = [];
@@ -51,10 +52,13 @@ public sealed class ReceivingIncidents(
             now,
             now);
         incidents.Add(incident);
+        // La numeración sale del máximo guardado: sin enviar ésta, la siguiente novedad de la misma transacción repetiría el número.
+        await unitOfWork.FlushAsync(cancellationToken);
         return incident;
     }
 
-    private async Task<LocationId?> DockOfAsync(InboundDocument document, CancellationToken cancellationToken)
+    /// <summary>El muelle de recepción de la bodega del documento, o <c>null</c> si no tiene.</summary>
+    public async Task<LocationId?> DockOfAsync(InboundDocument document, CancellationToken cancellationToken)
     {
         if (!_docks.TryGetValue(document.WarehouseId, out var dock))
         {
