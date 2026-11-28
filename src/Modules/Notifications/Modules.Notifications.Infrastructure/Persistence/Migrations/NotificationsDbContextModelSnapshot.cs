@@ -236,6 +236,66 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                     b.ToTable("notifications", "notifications");
                 });
 
+            modelBuilder.Entity("Modules.Notifications.Domain.PushDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("InstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installation_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("platform");
+
+                    b.Property<DateTimeOffset>("RegisteredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("registered_at");
+
+                    b.Property<DateTimeOffset>("RenewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("renewed_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
+                        .HasColumnName("token");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstallationId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_push_devices_installation");
+
+                    b.HasIndex("RenewedAt")
+                        .HasDatabaseName("IX_push_devices_renewed");
+
+                    b.HasIndex("Token")
+                        .IsUnique()
+                        .HasDatabaseName("UX_push_devices_token");
+
+                    b.HasIndex("TenantId", "MemberId")
+                        .HasDatabaseName("IX_push_devices_member");
+
+                    b.ToTable("push_devices", "notifications", t =>
+                        {
+                            t.HasCheckConstraint("CK_push_devices_platform", "platform IN ('android')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Notifications.Domain.TaskNoticeEscalation", b =>
                 {
                     b.Property<Guid>("Id")

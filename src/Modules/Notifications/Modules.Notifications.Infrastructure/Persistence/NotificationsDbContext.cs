@@ -14,6 +14,8 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
 
     public DbSet<HrBirthdayDelivery> HrBirthdayDeliveries => Set<HrBirthdayDelivery>();
 
+    public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+
     internal DbSet<NotificationInboxMessage> Inbox => Set<NotificationInboxMessage>();
 
     internal DbSet<OutboxRecord> Outbox => Set<OutboxRecord>();
@@ -24,8 +26,29 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         ConfigureInApp(modelBuilder);
         ConfigureTaskNoticeEscalations(modelBuilder);
         ConfigureHrBirthdayDeliveries(modelBuilder);
+        ConfigurePushDevices(modelBuilder);
         ConfigureInbox(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
+    }
+
+    // Spec 2026-11-28 §4.5. Names by hand: the repository upserts these rows with raw SQL (ON CONFLICT on installation_id).
+    private static void ConfigurePushDevices(ModelBuilder modelBuilder)
+    {
+        var device = modelBuilder.Entity<PushDevice>();
+        device.ToTable("push_devices", "notifications", table => table.HasCheckConstraint("CK_push_devices_platform", "platform IN ('android')"));
+        device.HasKey(value => value.Id);
+        device.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        device.Property(value => value.TenantId).HasColumnName("tenant_id");
+        device.Property(value => value.MemberId).HasColumnName("member_id");
+        device.Property(value => value.InstallationId).HasColumnName("installation_id");
+        device.Property(value => value.Platform).HasColumnName("platform").HasMaxLength(PushDevice.PlatformMaxLength);
+        device.Property(value => value.Token).HasColumnName("token").HasMaxLength(PushDevice.TokenMaxLength);
+        device.Property(value => value.RegisteredAt).HasColumnName("registered_at");
+        device.Property(value => value.RenewedAt).HasColumnName("renewed_at");
+        device.HasIndex(value => value.InstallationId).IsUnique().HasDatabaseName("UX_push_devices_installation");
+        device.HasIndex(value => value.Token).IsUnique().HasDatabaseName("UX_push_devices_token");
+        device.HasIndex(value => new { value.TenantId, value.MemberId }).HasDatabaseName("IX_push_devices_member");
+        device.HasIndex(value => value.RenewedAt).HasDatabaseName("IX_push_devices_renewed");
     }
 
     private static void ConfigureNotification(ModelBuilder modelBuilder)
