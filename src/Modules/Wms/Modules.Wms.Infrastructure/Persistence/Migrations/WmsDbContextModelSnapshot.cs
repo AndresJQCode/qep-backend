@@ -963,14 +963,26 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("UrgentFreeTaskPush")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("urgent_free_task_push")
+                        .HasDefaultValueSql("'Off'");
+
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint")
                         .HasColumnName("version");
 
-                    b.HasKey("TenantId");
+                    b.HasKey("TenantId")
+                        .HasName("PK_settings");
 
-                    b.ToTable("settings", "wms");
+                    b.ToTable("settings", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_settings_urgent_free_task_push", "urgent_free_task_push IN ('Off','WarehouseOperators')");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Inventory.DocumentStockState", b =>

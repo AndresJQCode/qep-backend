@@ -28,6 +28,7 @@ public static class WmsEndpoints
         IncidentEndpoints.Map(group);
         InboundEndpoints.Map(group);
         InventoryEventStopEndpoints.Map(group);
+        SettingsEndpoints.Map(group);
 
         return endpoints;
     }
