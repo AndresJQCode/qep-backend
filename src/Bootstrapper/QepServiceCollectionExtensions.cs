@@ -1900,6 +1900,9 @@ public static class QepServiceCollectionExtensions
         // y no puede dejar al tenant sin sus roles.
         services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, TenantRolesProvisioning>();
         services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, QuotationsNewTenantProvisioning>();
+        // Spec 2026-11-28 (plantillas de rol de bodega): prender un módulo en un tenant ya creado siembra las plantillas de ese
+        // módulo. Lo llaman la consola del operador y el vínculo de distribuidor, después del commit.
+        services.AddScoped<Modules.Tenancy.Application.ITenantModulesActivated, TenantRolesModuleActivation>();
         // Los pedidos del comprador de la tienda (spec 2026-11-09): listar, leer, anular y enlazar.
         services.AddScoped<IBuyerOrderGateway, BuyerOrderGateway>();
         // La limpieza de cotizaciones al borrar variantes (spec 2026-11-08): el puerto que consume un adaptador de
@@ -3462,7 +3465,7 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.TaskManage,
                 WmsPermissions.InventoryEventsManage
             ]));
-        // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Los cinco de abajo son plantillas: no conceden
+        // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
         // el tenant edita o borra. Un permiso nuevo en una plantilla sólo llega a los tenants nuevos.
         services.AddSingleton(new RoleTemplate(
@@ -3618,6 +3621,38 @@ public static class QepServiceCollectionExtensions
                 SchedulingPermissions.AppointmentManage,
                 SchedulingPermissions.AvailabilityManage
             ]));
+        // Spec 2026-11-28 (plantillas de rol de bodega, aprobado por el owner): a diferencia de las de arriba, llevan módulo y se
+        // siembran al prender `wms` en un tenant (ITenantModulesActivated) y en la reparación del arranque, no en el alta. Sólo
+        // permisos del WMS, a propósito: uno de otro módulo haría el rol asignable con el WMS apagado. Ninguno lleva
+        // `wms.inventory_event.manage` (descartar un evento deja inventario sin aplicar) ni `*.manage` de maestros.
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.WarehouseSupervisor,
+            "Supervisor de bodega",
+            "Reparte y supervisa el trabajo de la bodega, resuelve novedades y aprueba ajustes y conteos.",
+            [
+                WmsPermissions.DocumentRead,
+                WmsPermissions.StockRead,
+                WmsPermissions.TaskManage,
+                WmsPermissions.DiscrepancyResolve,
+                WmsPermissions.AdjustmentApprove,
+                // Hoy inerte (aprobar un conteo es aprobar su ajuste, y eso lo guarda adjustment.approve): queda para que el rol no
+                // cambie cuando se use.
+                WmsPermissions.CountApprove
+            ],
+            ModuleKeys.Wms));
+        // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
+        // otro camino. Tampoco `adjustment.propose`: es de supervisión y administración. `document.read` es obligatorio para toda
+        // acción del operario (siguiente tarea, reclamar, confirmar, contar) y para reportar una novedad.
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.WarehouseOperator,
+            "Operario de bodega",
+            "Ejecuta las tareas que le asignan o le llegan por Siguiente tarea: ubicar mercancía y contar.",
+            [
+                WmsPermissions.DocumentRead,
+                WmsPermissions.PutawayPerform,
+                WmsPermissions.CountPerform
+            ],
+            ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
             TenancyPermissions.SettingsRead,
             "Leer configuración",

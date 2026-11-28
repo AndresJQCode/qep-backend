@@ -53,6 +53,11 @@ public sealed class TenantRolesProvisioningTests
             return Task.FromResult(true);
         }
 
+        public Task<bool> SeedModuleTemplatesAsync(
+            Guid tenantId,
+            IReadOnlyCollection<Modules.Tenancy.Domain.TenantModuleKey> activatedModules,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<int> SeedMissingAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 

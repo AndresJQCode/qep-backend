@@ -3090,6 +3090,23 @@ de arranque (si falla, el arranque falla). Un permiso nuevo en una plantilla só
 llega a los tenants nuevos. Un rol no se puede borrar mientras lo tenga una membresía
 `Invited`, `Active` o `Suspended` (`422 authorization.role.in_use`).
 
+Dos plantillas más llevan módulo (`RoleTemplate.RequiredModule = wms`): `warehouse_supervisor`
+(«Supervisor de bodega») y `warehouse_operator` («Operario de bodega»). No se siembran en el
+alta ni con la marca por tenant, sino cuando `wms` se prende en un tenant ya creado: la consola
+del operador (`ChangeTenantModulesHandler`) y el vínculo de distribuidor
+(`TenantModuleGrantService`) llaman, después del commit, a `ITenantModulesActivated`, y el
+adaptador de Bootstrapper `TenantRolesModuleActivation` llama a
+`ITenantRoleSeeder.SeedModuleTemplatesAsync` (si falla, log `Error` y el cambio de módulos
+sigue). Cada plantilla con módulo tiene su marca en `authorization.role_template_seeds`
+`(tenant_id, template_key)`: con marca no se vuelve a sembrar (ni duplica al apagar y prender, ni
+revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se pisa (sólo se
+escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
+marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
+asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve` y `wms.count.approve`. Operario:
+`wms.document.read`, `wms.putaway.perform` y `wms.count.perform`, sin `wms.stock.read` a
+propósito (un conteo es a ciegas).
+
 ### Acceso cruzado entre módulos, controlado
 
 `TenancyDbContext` mapea `AuditEntry` (que pertenece al módulo Audit) como
