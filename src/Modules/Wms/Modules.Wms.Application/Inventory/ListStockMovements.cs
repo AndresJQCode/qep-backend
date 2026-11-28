@@ -7,6 +7,7 @@ namespace Modules.Wms.Application;
 /// <summary><c>Limit</c> va de 1 a 200 (50 si el cliente no lo manda); <c>Cursor</c> nulo arranca desde el movimiento más reciente.</summary>
 public sealed record ListStockMovementsQuery(
     Guid TenantId,
+    Guid? WarehouseId,
     Guid? VariantId,
     Guid? LocationId,
     Guid? LotId,
@@ -52,7 +53,7 @@ public sealed class ListStockMovementsHandler(
     public async Task<MovementPageDto> HandleAsync(ListStockMovementsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await authorization.EnsureAsync(executionContext, query.TenantId, WmsPermissions.StockRead, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, query.TenantId, WmsPermissions.StockRead, warehouseId: query.WarehouseId, ct: cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         MovementCursor? after = null;
@@ -63,6 +64,7 @@ public sealed class ListStockMovementsHandler(
 
         var filter = new MovementFilter(
             query.TenantId,
+            query.WarehouseId,
             query.VariantId,
             query.LocationId,
             query.LotId,
