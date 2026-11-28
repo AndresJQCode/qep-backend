@@ -245,6 +245,21 @@ dotnet user-secrets set "Notifications:Infobip:ApiKey"  "<infobip-api-key>"     
 > `Notifications:Infobip:ApiKey is required` sin pista de que el problema es el
 > prefijo.
 
+Firebase Cloud Messaging (push a la app del operario de bodega, spec WMS 2026-11-28 §4.6 — solo con
+`Notifications:Push:Provider=fcm`; con `off`, el default, no hace falta nada y el despliegue no depende de Firebase;
+`log` sólo existe en local y `Production` lo rechaza al arrancar):
+
+```powershell
+dotnet user-secrets set "Notifications:Push:Fcm:ProjectId" "<firebase-project-id>" --project src/Api
+# El JSON de la cuenta de servicio (rol FCM API Admin) se lee de un archivo, no se pega en la consola:
+dotnet user-secrets set "Notifications:Push:Fcm:ServiceAccountJson" (Get-Content -Raw "<ruta-al-json>") --project src/Api
+```
+
+> `ServiceAccountJson` es un secreto: se verifica contando, sin imprimirlo
+> (`dotnet user-secrets list --project src/Api | Select-String -Pattern "Push:Fcm:ServiceAccountJson" | Measure-Object`, `Count 1`).
+> En producción es el secreto del despliegue (repo `migracion-k8s`), nunca el repo. Con más de una réplica,
+> `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod recibe un push de más.
+
 Zenvia (envío de la cotización y del pedido por WhatsApp) **no va en user-secrets**: no hay cuenta
 global. Cada tenant configura la suya como conexión de Zenvia en Integraciones —token, número emisor,
 ID de la plantilla de cotización y, opcional, el de la de pedido— (plan 2026-10-21). En local:

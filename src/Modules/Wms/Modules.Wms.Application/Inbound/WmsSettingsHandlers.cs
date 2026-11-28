@@ -9,29 +9,29 @@ using static Modules.Wms.Application.WmsAuditActions;
 namespace Modules.Wms.Application;
 
 /// <summary>
-/// Los ajustes del WMS de una empresa, como la pantalla los dibuja (spec T4 §5.7). <b>Un solo ajuste por empresa</b> en
-/// <c>wms.settings</c>, compartido con la tarjeta del aviso en vivo (FCM, B2w1bi9b): esa rama suma <c>UrgentFreeTaskPush</c> (columna
-/// <c>urgent_free_task_push</c>) a <b>este mismo DTO, a este mismo <c>GetWmsSettingsHandler</c></b> y su <c>PUT /settings/task-push</c> a
-/// <c>SettingsEndpoints</c>; no crea otra ruta de lectura. Sin fila, los valores por defecto (recepción apagada) y <c>Version = 0</c>, que es
-/// lo que el primer <c>PUT</c> manda de vuelta para crearla. <see cref="ReceivingEnabled"/> es el interruptor guardado, no la compuerta
-/// efectiva (esa además pide el módulo <c>wms</c>).
+/// Specs T4 §5.7 y WMS 2026-11-28 §4.7. <b>Un solo ajuste por empresa</b> en <c>wms.settings</c>, con un <c>GET</c> y un <c>PUT</c> por
+/// sección (decisión del owner): <c>PUT /settings/receiving</c> y <c>PUT /settings/task-push</c>, los dos con la <c>version</c> de la
+/// fila entera. The tenant's <c>wms.settings</c> row as the screen draws it. A
+/// tenant without a row gets every switch at its default and <c>version = 0</c>, which is what the first <c>PUT</c> sends back to create it.
+/// <see cref="UrgentFreeTaskPush"/> travels by name (<c>Off</c> or <c>WarehouseOperators</c>), like the other enums: the dictionary is
+/// the screen's. <see cref="ReceivingEnabled"/> is the stored switch, not the effective gate (that one also asks for the <c>wms</c> module).
 /// </summary>
-public sealed record WmsSettingsDto(bool ReceivingEnabled, long Version)
+public sealed record WmsSettingsDto(bool ReceivingEnabled, string UrgentFreeTaskPush, long Version)
 {
-    public static WmsSettingsDto Defaults { get; } = new(false, 0);
+    public static WmsSettingsDto Defaults { get; } = new(false, nameof(UrgentFreeTaskPushMode.Off), 0);
 
     public static WmsSettingsDto Of(WmsSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        return new(settings.ReceivingEnabled, settings.Version);
+        return new(settings.ReceivingEnabled, settings.UrgentFreeTaskPush.ToString(), settings.Version);
     }
 }
 
 public sealed record GetWmsSettingsQuery(Guid TenantId) : IQuery<WmsSettingsDto>;
 
-/// <summary><c>GET /settings</c>: lo lee quien ve documentos (la app lo usa para mostrar u ocultar «Recibir»). Sin fila, recepción
-/// apagada y versión <c>0</c>.</summary>
+/// <summary><c>GET /settings</c>: lo lee quien ve documentos (<c>wms.document.read</c>; la app lo usa para mostrar u ocultar «Recibir» y
+/// el interruptor del push). Sin fila, los valores por defecto y versión <c>0</c>.</summary>
 public sealed class GetWmsSettingsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
@@ -153,5 +153,87 @@ public sealed class UpdateReceivingSettingHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return WmsSettingsDto.Of(row);
+    }
+}
+
+/// <summary>Body of <c>PUT …/wms/settings/task-push</c>. A missing <c>version</c> is read as <c>0</c>: the same 412 as a stale one once the
+/// row exists, and the creation when it does not.</summary>
+public sealed record UpdateTaskPushRequest(string? UrgentFreeTaskPush, long Version);
+
+public sealed record UpdateTaskPushSettingCommand(Guid TenantId, string UrgentFreeTaskPush, long Version) : ICommand<WmsSettingsDto>
+{
+    public static UpdateTaskPushSettingCommand From(Guid tenantId, UpdateTaskPushRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return new(tenantId, request.UrgentFreeTaskPush ?? string.Empty, request.Version);
+    }
+}
+
+public sealed class UpdateTaskPushSettingValidator : AbstractValidator<UpdateTaskPushSettingCommand>
+{
+    public UpdateTaskPushSettingValidator()
+    {
+        RuleFor(command => command.UrgentFreeTaskPush)
+            .Must(value => UrgentFreeTaskPushModes.TryParse(value, out _))
+            .OverridePropertyName("urgentFreeTaskPush")
+            .WithMessage("El valor debe ser Off o WarehouseOperators.");
+    }
+}
+
+/// <summary>
+/// Changing the switch needs <c>wms.task.manage</c> (the supervisor's permission). The row's <c>version</c> comes in the body, like the
+/// other WMS writes: <c>0</c> creates the row, anything else must be the current one (412). Two requests creating it at once lose to the
+/// primary key, which <c>WmsUnitOfWork</c> turns into the same 412. The audit entry commits atomically with the change.
+/// </summary>
+public sealed class UpdateTaskPushSettingHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWmsSettingsRepository settings,
+    IWmsUnitOfWork unitOfWork,
+    IWmsAuditRecorder auditRecorder,
+    IClock clock,
+    IValidator<UpdateTaskPushSettingCommand> validator)
+    : ICommandHandler<UpdateTaskPushSettingCommand, WmsSettingsDto>
+{
+    public async Task<WmsSettingsDto> HandleAsync(UpdateTaskPushSettingCommand command, CancellationToken cancellationToken)
+    {
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.TaskManage, ct: cancellationToken);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+        // The validator already refused anything else; the check keeps the handler honest if it is ever called without it.
+        if (!UrgentFreeTaskPushModes.TryParse(command.UrgentFreeTaskPush, out var mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(command), "The task push mode is not valid.");
+        }
+
+        var now = clock.UtcNow;
+        var row = await settings.FindForUpdateAsync(command.TenantId, cancellationToken);
+        WmsSettings saved;
+        if (row is null)
+        {
+            WmsVersions.Ensure(0, command.Version);
+            saved = WmsSettings.CreateWithTaskPush(command.TenantId, mode, now);
+            settings.Add(saved);
+        }
+        else
+        {
+            WmsVersions.Ensure(row.Version, command.Version);
+            row.SetUrgentFreeTaskPush(mode, now);
+            saved = row;
+        }
+
+        auditRecorder.Record(
+            command.TenantId,
+            executionContext.SubjectId,
+            WmsActorType.Human,
+            SettingsUpdated,
+            Resources.Settings,
+            command.TenantId.ToString(),
+            new Dictionary<string, string?> { ["urgentFreeTaskPush"] = saved.UrgentFreeTaskPush.ToString() },
+            now);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return WmsSettingsDto.Of(saved);
     }
 }

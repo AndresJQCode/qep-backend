@@ -27,10 +27,14 @@ internal static class InboundModel
     private static void ConfigureSettings(ModelBuilder modelBuilder)
     {
         var settings = modelBuilder.Entity<WmsSettings>();
-        settings.ToTable("settings", Schema);
-        settings.HasKey(value => value.TenantId);
+        settings.ToTable("settings", Schema, table =>
+            table.HasCheckConstraint("CK_settings_urgent_free_task_push", "urgent_free_task_push IN ('Off','WarehouseOperators')"));
+        settings.HasKey(value => value.TenantId).HasName(WmsDbContext.SettingsPrimaryKey);
         settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
         settings.Property(value => value.ReceivingEnabled).HasColumnName("receiving_enabled").HasDefaultValue(false);
+        // Spec WMS 2026-11-28 §4.7: by name, like the other enums; the row's absence (or an old row) means Off.
+        settings.Property(value => value.UrgentFreeTaskPush).HasColumnName("urgent_free_task_push").HasConversion<string>().HasMaxLength(24)
+            .HasDefaultValueSql("'Off'");
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
     }

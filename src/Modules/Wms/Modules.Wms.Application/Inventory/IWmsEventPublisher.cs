@@ -38,6 +38,25 @@ public interface IWmsEventPublisher
     /// <summary>Spec 2026-11-28 §2: avisa a <paramref name="memberId"/> que un evento de inventario se detuvo
     /// (<c>wms.inventory.event-stopped.v1</c>). Un mensaje por miembro: Notifications no mira roles.</summary>
     void PublishInventoryEventStopped(Guid memberId, InventoryEventStop inventoryStop, DateTimeOffset occurredAt);
+
+    /// <summary>Spec 2026-11-28 §4.4: avisa a <paramref name="memberId"/> de un cambio de su tarea (<c>wms.task.notice.v1</c>), en la misma
+    /// transacción que el cambio. Un mensaje por miembro. <paramref name="eventId"/> es el hecho de la historia que lo causó: es la llave
+    /// de deduplicación de la campana. Sólo ids y el número de la tarea, que es inmutable: nunca cantidades, productos ni ubicaciones.</summary>
+    void PublishTaskNotice(
+        Guid tenantId,
+        Guid memberId,
+        Guid taskId,
+        string taskNumber,
+        Guid warehouseId,
+        WmsTaskNoticeKind kind,
+        Guid eventId,
+        DateTimeOffset occurredAt);
+
+    /// <summary>Spec 2026-11-28 §4.7: avisa a <paramref name="memberId"/> que una tarea que nadie tiene pasó a urgente
+    /// (<c>wms.task.urgent-free.v1</c>), sólo por push (no hay entrada de campana: no hay asignado al que ponérsela). Un mensaje por operario,
+    /// en la misma transacción que el cambio; sólo ids (nunca el número, que el push no lleva).</summary>
+    void PublishTaskUrgentFree(
+        Guid tenantId, Guid memberId, Guid taskId, Guid warehouseId, Guid eventId, DateTimeOffset occurredAt);
 }
 
 /// <summary><c>WmsMetrics</c> es interno de Infrastructure: los handlers que confirman un documento contra el ledger miden por este

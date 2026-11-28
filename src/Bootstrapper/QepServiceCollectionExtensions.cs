@@ -1300,6 +1300,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.UpdateReceivingSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
             Modules.Wms.Application.UpdateReceivingSettingHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateTaskPushSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateTaskPushSettingHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
         services.AddScoped<
@@ -2637,6 +2640,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Notifications.Application.IInAppNotificationNames, InAppNotificationNames>();
         // Spec 2026-11-22 D-1: the task notice worker asks whether the member has QEP open (the app hub's presence).
         services.AddScoped<Modules.Notifications.Application.ITaskNoticePresence, TaskNoticePresence>();
+        // Spec WMS 2026-11-28 §4.6: the push re-checks the membership and the wms module right before sending.
+        services.AddScoped<Modules.Notifications.Application.IPushRecipientGate, PushRecipientGate>();
         // Task-notices spec 2026-11-22 §5.4: the escalation reads the ticket (Support), the recipient (Tenancy, HR, Identity) and sends
         // the WhatsApp template (Messaging) only through these narrow ports.
         services.AddScoped<Modules.Notifications.Application.ITaskNoticeState, TaskNoticeState>();
@@ -2662,6 +2667,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Notifications.Application.MarkResourceNotificationsReadCommand, Modules.Notifications.Application.MarkResourceReadResultDto>,
             Modules.Notifications.Application.MarkResourceNotificationsReadHandler>();
+        // Spec 2026-11-28 §4.5: registro de dispositivos push (sólo sesión). El validador lo registra el escaneo de abajo.
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.RegisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.RegisterPushDeviceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.UnregisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.UnregisterPushDeviceHandler>();
         services.AddValidatorsFromAssemblyContaining<Modules.Notifications.Application.ListInAppNotificationsValidator>();
         // Spec 2026-10-21 D-I3: el nombre de los chatbots que firman mensajes, leído de Automations.
         services.AddScoped<IAutomationsChatbotNames, AutomationsChatbotNames>();

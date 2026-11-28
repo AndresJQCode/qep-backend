@@ -1,17 +1,46 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Application.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
+using Modules.Wms.Infrastructure.Realtime;
 using Npgsql;
 
 namespace Modules.Wms.Infrastructure.Persistence;
 
-internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsUnitOfWork> logger) : IWmsUnitOfWork
+/// <summary>
+/// Spec 2026-11-28 §4.1: además de guardar, es el <b>único punto</b> por donde sale todo cambio de una tarea que el operario o el
+/// supervisor deben ver. Compara, por tarea, la instantánea de la primera vez que la unidad la vio con el estado final al commit
+/// (<see cref="WmsTaskNoticePlanner"/>) y publica en vivo <b>después</b> del commit: <c>wmsTaskChanged</c> al miembro afectado y
+/// <c>wmsWarehouseTasksChanged</c> a la bodega, por el coalescedor. Si la transacción se deshace o se dispone sin guardar, lo pendiente
+/// se descarta. Publicar nunca rompe la escritura: cada publicación va en su <c>try</c> y deja log sólo con ids.
+/// <para>Spec §4.4: la campana va por el outbox, <b>en la misma transacción</b>: antes de guardar escribe un <c>wms.task.notice.v1</c> por
+/// miembro (<see cref="IWmsEventPublisher.PublishTaskNotice"/>) con el id del hecho de la historia que lo causó.</para>
+/// </summary>
+internal sealed partial class WmsUnitOfWork(
+    WmsDbContext dbContext,
+    ILogger<WmsUnitOfWork> logger,
+    IRealtimeMemberPublisher memberPublisher,
+    WmsWarehouseNoticeCoalescer warehouseNotices,
+    IWmsEventPublisher events,
+    IClock clock,
+    IWmsMemberDirectory members) : IWmsUnitOfWork
 {
+    /// <summary>Spec 2026-11-28 §4.7: most operators one free urgent task can reach. Past it the push stops and a warning says so: a tenant
+    /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
+    internal const int MaxUrgentFreeRecipients = 200;
+
+    private readonly WmsTaskNoticeBuffer _taskNotices = new();
+
+    /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
+    internal bool HasPendingTaskNotices => !_taskNotices.IsEmpty;
+
     /// <summary>Primera clave del lock de dos claves de Bodegas, distinta de las de Automations, Identity y Pos. La numeración de
     /// ajustes la comparte con su propio lock bloqueante.</summary>
     internal const int WmsLockNamespace = 7401;
@@ -21,8 +50,30 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
     [LoggerMessage(Level = LogLevel.Error, Message = "ledger mutation attempted")]
     private static partial void LogLedgerMutationAttempted(ILogger logger, Exception exception);
 
-    public async Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken) =>
-        await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    public async Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        // Una transacción nueva es una unidad nueva: lo que la anterior vio sin commitear (disposed sin guardar) no sale.
+        _taskNotices.Clear();
+        var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        return new NoticeScopedTransaction(transaction, _taskNotices);
+    }
+
+    /// <summary>Al disponer la transacción (commiteada o deshecha) lo que la unidad vio sin commitear se descarta: un rollback no deja
+    /// avisos esperando al próximo commit del mismo scope.</summary>
+    private sealed class NoticeScopedTransaction(IDbContextTransaction inner, WmsTaskNoticeBuffer notices) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync();
+            }
+            finally
+            {
+                notices.Clear();
+            }
+        }
+    }
 
     // Precedente: AutomationsUnitOfWork. La forma de dos claves es un espacio aparte del de una sola clave, y sin transacción abierta
     // el lock no serializaría nada: se libera con ella.
@@ -65,19 +116,189 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
-        var written = await PersistAsync(cancellationToken);
-        if (dbContext.Database.CurrentTransaction is { } transaction)
+        // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF
+        // conserva los valores originales.
+        ObserveTasks();
+        var plan = _taskNotices.Plan(FinalSnapshotsOf());
+
+        // La campana (spec §4.4) sí es parte de la transacción: un mensaje de outbox por miembro, atómico con el cambio. Si no se puede
+        // escribir, la acción falla (como el resto del outbox de Wms).
+        WriteBellNotices(plan);
+
+        // Spec §4.7: el push sin campana de la tarea urgente que nadie tiene, sólo si el ajuste del tenant lo pide. Con el valor por defecto
+        // (Off) el costo es una lectura del ajuste, y sólo cuando una tarea libre pasa a urgente.
+        await WriteUrgentFreeNoticesAsync(plan, cancellationToken);
+
+        int written;
+        try
         {
-            await transaction.CommitAsync(cancellationToken);
+            written = await PersistAsync(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } transaction)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch
+        {
+            // Un guardado que falla no deja los avisos rastreados: quien reintente en este mismo contexto no los escribiría dos veces.
+            DiscardUnsavedBellNotices();
+            // Las instantáneas viejas no sirven a un reintento del mismo scope: lo que se relea parte de otro «antes».
+            _taskNotices.Clear();
+            throw;
         }
 
+        // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
+        _taskNotices.Clear();
+        await PublishLiveAsync(plan);
         return written;
     }
 
     public Task FlushAsync(CancellationToken cancellationToken) => PersistAsync(cancellationToken);
 
+    private void WriteBellNotices(TaskNoticePlan plan)
+    {
+        if (plan.Bell.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        foreach (var notice in plan.Bell)
+        {
+            events.PublishTaskNotice(
+                notice.TenantId, notice.MemberId, notice.TaskId, notice.Number, notice.WarehouseId, notice.Kind, notice.EventId, now);
+        }
+    }
+
+    private async Task WriteUrgentFreeNoticesAsync(TaskNoticePlan plan, CancellationToken cancellationToken)
+    {
+        if (plan.UrgentFree.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        foreach (var notice in plan.UrgentFree)
+        {
+            var mode = await dbContext.Set<WmsSettings>().AsNoTracking()
+                .Where(settings => settings.TenantId == notice.TenantId)
+                .Select(settings => (UrgentFreeTaskPushMode?)settings.UrgentFreeTaskPush)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (mode != UrgentFreeTaskPushMode.WarehouseOperators)
+            {
+                continue;
+            }
+
+            // «Los operarios»: quien puede ejecutar ese tipo de tarea y ver documentos (no hay asignación de miembros a bodegas), sin quien
+            // hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no sale y la acción del supervisor sigue.
+            IReadOnlyList<Guid> operators;
+            try
+            {
+                var performers = await members.ListWithPermissionAsync(notice.TenantId, TaskTypePermissions.For(notice.Type), cancellationToken);
+                var readers = await members.ListWithPermissionAsync(notice.TenantId, WmsPermissions.DocumentRead, cancellationToken);
+                var readable = readers.ToHashSet();
+                operators = [.. performers.Where(readable.Contains).Where(member => member != notice.ActorMemberId).Distinct().Order()];
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                WmsRealtimeLog.UrgentFreeRecipientsFailed(logger, notice.TenantId, notice.TaskId, exception);
+                continue;
+            }
+
+            if (operators.Count > MaxUrgentFreeRecipients)
+            {
+                WmsRealtimeLog.UrgentFreeRecipientsCapped(logger, notice.TenantId, notice.TaskId, operators.Count, MaxUrgentFreeRecipients);
+                operators = [.. operators.Take(MaxUrgentFreeRecipients)];
+            }
+
+            foreach (var member in operators)
+            {
+                events.PublishTaskUrgentFree(notice.TenantId, member, notice.TaskId, notice.WarehouseId, notice.EventId, now);
+            }
+        }
+    }
+
+    private void DiscardUnsavedBellNotices()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<WmsOutboxMessage>()
+                     .Where(entry => entry.State == EntityState.Added
+                         && entry.Entity.EventName is WmsEventPublisher.TaskNoticeEvent or WmsEventPublisher.TaskUrgentFreeEvent)
+                     .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    // Guarda sin commitear (CreateMoveTask, ReportIncident llaman FlushAsync): tras este SaveChanges EF reinicia los valores originales,
+    // así que lo que la unidad ve en cada guardado se anota antes y la instantánea inicial sobrevive hasta el commit.
+    private void ObserveTasks()
+    {
+        var newEvents = dbContext.ChangeTracker.Entries<WarehouseTaskEvent>()
+            .Where(entry => entry.State == EntityState.Added)
+            .GroupBy(entry => entry.Entity.TaskId)
+            .ToDictionary(group => group.Key, group => group.Select(entry => new TaskEventFact(entry.Entity.Id, entry.Entity.Kind, entry.Entity.MemberId)).ToList());
+
+        foreach (var entry in dbContext.ChangeTracker.Entries<WarehouseTask>())
+        {
+            if (entry.State is EntityState.Detached or EntityState.Deleted)
+            {
+                continue;
+            }
+
+            _taskNotices.Observe(
+                entry.Entity.Id,
+                () => entry.State == EntityState.Added ? null : OriginalSnapshotOf(entry),
+                newEvents.TryGetValue(entry.Entity.Id, out var facts) ? facts : []);
+        }
+    }
+
+    private static TaskSnapshot OriginalSnapshotOf(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<WarehouseTask> entry) =>
+        new(
+            entry.Entity.TenantId,
+            entry.Entity.Id,
+            entry.Entity.Number,
+            entry.Property(task => task.WarehouseId).OriginalValue.Value,
+            entry.Property(task => task.Status).OriginalValue,
+            entry.Property(task => task.AssignedMemberId).OriginalValue,
+            entry.Property(task => task.ClaimedByMemberId).OriginalValue,
+            entry.Property(task => task.Urgent).OriginalValue,
+            entry.Entity.Type);
+
+    private Func<Guid, TaskSnapshot?> FinalSnapshotsOf()
+    {
+        var finals = dbContext.ChangeTracker.Entries<WarehouseTask>()
+            .Where(entry => entry.State is not (EntityState.Detached or EntityState.Deleted))
+            .ToDictionary(entry => entry.Entity.Id, entry => TaskSnapshot.Of(entry.Entity));
+        return taskId => finals.GetValueOrDefault(taskId);
+    }
+
+    private async Task PublishLiveAsync(TaskNoticePlan plan)
+    {
+        foreach (var notice in plan.Live)
+        {
+            try
+            {
+                await memberPublisher.PublishToMemberAsync(
+                    notice.TenantId, notice.MemberId, WmsRealtimeEvents.TaskChanged,
+                    new { taskId = notice.TaskId, kind = notice.Kind }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.MemberNoticeFailed(logger, notice.TenantId, notice.MemberId, notice.TaskId, exception);
+            }
+        }
+
+        foreach (var touch in plan.Warehouses)
+        {
+            // El coalescedor no lanza: publica por su cuenta, con su propio log.
+            warehouseNotices.Notify(touch.TenantId, touch.WarehouseId);
+        }
+    }
+
     private async Task<int> PersistAsync(CancellationToken cancellationToken)
     {
+        ObserveTasks();
+
         // Propio y no el automático de EF: la consulta del 23505 necesita la transacción viva, sin depender de una opción del contexto.
         // Sin transacción explícita no hace falta: SaveChanges ya revirtió la suya.
         var transaction = dbContext.Database.CurrentTransaction;

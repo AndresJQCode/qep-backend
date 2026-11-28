@@ -173,4 +173,8 @@ public static class WmsErrorCodes
     public const string InventoryEventStopNotFound = "wms.inventory_event_stop.not_found";
     public const string InventoryEventStopNotStopped = "wms.inventory_event_stop.not_stopped";
     public const string InventoryEventStopReasonInvalid = "wms.inventory_event_stop.reason_invalid";
+
+    // En vivo (spec 2026-11-28 §4.3): el mensaje del HubException cuando Subscribe("wms:warehouse:{id}") se rechaza. Propio de WMS: la app
+    // sólo sigue sin el tópico.
+    public const string RealtimeTopicForbidden = "wms.realtime.topic_forbidden";
 }

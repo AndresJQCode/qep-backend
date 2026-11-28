@@ -7,11 +7,11 @@ using Modules.Wms.Application;
 namespace Modules.Wms.Api;
 
 /// <summary>
-/// Los ajustes del WMS por tenant (spec T4 §5.7). Cuelga del grupo <c>/wms</c> de <see cref="WmsEndpoints"/>. La lectura pide
-/// <c>wms.document.read</c> y devuelve los valores por defecto (recepción apagada, <c>version = 0</c>) si el tenant no tiene fila; encender
-/// o apagar la recepción pide <c>wms.warehouse.manage</c> y lleva la <c>version</c> en el cuerpo (412 si es vieja, <c>0</c> crea la fila).
-/// <b>El <c>PUT /settings/task-push</c> y el campo <c>urgentFreeTaskPush</c> de la lectura los suma la rama del aviso en vivo (FCM)</b>,
-/// al mismo <c>GET</c> y a este mismo archivo.
+/// Los ajustes del WMS por tenant (specs T4 §5.7 y WMS 2026-11-28 §4.7). Cuelga del grupo <c>/wms</c> de <see cref="WmsEndpoints"/>. Una
+/// sola fila por empresa, un <c>GET</c> y un <c>PUT</c> por sección. La lectura pide <c>wms.document.read</c> y devuelve los valores por
+/// defecto (<c>version = 0</c>) si el tenant no tiene fila; encender o apagar la recepción (<c>/settings/receiving</c>) pide
+/// <c>wms.warehouse.manage</c> y el push de la tarea urgente libre (<c>/settings/task-push</c>) pide <c>wms.task.manage</c>. Los dos
+/// llevan la <c>version</c> en el cuerpo (412 si es vieja, <c>0</c> crea la fila).
 /// </summary>
 internal static class SettingsEndpoints
 {
@@ -31,6 +31,14 @@ internal static class SettingsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut("/settings/task-push", UpdateTaskPushAsync)
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Accepts<UpdateTaskPushRequest>("application/json")
+            .Produces<WmsSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> GetAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -39,4 +47,8 @@ internal static class SettingsEndpoints
     private static async Task<IResult> UpdateReceivingAsync(
         Guid tenantId, UpdateReceivingSettingRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(UpdateReceivingSettingCommand.From(tenantId, request), cancellationToken));
+
+    private static async Task<IResult> UpdateTaskPushAsync(
+        Guid tenantId, UpdateTaskPushRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UpdateTaskPushSettingCommand.From(tenantId, request), cancellationToken));
 }

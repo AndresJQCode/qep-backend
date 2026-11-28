@@ -12,6 +12,42 @@ internal sealed class NotificationsOptionsValidator(IHostEnvironment environment
     private static readonly string[] KnownProviders =
         [NotificationsOptions.LogProvider, NotificationsOptions.InfobipProvider];
 
+    private static readonly string[] KnownPushProviders =
+        [PushOptions.OffProvider, PushOptions.LogProvider, PushOptions.FcmProvider];
+
+    // Spec WMS 2026-11-28 §4.6. "off" is valid everywhere (the deployment must not depend on Firebase existing); "fcm" needs both
+    // credentials; "log" sends nothing, so in Production it is the same silent trap as the email "log" channel. A message never echoes
+    // the service account JSON.
+    private void ValidatePush(PushOptions push, List<string> failures)
+    {
+        var provider = push.Provider ?? string.Empty;
+        if (!KnownPushProviders.Contains(provider, StringComparer.OrdinalIgnoreCase))
+        {
+            failures.Add("Notifications:Push:Provider is not supported (expected 'off', 'log' or 'fcm').");
+            return;
+        }
+
+        if (environment.IsProduction() && string.Equals(provider, PushOptions.LogProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add(
+                $"Notifications:Push:Provider cannot be '{PushOptions.LogProvider}' in Production: the push is marked as sent "
+                + "but nothing leaves the system.");
+        }
+
+        if (string.Equals(provider, PushOptions.FcmProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(push.Fcm.ProjectId))
+            {
+                failures.Add("Notifications:Push:Fcm:ProjectId is required when Push:Provider is 'fcm'.");
+            }
+
+            if (string.IsNullOrWhiteSpace(push.Fcm.ServiceAccountJson))
+            {
+                failures.Add("Notifications:Push:Fcm:ServiceAccountJson is required when Push:Provider is 'fcm'.");
+            }
+        }
+    }
+
     public ValidateOptionsResult Validate(string? name, NotificationsOptions options)
     {
         var failures = new List<string>();
@@ -95,6 +131,8 @@ internal sealed class NotificationsOptionsValidator(IHostEnvironment environment
                 "Notifications:TaskNotice:EscalationAfterMinutes must be between "
                 + $"{TaskNoticeOptions.MinEscalationAfterMinutes} and {TaskNoticeOptions.MaxEscalationAfterMinutes}.");
         }
+
+        ValidatePush(options.Push, failures);
 
         return failures.Count > 0
             ? ValidateOptionsResult.Fail(failures)

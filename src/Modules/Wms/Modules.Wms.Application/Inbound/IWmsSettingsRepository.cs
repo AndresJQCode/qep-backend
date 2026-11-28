@@ -2,9 +2,9 @@ using Modules.Wms.Domain.Inbound;
 
 namespace Modules.Wms.Application;
 
-/// <summary>Los ajustes del WMS por tenant (spec T3a §5.1 y T4 §5.7). Una fila por tenant: <c>FindAsync</c> la lee (la compuerta de
-/// recepción, <c>GET /settings</c>) y <c>PUT /settings/receiving</c> la crea o la cambia (<see cref="FindForUpdateAsync"/> y
-/// <see cref="Add"/>).</summary>
+/// <summary>Los ajustes del WMS por tenant (spec T3a §5.1, T4 §5.7 y spec WMS 2026-11-28 §4.7). Una fila por tenant: <c>FindAsync</c> la lee
+/// (la compuerta de recepción, <c>GET /settings</c>) y <c>PUT /settings/receiving</c> y <c>PUT /settings/task-push</c> la crean o la
+/// cambian (<see cref="FindForUpdateAsync"/> y <see cref="Add"/>).</summary>
 public interface IWmsSettingsRepository
 {
     /// <summary>Sin rastreo. <c>null</c> si el tenant no tiene fila: todo en su valor por defecto.</summary>
