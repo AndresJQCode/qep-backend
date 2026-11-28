@@ -1339,6 +1339,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.CommitInitialBalancesCommand, Modules.Wms.Application.InitialBalanceCommitDto>,
             Modules.Wms.Application.CommitInitialBalancesHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInitialBalanceTemplateQuery, Modules.Wms.Application.InitialBalanceTemplateFile>,
+            Modules.Wms.Application.GetInitialBalanceTemplateHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ExportStockCommand, Modules.Wms.Application.StockExportAcceptedDto>,
             Modules.Wms.Application.ExportStockHandler>();
         // Tareas de bodega (spec 2026-11-26 §6.11).

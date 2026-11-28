@@ -56,6 +56,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<InventoryEventStopComposer>();
         services.AddScoped<IWmsEventPublisher, WmsEventPublisher>();
         services.AddScoped<AdjustmentDtoComposer>();
+        services.AddScoped<MovementActorNamer>();
         services.AddScoped<WarehouseTaskDtoComposer>();
         services.AddScoped<SupervisorTaskRunner>();
         services.AddScoped<OperatorTaskGuard>();
@@ -70,6 +71,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IncidentDtoComposer>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();
+        services.AddSingleton<IInitialBalanceTemplateBuilder, ClosedXmlInitialBalanceTemplateBuilder>();
         services.AddSingleton<IStockExportBuilder, ClosedXmlStockExportBuilder>();
 
         // Idempotencia (S2): el scope lo fija el filtro del API y lo consume Record en la transacción del handler.

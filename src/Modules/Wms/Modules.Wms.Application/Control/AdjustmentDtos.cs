@@ -43,6 +43,7 @@ public sealed record AdjustmentLineDto(
     string? LotCode,
     string Status,
     decimal QuantityDelta,
+    string BaseUom,
     string? CapturedUom,
     decimal? CapturedQty);
 
@@ -69,9 +70,10 @@ public sealed record AdjustmentDto(
 
 public sealed record AdjustmentPageDto(IReadOnlyList<AdjustmentDto> Items, int Page, int PageSize, int TotalCount);
 
-/// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog y el código del
-/// lote de los lotes (incluidos los que la misma transacción acaba de crear).</summary>
-public sealed class AdjustmentDtoComposer(IWarehouseRepository warehouses, IWmsCatalogReader catalog, ILotRepository lots)
+/// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
+/// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>
+public sealed class AdjustmentDtoComposer(
+    IWarehouseRepository warehouses, IWmsCatalogReader catalog, ILotRepository lots, IVariantProfileRepository profiles)
 {
     public async Task<AdjustmentDto> ComposeAsync(Adjustment adjustment, Warehouse? warehouse, CancellationToken cancellationToken)
     {
@@ -101,7 +103,10 @@ public sealed class AdjustmentDtoComposer(IWarehouseRepository warehouses, IWmsC
             context)).ToList();
     }
 
-    private sealed record LoadedContext(IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants, IReadOnlyDictionary<Guid, Lot> Lots);
+    private sealed record LoadedContext(
+        IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants,
+        IReadOnlyDictionary<Guid, Lot> Lots,
+        IReadOnlyDictionary<Guid, string> BaseUoms);
 
     private async Task<LoadedContext> LoadAsync(Guid tenantId, IReadOnlyList<Adjustment> adjustments, CancellationToken cancellationToken)
     {
@@ -110,7 +115,11 @@ public sealed class AdjustmentDtoComposer(IWarehouseRepository warehouses, IWmsC
         var lotIds = lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var variants = (await catalog.GetVariantsAsync(tenantId, variantIds, cancellationToken)).ToDictionary(snapshot => snapshot.VariantId);
         var lotsById = await lots.GetManyAsync(tenantId, lotIds, cancellationToken);
-        return new LoadedContext(variants, lotsById);
+        // Una sola lectura de perfiles por página. Una variante sin perfil guardado muestra la unidad por defecto, igual que el
+        // historial de movimientos.
+        var baseUoms = (await profiles.ListAsync(tenantId, variantIds, cancellationToken))
+            .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        return new LoadedContext(variants, lotsById, baseUoms);
     }
 
     private static AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, LoadedContext context) =>
@@ -150,6 +159,7 @@ public sealed class AdjustmentDtoComposer(IWarehouseRepository warehouses, IWmsC
             lot?.Code,
             line.Status.ToString(),
             line.QuantityDelta,
+            context.BaseUoms.GetValueOrDefault(line.VariantId) ?? WmsDefaults.BaseUom,
             line.CapturedUom,
             line.CapturedQty);
     }

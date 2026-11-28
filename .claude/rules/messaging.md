@@ -193,3 +193,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ChatbotMediaPolicy` lo devuelve como `null` porque `ChatbotMediaKinds` no tiene ese tipo. Su tope depende de si está animado (100 KB estático, 500 KB animado), así que la tabla
   trae el mayor y `OutboundMediaPreparer` mide el estático al leer. `IsAudio` y `IsSticker` son los únicos que rechazan `caption`: no los fundas en `!AcceptsCaption`, o un sticker
   devolvería el error «Los audios se envían sin texto».
+- **Una plantilla de WhatsApp nueva sale con variables con nombre** (`parameter_format = NAMED`, `{{nombre}}`), no con `{{1}}`
+  (owner, 2026-10-31). `POSITIONAL` sólo se conserva para leer filas ya aprobadas, que Meta no deja editar.
+- **El precio de WhatsApp cambió el 2026-10-01 y la regla de envío no** (confirmado en la documentación oficial de Meta el
+  2026-11-14; la ventana sigue siendo `LastInboundAt + Conversation.WindowLength`: la abre un mensaje del cliente y fuera de ella
+  sólo van plantillas). Desde esa fecha el mensaje libre dentro de la ventana es gratis hasta el 1.000 del mes por número y se
+  cobra desde el 1.001; la plantilla de utilidad dentro de la ventana se cobra desde el primero (pricing type `regular`, antes
+  `free_customer_service`). Sin método de pago, Meta deja de entregar mensajes de servicio al agotar el tramo gratis. Dentro de
+  la ventana el mensaje libre nunca cuesta más que la plantilla. Un costo inesperado en la cuenta de Meta es esto, no un bug:
+  confirma contra el Business Manager antes de decidir límites o avisos de costo.

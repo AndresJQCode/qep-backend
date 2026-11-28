@@ -30,6 +30,7 @@ public sealed class GetStockHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IStockReadQueries queries,
+    IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles)
     : IQueryHandler<GetStockQuery, StockPageDto>
@@ -39,6 +40,7 @@ public sealed class GetStockHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.StockRead, query.OwnerId, query.WarehouseId, cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var page = WmsPaging.NormalizePage(query.Page);
         var pageSize = WmsPaging.NormalizePageSize(query.PageSize);

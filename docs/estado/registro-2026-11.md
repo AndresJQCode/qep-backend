@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, el **bloque 1 de brechas de la consola WMS** (G-3, G-4, G-5, G-6, G-8) y el 403 para bodegas ajenas en los filtros (merge `1ad0190c6`, tarjeta `ck9h9QAI`).
 - 2026-11-28 — Mergeado a `develop`, sin push, los **eventos de inventario detenidos** del WMS (tope de 10 intentos, aviso y acciones del admin); también arregla la prueba de Notifications que `develop` tenía roja (merge `879ddfdcf`, tarjeta `BU0KIZxc`).
 - 2026-11-28 — Mergeado a `develop`, sin push, los **tipos de documento de Costa Rica** (`CED_FIS`, `DIMEX`, `CED_JUR`) en todos los módulos (merge `795a8771b`, tarjeta `I2t3vqCz`).
 - 2026-11-28 — Mergeado a `develop`, sin push, la **purga de los PDF de RR. HH. que se sueltan**, con barrido diario de huérfanos (merge `375641d17`, tarjeta `HguYDih9`).
