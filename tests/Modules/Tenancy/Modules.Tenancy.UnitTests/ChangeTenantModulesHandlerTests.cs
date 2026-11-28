@@ -19,11 +19,13 @@ public sealed class ChangeTenantModulesHandlerTests
         public StepsTenantModuleRepository Modules { get; }
         public RecordingTenantChangeRepository Changes { get; } = new();
         public RecordingAuditRecorder Audit { get; } = new();
+        public RecordingModulesActivated Activation { get; }
         public FixedOperatorTenantReader Reader { get; } = new();
         public OperatorContext Context { get; } = new(Operator, OperatorPermissions.ModulesManage);
 
         public Fixture()
         {
+            Activation = new RecordingModulesActivated(Steps);
             Modules = new StepsTenantModuleRepository(Steps, TenantModuleKeys.DefaultForNewTenants
                 .Select(key => TenantModule.Create(Target.Id, key, TenantModuleSources.Signup, Now.AddDays(-30), null))
                 .ToArray());
@@ -33,7 +35,7 @@ public sealed class ChangeTenantModulesHandlerTests
         public ChangeTenantModulesHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Modules, Changes, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeTenantModulesValidator(), new RecordingTenantAccessVersion(Steps));
+                new ChangeTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation]);
 
         public Task<OperatorTenantDetailDto> SendAsync(string reason, string? note, params (string? Key, string? Status)[] changes) =>
             Handler().HandleAsync(Command(Target.Id, reason, note, changes), TestContext.Current.CancellationToken);
@@ -131,6 +133,32 @@ public sealed class ChangeTenantModulesHandlerTests
             (created.ModuleKey, created.Source, created.Status, created.Note));
         Assert.Null(Assert.Single(fixture.Changes.Added).FromStatus);
         Assert.Equal(["pos:none->active", "reason:contract"], Assert.Single(fixture.Audit.Entries).ChangedFields);
+    }
+
+    // Spec 2026-11-28 (plantillas de rol de bodega), §4: el gancho corre después del commit y de la segunda subida de versión, y
+    // sólo con las claves que pasaron a activas (aquí `pos`, no la desactivada).
+    [Fact]
+    public async Task ChangeTenantModulesCallsTheActivationHookOnlyWithTheNewlyActiveKeysAfterTheCommit()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync("contract", null, ("pos", "active"));
+
+        var call = Assert.Single(fixture.Activation.Calls);
+        Assert.Equal(fixture.Target.Id, call.TenantId);
+        Assert.Equal([TenantModuleKeys.Pos], call.Keys);
+        Assert.Equal("activated", fixture.Steps[^1]);
+        Assert.Equal("commit", fixture.Steps[^3]);
+    }
+
+    [Fact]
+    public async Task NoHookCallWhenNothingWasActivated()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync("cancellation", null, ("reporting", "inactive"));
+
+        Assert.Empty(fixture.Activation.Calls);
     }
 
     [Fact]

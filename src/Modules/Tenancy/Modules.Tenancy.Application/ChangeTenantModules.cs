@@ -51,7 +51,8 @@ public sealed class ChangeTenantModulesHandler(
     IOperatorTenantReader reader,
     IClock clock,
     IValidator<ChangeTenantModulesCommand> validator,
-    ITenantAccessVersion tenantAccessVersion)
+    ITenantAccessVersion tenantAccessVersion,
+    IEnumerable<ITenantModulesActivated> activations)
     : ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantModulesCommand command, CancellationToken cancellationToken)
@@ -61,6 +62,7 @@ public sealed class ChangeTenantModulesHandler(
 
         // §3 (D3): sin If-Match; el candado serializa las operaciones sobre el mismo tenant y se toma
         // antes de leer nada, el tenant incluido.
+        IReadOnlyList<PlannedModuleChange> plan;
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
@@ -73,7 +75,7 @@ public sealed class ChangeTenantModulesHandler(
                 .Select(change => new RequestedModuleChange(
                     TenantModuleKey.Parse(change.Key!), TenantChangeVocabulary.ParseModuleStatus(change.Status!)))
                 .ToArray();
-            var plan = TenantModuleChangeBatch.Plan(rows.ToDictionary(row => row.ModuleKey, row => row.Status), requested, reason);
+            plan = TenantModuleChangeBatch.Plan(rows.ToDictionary(row => row.ModuleKey, row => row.Status), requested, reason);
 
             var now = clock.UtcNow;
             var batchId = Guid.CreateVersion7();
@@ -124,6 +126,16 @@ public sealed class ChangeTenantModulesHandler(
         }
 
         await tenantAccessVersion.BumpAsync(command.TargetTenantId.Value, cancellationToken);
+
+        // Spec 2026-11-28 (plantillas de rol de bodega): después del commit y de la segunda subida, sólo con lo que pasó a activo.
+        var activated = plan.Where(change => change.To == TenantModuleStatus.Active).Select(change => change.Key).ToArray();
+        if (activated.Length > 0)
+        {
+            foreach (var activation in activations)
+            {
+                await activation.OnActivatedAsync(command.TargetTenantId, activated, cancellationToken);
+            }
+        }
 
         // Después del commit: el detalle actualizado es la respuesta (la SPA reemplaza su caché con él).
         return await OperatorTenantDetails.LoadAsync(reader, operatorTenant, command.TargetTenantId, cancellationToken);

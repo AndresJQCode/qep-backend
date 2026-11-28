@@ -15,7 +15,8 @@ public sealed class TenantModuleGrantService(
     ITenancyUnitOfWork unitOfWork,
     IAuditRecorder auditRecorder,
     IClock clock,
-    ITenantAccessVersion tenantAccessVersion)
+    ITenantAccessVersion tenantAccessVersion,
+    IEnumerable<ITenantModulesActivated> activations)
     : ITenantModuleGrants
 {
     public async Task<IReadOnlyList<TenantModuleKey>> EnsureActiveAsync(
@@ -90,6 +91,14 @@ public sealed class TenantModuleGrantService(
         }
 
         await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
-        return plan.Select(change => change.Key).ToArray();
+
+        // Spec 2026-11-28 (plantillas de rol de bodega): el plan sólo trae lo que pasó a activo (se pidió Active).
+        var enabled = plan.Select(change => change.Key).ToArray();
+        foreach (var activation in activations)
+        {
+            await activation.OnActivatedAsync(tenantId, enabled, cancellationToken);
+        }
+
+        return enabled;
     }
 }
