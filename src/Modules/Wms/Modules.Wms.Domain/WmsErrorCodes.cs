@@ -8,6 +8,10 @@ namespace Modules.Wms.Domain;
 public static class WmsErrorCodes
 {
     public const string WarehouseNotFound = "wms.warehouse.not_found";
+
+    /// <summary>422: la bodega existe pero está inactiva y no recibe (abrir un documento de entrada; decisión del owner, 2026-11-28).</summary>
+    public const string WarehouseInactive = "wms.warehouse.inactive";
+
     public const string WarehouseCodeTaken = "wms.warehouse.code_taken";
     public const string WarehouseCodeInvalid = "wms.warehouse.code_invalid";
     public const string WarehouseCityUnknown = "wms.warehouse.city_unknown";

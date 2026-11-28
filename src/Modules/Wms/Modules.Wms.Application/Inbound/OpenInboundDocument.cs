@@ -91,10 +91,10 @@ public sealed class OpenInboundDocumentHandler(
             executionContext, command.TenantId, WmsPermissions.ReceiptPerform, owner.Id.Value, command.WarehouseId, cancellationToken);
         var warehouse = await warehouses.GetAsync(command.TenantId, new WarehouseId(command.WarehouseId), cancellationToken)
             ?? throw WmsNotFound.Warehouse(command.WarehouseId);
-        // Una bodega inactiva no recibe: para quien llama es como si no existiera (no hay un código propio en el spec).
+        // Una bodega inactiva no recibe (decisión del owner, 2026-11-28, spec 6.1): 422 con su propio código, no 404.
         if (!warehouse.IsActive)
         {
-            throw WmsNotFound.Warehouse(command.WarehouseId);
+            throw new WmsDomainException(WmsErrorCodes.WarehouseInactive, "La bodega está inactiva; actívala para recibir en ella.");
         }
 
         if (warehouse.ReceivingDockId is null)

@@ -76,8 +76,8 @@ dañado o lo que no venía, en cuarentena con su novedad para que el supervisor 
 ### 5.1 Ajuste por tenant
 
 `WmsSettings` (tabla `wms.settings`, clave `tenant_id`, `version`): `receiving_enabled bool` (falso por defecto; sin fila = falso).
-**T3a no expone ruta para cambiarlo** (owner, 2026-11-28): lo enciende T4, que también define si se puede apagar con documentos
-abiertos. Las pruebas lo encienden escribiendo la fila. El puerto de Compras lo lee (§5.6).
+**T3a no expone ruta para cambiarlo.** T4 trae `PUT /wms/settings` con el permiso `wms.warehouse.manage`, que no puede apagar la
+recepción mientras haya documentos de entrada abiertos (decisión del owner, 2026-11-28). Las pruebas lo encienden escribiendo la fila. El puerto de Compras lo lee (§5.6).
 
 ### 5.2 `InboundDocument` (área `Inbound`)
 
@@ -163,7 +163,7 @@ Tipos nuevos en `IncidentType` (agregados al final; el catálogo vive en código
 `POST …/wms/inbound-documents { sourceType: "PurchaseOrder", sourceId, warehouseId }` (IK). Valida tenant y permiso, bodega activa,
 orden recibible (§5.2), no `already_received` (§5.6). Crea el documento o devuelve el abierto (aunque sea de otra bodega: la
 respuesta trae su `warehouseId` y la pantalla lo muestra).
-Una bodega inactiva (o que no es del tenant) responde 404 `wms.warehouse.not_found`, no 422: el mismo código de «no existe» que usa el resto del módulo y que no revela bodegas de otro tenant (decisión del agente, pendiente del owner; la fija `OpeningInAnInactiveWarehouseIs404WarehouseNotFound`).
+Una bodega inactiva responde 422 `wms.warehouse.inactive` (decisión del owner, 2026-11-28); una que no existe sigue siendo 404 `wms.warehouse.not_found`.
 
 ### 6.2 Contar
 
@@ -244,7 +244,8 @@ Más: `resolve` de `/incidents/{id}` gana `lotCode?` y `expiresOn?`; `StockSumma
 Códigos nuevos: `wms.inbound.source_not_receivable`, `wms.inbound.already_received`, `wms.inbound.line_without_variant`,
 `wms.inbound.not_physical`, `wms.inbound.receipt_in_progress`, `wms.inbound.nothing_received`,
 `wms.inbound.shortfall_not_acknowledged`, `wms.inbound.not_found` (404), `wms.receipt.not_found` (404),
-`wms.receipt.empty`, `wms.receipt.count_negative`, `wms.receipt.not_counting`, `purchases.order.receive_by_wms`. Reusados:
+`wms.receipt.empty`, `wms.receipt.count_negative`, `wms.receipt.not_counting`, `wms.warehouse.inactive` (422, al abrir un documento),
+`purchases.order.receive_by_wms`. Reusados:
 `wms.lot.required`, `wms.serial.required`, `wms.profile.variant_unknown`, `wms.incident.evidence_invalid`, `concurrency.conflict`.
 
 Las respuestas son BFF: la ficha del documento trae todo lo que la pantalla A2 dibuja en una llamada (líneas completas, incluso las

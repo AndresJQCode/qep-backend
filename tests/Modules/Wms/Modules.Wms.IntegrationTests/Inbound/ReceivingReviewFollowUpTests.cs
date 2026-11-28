@@ -245,9 +245,9 @@ public sealed class ReceivingReviewFollowUpTests
         Assert.Equal((0m, 7m), (line.DamagedQty, line.ReceivedQty));
     }
 
-    // Decisión del agente (spec 6.1, pendiente del owner): una bodega inactiva se sigue respondiendo como no encontrada.
+    // Decisión del owner, 2026-11-28 (spec 6.1): una bodega inactiva no recibe, y se dice con su propio código.
     [Fact]
-    public async Task OpeningInAnInactiveWarehouseIs404WarehouseNotFound()
+    public async Task OpeningInAnInactiveWarehouseIs422WarehouseInactive()
     {
         await using var f = await CreateAsync();
         var order = f.ConfirmedOrder(Line(await f.VariantAsync("IW-1"), 5));
@@ -255,7 +255,7 @@ public sealed class ReceivingReviewFollowUpTests
 
         var response = await f.OpenRawAsync(order.Id);
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal("wms.warehouse.not_found", await CodeOfAsync(response));
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Equal("wms.warehouse.inactive", await CodeOfAsync(response));
     }
 }
