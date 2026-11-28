@@ -19,6 +19,11 @@ public interface IWmsUnitOfWork
     /// lo suelta el fin de la transacción. Exige la de <see cref="BeginTransactionAsync"/>.</summary>
     Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
 
+    /// <summary>El mismo candado de documento que <see cref="TryLockDocumentAsync"/> (misma clave), pero <b>bloqueante</b>: espera a quien lo tenga
+    /// en vez de devolver <c>false</c>. Para el camino que no puede responder <c>wms.document.busy</c> (el conteo tardío de un celular sin señal).
+    /// Exige la transacción de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
+    Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
+
     /// <summary>Lock de transacción <b>bloqueante</b> sobre una clave de negocio (no un documento): quien llega segundo espera a que el
     /// primero confirme en vez de recibir un 409. Exige la de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
     Task LockAsync(string key, CancellationToken cancellationToken);
@@ -67,6 +72,8 @@ public static class WmsAuditActions
         public const string Export = "wms.export";
         public const string Task = "wms.task";
         public const string Incident = "wms.incident";
+        public const string InboundDocument = "wms.inbound_document";
+        public const string Receipt = "wms.receipt";
         public const string InventoryEventStop = "wms.inventory_event_stop";
     }
 
@@ -105,6 +112,11 @@ public static class WmsAuditActions
     public const string IncidentResolved = "wms.incident.resolved";
     public const string IncidentRejected = "wms.incident.rejected";
 
+    // Recepción contra la orden de compra (spec T3a §8): abrir, confirmar, descartar y cerrar. Contar no se audita: vive en receipt_counts.
+    public const string InboundOpened = "wms.inbound.opened";
+    public const string ReceiptConfirmed = "wms.receipt.confirmed";
+    public const string ReceiptDiscarded = "wms.receipt.discarded";
+    public const string InboundClosed = "wms.inbound.closed";
     // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
     public const string InventoryEventRetried = "wms.inventory_event.retried";
     public const string InventoryEventDiscarded = "wms.inventory_event.discarded";

@@ -34,7 +34,7 @@ public sealed class LinkedPurchaseOrderHandlersTests
 
     private PurchaseOrderLineBuilder Builder() => new(_suppliers, _catalog, _wholesale);
 
-    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members);
+    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, new FakeReceivingModeReader());
 
     private CreatePurchaseOrderHandler CreateHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders,
@@ -49,7 +49,8 @@ public sealed class LinkedPurchaseOrderHandlersTests
     private TransitionPurchaseOrderHandler TransitionHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _suppliers, _orders, _unitOfWork,
         _audit, new RecordingPurchaseOrderEvents(), Composer(), _intake,
-        new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit));
+        new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
+        new FakeReceivingModeReader());
 
     private DeletePurchaseOrderHandler DeleteHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), _orders, _unitOfWork, _audit, _intake);

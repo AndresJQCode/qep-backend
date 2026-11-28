@@ -40,6 +40,47 @@ public sealed class PurchaseOrderTransitionApiTests(SharedPurchasesHost host) : 
         Assert.False(received.ConfirmedWithChanges);
     }
 
+    // Spec T3a §5.6.1: con el WMS recibiendo, la orden se recibe contando en la bodega; recibir a mano responde 422 y no toca nada.
+    [Fact]
+    public async Task ReceivingManuallyWithTheWmsOnIs422()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var sent = await TransitionAsync(scenario.Manager, scenario.TenantId, await CreateDraftAsync(scenario), "send");
+        var confirmed = await ConfirmAsIsAsync(scenario.Manager, scenario.TenantId, sent);
+        await ExecuteAsync(
+            Factory,
+            $"INSERT INTO wms.settings (tenant_id, receiving_enabled, version, updated_at) VALUES ({scenario.TenantId}, true, 1, now())");
+
+        var response = await WriteAsync(
+            scenario.Manager, HttpMethod.Post, ActionUrl(scenario, confirmed, "receive"), confirmed.Version);
+        var read = await GetOrderAsync(scenario.Manager, scenario.TenantId, confirmed.Id);
+        var receivedEvents = await ScalarAsync<int>(
+            Factory,
+            $"SELECT count(*)::int AS \"Value\" FROM platform.outbox_messages WHERE event_name = 'purchases.order.received.v1' AND correlation_id = {confirmed.Id.ToString("D")}");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("purchases.order.receive_by_wms", await CodeOfAsync(response));
+        Assert.Equal(("Confirmed", confirmed.Version), (read.Status, read.Version));
+        Assert.DoesNotContain("receive", read.AllowedActions);
+        Assert.Equal(0, receivedEvents);
+    }
+
+    [Fact]
+    public async Task ReceivingManuallyWithTheWmsOffStillWorks()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var sent = await TransitionAsync(scenario.Manager, scenario.TenantId, await CreateDraftAsync(scenario), "send");
+        var confirmed = await ConfirmAsIsAsync(scenario.Manager, scenario.TenantId, sent);
+        await ExecuteAsync(
+            Factory,
+            $"INSERT INTO wms.settings (tenant_id, receiving_enabled, version, updated_at) VALUES ({scenario.TenantId}, false, 1, now())");
+
+        Assert.Contains("receive", confirmed.AllowedActions);
+        var received = await TransitionAsync(scenario.Manager, scenario.TenantId, confirmed, "receive");
+
+        Assert.Equal("Received", received.Status);
+    }
+
     [Fact]
     public async Task ConfirmWithChangesMarksLinesAndUsesConfirmedTotals()
     {

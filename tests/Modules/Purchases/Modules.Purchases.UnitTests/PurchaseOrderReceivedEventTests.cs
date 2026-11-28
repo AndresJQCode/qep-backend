@@ -42,9 +42,10 @@ public sealed class PurchaseOrderReceivedEventTests
         _unitOfWork,
         _audit,
         _events,
-        new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory()),
+        new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader()),
         new FakeWholesaleOrderIntake(),
-        new PurchaseOrderEmailDelivery(_email, new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit));
+        new PurchaseOrderEmailDelivery(_email, new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
+        new FakeReceivingModeReader());
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);
