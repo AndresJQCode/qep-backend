@@ -1,6 +1,6 @@
 # WMS: la ficha de una novedad trae la URL de la evidencia y los números del ajuste y del conteo
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/TUn0ncxt>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner en conversación (2026-11-28), con la ficha del ajuste incluida.** Tarjeta: <https://trello.com/c/TUn0ncxt>.
 La pide el frontend de la bandeja de novedades (W2, <https://trello.com/c/aNG815Iw>).
 
 ## Por qué
@@ -45,10 +45,16 @@ sólo por id, sin número ni estado. Por la regla BFF, el frontend no arma esos 
 - **Sólo la ficha (`GET /incidents/{id}`) firma URLs.** Las respuestas de las acciones (revisar, resolver, rechazar)
   devuelven la misma ficha y también las traen, para que la pantalla no pierda las fotos al repintar.
 
-## Lo que no entra (para que lo decidas aparte si hace falta)
+### La ficha del ajuste (decisión del owner, 2026-11-28)
 
-- **`GET /wms/adjustments/{id}`:** sin esa ruta, el enlace al ajuste sigue llevando a la lista. Con el número en la
-  ficha, la lista se puede filtrar por número. Si la pantalla necesita la ficha del ajuste, va en otra tarjeta.
+- **`GET /wms/adjustments/{id}`** devuelve el mismo `AdjustmentDto` que ya viaja en la lista (`AdjustmentDtoComposer`),
+  para que el enlace de la novedad abra el ajuste y no la lista.
+- **Permiso y errores:** el mismo permiso de la lista de ajustes (`WmsAuthorization` con el tenant). Un id de otro tenant
+  o inexistente da 404 `wms.adjustment.not_found` (`WmsNotFound.Adjustment`), con el mismo criterio que la ficha de una
+  novedad.
+
+## Lo que no entra
+
 - **La nota de la tarjeta sobre `CanBeRejected`:** el código sólo deja rechazar `SyncConflict` y el frontend sigue al
   código. Esto no lo cambia.
 
