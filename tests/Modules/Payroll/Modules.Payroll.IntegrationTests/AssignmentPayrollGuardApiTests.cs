@@ -128,6 +128,47 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
         await OkAsync(await DeleteAsync(client, $"{url}/assignments/{laterRecord.GetProperty("id").GetGuid()}", Version(later)));
     }
 
+    // Spec 2026-11-28: con la nómina aprobada, el salario que ya rigió no se reescribe y las altas fechadas dentro del período tampoco.
+    [Fact]
+    public async Task AnApprovedPeriodBlocksRewritingASalaryAndAdditionsDatedInsideIt()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var client = scene.Tenant.Payroll;
+        await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
+        await TransitionAsync(scene, "approve");
+
+        var approved = await OkAsync(await client.GetAsync($"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}", Ct));
+        var url = ContractUrl(scene, approved);
+        var salary = approved.GetProperty("contract").GetProperty("salaries")[0];
+        Assert.False(salary.GetProperty("canEdit").GetBoolean());
+
+        Assert.Equal(
+            "hr.salary.used_by_payroll",
+            await ProblemCodeAsync(await PutAsync(
+                client,
+                $"{url}/salaries/{salary.GetProperty("id").GetGuid()}",
+                new { amount = 3_000_000m, teleworker = false, acknowledgeBelowMinimum = false, confirmRewrite = true },
+                Version(approved))));
+        Assert.Equal(
+            "hr.salary.used_by_payroll",
+            await ProblemCodeAsync(await client.PostAsJsonAsync(
+                $"{url}/salaries",
+                new { effectiveDate = "2026-11-05", amount = 3_000_000m, teleworker = false, acknowledgeBelowMinimum = false },
+                Ct)));
+        Assert.Equal(
+            "hr.assignment.used_by_payroll",
+            await ProblemCodeAsync(await client.PostAsJsonAsync(
+                $"{url}/assignments",
+                new { effectiveDate = "2026-11-05", positionId = scene.Setup.PositionId, areaId = scene.Setup.AreaId, workplaceId = scene.Setup.WorkplaceId },
+                Ct)));
+
+        var later = await OkAsync(await client.PostAsJsonAsync(
+            $"{url}/salaries",
+            new { effectiveDate = "2026-12-01", amount = 3_000_000m, teleworker = false, acknowledgeBelowMinimum = false },
+            Ct));
+        Assert.True(later.GetProperty("contract").GetProperty("salaries")[0].GetProperty("canEdit").GetBoolean());
+    }
+
     [Fact]
     public async Task AnEmployeeWithoutAResultIsNotListed()
     {

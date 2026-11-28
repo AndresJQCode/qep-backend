@@ -15,6 +15,7 @@ public sealed class AddSalaryHandler(
     ContractWrites writes,
     IHrDocumentStore documents,
     SalaryRules salaryRules,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<SalaryRequest> validator)
     : ICommandHandler<AddSalaryCommand, EmployeeDetailDto>
 {
@@ -43,6 +44,10 @@ public sealed class AddSalaryHandler(
             floor,
             document,
             calendar.UtcNow));
+
+        // Una fecha dentro de un período congelado cambia lo que ese período debió calcular (spec 2026-11-28).
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureDateFree(frozen, contract.CompanyId, effectiveDate, HrErrorCodes.SalaryUsedByPayroll);
 
         var next = contract.Salaries.Single(record => record.Id == id);
         return await writes.CommitAsync(

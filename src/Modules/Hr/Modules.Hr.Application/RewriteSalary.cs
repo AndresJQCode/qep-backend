@@ -11,11 +11,13 @@ public sealed record RewriteSalaryCommand(
 
 /// <summary>
 /// Reescribe un registro de salario en su lugar: conserva la fecha y cambia el monto. Es la única edición de un historial, por eso
-/// exige la confirmación y el <c>If-Match</c>. El piso legal se evalúa a la <b>fecha del registro</b>, no a hoy.
+/// exige la confirmación y el <c>If-Match</c>. El piso legal se evalúa a la <b>fecha del registro</b>, no a hoy. Si los días que rige
+/// el registro alcanzan una nómina congelada de la empresa del contrato, se rechaza (spec 2026-11-28).
 /// </summary>
 public sealed class RewriteSalaryHandler(
     ContractWrites writes,
     SalaryRules salaryRules,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<SalaryRewriteRequest> validator)
     : ICommandHandler<RewriteSalaryCommand, EmployeeDetailDto>
 {
@@ -45,6 +47,11 @@ public sealed class RewriteSalaryHandler(
             request.ConfirmRewrite == true,
             floor,
             calendar.UtcNow));
+
+        // Después de la confirmación del agregado. La reescritura conserva la fecha, así que el rango es el del registro.
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureFree(
+            frozen, contract.CompanyId, AssignmentPayrollGuard.RangeOf(contract, record), HrErrorCodes.SalaryUsedByPayroll);
 
         return await writes.CommitAsync(
             command.TenantId,

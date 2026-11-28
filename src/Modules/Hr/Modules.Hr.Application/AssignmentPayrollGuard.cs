@@ -3,20 +3,38 @@ using Modules.Hr.Domain;
 namespace Modules.Hr.Application;
 
 /// <summary>
-/// La regla de nómina de editar y eliminar registros de cargo y lugar (spec 2026-11-26, «Nómina»): un registro rige desde su fecha
-/// hasta el día anterior al siguiente, o hasta el fin del contrato (sin fin, abierto). Se rechaza el cambio que alcanza una nómina
-/// congelada de la empresa del contrato.
+/// La regla de nómina de editar y eliminar registros con fecha (cargo y lugar, spec 2026-11-26; salario, spec 2026-11-28): un
+/// registro rige desde su fecha hasta el día anterior al siguiente, o hasta el fin del contrato (sin fin, abierto). Se rechaza el
+/// cambio que alcanza una nómina congelada de la empresa del contrato. Las altas se rechazan si su fecha cae dentro de una.
 /// </summary>
 internal static class AssignmentPayrollGuard
 {
     /// <summary>Los días que rige <paramref name="record"/> dentro de <paramref name="contract"/>; <c>To</c> nulo es abierto.</summary>
-    public static (DateOnly From, DateOnly? To) RangeOf(EmploymentContract contract, AssignmentRecord record)
+    public static (DateOnly From, DateOnly? To) RangeOf(EmploymentContract contract, AssignmentRecord record) =>
+        RangeOf(contract.Assignments, contract.EndDate, record);
+
+    /// <summary>Los días que rige el salario <paramref name="record"/> dentro de <paramref name="contract"/>.</summary>
+    public static (DateOnly From, DateOnly? To) RangeOf(EmploymentContract contract, SalaryRecord record) =>
+        RangeOf(contract.Salaries, contract.EndDate, record);
+
+    private static (DateOnly From, DateOnly? To) RangeOf<T>(IReadOnlyList<T> records, DateOnly? contractEnd, T record)
+        where T : IEffectiveDated
     {
-        var next = contract.Assignments
+        var next = records
             .Where(candidate => candidate.EffectiveDate > record.EffectiveDate)
             .MinBy(candidate => candidate.EffectiveDate);
-        return (record.EffectiveDate, next is null ? contract.EndDate : next.EffectiveDate.AddDays(-1));
+        return (record.EffectiveDate, next is null ? contractEnd : next.EffectiveDate.AddDays(-1));
     }
+
+    /// <summary>
+    /// El contrato está activo y los días <paramref name="range"/> no alcanzan una nómina congelada. <paramref name="frozen"/> nulo es
+    /// que no se consultó la nómina, así que nada se edita.
+    /// </summary>
+    public static bool CanEdit(
+        EmploymentContract contract, IReadOnlyList<FrozenPayrollPeriod>? frozen, (DateOnly From, DateOnly? To) range) =>
+        frozen is not null
+        && contract.Status == ContractStatus.Active
+        && !Reaches(frozen, contract.CompanyId, range.From, range.To);
 
     /// <summary>
     /// El rango que alcanza una reescritura ya aplicada: desde la menor entre la fecha vieja y la nueva hasta el fin del rango del
@@ -33,13 +51,22 @@ internal static class AssignmentPayrollGuard
             && period.StartDate <= (to ?? DateOnly.MaxValue)
             && period.EndDate >= from);
 
-    public static void EnsureFree(IReadOnlyList<FrozenPayrollPeriod> frozen, Guid companyId, (DateOnly From, DateOnly? To) range)
+    /// <param name="errorCode">El código del registro que se cambia: <see cref="HrErrorCodes.AssignmentUsedByPayroll"/> por defecto.</param>
+    public static void EnsureFree(
+        IReadOnlyList<FrozenPayrollPeriod> frozen,
+        Guid companyId,
+        (DateOnly From, DateOnly? To) range,
+        string errorCode = HrErrorCodes.AssignmentUsedByPayroll)
     {
         if (Reaches(frozen, companyId, range.From, range.To))
         {
             throw new HrDomainException(
-                HrErrorCodes.AssignmentUsedByPayroll,
+                errorCode,
                 "The change reaches days of an approved or closed payroll period; reopen the period first.");
         }
     }
+
+    /// <summary>Un alta fechada dentro de un período congelado cambia lo que ese período debió calcular: se rechaza.</summary>
+    public static void EnsureDateFree(IReadOnlyList<FrozenPayrollPeriod> frozen, Guid companyId, DateOnly date, string errorCode) =>
+        EnsureFree(frozen, companyId, (date, date), errorCode);
 }

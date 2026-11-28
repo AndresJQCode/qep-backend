@@ -16,6 +16,7 @@ public sealed class AddAssignmentHandler(
     ContractWrites writes,
     IHrSettingsRepository settings,
     IHrDocumentStore documents,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<AssignmentRequest> validator)
     : ICommandHandler<AddAssignmentCommand, EmployeeDetailDto>
 {
@@ -45,6 +46,10 @@ public sealed class AddAssignmentHandler(
         var id = AssignmentRecordId.New();
         ContractRules.Run(() => employee.AddAssignment(
             contract.Id, id, new AssignmentEntry(effectiveDate, position.Id, area?.Id, site.Id, workplace.Id), document, calendar.UtcNow));
+
+        // Una fecha dentro de un período congelado cambia lo que ese período debió calcular (spec 2026-11-28).
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureDateFree(frozen, contract.CompanyId, effectiveDate, HrErrorCodes.AssignmentUsedByPayroll);
 
         var next = contract.Assignments.Single(record => record.Id == id);
         return await writes.CommitAsync(
