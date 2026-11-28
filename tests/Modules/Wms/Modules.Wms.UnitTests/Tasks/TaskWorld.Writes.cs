@@ -64,7 +64,7 @@ internal sealed partial class TaskWorld
     public List<Incident> Incidents { get; } = [];
 
     public TaskIncidentRecorder IncidentRecorder() =>
-        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
+        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
 
