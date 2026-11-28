@@ -252,6 +252,19 @@ internal sealed partial class TaskWorld
         public Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId));
 
+        public Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(
+            Guid tenantId, Guid taskLineId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Incidents
+                    .Where(incident => incident.TenantId == tenantId
+                        && incident.Type == IncidentType.LocationFull
+                        && incident.SourceTaskLineId == taskLineId
+                        && incident.LocationId is not null)
+                    .Select(incident => incident.LocationId!.Value.Value)
+                    .Distinct(),
+            ]);
+
         public Task<IReadOnlyList<Guid>> ListReportersVerifiedByAsync(
             Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Guid>>(

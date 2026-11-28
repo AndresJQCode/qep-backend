@@ -1410,6 +1410,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.ShortTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ShortTaskLineHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.LocationFullTaskLineHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CountTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CountTaskLineHandler>();
         // Eventos de inventario detenidos (spec 2026-11-28 §4).

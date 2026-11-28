@@ -117,6 +117,34 @@ public sealed class IncidentCatalogTests
             [IncidentType.LocationMismatch, IncidentType.UnreadableLabel],
             IncidentCatalog.DeclarableStandalone.Order());
 
+    [Theory]
+    [InlineData(IncidentType.LocationFull)]
+    [InlineData(IncidentType.QtyMismatch)]
+    public void LocationFullAndQtyMismatchOnlyResolveWithAccept(IncidentType type)
+    {
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(type));
+        // Sólo se aceptan, no se descartan; y las dos piden un Count ciego que verifique la ubicación.
+        Assert.False(IncidentCatalog.CanBeRejected(type));
+        Assert.True(IncidentCatalog.RequestsVerification(type));
+        Assert.False(IncidentCatalog.IsReceiving(type));
+        Assert.DoesNotContain(type, IncidentCatalog.DeclarableStandalone);
+    }
+
+    [Fact]
+    public void DeclarableOnShortForPutawayIsQtyMismatch()
+    {
+        Assert.Equal([IncidentType.QtyMismatch], IncidentCatalog.DeclarableOnShort("Putaway"));
+        // Y un Move no declara la diferencia de un putaway: cada tipo de tarea declara lo suyo.
+        Assert.DoesNotContain(IncidentType.QtyMismatch, IncidentCatalog.DeclarableOnShort("Move"));
+        Assert.DoesNotContain(IncidentType.ShortMove, IncidentCatalog.DeclarableOnShort("Putaway"));
+        Assert.DoesNotContain(IncidentType.LocationMismatch, IncidentCatalog.DeclarableOnShort("Putaway"));
+        // El bin lleno tiene su propia acción: no se declara con short.
+        Assert.DoesNotContain(IncidentType.LocationFull, IncidentCatalog.DeclarableOnShort("Putaway"));
+    }
+
+    [Fact]
+    public void ThereAreThirteenTypes() => Assert.Equal(13, Enum.GetValues<IncidentType>().Length);
+
     // Un tipo nuevo sin fila en el catálogo se pone en rojo aquí, no en producción.
     [Fact]
     public void EveryTypeHasAnEntry()
@@ -134,6 +162,7 @@ public sealed class IncidentCatalogTests
         }
 
         Assert.Empty(IncidentCatalog.DeclarableOnShort("Move").Except(Enum.GetValues<IncidentType>()));
+        Assert.Empty(IncidentCatalog.DeclarableOnShort("Putaway").Except(Enum.GetValues<IncidentType>()));
         Assert.Empty(IncidentCatalog.DeclarableStandalone.Except(Enum.GetValues<IncidentType>()));
     }
 }

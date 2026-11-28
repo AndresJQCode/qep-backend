@@ -90,6 +90,11 @@ internal static class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // «Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): la ruta exige ver documentos y el handler, el permiso del tipo.
+        OperatorAction<LocationFullRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/location-full", LocationFullAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
         // El conteo ciego de una línea de Count (DA-40): la ruta exige ver documentos y el handler, el permiso del tipo (contar).
         OperatorAction<CountTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/count", CountAsync)
             .RequireIdempotencyKey()
@@ -152,6 +157,16 @@ internal static class TaskEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             ShortTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> LocationFullAsync(
+        Guid tenantId,
+        Guid id,
+        Guid lineId,
+        LocationFullRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            LocationFullTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
 
     private static async Task<IResult> CountAsync(
         Guid tenantId,

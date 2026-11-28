@@ -231,7 +231,8 @@ public sealed record ConfirmTaskLineRequest(
 
 /// <summary>Lo que el operario escaneó al no encontrar todo. <c>QuantityFound</c> va al destino planeado; para otro destino se
 /// confirma antes con motivo y se declara el faltante con 0 (DA-41). <c>IncidentType</c> es el nombre del tipo: <c>ShortMove</c> o
-/// <c>LocationMismatch</c>. <c>PhotoFileIds</c> son archivos <c>WmsEvidence</c> del tenant, en cualquier estado (una foto sin conexión
+/// <c>LocationMismatch</c> en un <c>Move</c>; <c>QtyMismatch</c> en un almacenamiento dirigido (<c>Putaway</c>, D-3: lo encontrado va al bin
+/// planeado y el <c>Count</c> del muelle verifica la diferencia). <c>PhotoFileIds</c> son archivos <c>WmsEvidence</c> del tenant, en cualquier estado (una foto sin conexión
 /// puede estar subiendo todavía, DA-49): a lo sumo 5 distintos, o 422 <c>wms.incident.evidence_invalid</c>.</summary>
 public sealed record ShortTaskLineRequest(
     Guid LeaseToken,
@@ -242,6 +243,17 @@ public sealed record ShortTaskLineRequest(
     DateTimeOffset? OccurredAt,
     string? DeviceId,
     IReadOnlyList<Guid>? PhotoFileIds = null) : IIdempotentRequest;
+
+/// <summary>«Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): <c>LocationId</c> es el bin escaneado que no tiene espacio.
+/// La respuesta es la tarea con las sugerencias nuevas de la línea (sin ningún bin reportado lleno para ella); si ya no quedan
+/// candidatas, vacías. <c>PhotoFileIds</c> como en <c>short</c>. Ruta IK.</summary>
+public sealed record LocationFullRequest(
+    Guid LeaseToken,
+    Guid LocationId,
+    string? Note,
+    IReadOnlyList<Guid>? PhotoFileIds,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId) : IIdempotentRequest;
 
 /// <summary>Lo que el operario contó en la ubicación de la línea de un <c>Count</c>, a ciegas (DA-40): no recibe lo esperado y contar
 /// cero es válido. <c>LocationId</c> es la ubicación escaneada (tiene que ser la de la línea); <c>LotId</c> es el lote escaneado,

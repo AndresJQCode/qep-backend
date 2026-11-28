@@ -64,7 +64,9 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
 /// <summary>
 /// El operario no encontró todo lo que faltaba de una línea (spec 2026-11-26 §6.8 y §8.4). Confirma lo encontrado hacia el destino
 /// planeado, cierra la línea como <c>Short</c> y deja la novedad en la misma transacción y con la misma <c>Idempotency-Key</c>. Ruta
-/// IK. Nunca ajusta stock (DA-18): la diferencia la propone el conteo. Mismo orden de bloqueos que <c>confirm</c>, con la numeración
+/// IK. Nunca ajusta stock (DA-18): la diferencia la propone el conteo. En un <c>Putaway</c> declara <c>QtyMismatch</c> con esta misma
+/// semántica (spec T4 §5.5, D-3): lo encontrado va al bin planeado, estado <c>Available</c>, y el <c>Count</c> de la clave del muelle
+/// (<c>line.FromLocationId</c>, <c>Received</c>) verifica la diferencia. Mismo orden de bloqueos que <c>confirm</c>, con la numeración
 /// de novedades antes del ledger.
 /// </summary>
 public sealed class ShortTaskLineHandler(

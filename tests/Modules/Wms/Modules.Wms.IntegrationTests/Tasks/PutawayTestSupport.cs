@@ -63,6 +63,58 @@ internal static class PutawayTestSupport
         return task;
     }
 
+    /// <summary>Una tarea <c>Putaway</c> con una línea por cantidad (todas del muelle, la misma variante y sin lote).</summary>
+    public static async Task<WarehouseTask> SeedPutawayLinesAsync(QepApiFactory factory, LedgerSetup s, params decimal[] quantities)
+    {
+        var task = WarehouseTask.CreatePutaway(
+            s.TenantId,
+            $"T-{Guid.NewGuid():N}"[..32],
+            new WarehouseId(s.WarehouseId),
+            new OwnerId(s.OwnerId),
+            [.. quantities.Select(quantity => WarehouseTaskLine.CreatePutaway(s.VariantId, null, new LocationId(s.Receiving), quantity))],
+            TaskSourceType.Receipt,
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow);
+        await SaveAsync(factory, task);
+        return task;
+    }
+
+    /// <summary>El cuerpo de <c>location-full</c>: el bin escaneado que no tiene espacio.</summary>
+    public static object LocationFullBody(
+        TaskDto task, Guid location, string? note = null, IReadOnlyList<Guid>? photos = null, Guid? token = null) =>
+        new
+        {
+            leaseToken = token ?? task.LeaseToken,
+            locationId = location,
+            note,
+            photoFileIds = photos,
+            occurredAt = DateTimeOffset.UtcNow,
+            deviceId = "zebra-01",
+        };
+
+    public static async Task<HttpResponseMessage> LocationFullRawAsync(
+        HttpClient client, Guid taskId, Guid lineId, object body, string? key = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{TasksUrl()}/{taskId}/lines/{lineId}/location-full")
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (key is not null)
+        {
+            request.Headers.Add("Idempotency-Key", key);
+        }
+
+        return await client.SendAsync(request, Ct);
+    }
+
+    public static async Task<TaskDto> LocationFullAsync(HttpClient client, TaskDto task, Guid location, int line = 0)
+    {
+        var response = await LocationFullRawAsync(
+            client, task.Id, task.Lines[line].Id, LocationFullBody(task, location), Guid.NewGuid().ToString());
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        return await ReadAsync<TaskDto>(response);
+    }
+
     public static async Task<TaskDto> NextAsync(HttpClient client, Guid warehouseId)
     {
         var response = await NextRawAsync(client, warehouseId);

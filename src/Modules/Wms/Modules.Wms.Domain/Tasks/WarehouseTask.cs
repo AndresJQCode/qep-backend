@@ -639,6 +639,33 @@ public sealed class WarehouseTask
         return line;
     }
 
+    /// <summary>El operario reporta que un bin sugerido está lleno (spec T4 §5.5): sólo en un almacenamiento dirigido y sobre una línea
+    /// abierta. No mueve nada ni cierra la línea; la tarea sube de versión (la pantalla del supervisor ve que cambió) y renueva el
+    /// lease. No deja evento propio: un <see cref="TaskEventKind"/> nuevo sería un riesgo de despliegue (spec T4 §5.9). Mismo lease,
+    /// misma reanudación, misma regla de DA-32 y misma ventana y piso de <paramref name="occurredAt"/> que <see cref="ConfirmLine"/>.
+    /// Las sugerencias nuevas las guarda quien llama (<see cref="SuggestDestinations"/>).</summary>
+    public WarehouseTaskLine ReportLocationFull(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        if (Type != WarehouseTaskType.Putaway)
+        {
+            throw new TaskTransitionException(Status.ToString(), "location-full");
+        }
+
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId, leaseToken, deviceId, lineId, "location-full", now, occurredAt, _ => { });
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        return line;
+    }
+
     /// <summary>El operario cuenta lo que hay en la ubicación de la línea, a ciegas (DA-40): <paramref name="quantityCounted"/> puede
     /// ser cero. El lote escaneado completa una línea que no fijaba lote; uno distinto del fijado es 422. Mismo lease, misma
     /// reanudación, misma regla de DA-32 y misma ventana y piso de <paramref name="occurredAt"/> que <see cref="ConfirmLine"/>. No
