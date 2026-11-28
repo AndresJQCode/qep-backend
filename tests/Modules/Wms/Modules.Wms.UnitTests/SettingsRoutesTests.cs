@@ -36,6 +36,7 @@ public sealed class SettingsRoutesTests
         [
             ("GET", "", WmsPermissions.DocumentRead),
             ("PUT", "/receiving", WmsPermissions.WarehouseManage),
+            ("PUT", "/task-push", WmsPermissions.TaskManage),
         ];
         Assert.Equal(expected, routes);
     }
