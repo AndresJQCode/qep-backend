@@ -43,6 +43,37 @@ internal sealed partial class TaskWorld
 
     public TaskClosedNotifier Notifier() => new(Hooks);
 
+    /// <summary>Los ganchos que corren cuando una tarea se reclama de cero, en orden de registro.</summary>
+    public List<ITaskClaimedHook> ClaimedHooks { get; } = [];
+
+    public TaskClaimedNotifier ClaimedNotifier() => new(ClaimedHooks);
+
+    /// <summary>Lo que el lector de candidatas de putaway devuelve a quien lo pida.</summary>
+    public List<Modules.Wms.Domain.Tasks.PutawayCandidate> PutawayCandidates { get; } = [];
+
+    public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
+
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles());
+
+    private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
+    {
+        public Task<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>> FindAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            Guid ownerId,
+            Guid variantId,
+            Guid? lotId,
+            IReadOnlyCollection<Guid> excludedLocationIds,
+            IReadOnlyCollection<Guid>? onlyLocationIds,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
+            [
+                .. world.PutawayCandidates.Where(candidate =>
+                    !excludedLocationIds.Contains(candidate.Id.Value)
+                    && (onlyLocationIds is null || onlyLocationIds.Contains(candidate.Id.Value))),
+            ]);
+    }
+
     public OperatorLineRunner LineRunner(string? key = "key-1") =>
         new(
             Context(),

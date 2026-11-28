@@ -152,6 +152,63 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>El almacenamiento dirigido de lo recibido (spec T4 §5.1): nace publicado, sin asignado y del sistema
+    /// (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea es lo recibido en el muelle (<c>Received</c>) sin destino: el
+    /// servidor lo sugiere al reclamar (<see cref="SuggestDestinations"/>). <paramref name="sourceId"/> es la recepción o la novedad que
+    /// dejó el stock en el muelle.</summary>
+    public static WarehouseTask CreatePutaway(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        TaskSourceType sourceType,
+        Guid sourceId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Received))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid,
+                "Cada línea de un almacenamiento dirigido es lo recibido en el muelle (estado Received) y no trae destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty, sourceType,
+            sourceId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>Guarda las ubicaciones que el servidor sugiere para una línea abierta (la primera pasa a ser su destino); vacío las borra.
+    /// No cambia la versión ni deja evento: el llamador (el reclamo o una confirmación parcial) ya la subió, y una sugerencia no es una
+    /// transición de la tarea.</summary>
+    public void SuggestDestinations(Guid lineId, IReadOnlyList<LocationId> locations)
+    {
+        ArgumentNullException.ThrowIfNull(locations);
+        if (Type != WarehouseTaskType.Putaway)
+        {
+            throw new InvalidOperationException($"Task {Id} is not a putaway: it takes no suggestions.");
+        }
+
+        if (locations.Count > PutawayRanker.MaxSuggestions)
+        {
+            throw new ArgumentException($"A line takes at most {PutawayRanker.MaxSuggestions} suggestions.", nameof(locations));
+        }
+
+        var line = LineOf(lineId);
+        if (line.Status != TaskLineStatus.Open)
+        {
+            throw new TaskTransitionException(line.Status.ToString(), "suggest-destinations");
+        }
+
+        line.Suggest(locations);
+    }
+
     // Lo que comparten todos los tipos al nacer: prioridad, nota, líneas colocadas en orden y el hecho de creación.
     private static WarehouseTask NewTask(
         WarehouseTaskType type,

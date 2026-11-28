@@ -32,7 +32,8 @@ internal static class IncidentModel
             table.HasCheckConstraint(
                 "CK_incidents_type",
                 "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict',"
-                + "'OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount')");
+                + "'OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount',"
+                + "'LocationFull','QtyMismatch')");
             table.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
             table.HasCheckConstraint(
                 "CK_incidents_resolution",

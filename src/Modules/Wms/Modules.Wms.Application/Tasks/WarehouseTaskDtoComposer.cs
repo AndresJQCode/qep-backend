@@ -16,7 +16,8 @@ public sealed class WarehouseTaskDtoComposer(
     ILotRepository lots,
     IVariantProfileRepository profiles,
     IWmsMemberDirectory members,
-    IClock clock)
+    IClock clock,
+    IPutawayCandidateReader putawayCandidates)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -31,8 +32,9 @@ public sealed class WarehouseTaskDtoComposer(
         var variantIds = task.Lines.Select(line => line.VariantId).Distinct().ToList();
         var variants = (await catalog.GetVariantsAsync(task.TenantId, variantIds, cancellationToken))
             .ToDictionary(variant => variant.VariantId);
-        var baseUoms = (await profiles.ListAsync(task.TenantId, variantIds, cancellationToken))
-            .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
+        var baseUoms = profileList.ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var suggestions = await SuggestionsAsync(task, profileList, codes, cancellationToken);
         var lotIds = task.Lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var lotsById = await lots.GetManyAsync(task.TenantId, lotIds, cancellationToken);
 
@@ -97,7 +99,8 @@ public sealed class WarehouseTaskDtoComposer(
                     line.Status.ToString(),
                     baseUoms.GetValueOrDefault(line.VariantId) ?? string.Empty,
                     // Sólo lo que el operario contó; lo esperado nunca viaja (DA-39). Un Count muestra planeado y faltante en cero.
-                    line.QuantityCounted);
+                    line.QuantityCounted,
+                    suggestions.GetValueOrDefault(line.Id) ?? []);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -109,6 +112,44 @@ public sealed class WarehouseTaskDtoComposer(
                 value.Detail,
                 value.OccurredAt))],
             summary.AllowedActions);
+    }
+
+    // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se
+    // sugirieron (el motivo no se guarda: sale de la ocupación y de la clase de ahora); si una ya no es candidata (la bloquearon), se
+    // muestra con su código y el motivo por defecto en vez de esconderla: sigue siendo lo que la línea guardó.
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<SuggestedLocationDto>>> SuggestionsAsync(
+        WarehouseTask task,
+        IReadOnlyList<Modules.Wms.Domain.Warehousing.VariantLogisticsProfile> profileList,
+        IReadOnlyDictionary<LocationId, string> codes,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<SuggestedLocationDto>>();
+        foreach (var line in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0))
+        {
+            var storageClass = profileList.FirstOrDefault(profile => profile.VariantId == line.VariantId)?.StorageClass;
+            var found = (await putawayCandidates.FindAsync(
+                task.TenantId,
+                task.WarehouseId.Value,
+                task.OwnerId.Value,
+                line.VariantId,
+                line.LotId?.Value,
+                [],
+                [.. line.SuggestedLocationIds.Select(location => location.Value)],
+                cancellationToken)).ToDictionary(candidate => candidate.Id);
+            result[line.Id] =
+            [
+                .. line.SuggestedLocationIds.Select(location =>
+                {
+                    var code = CodeOf(codes, location);
+                    return found.TryGetValue(location, out var candidate)
+                        ? new SuggestedLocationDto(
+                            location.Value, candidate.Code, candidate.Path, PutawayRanker.ReasonOf(candidate, storageClass).ToString())
+                        : new SuggestedLocationDto(location.Value, code, code, PutawayReason.Default.ToString());
+                }),
+            ];
+        }
+
+        return result;
     }
 
     public async Task<IReadOnlyList<TaskSummaryDto>> ComposeSummariesAsync(
@@ -179,6 +220,11 @@ public sealed class WarehouseTaskDtoComposer(
         if (line.ToLocationId is { } to)
         {
             yield return to;
+        }
+
+        foreach (var suggested in line.SuggestedLocationIds)
+        {
+            yield return suggested;
         }
     }
 

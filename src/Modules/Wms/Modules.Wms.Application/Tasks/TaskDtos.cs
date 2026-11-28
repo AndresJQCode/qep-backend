@@ -52,6 +52,15 @@ public sealed record TaskSummaryDto(
     long Version,
     IReadOnlyList<string> AllowedActions);
 
+/// <summary>Una ubicación que el servidor sugiere para un <c>Putaway</c>. <c>Reason</c> viaja por nombre
+/// (<c>HoldsSameProduct</c>, <c>MatchesStorageClass</c>, <c>Default</c>): dice por qué se sugirió, para que la pantalla no derive nada.</summary>
+public sealed record SuggestedLocationDto(Guid LocationId, string Code, string Path, string Reason);
+
+/// <summary>
+/// Una línea de tarea. <c>SuggestedLocations</c> existe porque la app no puede calcular ocupación ni clase de almacenamiento y porque
+/// escanear una alternativa no pide motivo: va siempre presente, vacía fuera de <c>Putaway</c> y cuando no hay candidatas. La primera es
+/// también <c>ToLocationId</c>/<c>ToLocationCode</c>.
+/// </summary>
 public sealed record TaskLineDto(
     Guid Id,
     int Position,
@@ -70,7 +79,8 @@ public sealed record TaskLineDto(
     decimal QuantityRemaining,
     string LineStatus,
     string BaseUom,
-    decimal? QuantityCounted);
+    decimal? QuantityCounted,
+    IReadOnlyList<SuggestedLocationDto> SuggestedLocations);
 
 public sealed record TaskEventDto(
     string Kind,
