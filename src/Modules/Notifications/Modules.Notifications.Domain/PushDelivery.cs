@@ -109,6 +109,16 @@ public sealed class PushDelivery
         ClaimedUntil = retryAt;
     }
 
+    /// <summary>The member looked connected, but a phone that just left the app still does until the hub times it out: the row stays
+    /// <see cref="PushDeliveryStatus.Pending"/> and is looked at again after <paramref name="until"/>. It gives back the attempt the claim
+    /// counted (waiting for presence is not a failed send, so it never spends the provider's retries). Trello card 6WesunL9.</summary>
+    public void DeferForPresence(DateTimeOffset until)
+    {
+        EnsurePending();
+        ClaimedUntil = until;
+        Attempts = Math.Max(0, Attempts - 1);
+    }
+
     private void Finish(PushDeliveryStatus status, string? reason, DateTimeOffset now)
     {
         EnsurePending();

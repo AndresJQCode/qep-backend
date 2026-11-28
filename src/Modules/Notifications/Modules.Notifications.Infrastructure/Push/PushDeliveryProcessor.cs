@@ -33,6 +33,11 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
     /// <summary>How long a row that FCM could not take waits before the claim can take it again, per attempt already used.</summary>
     internal static readonly TimeSpan RetryStep = TimeSpan.FromSeconds(30);
 
+    /// <summary>When a member connected at the first look is looked at again, counted from the row's <c>created_at</c>: longer than the
+    /// hub's client timeout (30 s by default), measured 21 to 29 s on a phone with battery saver. The delivery worker's loop wakes at
+    /// least every 30 s (the outbox doorbell's safety net), so the second look lands between 45 and about 75 s.</summary>
+    internal static readonly TimeSpan PresenceRecheck = TimeSpan.FromSeconds(45);
+
     [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Push delivery {DeliveryId} failed; it is retried after the lease.")]
     private static partial void LogRowFailed(ILogger logger, Guid deliveryId, Exception exception);
 
@@ -140,15 +145,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             return;
         }
 
-        // Definitive: the bell and the hub already told a connected member. A push-only delivery (urgent free task, no bell entry) has
-        // nothing else telling a connected member, so presence never skips it (owner's decision 2026-11-28, Trello card B2w1bi9b).
-        if (delivery.InAppNotificationId is not null
-            && await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
-        {
-            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.Connected, now));
-            return;
-        }
-
+        // Read goes before presence, so an entry read during the presence wait ends as «read», not «connected».
         // An entry the retention already deleted takes its row with it (cascade), so a missing one here is a race: nothing left to say.
         if (delivery.InAppNotificationId is { } entryId
             && await dbContext.InAppNotifications.AsNoTracking()
@@ -157,6 +154,23 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
                 .SingleOrDefaultAsync(cancellationToken) is not false)
         {
             await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.Read, now));
+            return;
+        }
+
+        // The bell and the hub already told a connected member. But a phone that just left the app still looks connected until the hub
+        // times it out (30 s), so the first look waits until PresenceRecheck after the row was written and only the second one is
+        // definitive (owner's decision 2026-11-28, Trello card 6WesunL9). The wait is anchored on created_at, so it happens once: a row
+        // looked at past that moment is skipped for good. A push-only delivery (urgent free task, no bell entry) has nothing else telling a
+        // connected member, so presence never skips it (owner's decision 2026-11-28, Trello card B2w1bi9b).
+        if (delivery.InAppNotificationId is not null
+            && await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
+        {
+            var recheckAt = delivery.CreatedAt + PresenceRecheck;
+            await FinishAsync(
+                dbContext,
+                now < recheckAt
+                    ? () => delivery.DeferForPresence(recheckAt)
+                    : () => delivery.Skip(PushSkipReasons.Connected, now));
             return;
         }
 
