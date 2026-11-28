@@ -334,6 +334,9 @@ public sealed class SupplierTests
     [InlineData("NIF", IdentificationType.Nif)]
     [InlineData("NIE", IdentificationType.Nie)]
     [InlineData("TAX_ID", IdentificationType.TaxId)]
+    [InlineData("CED_FIS", IdentificationType.CedFis)]
+    [InlineData("DIMEX", IdentificationType.Dimex)]
+    [InlineData("CED_JUR", IdentificationType.CedJur)]
     public void IdentificationTypeParserAcceptsTheForeignDocumentTypes(string wire, IdentificationType expected)
     {
         Assert.Equal(expected, IdentificationTypeParser.Parse(wire.ToLowerInvariant()));

@@ -12,6 +12,9 @@ public sealed class CompanyDocumentTypeTests
     [InlineData("NIF", CompanyDocumentType.Nif)]
     [InlineData("NIE", CompanyDocumentType.Nie)]
     [InlineData("TAX_ID", CompanyDocumentType.TaxId)]
+    [InlineData("CED_FIS", CompanyDocumentType.CedFis)]
+    [InlineData("DIMEX", CompanyDocumentType.Dimex)]
+    [InlineData("CED_JUR", CompanyDocumentType.CedJur)]
     public void WireValueRoundTrips(string wire, CompanyDocumentType expected)
     {
         var parsed = CompanyDocumentTypes.Parse(wire);
@@ -60,6 +63,12 @@ public sealed class CompanyDocumentTypeTests
         Assert.True(new HashSet<CompanyDocumentType>
             { CompanyDocumentType.TaxId, CompanyDocumentType.Pasaporte }
             .SetEquals(CompanyDocumentTypes.AllowedFor("US")));
+
+    [Fact]
+    public void CostaRicaAllowsTheThreeLocalDocumentsAndPasaporte() =>
+        Assert.True(new HashSet<CompanyDocumentType>
+            { CompanyDocumentType.CedFis, CompanyDocumentType.Dimex, CompanyDocumentType.CedJur, CompanyDocumentType.Pasaporte }
+            .SetEquals(CompanyDocumentTypes.AllowedFor("CR")));
 
     [Fact]
     public void AllowedForIsCaseInsensitive() =>

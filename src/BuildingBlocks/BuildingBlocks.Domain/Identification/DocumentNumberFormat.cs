@@ -1,16 +1,19 @@
 namespace BuildingBlocks.Domain.Identification;
 
 /// <summary>
-/// Regla compartida del número de documento: los tipos numéricos colombianos (NIT, CC y CE) solo admiten
-/// dígitos, con los separadores con que la gente los escribe (punto, guion y espacio). Los demás tipos
-/// (pasaporte, NIF, NIE, TAX_ID) son alfanuméricos y no se tocan. Los códigos son los del wire.
+/// Regla compartida del número de documento: los tipos numéricos (los colombianos NIT, CC y CE, y los
+/// costarricenses CED_FIS, DIMEX y CED_JUR) solo admiten dígitos, con los separadores con que la gente los
+/// escribe (punto, guion y espacio). Los demás tipos (pasaporte, NIF, NIE, TAX_ID) son alfanuméricos y no se
+/// tocan. Los códigos son los del wire.
 /// </summary>
 public static class DocumentNumberFormat
 {
     /// <summary>Los tipos cuyo número solo puede tener dígitos y separadores.</summary>
-    public static IReadOnlyList<string> NumericTypes { get; } = ["NIT", "CC", "CE"];
+    public static IReadOnlyList<string> NumericTypes { get; } =
+        ["NIT", "CC", "CE", DocumentTypesByCountry.CedFis, DocumentTypesByCountry.Dimex, DocumentTypesByCountry.CedJur];
 
-    public const string NumericTypesMessage = "El número de documento solo puede tener números para NIT, CC y CE.";
+    public const string NumericTypesMessage =
+        "El número de documento solo puede tener números para NIT, CC, CE, CED_FIS, DIMEX y CED_JUR.";
 
     /// <summary>Si el tipo exige un número con solo dígitos. Recorta y no distingue mayúsculas.</summary>
     public static bool RequiresDigits(string? type) =>

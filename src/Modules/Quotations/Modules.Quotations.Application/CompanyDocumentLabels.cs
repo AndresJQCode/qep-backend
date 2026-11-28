@@ -21,6 +21,9 @@ public static class CompanyDocumentLabels
         "NIF" => "NIF",
         "NIE" => "NIE",
         "TAX_ID" => "Identificación tributaria",
+        "CED_FIS" => "Cédula física",
+        "DIMEX" => "DIMEX",
+        "CED_JUR" => "Cédula jurídica",
         _ => wire,
     };
 }

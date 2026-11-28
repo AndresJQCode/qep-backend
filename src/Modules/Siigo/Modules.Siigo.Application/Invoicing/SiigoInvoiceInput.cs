@@ -11,8 +11,8 @@ public enum SiigoPersonKind
     Juridica,
 }
 
-/// <summary>El tipo de documento de la parte facturada, los siete que conoce QEP. Se traduce por nombre desde Quotations. Siigo sólo
-/// tiene código para cuatro (<see cref="SiigoIdentificationTypes"/>).</summary>
+/// <summary>El tipo de documento de la parte facturada, los diez que conoce QEP. Se traduce por nombre desde Quotations. Los de Costa Rica
+/// (<c>CedFis</c>, <c>Dimex</c> y <c>CedJur</c>) viajan a Siigo como Tax ID (<see cref="SiigoIdentificationTypes"/>).</summary>
 public enum SiigoIdentificationKind
 {
     Nit,
@@ -22,6 +22,9 @@ public enum SiigoIdentificationKind
     Nif,
     Nie,
     TaxId,
+    CedFis,
+    Dimex,
+    CedJur,
 }
 
 /// <summary>Una línea del pedido. <paramref name="Subtotal"/> es el de la línea <b>con el descuento aplicado y sin IVA</b>
