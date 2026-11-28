@@ -1,6 +1,6 @@
 # WMS: plantillas de rol «Supervisor de bodega» y «Operario de bodega»
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/YuAPcnkC>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner el 2026-11-28 (las nueve recomendaciones tal cual); implementado en `feature/wms-role-templates`.** Tarjeta: <https://trello.com/c/YuAPcnkC>.
 Rama: `feature/wms-role-templates`. Decisión de origen: O-6 del owner (2026-11-26), que revierte DA-31
 (`docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md`, §13).
 
