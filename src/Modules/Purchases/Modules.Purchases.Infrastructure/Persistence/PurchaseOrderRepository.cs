@@ -42,6 +42,30 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         return (items, total);
     }
 
+    public async Task<(IReadOnlyList<PurchaseOrder> Items, int Total)> SearchReceivableAsync(
+        Guid tenantId,
+        string? numberSearch,
+        IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var orders = FilteredQuery(tenantId, null, numberSearch, supplierIdsMatchingSearch)
+            .Where(order => order.Status == PurchaseOrderStatus.Confirmed);
+        var total = await orders.CountAsync(cancellationToken);
+        // La más recientemente confirmada primero (spec T3a §10b.11): la fecha de la entrada Confirmed del historial, no la de creación.
+        var items = await WithOrderedLines(orders)
+            .OrderByDescending(order => order.History
+                .Where(entry => entry.Status == PurchaseOrderStatus.Confirmed)
+                .Max(entry => (DateTimeOffset?)entry.OccurredAt))
+            .ThenByDescending(order => order.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
     public async Task<IReadOnlyDictionary<PurchaseOrderStatus, int>> CountByStatusAsync(
         Guid tenantId,
         Guid? supplierId,

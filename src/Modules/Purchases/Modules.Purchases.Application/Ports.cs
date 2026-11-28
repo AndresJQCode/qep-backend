@@ -30,6 +30,20 @@ public interface IPurchaseOrderRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Las órdenes <c>Confirmed</c> del tenant (también las vinculadas al mayorista), la confirmada más reciente primero: ordena por la
+    /// fecha de la entrada <c>Confirmed</c> del historial y, a igual fecha, por <c>id DESC</c>. Con las líneas cargadas. Es la lectura
+    /// del WMS para recibir (spec T3a §10b.11); sólo lectura. <paramref name="numberSearch"/> y <paramref name="supplierIdsMatchingSearch"/>
+    /// van en OR, como en <see cref="SearchAsync"/>.
+    /// </summary>
+    Task<(IReadOnlyList<PurchaseOrder> Items, int Total)> SearchReceivableAsync(
+        Guid tenantId,
+        string? numberSearch,
+        IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Cuántas órdenes hay por estado con los mismos filtros de <see cref="SearchAsync"/> salvo el estado, en una sola consulta.
     /// Un estado sin filas no viene: el handler lo completa en 0 (D-18).
     /// </summary>
