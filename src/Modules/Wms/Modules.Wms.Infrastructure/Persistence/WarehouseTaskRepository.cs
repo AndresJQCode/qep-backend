@@ -373,7 +373,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 ORDER BY (t.assigned_member_id IS NOT NULL) DESC,
                   (t.priority
                    + CASE WHEN t.urgent THEN 10 ELSE 0 END
-                   + LEAST(3, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ({now} - t.released_at)) / 1200)))::int
+                   + GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ({now} - t.released_at)) / 1200))::int
                    + CASE WHEN t.due_at IS NULL THEN 0
                           WHEN t.due_at <= {now} THEN 4
                           WHEN t.due_at <= {now} + interval '30 minutes' THEN 3
