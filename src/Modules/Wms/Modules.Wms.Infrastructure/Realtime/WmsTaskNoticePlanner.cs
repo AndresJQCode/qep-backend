@@ -13,14 +13,18 @@ internal sealed record TaskSnapshot(
     WarehouseTaskStatus Status,
     Guid? AssignedMemberId,
     Guid? ClaimedByMemberId,
-    bool Urgent)
+    bool Urgent,
+    WarehouseTaskType Type = WarehouseTaskType.Move)
 {
     public static TaskSnapshot Of(WarehouseTask task) =>
-        new(task.TenantId, task.Id, task.Number, task.WarehouseId.Value, task.Status, task.AssignedMemberId, task.ClaimedByMemberId, task.Urgent);
+        new(
+            task.TenantId, task.Id, task.Number, task.WarehouseId.Value, task.Status, task.AssignedMemberId, task.ClaimedByMemberId, task.Urgent,
+            task.Type);
 }
 
-/// <summary>Un hecho nuevo de la historia de la tarea, visto antes de guardar.</summary>
-internal sealed record TaskEventFact(Guid Id, TaskEventKind Kind);
+/// <summary>Un hecho nuevo de la historia de la tarea, visto antes de guardar. <paramref name="MemberId"/> es quien lo hizo (<c>null</c>, el
+/// sistema): la unidad de trabajo lo deja fuera del push de la urgente libre.</summary>
+internal sealed record TaskEventFact(Guid Id, TaskEventKind Kind, Guid? MemberId = null);
 
 /// <summary>Spec 2026-11-28 §4.3: un <c>wmsTaskChanged { taskId, kind }</c> para un miembro. <see cref="Kind"/> usa los nombres de
 /// <see cref="TaskEventKind"/> que la app ya espera.</summary>
@@ -31,14 +35,24 @@ internal sealed record LiveTaskNotice(Guid TenantId, Guid TaskId, Guid MemberId,
 internal sealed record TaskBellNotice(
     Guid TenantId, Guid TaskId, string Number, Guid WarehouseId, Guid MemberId, WmsTaskNoticeKind Kind, Guid EventId);
 
+/// <summary>Spec 2026-11-28 §4.7: una tarea que nadie tiene (<c>Ready</c> y sin asignado) pasó a urgente. Sólo push (no hay a quién ponerle una
+/// entrada de la campana) y sólo si el ajuste del tenant lo pide: la unidad de trabajo decide a quién (<see cref="Type"/> da el permiso del
+/// tipo de tarea) y deja fuera a <see cref="ActorMemberId"/>, quien hizo el cambio. <see cref="EventId"/> es el hecho de la historia que lo
+/// causó: la llave de deduplicación de la entrega.</summary>
+internal sealed record FreeUrgentNotice(
+    Guid TenantId, Guid TaskId, string Number, Guid WarehouseId, WarehouseTaskType Type, Guid EventId, Guid? ActorMemberId);
+
 internal readonly record struct WarehouseTouch(Guid TenantId, Guid WarehouseId);
 
 internal sealed record TaskNoticePlan(
-    IReadOnlyList<LiveTaskNotice> Live, IReadOnlyList<TaskBellNotice> Bell, IReadOnlySet<WarehouseTouch> Warehouses)
+    IReadOnlyList<LiveTaskNotice> Live,
+    IReadOnlyList<TaskBellNotice> Bell,
+    IReadOnlySet<WarehouseTouch> Warehouses,
+    IReadOnlyList<FreeUrgentNotice> UrgentFree)
 {
-    public static readonly TaskNoticePlan Empty = new([], [], new HashSet<WarehouseTouch>());
+    public static readonly TaskNoticePlan Empty = new([], [], new HashSet<WarehouseTouch>(), []);
 
-    public bool IsEmpty => Live.Count == 0 && Bell.Count == 0 && Warehouses.Count == 0;
+    public bool IsEmpty => Live.Count == 0 && Bell.Count == 0 && Warehouses.Count == 0 && UrgentFree.Count == 0;
 }
 
 /// <summary>
@@ -120,6 +134,17 @@ internal static class WmsTaskNoticePlanner
             AddBoth(worker, "PriorityChanged", WmsTaskNoticeKind.Urgent, EventOf(events, TaskEventKind.PriorityChanged));
         }
 
+        // Spec §4.7: la misma transición, con la tarea libre. El push sólo si el ajuste del tenant lo pide; eso lo decide la unidad de trabajo.
+        var urgentFree = new List<FreeUrgentNotice>();
+        if (events.Any(value => value.Kind == TaskEventKind.PriorityChanged)
+            && before is { Urgent: false }
+            && after is { Urgent: true, Status: WarehouseTaskStatus.Ready, AssignedMemberId: null })
+        {
+            var cause = events.Last(value => value.Kind == TaskEventKind.PriorityChanged);
+            urgentFree.Add(new FreeUrgentNotice(
+                after.TenantId, after.TaskId, after.Number, after.WarehouseId, after.Type, cause.Id, cause.MemberId));
+        }
+
         var touchesWarehouse = events.Any(value => !ProgressOnly.Contains(value.Kind));
         var warehouses = new HashSet<WarehouseTouch>();
         if (touchesWarehouse)
@@ -127,7 +152,7 @@ internal static class WmsTaskNoticePlanner
             warehouses.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
         }
 
-        return new TaskNoticePlan(live, bell, warehouses);
+        return new TaskNoticePlan(live, bell, warehouses, urgentFree);
 
         void AddBoth(Guid member, string liveKind, WmsTaskNoticeKind bellKind, Guid eventId)
         {

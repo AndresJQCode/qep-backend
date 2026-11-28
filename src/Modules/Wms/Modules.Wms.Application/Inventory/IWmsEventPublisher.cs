@@ -51,6 +51,12 @@ public interface IWmsEventPublisher
         WmsTaskNoticeKind kind,
         Guid eventId,
         DateTimeOffset occurredAt);
+
+    /// <summary>Spec 2026-11-28 §4.7: avisa a <paramref name="memberId"/> que una tarea que nadie tiene pasó a urgente
+    /// (<c>wms.task.urgent-free.v1</c>), sólo por push (no hay entrada de campana: no hay asignado al que ponérsela). Un mensaje por operario,
+    /// en la misma transacción que el cambio; sólo ids (nunca el número, que el push no lleva).</summary>
+    void PublishTaskUrgentFree(
+        Guid tenantId, Guid memberId, Guid taskId, Guid warehouseId, Guid eventId, DateTimeOffset occurredAt);
 }
 
 /// <summary><c>WmsMetrics</c> es interno de Infrastructure: los handlers que confirman un documento contra el ledger miden por este

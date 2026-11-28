@@ -15,6 +15,7 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
     private const string ExportReadyEvent = "wms.export-ready.v1";
     private const string InventoryEventStoppedEvent = "wms.inventory.event-stopped.v1";
     internal const string TaskNoticeEvent = "wms.task.notice.v1";
+    internal const string TaskUrgentFreeEvent = "wms.task.urgent-free.v1";
 
     public void PublishAdjustmentPosted(Adjustment adjustment, DateTimeOffset occurredAt)
     {
@@ -96,6 +97,11 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         DateTimeOffset occurredAt) =>
         Add(TaskNoticeEvent, new TaskNoticePayload(tenantId, memberId, taskId, taskNumber, warehouseId, kind.ToString(), eventId), occurredAt);
 
+    // Sólo ids: el push no lleva el número ni nada de negocio.
+    public void PublishTaskUrgentFree(
+        Guid tenantId, Guid memberId, Guid taskId, Guid warehouseId, Guid eventId, DateTimeOffset occurredAt) =>
+        Add(TaskUrgentFreeEvent, new TaskUrgentFreePayload(tenantId, memberId, taskId, warehouseId, eventId), occurredAt);
+
     private void Add<TPayload>(string eventName, TPayload payload, DateTimeOffset occurredAt, string? correlationId = null) =>
         dbContext.Outbox.Add(new WmsOutboxMessage
         {
@@ -134,6 +140,8 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         string documentType,
         Guid documentId,
         DateTimeOffset stoppedAt);
+
+    private sealed record TaskUrgentFreePayload(Guid tenantId, Guid memberId, Guid taskId, Guid warehouseId, Guid eventId);
 
     private sealed record TaskNoticePayload(
         Guid tenantId,

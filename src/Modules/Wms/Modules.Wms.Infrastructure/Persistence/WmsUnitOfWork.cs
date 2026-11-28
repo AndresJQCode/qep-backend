@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
@@ -28,8 +29,13 @@ internal sealed partial class WmsUnitOfWork(
     IRealtimeMemberPublisher memberPublisher,
     WmsWarehouseNoticeCoalescer warehouseNotices,
     IWmsEventPublisher events,
-    IClock clock) : IWmsUnitOfWork
+    IClock clock,
+    IWmsMemberDirectory members) : IWmsUnitOfWork
 {
+    /// <summary>Spec 2026-11-28 §4.7: most operators one free urgent task can reach. Past it the push stops and a warning says so: a tenant
+    /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
+    internal const int MaxUrgentFreeRecipients = 200;
+
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
     /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
@@ -119,6 +125,10 @@ internal sealed partial class WmsUnitOfWork(
         // escribir, la acción falla (como el resto del outbox de Wms).
         WriteBellNotices(plan);
 
+        // Spec §4.7: el push sin campana de la tarea urgente que nadie tiene, sólo si el ajuste del tenant lo pide. Con el valor por defecto
+        // (Off) el costo es una lectura del ajuste, y sólo cuando una tarea libre pasa a urgente.
+        await WriteUrgentFreeNoticesAsync(plan, cancellationToken);
+
         int written;
         try
         {
@@ -160,10 +170,59 @@ internal sealed partial class WmsUnitOfWork(
         }
     }
 
+    private async Task WriteUrgentFreeNoticesAsync(TaskNoticePlan plan, CancellationToken cancellationToken)
+    {
+        if (plan.UrgentFree.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        foreach (var notice in plan.UrgentFree)
+        {
+            var mode = await dbContext.Set<WmsSettings>().AsNoTracking()
+                .Where(settings => settings.TenantId == notice.TenantId)
+                .Select(settings => (UrgentFreeTaskPushMode?)settings.UrgentFreeTaskPush)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (mode != UrgentFreeTaskPushMode.WarehouseOperators)
+            {
+                continue;
+            }
+
+            // «Los operarios»: quien puede ejecutar ese tipo de tarea y ver documentos (no hay asignación de miembros a bodegas), sin quien
+            // hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no sale y la acción del supervisor sigue.
+            IReadOnlyList<Guid> operators;
+            try
+            {
+                var performers = await members.ListWithPermissionAsync(notice.TenantId, TaskTypePermissions.For(notice.Type), cancellationToken);
+                var readers = await members.ListWithPermissionAsync(notice.TenantId, WmsPermissions.DocumentRead, cancellationToken);
+                var readable = readers.ToHashSet();
+                operators = [.. performers.Where(readable.Contains).Where(member => member != notice.ActorMemberId).Distinct().Order()];
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                WmsRealtimeLog.UrgentFreeRecipientsFailed(logger, notice.TenantId, notice.TaskId, exception);
+                continue;
+            }
+
+            if (operators.Count > MaxUrgentFreeRecipients)
+            {
+                WmsRealtimeLog.UrgentFreeRecipientsCapped(logger, notice.TenantId, notice.TaskId, operators.Count, MaxUrgentFreeRecipients);
+                operators = [.. operators.Take(MaxUrgentFreeRecipients)];
+            }
+
+            foreach (var member in operators)
+            {
+                events.PublishTaskUrgentFree(notice.TenantId, member, notice.TaskId, notice.WarehouseId, notice.EventId, now);
+            }
+        }
+    }
+
     private void DiscardUnsavedBellNotices()
     {
         foreach (var entry in dbContext.ChangeTracker.Entries<WmsOutboxMessage>()
-                     .Where(entry => entry.State == EntityState.Added && entry.Entity.EventName == WmsEventPublisher.TaskNoticeEvent)
+                     .Where(entry => entry.State == EntityState.Added
+                         && entry.Entity.EventName is WmsEventPublisher.TaskNoticeEvent or WmsEventPublisher.TaskUrgentFreeEvent)
                      .ToList())
         {
             entry.State = EntityState.Detached;
@@ -177,7 +236,7 @@ internal sealed partial class WmsUnitOfWork(
         var newEvents = dbContext.ChangeTracker.Entries<WarehouseTaskEvent>()
             .Where(entry => entry.State == EntityState.Added)
             .GroupBy(entry => entry.Entity.TaskId)
-            .ToDictionary(group => group.Key, group => group.Select(entry => new TaskEventFact(entry.Entity.Id, entry.Entity.Kind)).ToList());
+            .ToDictionary(group => group.Key, group => group.Select(entry => new TaskEventFact(entry.Entity.Id, entry.Entity.Kind, entry.Entity.MemberId)).ToList());
 
         foreach (var entry in dbContext.ChangeTracker.Entries<WarehouseTask>())
         {
@@ -202,7 +261,8 @@ internal sealed partial class WmsUnitOfWork(
             entry.Property(task => task.Status).OriginalValue,
             entry.Property(task => task.AssignedMemberId).OriginalValue,
             entry.Property(task => task.ClaimedByMemberId).OriginalValue,
-            entry.Property(task => task.Urgent).OriginalValue);
+            entry.Property(task => task.Urgent).OriginalValue,
+            entry.Entity.Type);
 
     private Func<Guid, TaskSnapshot?> FinalSnapshotsOf()
     {
