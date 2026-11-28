@@ -1,6 +1,7 @@
 # WMS T5: pedidos de salida, reglas de liberación y asignación
 
-Fecha: 2026-11-28. Repo: `qep-backend`. Rama: `feature/wms-t5-outbound`. Tarjeta: https://trello.com/c/hHxFmVuE. Estado: **borrador, pendiente de aprobación del owner.**
+Fecha: 2026-11-28. Repo: `qep-backend`. Rama: `feature/wms-t5-outbound`. Tarjeta: https://trello.com/c/hHxFmVuE. Estado: **aprobado por el owner el 2026-11-28** («APROBADO»: D-1 a D-15 como se recomendaron, incluidos los cambios de
+arquitectura). El ajuste por empresa de §5.9 quedó resuelto aparte (punto 12 de la tarjeta ceXljePH: una sola fila en `wms.settings`).
 
 Fuentes: diseño del WMS `docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md` (§6.2, §6.6, §6.13, §7.4, §7.5, §9.2, §11,
 §13 DA-05/DA-20..DA-24, §13.1 O-2), inventario básico `docs/superpowers/specs/2026-11-27-inventario-basico-design.md` (§5.2, §5.4, §5.5,
