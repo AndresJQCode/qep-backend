@@ -253,6 +253,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
             GetCurrenciesInUseHandler>();
         services.AddScoped<
+            IQueryHandler<GetProductIdentifierAvailabilityQuery, ProductIdentifierAvailabilityDto>,
+            GetProductIdentifierAvailabilityHandler>();
+        services.AddScoped<
             ICommandHandler<CreateProductCommand, ProductDto>,
             CreateProductHandler>();
         services.AddScoped<
