@@ -22,7 +22,7 @@ public sealed record SetHrDocumentCommand(
 /// Adjunta (o quita) el PDF de un contrato o de un registro. Se puede en cualquier estado del contrato: el PDF firmado puede llegar
 /// después. Un archivo inexistente, ajeno o rechazado es 422 y no escribe nada.
 /// </summary>
-public sealed class SetHrDocumentHandler(ContractWrites writes, IHrDocumentStore documents)
+public sealed class SetHrDocumentHandler(ContractWrites writes, IHrDocumentStore documents, IHrDocumentReleases documentReleases)
     : ICommandHandler<SetHrDocumentCommand, EmployeeDetailDto>
 {
     public async Task<EmployeeDetailDto> HandleAsync(SetHrDocumentCommand command, CancellationToken cancellationToken)
@@ -31,12 +31,12 @@ public sealed class SetHrDocumentHandler(ContractWrites writes, IHrDocumentStore
 
         var employee = await writes.LoadEmployeeAsync(command.TenantId, command.EmployeeId, cancellationToken);
         var contract = ContractRules.FindContract(employee, command.ContractId);
-        var (target, before) = command.Target switch
+        var (target, before, beforeFileId) = command.Target switch
         {
-            HrDocumentTarget.Contract => ("contract", contract.DocumentFileName),
-            HrDocumentTarget.Salary => ("salary", ContractRules.FindSalary(contract, RecordOf(command)).DocumentFileName),
-            HrDocumentTarget.Assignment => ("assignment", ContractRules.FindAssignment(contract, RecordOf(command)).DocumentFileName),
-            _ => ("renewal", ContractRules.FindRenewal(contract, RecordOf(command)).DocumentFileName),
+            HrDocumentTarget.Contract => ("contract", contract.DocumentFileName, contract.DocumentFileId),
+            HrDocumentTarget.Salary => SalaryOf(ContractRules.FindSalary(contract, RecordOf(command))),
+            HrDocumentTarget.Assignment => AssignmentOf(ContractRules.FindAssignment(contract, RecordOf(command))),
+            _ => RenewalOf(ContractRules.FindRenewal(contract, RecordOf(command))),
         };
 
         var document = await HrDocumentAttachment.ResolveAsync(documents, command.TenantId, command.FileId, cancellationToken);
@@ -60,6 +60,9 @@ public sealed class SetHrDocumentHandler(ContractWrites writes, IHrDocumentStore
             }
         });
 
+        // El PDF anterior se avisa a Storage en el mismo SaveChanges: él decide si algún otro registro todavía lo nombra.
+        documentReleases.PublishIfAny(command.TenantId, HrReleasedFiles.Replaced(beforeFileId, document?.FileId), calendar.UtcNow);
+
         return await writes.CommitAsync(
             command.TenantId,
             employee,
@@ -73,6 +76,13 @@ public sealed class SetHrDocumentHandler(ContractWrites writes, IHrDocumentStore
             calendar,
             cancellationToken);
     }
+
+    private static (string, string?, Guid?) SalaryOf(SalaryRecord record) => ("salary", record.DocumentFileName, record.DocumentFileId);
+
+    private static (string, string?, Guid?) AssignmentOf(AssignmentRecord record) =>
+        ("assignment", record.DocumentFileName, record.DocumentFileId);
+
+    private static (string, string?, Guid?) RenewalOf(ContractRenewal record) => ("renewal", record.DocumentFileName, record.DocumentFileId);
 
     private static Guid RecordOf(SetHrDocumentCommand command) =>
         command.RecordId ?? throw new InvalidOperationException($"A {command.Target} document needs the record id.");
