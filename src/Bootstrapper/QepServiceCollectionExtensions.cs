@@ -3479,7 +3479,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.CountPerform,
                 WmsPermissions.CountApprove,
                 WmsPermissions.TaskManage,
-                WmsPermissions.InventoryEventsManage
+                WmsPermissions.InventoryEventsManage,
+                WmsPermissions.OutboundManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3653,7 +3654,9 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.AdjustmentApprove,
                 // Hoy inerte (aprobar un conteo es aprobar su ajuste, y eso lo guarda adjustment.approve): queda para que el rol no
                 // cambie cuando se use.
-                WmsPermissions.CountApprove
+                WmsPermissions.CountApprove,
+                // Spec T5 D-8 (aprobado por el owner): liberar, asignar y cancelar pedidos de salida y sus reglas. Sólo llega a tenants nuevos.
+                WmsPermissions.OutboundManage
             ],
             ModuleKeys.Wms));
         // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
@@ -5073,6 +5076,16 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.inventory_event", "Eventos de inventario detenidos", "manage"),
         });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.OutboundManage,
+            "Gestionar pedidos de salida",
+            "Permite liberar, asignar y cancelar los pedidos de salida de la bodega y decidir por fuente si se liberan y asignan solos.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.outbound", "Pedidos de salida", "manage"),
+        });
     }
 
     private static void AddAuthentication(
@@ -5696,7 +5709,11 @@ public static class QepServiceCollectionExtensions
                 policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
             .AddPolicy(
                 WmsPermissions.InventoryEventsManage,
-                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage));
+                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))
+            // Sin esta política, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                WmsPermissions.OutboundManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.OutboundManage));
     }
 
     private static void AddPermissionRequirement(

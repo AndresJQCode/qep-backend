@@ -401,7 +401,8 @@ public sealed class CompositionRootTests
         // + el de supervisar tareas de bodega (wms.task.manage, spec 2026-11-26).
         // + el de las colas de la plataforma (operator.queues.read, spec 2026-11-27).
         // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
-        Assert.Equal(133, PermissionConstants().Length);
+        // + el de pedidos de salida (wms.outbound.manage, spec WMS T5 2026-11-28 D-8, autorizado por el owner).
+        Assert.Equal(134, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1000,6 +1001,7 @@ public sealed class CompositionRootTests
             (WmsPermissions.CountApprove, "wms.count", "Conteos", "approve"),
             (WmsPermissions.TaskManage, "wms.task", "Tareas de bodega", "manage"),
             (WmsPermissions.InventoryEventsManage, "wms.inventory_event", "Eventos de inventario detenidos", "manage"),
+            (WmsPermissions.OutboundManage, "wms.outbound", "Pedidos de salida", "manage"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1024,6 +1026,7 @@ public sealed class CompositionRootTests
             WmsPermissions.DiscrepancyResolve,
             WmsPermissions.AdjustmentApprove,
             WmsPermissions.CountApprove,
+            WmsPermissions.OutboundManage,
             WmsPermissions.PutawayPerform,
             WmsPermissions.CountPerform,
         ];
@@ -1060,6 +1063,8 @@ public sealed class CompositionRootTests
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.AdjustmentApprove,
                 WmsPermissions.CountApprove,
+                // T5 D-8 (autorizado por el owner, 2026-11-28): liberar, asignar y cancelar pedidos de salida es del supervisor.
+                WmsPermissions.OutboundManage,
             }.Order(StringComparer.Ordinal),
             supervisor.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(
