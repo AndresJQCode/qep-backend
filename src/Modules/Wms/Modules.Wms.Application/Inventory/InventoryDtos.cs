@@ -46,8 +46,8 @@ public sealed record StockTotalsDto(decimal OnHand, decimal Reserved, decimal Av
 /// <c>pageSize</c> tiene tope: la pantalla no puede pedir el filtro entero para sumarlo ella.</summary>
 public sealed record StockPageDto(IReadOnlyList<StockRowDto> Items, int Page, int PageSize, int TotalCount, StockTotalsDto Totals);
 
-/// <summary><c>Expected</c> vale 0 en este corte (RF-026, lo esperado por documentos abiertos, es fase 2) y se compone en el handler
-/// y no en la vista: <c>v_stock_summary</c> sólo conoce saldos, y así el día que exista el origen de lo esperado la vista no cambia.</summary>
+/// <summary><c>Expected</c> es lo que los documentos de entrada abiertos todavía esperan (RF-026, spec T3a §10b.12) y se compone en el handler
+/// y no en la vista: <c>v_stock_summary</c> sólo conoce saldos, así que agregar un origen de lo esperado no la cambia.</summary>
 public sealed record StockSummaryDto(
     decimal OnHand,
     decimal Received,

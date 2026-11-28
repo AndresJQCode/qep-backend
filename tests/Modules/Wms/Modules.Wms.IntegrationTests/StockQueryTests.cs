@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
@@ -479,5 +480,75 @@ public sealed class StockQueryTests
         var response = await reader.GetAsync($"{WmsUrl()}/stock", Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // --- Lo esperado por documentos de entrada abiertos (spec T3a §10b.12, §7) ---
+
+    private static async Task<decimal> ExpectedAsync(Inbound.ReceivingFixture f, string query = "")
+    {
+        using var summary = await GetJsonAsync(f.Manager, $"/stock/summary{query}");
+        return summary.RootElement.GetProperty("expected").GetDecimal();
+    }
+
+    [Fact]
+    public async Task ExpectedIsWhatOpenDocumentsStillMiss()
+    {
+        await using var f = await Inbound.ReceivingFixture.CreateAsync();
+        var v = await f.VariantAsync("EX-1");
+        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Inbound.ReceivingFixture.Line(v, 10)).Id);
+        Assert.Equal(10m, await ExpectedAsync(f));
+        var receipt = await f.StartReceiptAsync(document.Id);
+        await f.CountAsync(receipt.Id, Inbound.ReceivingFixture.CountBody(v, 6));
+        await f.CountAsync(receipt.Id, Inbound.ReceivingFixture.CountBody(v, 2, condition: "Damaged"));
+
+        await f.ConfirmAsync(receipt.Id, receipt.Version);
+
+        // 6 recibidas de 10: faltan 4. Lo dañado (y la cuarentena) no baja lo esperado: sólo lo recibido.
+        Assert.Equal(4m, await ExpectedAsync(f));
+    }
+
+    [Fact]
+    public async Task ExpectedFollowsTheWarehouseAndVariantFilters()
+    {
+        await using var f = await Inbound.ReceivingFixture.CreateAsync();
+        var v = await f.VariantAsync("EF-1");
+        var other = await f.VariantAsync("EF-2");
+        var otherWarehouse = await CreateWarehouseAsync(f.Manager, "MED");
+        await f.OpenDocumentAsync(f.ConfirmedOrder(Inbound.ReceivingFixture.Line(v, 7)).Id);
+
+        Assert.Equal(7m, await ExpectedAsync(f, $"?warehouseId={f.WarehouseId}&variantId={v}"));
+        Assert.Equal(0m, await ExpectedAsync(f, $"?warehouseId={otherWarehouse.Id}"));
+        Assert.Equal(0m, await ExpectedAsync(f, $"?variantId={other}"));
+    }
+
+    [Fact]
+    public async Task AClosedDocumentExpectsNothing()
+    {
+        await using var f = await Inbound.ReceivingFixture.CreateAsync();
+        var v = await f.VariantAsync("EC-1");
+        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Inbound.ReceivingFixture.Line(v, 10)).Id);
+        var receipt = await f.StartReceiptAsync(document.Id);
+        await f.CountAsync(receipt.Id, Inbound.ReceivingFixture.CountBody(v, 6));
+        await f.ConfirmAsync(receipt.Id, receipt.Version);
+        var current = await f.GetDocumentAsync(document.Id);
+
+        var close = await f.Manager.PostAsJsonAsync(
+            $"{f.Url}/inbound-documents/{document.Id}/close", new { version = current.Version, acceptShortfall = true }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        Assert.Equal(0m, await ExpectedAsync(f));
+    }
+
+    [Fact]
+    public async Task CountingDoesNotLowerExpected()
+    {
+        await using var f = await Inbound.ReceivingFixture.CreateAsync();
+        var v = await f.VariantAsync("EN-1");
+        var document = await f.OpenDocumentAsync(f.ConfirmedOrder(Inbound.ReceivingFixture.Line(v, 10)).Id);
+        var receipt = await f.StartReceiptAsync(document.Id);
+
+        await f.CountAsync(receipt.Id, Inbound.ReceivingFixture.CountBody(v, 9));
+
+        Assert.Equal(10m, await ExpectedAsync(f));
     }
 }
