@@ -216,8 +216,12 @@ public sealed partial class AiInboxProcessor(
             if (agent is not { Status: AgentStatus.Active, PublishedVersion: { } readable } || !AiProvider.TryParse(readable.Provider, out _))
             {
                 LogCannotTakeBack(logger, item.TenantId, attending, item.ConversationId);
+
+                // Pausado lleva agent_paused, como el traspaso de la sesión viva (AgentSessionJobProcessor): sin código, el aviso del hilo
+                // dice sólo «falló». Borrado o sin versión legible sí es una falla, y va sin código.
+                var code = agent is { Status: AgentStatus.Paused } ? AgentHandoffCodes.AgentPaused : null;
                 await HandOffAsync(
-                    item, new AgentHandoffCause(HandoffCauseKind.AgentFailed, null, agent?.PublishedVersion?.Provider), null, cancellationToken);
+                    item, new AgentHandoffCause(HandoffCauseKind.AgentFailed, code, agent?.PublishedVersion?.Provider), null, cancellationToken);
                 return AiInboxOutcomes.HandedOff;
             }
         }
