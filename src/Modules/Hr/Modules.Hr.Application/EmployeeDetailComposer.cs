@@ -173,16 +173,11 @@ public sealed class EmployeeDetailComposer(
     private static ContractDto ToContractDto(
         EmploymentContract contract, Lookups lookups, DateOnly today, IReadOnlyList<FrozenPayrollPeriod>? frozen)
     {
-        bool CanEdit(AssignmentRecord record)
-        {
-            if (frozen is null || contract.Status != ContractStatus.Active)
-            {
-                return false;
-            }
+        bool CanEdit(AssignmentRecord record) =>
+            AssignmentPayrollGuard.CanEdit(contract, frozen, AssignmentPayrollGuard.RangeOf(contract, record));
 
-            var (from, to) = AssignmentPayrollGuard.RangeOf(contract, record);
-            return !AssignmentPayrollGuard.Reaches(frozen, contract.CompanyId, from, to);
-        }
+        bool CanEditSalary(SalaryRecord record) =>
+            AssignmentPayrollGuard.CanEdit(contract, frozen, AssignmentPayrollGuard.RangeOf(contract, record));
 
         var salary = EffectiveDated.CurrentOf(contract.Salaries, today);
         var assignment = EffectiveDated.CurrentOf(contract.Assignments, today);
@@ -226,6 +221,7 @@ public sealed class EmployeeDetailComposer(
                     FileOf(record.DocumentFileId, record.DocumentFileName),
                     EffectiveDated.IsScheduled(record, today),
                     record == salary,
+                    CanEditSalary(record),
                     record.CreatedAt,
                     record.UpdatedAt))
                 .ToList(),
