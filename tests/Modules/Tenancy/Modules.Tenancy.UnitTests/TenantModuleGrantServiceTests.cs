@@ -33,13 +33,15 @@ public sealed class TenantModuleGrantServiceTests
         public Tenant Target { get; } = Tenant.Create(TenantId.New(), "distri-norte", "Distri Norte", "es-CO",
             "America/Bogota", "yyyy-MM-dd", MembershipId.New(), Now.AddDays(-30));
         public StepsTenantModuleRepository Modules { get; }
+        public RecordingModulesActivated Activation => _activation ??= new RecordingModulesActivated(Steps);
+        private RecordingModulesActivated? _activation;
         public RecordingTenantChangeRepository Changes { get; } = new();
         public RecordingAuditRecorder Audit { get; } = new();
 
         public Task<IReadOnlyList<TenantModuleKey>> EnsureAsync(params TenantModuleKey[] keys) =>
             new TenantModuleGrantService(
                     new StepsTenantRepository(Steps, Target), Modules, Changes, new StepsUnitOfWork(Steps), Audit,
-                    new FixedClock(Now), new RecordingTenantAccessVersion(Steps))
+                    new FixedClock(Now), new RecordingTenantAccessVersion(Steps), [Activation])
                 .EnsureActiveAsync(Target.Id, keys, Actor, Note, TestContext.Current.CancellationToken);
     }
 
@@ -114,5 +116,31 @@ public sealed class TenantModuleGrantServiceTests
         Assert.Equal(
             [$"bump:{target}", "commit", $"bump:{target}"],
             fixture.Steps.Where(step => step == "commit" || step.StartsWith("bump:", StringComparison.Ordinal)));
+    }
+
+    // Spec 2026-11-28 (plantillas de rol de bodega), §4: el vínculo de distribuidor también avisa, después del commit y con
+    // lo que de verdad pasó a activo.
+    [Fact]
+    public async Task TheModuleGrantServiceCallsTheActivationHook()
+    {
+        var fixture = new Fixture((TenantModuleKeys.Catalog, TenantModuleStatus.Active));
+
+        await fixture.EnsureAsync(TenantModuleKeys.Catalog, TenantModuleKeys.Suppliers);
+
+        var call = Assert.Single(fixture.Activation.Calls);
+        Assert.Equal(fixture.Target.Id, call.TenantId);
+        Assert.Equal([TenantModuleKeys.Suppliers], call.Keys);
+        Assert.Equal("activated", fixture.Steps[^1]);
+        Assert.Equal("commit", fixture.Steps[^3]);
+    }
+
+    [Fact]
+    public async Task NoHookCallWhenTheGrantChangesNothing()
+    {
+        var fixture = new Fixture((TenantModuleKeys.Catalog, TenantModuleStatus.Active));
+
+        await fixture.EnsureAsync(TenantModuleKeys.Catalog);
+
+        Assert.Empty(fixture.Activation.Calls);
     }
 }

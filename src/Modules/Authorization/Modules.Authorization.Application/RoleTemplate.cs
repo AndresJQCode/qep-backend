@@ -1,3 +1,5 @@
+using Modules.Tenancy.Domain;
+
 namespace Modules.Authorization.Application;
 
 /// <summary>
@@ -11,12 +13,18 @@ namespace Modules.Authorization.Application;
 ///
 /// Toda plantilla tiene que ser un subconjunto de <c>admin</c>: el catálogo de permisos sólo ofrece lo que concede
 /// algún rol de sistema, y lo demás no se podría marcar ni guardar.
+///
+/// <paramref name="RequiredModule"/> (spec 2026-11-28, plantillas de rol de bodega): con módulo, la plantilla no se siembra en el
+/// alta ni al arrancar por tenant, sino cuando ese módulo se prende en un tenant ya creado
+/// (<see cref="ITenantRoleSeeder.SeedModuleTemplatesAsync"/>), con una marca por plantilla en
+/// <c>authorization.role_template_seeds</c>. Sin módulo (<c>null</c>), la siembra de siempre.
 /// </remarks>
 public sealed record RoleTemplate(
     string Key,
     string DisplayName,
     string Description,
-    IReadOnlyCollection<string> Permissions);
+    IReadOnlyCollection<string> Permissions,
+    TenantModuleKey? RequiredModule = null);
 
 /// <summary>
 /// Las claves de los roles que se siembran en cada tenant.
@@ -37,4 +45,9 @@ public static class RoleTemplateKeys
     public const string SchedulingManager = "scheduling_manager";
 
     public const string SchedulingProvider = "scheduling_provider";
+
+    /// <summary>WMS (spec 2026-11-28): se siembra al prender el módulo <c>wms</c>.</summary>
+    public const string WarehouseSupervisor = "warehouse_supervisor";
+
+    public const string WarehouseOperator = "warehouse_operator";
 }

@@ -35,9 +35,11 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
 
         var roles = await ListRolesAsync(factory, tenantId);
 
-        var templates = factory.Services.GetServices<RoleTemplate>().ToArray();
+        // Spec 2026-11-28: las plantillas con módulo (las dos de bodega) no se siembran en el alta, sino al prender el módulo.
+        var templates = factory.Services.GetServices<RoleTemplate>().Where(template => template.RequiredModule is null).ToArray();
         Assert.Equal(5, templates.Length);
         Assert.Equal(6, roles.Length);
+        Assert.DoesNotContain(roles, role => role.Role is "warehouse_supervisor" or "warehouse_operator");
         Assert.True(Assert.Single(roles, role => role.Role == "admin").IsSystem);
         Assert.All(templates, template =>
         {
@@ -82,8 +84,10 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
         using var second = new QepApiFactory(database.GetConnectionString());
 
         var roles = await ListRolesAsync(second, tenantId);
+        // InsertTenantAsync prende todos los módulos, `wms` incluido: el arranque siembra también las plantillas de bodega
+        // (spec 2026-11-28), con módulo y marca por plantilla.
         Assert.Equal(
-            ["admin", "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider"],
+            ["admin", "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_operator", "warehouse_supervisor"],
             roles.Select(role => role.Role).Order(StringComparer.Ordinal));
     }
 

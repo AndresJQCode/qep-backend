@@ -159,3 +159,16 @@ internal sealed class StepsUnitOfWork(List<string> steps) : ITenancyUnitOfWork
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+/// <summary>Anota en <c>Steps</c> cada llamada del gancho de módulos prendidos, para comprobar que corre después del commit.</summary>
+internal sealed class RecordingModulesActivated(List<string> steps) : ITenantModulesActivated
+{
+    public List<(TenantId TenantId, IReadOnlyList<TenantModuleKey> Keys)> Calls { get; } = [];
+
+    public Task OnActivatedAsync(TenantId tenantId, IReadOnlyList<TenantModuleKey> keys, CancellationToken cancellationToken)
+    {
+        steps.Add("activated");
+        Calls.Add((tenantId, keys));
+        return Task.CompletedTask;
+    }
+}
