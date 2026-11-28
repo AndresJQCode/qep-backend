@@ -184,6 +184,14 @@ internal sealed partial class TaskWorld
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<int> CountOpenByInboundAsync(
+            Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Incidents.Count(incident =>
+                incident.TenantId == tenantId
+                && incident.InboundDocumentId == inboundDocumentId
+                && types.Contains(incident.Type)
+                && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
+
         public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Count(incident =>
                 incident.TenantId == tenantId

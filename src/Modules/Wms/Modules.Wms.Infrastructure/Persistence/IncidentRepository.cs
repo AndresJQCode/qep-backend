@@ -53,6 +53,17 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
         return new IncidentPage(items, total);
     }
 
+    public Task<int> CountOpenByInboundAsync(
+        Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken) =>
+        dbContext.Set<Incident>()
+            .AsNoTracking()
+            .CountAsync(
+                incident => incident.TenantId == tenantId
+                    && incident.InboundDocumentId == inboundDocumentId
+                    && types.Contains(incident.Type)
+                    && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview),
+                cancellationToken);
+
     public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
         var id = new WarehouseId(warehouseId);

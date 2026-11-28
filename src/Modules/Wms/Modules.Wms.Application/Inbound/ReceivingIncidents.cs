@@ -57,6 +57,40 @@ public sealed class ReceivingIncidents(
         return incident;
     }
 
+    /// <summary>Una novedad informativa que nace <b>resuelta</b> por el sistema (la <c>ShortReceipt</c> de cerrar el documento): se numera
+    /// igual y se ata al documento; no lleva recepción.</summary>
+    public async Task<Incident> ReportResolvedAsync(
+        InboundDocument document,
+        IncidentType type,
+        IncidentSubject subject,
+        string? note,
+        IncidentResolution resolution,
+        string resolutionNote,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(subject);
+
+        var number = await incidents.NextNumberAsync(
+            document.TenantId, await numberingDay.OfAsync(document.TenantId, now, cancellationToken), cancellationToken);
+        var incident = Incident.ReportResolved(
+            document.TenantId,
+            number,
+            new WarehouseId(document.WarehouseId),
+            new OwnerId(document.OwnerId),
+            type,
+            subject with { Location = await DockOfAsync(document, cancellationToken), InboundDocumentId = document.Id },
+            note,
+            resolution,
+            resolutionNote,
+            now);
+        incidents.Add(incident);
+        // La numeración sale del máximo guardado: sin enviar ésta, la siguiente novedad de la misma transacción repetiría el número.
+        await unitOfWork.FlushAsync(cancellationToken);
+        return incident;
+    }
+
     /// <summary>El muelle de recepción de la bodega del documento, o <c>null</c> si no tiene.</summary>
     public async Task<LocationId?> DockOfAsync(InboundDocument document, CancellationToken cancellationToken)
     {

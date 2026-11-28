@@ -42,6 +42,7 @@ public sealed class InboundRoutesTests
             ("GET", "/inbound-documents", read),
             ("POST", "/inbound-documents", perform),
             ("GET", "/inbound-documents/{id:guid}", read),
+            ("POST", "/inbound-documents/{id:guid}/close", WmsPermissions.DiscrepancyResolve),
             ("POST", "/inbound-documents/{id:guid}/receipts", perform),
             ("GET", "/inbound/receivable-orders", perform),
             ("GET", "/receipts/{id:guid}", read),

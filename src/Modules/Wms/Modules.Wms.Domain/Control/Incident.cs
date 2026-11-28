@@ -180,6 +180,27 @@ public sealed class Incident
         return incident;
     }
 
+    /// <summary>Una novedad que el sistema abre <b>ya resuelta</b> (la <c>ShortReceipt</c> de cerrar el documento, spec T3a §6.7): nace
+    /// <c>Resolved</c> con la resolución del catálogo, <c>ResolvedBy = </c><see cref="Guid.Empty"/>, <c>ResolvedAt</c> y su nota, y deja en la
+    /// historia los dos hechos (reportada y resuelta). Se inserta en un solo guardado, así que <c>CK_incidents_resolved</c> la ve completa.
+    /// Reportante y resolutor son el sistema.</summary>
+    public static Incident ReportResolved(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IncidentType type,
+        IncidentSubject subject,
+        string? note,
+        IncidentResolution resolution,
+        string resolutionNote,
+        DateTimeOffset now)
+    {
+        var incident = Report(tenantId, number, warehouse, owner, type, subject, note, null, null, [], Guid.Empty, null, null, now, now);
+        incident.ResolveBySystem(resolution, resolutionNote, null, now);
+        return incident;
+    }
+
     /// <summary>Enlaza el <c>Count</c> que verifica lo declarado (el que ya estaba abierto sobre la misma clave, o el que esta misma
     /// transacción acaba de crear). Se llama al nacer la novedad, antes de guardarla: no sube la versión, porque ningún supervisor
     /// la ha visto. <paramref name="taskNumber"/> es sólo para la historia.</summary>

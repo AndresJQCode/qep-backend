@@ -24,6 +24,11 @@ public interface IIncidentRepository
     /// <summary>Las novedades <c>Open</c> e <c>InReview</c> de la bodega: lo que el tablero de tareas cuenta.</summary>
     Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>Cuántas novedades <c>Open</c> o <c>InReview</c> de esos tipos tiene el documento de entrada: <c>close</c> se bloquea con
+    /// una <c>LotMissing</c> o una <c>LateCount</c> abiertas (spec T3a §12 B3).</summary>
+    Task<int> CountOpenByInboundAsync(
+        Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken);
+
     /// <summary>Con evidencia y eventos, sin rastreo: la ficha.</summary>
     Task<Incident?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 

@@ -19,6 +19,9 @@ public interface IWmsEventPublisher
 {
     void PublishAdjustmentPosted(Adjustment adjustment, DateTimeOffset occurredAt);
 
+    /// <summary>Al cerrar un documento de entrada (spec T3a §5.5): Compras marca la orden <c>Received</c>. <c>CorrelationId</c> es la orden.</summary>
+    void PublishInboundClosed(InboundClosedEvent evt, DateTimeOffset occurredAt);
+
     void PublishBalanceChanged(BalanceChangedPayload payload, DateTimeOffset occurredAt);
 
     void PublishExportReady(

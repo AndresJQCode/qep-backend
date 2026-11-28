@@ -95,6 +95,17 @@ internal static class InboundEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // close es SK (inbound:{id}:close:{version}) y lo hace quien resuelve novedades: cerrar con faltantes es decisión del supervisor.
+        group.MapPost("/inbound-documents/{id:guid}/close", CloseAsync)
+            .UseServerIdempotencyKey("inbound", "close")
+            .RequireAuthorization(WmsPermissions.DiscrepancyResolve)
+            .Accepts<CloseInboundDocumentRequest>("application/json")
+            .Produces<InboundDocumentDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> ListReceivableAsync(
@@ -150,4 +161,9 @@ internal static class InboundEndpoints
     private static async Task<IResult> DiscardAsync(
         Guid tenantId, Guid id, ReceiptVersionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new DiscardReceiptCommand(tenantId, id, request.Version), cancellationToken));
+
+    private static async Task<IResult> CloseAsync(
+        Guid tenantId, Guid id, CloseInboundDocumentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CloseInboundDocumentCommand(tenantId, id, request.Version, request.AcceptShortfall), cancellationToken));
 }
