@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
 
 namespace Modules.Wms.Infrastructure.Messaging;
@@ -85,23 +86,47 @@ internal sealed partial class WmsInventoryEventsProcessor(
         }
 
         LogEventStopped(logger, exception, record.Id, record.EventName, attempt);
-        await StopAsync(record, cancellationToken);
+        await StopAsync(exception, record, attempt, cancellationToken);
     }
 
     /// <summary>
-    /// Detiene el mensaje: su reclamo pasa a un instante que no llega (<see cref="WmsInboxClaims.StoppedUntil"/>), así que el lote
+    /// Detiene el mensaje y deja la detención en <c>wms.inventory_event_stops</c>, en una sola transacción. Su reclamo pasa a un instante que no llega (<see cref="WmsInboxClaims.StoppedUntil"/>), así que el lote
     /// ya no lo toma ni lo reclama otra réplica, y <c>processed_at</c> sigue nulo, así que la puerta por documento lo cuenta como
     /// pendiente y los eventos posteriores del documento siguen esperando. Si no se puede escribir, el reclamo corto vence y el
     /// intento siguiente (ya pasado el tope) vuelve a detenerlo.
     /// </summary>
-    private async Task StopAsync(OutboxRow record, CancellationToken cancellationToken)
+    private async Task StopAsync(Exception exception, OutboxRow record, int attempt, CancellationToken cancellationToken)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            var services = scope.ServiceProvider;
+            var dbContext = services.GetRequiredService<WmsDbContext>();
+            var unitOfWork = services.GetRequiredService<IWmsUnitOfWork>();
+            var now = services.GetRequiredService<BuildingBlocks.Application.IClock>().UtcNow;
+
+            // El reclamo largo y el registro van juntos: sin registro el documento quedaría frenado sin que nadie lo vea.
+            await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
             await WmsInboxClaims.StopAsync(dbContext, Consumer, record.Id, cancellationToken);
-            metrics.RecordDocumentStopped();
+            var alreadyRecorded = await dbContext.InventoryEventStops.AnyAsync(
+                stop => stop.MessageId == record.Id && stop.Status == InventoryEventStopStatus.Stopped, cancellationToken);
+            if (!alreadyRecorded && InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out var parsed))
+            {
+                dbContext.InventoryEventStops.Add(InventoryEventStop.Stop(
+                    Guid.CreateVersion7(),
+                    parsed.TenantId,
+                    parsed.DocumentType,
+                    parsed.DocumentId,
+                    record.Id,
+                    record.EventName,
+                    attempt,
+                    exception.GetType().FullName ?? exception.GetType().Name,
+                    exception.Message,
+                    now));
+                metrics.RecordDocumentStopped();
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (Exception stopFailure) when (stopFailure is not OperationCanceledException)
         {

@@ -320,6 +320,44 @@ public sealed class InventoryEventsConsumerTests
     }
 
     [Fact]
+    public async Task AStoppedMessageLeavesARecordWithTheDocumentTheEventAndTheError()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var documentId = Guid.CreateVersion7();
+        var stuck = await PublishAsync(database, documentId, 1, Recent());
+        applier.FailAlways(stuck);
+        var processor = Processor(factory);
+
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts; attempt++)
+        {
+            await processor.ProcessBatchAsync(Ct);
+            await ExpireClaimsAsync(database);
+        }
+
+        // Una pasada de más no duplica la detención.
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck)));
+        Assert.Equal(
+            "Stopped|Order|quotations.order.created.v1|10|System.InvalidOperationException|The applier failed on purpose.",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT status || '|' || document_type || '|' || event_name || '|' || attempts || '|' || error_type || '|' || error_message
+                FROM wms.inventory_event_stops WHERE message_id = @id
+                """,
+                ("id", stuck)));
+        Assert.Equal(
+            documentId,
+            await ScalarAsync<Guid>(database, "SELECT document_id FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck)));
+        Assert.Equal(
+            Tenant,
+            await ScalarAsync<Guid>(database, "SELECT tenant_id FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck)));
+    }
+
+    [Fact]
     public async Task AttemptNineStillComesBackWithTheLongestWait()
     {
         var (database, factory, applier, _) = await OpenWithRecorderAsync();
