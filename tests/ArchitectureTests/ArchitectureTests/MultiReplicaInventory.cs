@@ -136,8 +136,10 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs:201-216 (LockExpiredAsync) — toma las tareas vencidas con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (ExpireLease) no hace nada si el lease ya no está vencido"),
-        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes.
-        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed, OutboxDelivery),
+        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
+        // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
+        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,
+            OutboxDelivery + "; las entregas de push: Modules/Notifications/Modules.Notifications.Infrastructure/Push/PushDeliveryProcessor.cs:102-111 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min (renovado justo antes de enviar), intento contado al reclamar"),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker", WorkerClassification.Claimed,
             "Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationProcessor.cs:89-92 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la escalada)"),
         new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker", WorkerClassification.Claimed,

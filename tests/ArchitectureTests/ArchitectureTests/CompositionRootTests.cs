@@ -128,6 +128,25 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-11-28 §4.6: el push cruza módulos por dos puertos de Notifications. El sender se elige por <c>Push:Provider</c> (<c>off</c>
+    /// por defecto registra el de log) y la compuerta es un adaptador de Bootstrapper; si cualquiera faltara, el procesador fallaría en su
+    /// primer tick, no al compilar.
+    /// </summary>
+    [Fact]
+    public void ThePushPortsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var sender = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushSender>();
+        var gate = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRecipientGate>();
+
+        // Both classes are internal: told by name.
+        Assert.Equal("LogPushSender", sender.GetType().Name);
+        Assert.Equal("PushRecipientGate", gate.GetType().Name);
+    }
+
+    /// <summary>
     /// La vista por tenant NO puede ser singleton: fusiona los roles que el tenant definio, y
     /// esos cambian con un PUT, no con un deploy. Registrada como singleton, el primer
     /// tenant en preguntar dejaria su catalogo cacheado para todo el proceso — y para todos
