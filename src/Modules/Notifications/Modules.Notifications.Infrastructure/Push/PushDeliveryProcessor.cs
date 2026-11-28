@@ -14,8 +14,8 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// drains it in its own loop, after the bell's consumers, so a row written in this loop is sent in the same one. Like
 /// <see cref="TaskNotices.TaskNoticeEscalationProcessor"/> it claims rows in SQL (<c>FOR UPDATE SKIP LOCKED</c> and a lease of
 /// <see cref="Lease"/>, so two replicas never take the same one), counts the attempt at claim time and re-checks right before sending:
-/// the membership and the module (<see cref="IPushRecipientGate"/>), whether the member has QEP open (a failure to ask counts as «not
-/// connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
+/// the membership and the module (<see cref="IPushRecipientGate"/>), whether the member has QEP open (only for deliveries with a bell
+/// entry; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
 /// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
@@ -140,8 +140,10 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             return;
         }
 
-        // Definitive: the bell and the hub already told a connected member.
-        if (await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
+        // Definitive: the bell and the hub already told a connected member. A push-only delivery (urgent free task, no bell entry) has
+        // nothing else telling a connected member, so presence never skips it (owner's decision 2026-11-28, Trello card B2w1bi9b).
+        if (delivery.InAppNotificationId is not null
+            && await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
         {
             await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.Connected, now));
             return;
