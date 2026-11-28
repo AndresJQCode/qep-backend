@@ -47,6 +47,11 @@ public sealed record EmployeeDto(
 /// <param name="BelowMinimumAcknowledged">Quedó bajo el SMMLV de su fecha con confirmación.</param>
 /// <param name="Scheduled"><c>effectiveDate</c> posterior a hoy en el calendario del tenant.</param>
 /// <param name="Current">Es el registro vigente hoy.</param>
+/// <param name="CanEdit">
+/// El contrato está activo y ninguna nómina <c>Approved</c> o <c>Closed</c> de la empresa del contrato, con resultado del empleado,
+/// usó los días que rige el salario. Lo calcula el backend porque la pantalla no ve la nómina (Backend for Frontend): así no ofrece
+/// «Editar» en un registro que el <c>PUT</c> rechazaría con <c>hr.salary.used_by_payroll</c>.
+/// </param>
 public sealed record SalaryRecordDto(
     Guid Id,
     DateOnly EffectiveDate,
@@ -56,6 +61,7 @@ public sealed record SalaryRecordDto(
     FileRefDto? Document,
     bool Scheduled,
     bool Current,
+    bool CanEdit,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
