@@ -410,6 +410,35 @@ public sealed class AgentsApiTests
         Assert.Equal(0, await ScalarAsync<long>(setup.ConnectionString, "SELECT count(*) FROM ai.agent_versions WHERE agent_id = @id", ("id", id)));
     }
 
+    // Un borrador no ocupa (D-A10), así que dos agentes pueden tener la misma conexión. Publicar el segundo mientras el primero la ocupa
+    // (pausado también ocupa, D-A6) era 500 (21000: el INSERT ... ON CONFLICT traía dos filas con la misma conexión); es 409 con el ocupante.
+    [Fact]
+    public async Task PublishingOnAConnectionHeldByAnotherAgentIs409NamingIt()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var setup = await SetupAsync(factory, database.GetConnectionString());
+        using var _ = setup.Client;
+        await SeedAnthropicConnectionAsync(factory);
+        var (firstId, firstVersion) = await PublishableAsync(setup);
+        var published = await JsonAsync(await SendAsync(setup.Client, HttpMethod.Post, $"{Agents}/{firstId}/publish", ifMatch: firstVersion));
+        var paused = await SendAsync(
+            setup.Client, HttpMethod.Post, $"{Agents}/{firstId}/pause", ifMatch: published.GetProperty("version").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, paused.StatusCode);
+        var (secondId, secondVersion) = await PublishableAsync(setup, "Asesor de ventas");
+
+        var response = await SendAsync(setup.Client, HttpMethod.Post, $"{Agents}/{secondId}/publish", ifMatch: secondVersion);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var (code, root) = await ProblemAsync(response);
+        Assert.Equal("ai.agent.connection_taken", code);
+        var occupant = root.GetProperty("occupant");
+        Assert.Equal(("agent", firstId, "Asesor virtual"), (occupant.GetProperty("kind").GetString(), occupant.GetProperty("id").GetGuid(), occupant.GetProperty("name").GetString()));
+        var read = await JsonAsync(await setup.Client.GetAsync($"{Agents}/{secondId}", Ct));
+        Assert.Equal("Draft", read.GetProperty("status").GetString());
+        Assert.Equal(((short)2, firstId, "Asesor virtual"), await SlotAsync(setup.ConnectionString, setup.WhatsAppId));
+    }
+
     // D-A6 y D-A10: pausar conserva la conexión; renombrar sigue en la fila; quitar la conexión y borrar la liberan.
     [Fact]
     public async Task PausingKeepsTheSlotRenamingFollowsAndDeletingReleases()

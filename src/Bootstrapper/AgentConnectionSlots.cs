@@ -38,13 +38,18 @@ internal sealed class AgentConnectionSlots(AiDbContext ai) : IAgentConnectionSlo
 
         // Toma las nuevas y renueva el nombre de las propias. Una conexión que ocupa otro bot no se pisa: queda en la consulta de abajo
         // y el guardado se deshace con 409. Lo que evita el deadlock es el candado de arriba; el ORDER BY sólo deja el orden fijo.
+        // Un borrador no ocupa, así que dos agentes pueden tener la misma conexión: al publicar el segundo, los dos entran acá. El
+        // DISTINCT ON deja una fila por conexión —primero el agente que ya la ocupa— porque ON CONFLICT no acepta dos filas con la misma
+        // clave (21000, era un 500); el otro agente queda en la consulta de abajo y sale 409 con el ocupante.
         await ai.Database.ExecuteSqlAsync($"""
             INSERT INTO messaging.connection_bots (connection_id, tenant_id, bot_kind, bot_id, bot_name, reserved_at)
-            SELECT ac.connection_id, ac.tenant_id, 2, a.id, a.name, now()
+            SELECT DISTINCT ON (ac.connection_id) ac.connection_id, ac.tenant_id, 2, a.id, a.name, now()
             FROM ai.agent_connections ac
             JOIN ai.agents a ON a.id = ac.agent_id
+            LEFT JOIN messaging.connection_bots held
+              ON held.connection_id = ac.connection_id AND held.bot_kind = 2 AND held.bot_id = a.id
             WHERE ac.tenant_id = {tenantId} AND a.status <> 'Draft'
-            ORDER BY ac.connection_id
+            ORDER BY ac.connection_id, (held.connection_id IS NULL), a.id
             ON CONFLICT (connection_id) DO UPDATE SET bot_name = EXCLUDED.bot_name
             WHERE messaging.connection_bots.bot_kind = 2 AND messaging.connection_bots.bot_id = EXCLUDED.bot_id
             """, cancellationToken);
