@@ -21,7 +21,7 @@ public sealed record QuotationPartyDetails
     /// <see cref="QuotationParty"/> lo descarta en la de entrega.</summary>
     public PartyPersonType? PersonType { get; init; }
 
-    /// <summary>Uno de los siete códigos (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID; qué país acepta cuáles lo dice <c>DocumentTypesByCountry</c>): el tipo del <see cref="IdentificationNumber"/>. Misma
+    /// <summary>Uno de los diez códigos (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX, CED_JUR; qué país acepta cuáles lo dice <c>DocumentTypesByCountry</c>): el tipo del <see cref="IdentificationNumber"/>. Misma
     /// suerte que el número: sólo existe en facturación y se exige donde el número se exige.</summary>
     public PartyIdentificationType? IdentificationType { get; init; }
 

@@ -1,7 +1,7 @@
 namespace Modules.Support.Application;
 
 /// <summary>A tenant company as Support shows it (spec 2026-11-15 §9.3, plan L30): <see cref="DocumentTypeCode"/> is the wire code
-/// (<c>NIT</c>, <c>CC</c>, <c>CE</c>, <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>) and <see cref="DocumentNumber"/> the
+/// (<c>NIT</c>, <c>CC</c>, <c>CE</c>, <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>, <c>CED_FIS</c>, <c>DIMEX</c>, <c>CED_JUR</c>) and <see cref="DocumentNumber"/> the
 /// company's tax id. <see cref="Address"/>, <see cref="Email"/>, <see cref="Phone"/> and <see cref="CityName"/> (phase 4b, H5) are what
 /// the formal reply letterhead prints; the city of a Colombian company comes from Geography by its id.</summary>
 public sealed record SupportOrganizationRef(

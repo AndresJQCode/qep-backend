@@ -95,6 +95,7 @@ public sealed class SupportPublicFormApiTests(SupportPublicHost host) : IClassFi
 
         Assert.Equal(["NIT", "CC", "CE", "PASAPORTE"], Values(table.GetProperty("CO")));
         Assert.Equal(["NIF", "NIE", "PASAPORTE"], Values(table.GetProperty("ES")));
+        Assert.Equal(["CED_FIS", "DIMEX", "CED_JUR", "PASAPORTE"], Values(table.GetProperty("CR")));
         Assert.Equal(["TAX_ID", "PASAPORTE"], Values(table.GetProperty("*")));
     }
 

@@ -20,6 +20,9 @@ public sealed class PartyFiscalTypesParserTests
     [InlineData("NIF")]
     [InlineData("NIE")]
     [InlineData("TAX_ID")]
+    [InlineData("CED_FIS")]
+    [InlineData("DIMEX")]
+    [InlineData("CED_JUR")]
     public void EveryCodeRoundTripsInAnyCase(string code)
     {
         Assert.Equal(code, PartyFiscalTypesParser.ParseIdentificationType(code)!.Value.ToWireValue());
@@ -28,7 +31,7 @@ public sealed class PartyFiscalTypesParserTests
 
     [Fact]
     public void TheMemberNamesAreTheStoredValues() =>
-        Assert.Equal(["Nit", "Cc", "Ce", "Pasaporte", "Nif", "Nie", "TaxId"], Enum.GetNames<PartyIdentificationType>());
+        Assert.Equal(["Nit", "Cc", "Ce", "Pasaporte", "Nif", "Nie", "TaxId", "CedFis", "Dimex", "CedJur"], Enum.GetNames<PartyIdentificationType>());
 
     [Fact]
     public void AnUnknownCodeFailsAndTheMessageListsTheNewCodes()

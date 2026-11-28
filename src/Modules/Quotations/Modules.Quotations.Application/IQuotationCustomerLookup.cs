@@ -122,7 +122,7 @@ public sealed record QuotationCustomerRef(
     string? PersonType = null,
     /// <summary>País del cliente (ISO alfa-2). Con él se decide a qué país se factura: el del cliente, o el del tenant si no lo tiene.</summary>
     string? Country = null,
-    /// <summary>Tipo del documento de la ficha (uno de los siete códigos: NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID), el tipo de <see cref="IdentificationNumber"/>.</summary>
+    /// <summary>Tipo del documento de la ficha (uno de los diez códigos: NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX, CED_JUR), el tipo de <see cref="IdentificationNumber"/>.</summary>
     string? IdentificationType = null,
     /// <summary>The region of a foreign customer (provincia guardada, spec 2026-11-23); null when it has none.</summary>
     QuotationRegionDto? Region = null,

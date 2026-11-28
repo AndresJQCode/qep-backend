@@ -70,6 +70,19 @@ public sealed class CreateTicketValidatorTests
             ["Requester.DocumentNumber"],
             Errors(Command(requester: Ana with { DocumentType = type, DocumentNumber = "10203A4050" })));
 
+    [Theory]
+    [InlineData("CED_FIS")]
+    [InlineData("DIMEX")]
+    [InlineData("CED_JUR")]
+    public void ACostaRicanTypeIsAcceptedForCostaRica(string type) =>
+        Assert.Empty(Errors(Command(requester: Ana with { DocumentType = type, DocumentNumber = "102340567", CountryCode = "CR" })));
+
+    [Fact]
+    public void ACostaRicanTypeWithLettersFailsOnTheNumber() =>
+        Assert.Equal(
+            ["Requester.DocumentNumber"],
+            Errors(Command(requester: Ana with { DocumentType = "CED_FIS", DocumentNumber = "10203A4050", CountryCode = "CR" })));
+
     [Fact]
     public void APassportWithLettersIsAccepted() =>
         Assert.Empty(Errors(Command(requester: Ana with { DocumentType = "PASAPORTE", DocumentNumber = "AB123456" })));
