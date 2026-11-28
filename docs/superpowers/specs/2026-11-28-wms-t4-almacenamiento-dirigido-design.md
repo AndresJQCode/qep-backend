@@ -1,6 +1,6 @@
 # WMS T4: almacenamiento dirigido (putaway)
 
-Fecha: 2026-11-28. Repo: `qep-backend`. Rama: `feature/wms-t4-putaway`. Tarjeta: https://trello.com/c/ceXljePH. Estado: **borrador, pendiente de aprobación del owner.**
+Fecha: 2026-11-28. Repo: `qep-backend`. Rama: `feature/wms-t4-putaway`. Tarjeta: https://trello.com/c/ceXljePH. Estado: **aprobado por el owner el 2026-11-28** («APROBADO»: las 12 recomendaciones de §11, incluido el ajuste único de §5.7).
 
 Fuentes: diseño del WMS `docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md` (§6.2, §6.4, §7.2, §8.2, §11), recepción T3a
 `docs/superpowers/specs/2026-11-28-wms-t3a-recepcion-design.md` (§1, §2 no-metas, §5.1, §6.6, §12 «Menores»), inventario básico
@@ -226,8 +226,13 @@ putaway desde `(muelle, Received)` no puede chocar con ella. Lo que T4 fija:
 
 `WmsSettings` gana `Enable`/`Disable(now)` (suben `Version` y `UpdatedAt`) y `IWmsSettingsRepository` gana `Add`/`GetForUpdateAsync`.
 
-- `GET /settings` (`wms.document.read`) → `WmsSettingsDto { receivingEnabled, version }`. Sin fila: `false` y `version = 0`.
-- `PUT /settings` (`wms.warehouse.manage`, decisión del owner de T3a §5.1) `{ receivingEnabled, version }` → 200 con el mismo DTO.
+> **Cambio aprobado por el owner el 2026-11-28 (punto 12):** un solo ajuste por empresa en `wms.settings`, compartido con la tarjeta de FCM
+> (B2w1bi9b), que suma la columna `urgent_free_task_push`. `GET /settings` lo construye FCM y devuelve todos los campos; aquí sólo se
+> construye `PUT /settings/receiving`. Si T4 llega a `develop` antes que FCM, T4 construye también el `GET` con `receivingEnabled` y FCM le
+> suma su campo.
+
+- `GET /settings` (`wms.document.read`) → `WmsSettingsDto { receivingEnabled, urgentFreeTaskPush, version }`. Sin fila: valores por defecto y `version = 0`.
+- `PUT /settings/receiving` (`wms.warehouse.manage`, decisión del owner de T3a §5.1) `{ receivingEnabled, version }` → 200 con el DTO completo.
   `version = 0` crea la fila; otra versión distinta de la guardada es 412 `concurrency.conflict` (`WmsVersions.Ensure`); una carrera por
   crear (clave primaria por `tenant_id`) se traduce en Infrastructure a ese mismo 412.
 - **Apagar** con documentos de entrada abiertos (`inbound_documents.status = 'Open'`) es 422 `wms.settings.receiving_has_open_documents`
@@ -242,7 +247,7 @@ putaway desde `(muelle, Received)` no puede chocar con ella. Lo que T4 fija:
 
 ### 5.8 Permisos y roles
 
-- No hay permisos nuevos: `wms.putaway.perform` (ejecutar), `wms.task.manage` (supervisor), `wms.warehouse.manage` (`PUT /settings`),
+- No hay permisos nuevos: `wms.putaway.perform` (ejecutar), `wms.task.manage` (supervisor), `wms.warehouse.manage` (`PUT /settings/receiving`),
   `wms.document.read` (lecturas y toda acción del operario), `wms.discrepancy.resolve` (resolver novedades). Todos tienen política en
   `AddAuthorization`.
 - **Hueco que T3a dejó y T4 tiene que cerrar (D-7):** ninguna plantilla lleva `wms.receipt.perform`, y `CompositionRootTests`
@@ -273,7 +278,7 @@ después (el que mergee de segundo la escribe).
   siguiente tipo rompe la lista en los pods viejos durante el despliegue.
 - `KnownTaskValues` ya filtra por `Enum.GetNames`: un `Putaway` en un pod anterior no entra al barrido ni al tablero. Una lectura
   directa por id de una tarea `Putaway` en un pod anterior lanzaría; no existe ninguna hasta que alguien encienda la recepción con
-  `PUT /settings`, que sólo existe en este build, **después** de que todos los pods lo sean.
+  `PUT /settings/receiving`, que sólo existe en este build, **después** de que todos los pods lo sean.
 - **Marcha atrás:** apagar la recepción no basta; con tareas `Putaway` ya guardadas, revertir el código deja filas que el build
   anterior no lee. Antes de revertir hay que cerrar o cancelar las `Putaway` abiertas y no hay `Down` que borre datos. El `Down` de
   la migración sólo restaura los `CHECK` cuando no hay filas con los valores nuevos (misma política que T2 y T3a).
@@ -282,8 +287,8 @@ después (el que mergee de segundo la escribe).
 
 | Ruta | Permiso | Notas |
 | --- | --- | --- |
-| `GET /settings` | `wms.document.read` | `{ receivingEnabled, version }`; sin fila `false` y `0` |
-| `PUT /settings` | `wms.warehouse.manage` | `{ receivingEnabled, version }` → 200 |
+| `GET /settings` (lo construye FCM; ver §5.7) | `wms.document.read` | `{ receivingEnabled, urgentFreeTaskPush, version }`; sin fila, valores por defecto y `0` |
+| `PUT /settings/receiving` | `wms.warehouse.manage` | `{ receivingEnabled, version }` → 200 con el DTO completo |
 | `POST /tasks/{id}/lines/{lineId}/location-full` | `wms.document.read` + permiso del tipo en el handler | **IK**, `{ leaseToken, locationId, note?, photoFileIds?, occurredAt, deviceId }` → 200 `TaskDto` |
 | `POST /tasks/putaway` | `wms.task.manage` | **IK**, rescate manual (D-8): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }] }` → 201 `TaskDto` |
 
@@ -307,7 +312,7 @@ Cambian, sin ruta nueva:
 
 **Aislamiento de tenant.** Doble capa y 403, nunca 404 (CLAUDE.md): la ruta lleva `{tenantId}` y la política exige el permiso; el
 handler de `location-full` y de `POST /tasks/putaway` revalida tenant, permiso del tipo (`PutawayPerform`) y que la bodega sea del
-tenant (403 para una ajena o inexistente, como hacen el tablero y `next`). Un `PUT /settings` de otro tenant da 403. Todo método de
+tenant (403 para una ajena o inexistente, como hacen el tablero y `next`). Un `PUT /settings/receiving` de otro tenant da 403. Todo método de
 repositorio nuevo recibe `tenantId`.
 
 **Respuestas BFF.** La línea trae lo que la pantalla A3 dibuja sin más llamadas: el código y la ruta del destino, las alternativas con
@@ -405,11 +410,11 @@ El RED de un fallo de compilación no levanta contenedores. Integración filtrad
 - Sin sugerencias: avisar y dejar escanear cualquier bin con motivo.
 - Un 409 `wms.task.lease_lost` o un 422 de negocio se tratan como en `Move` (spec del diseño general §10.3). La cola sin conexión conserva
   su clave IK por acción.
-- Recepción (A2): sigue apagada por tenant hasta `PUT /settings`; la app lee `GET /settings` para mostrar u ocultar «Recibir».
+- Recepción (A2): sigue apagada por tenant hasta `PUT /settings/receiving`; la app lee `GET /settings` para mostrar u ocultar «Recibir».
 
 **Consola web (`qep-frontend`, tarjeta `[frontend]` que crea quien coordina):** el filtro y la pestaña de tipo ganan `Putaway`; la ficha
 de tarea muestra las sugerencias y `sourceType = Receipt` enlaza a la recepción; la bandeja de novedades muestra `LocationFull` y
-`QtyMismatch`; una pantalla de ajustes del WMS con el interruptor de recepción (`GET`/`PUT /settings`, 412 y el 422 de documentos
+`QtyMismatch`; una pantalla de ajustes del WMS con el interruptor de recepción (`GET`/`PUT /settings/receiving`, 412 y el 422 de documentos
 abiertos con su conteo). Enums por nombre; un tipo desconocido se dibuja genérico.
 
 ## 11. Decisiones del owner
@@ -448,7 +453,7 @@ Cada una dice qué se recomienda y por qué. Hasta que conteste, el corte que de
 9. **D-9. No publicar `wms.putaway.completed.v1` en T4.** Recomiendo **diferirlo**: no tiene consumidor, el outbox cuesta una escritura
    por cierre y se agrega con un `ITaskClosedHook` el día que alguien lo pida. La alternativa es publicarlo ya, cuando se cierre la
    última tarea de una recepción, como dice el §7.2.
-10. **D-10. Cómo se enciende:** `PUT /settings` con `wms.warehouse.manage`, sin pedir más condiciones, y sin apagar con documentos
+10. **D-10. Cómo se enciende:** `PUT /settings/receiving` con `wms.warehouse.manage`, sin pedir más condiciones, y sin apagar con documentos
     abiertos (T3a §5.1); más `GET /settings` con `wms.document.read`. Recomiendo **sí**. Al encender, el «Recibir» manual de Compras
     se bloquea de inmediato para todo el tenant.
 11. **D-11. `DamagedInHandling` y `Relocate` fuera de T4.** Recomiendo **sí**, no están en la tarjeta. Mientras tanto, un `Move` manual
