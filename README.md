@@ -7038,11 +7038,11 @@ un reverso: el agregado `HandlingUnit`, su tabla y sus rutas llegan con el corte
 | Ruta                                     | Permiso                  | Idempotencia                                              |
 | ---------------------------------------- | ------------------------ | --------------------------------------------------------- |
 | `GET /stock`                             | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                 |
-| `GET /stock/summary`                     | `wms.stock.read`         | —                                                         |
+| `GET /stock/summary`                     | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                   |
 | `GET /stock/movements`                   | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                 |
-| `POST /stock/export`                     | `wms.stock.export`       | — (entrega por correo)                                    |
+| `POST /stock/export`                     | `wms.stock.export`       | `warehouseId` del cuerpo ajeno o inexistente → 403; entrega por correo |
 | `POST /stock/movements/{id}/reverse`     | `wms.adjustment.approve` | IK                                                        |
-| `GET /adjustments`                       | `wms.document.read`      | —                                                         |
+| `GET /adjustments`                       | `wms.document.read`      | `warehouseId` ajeno o inexistente → 403                   |
 | `POST /adjustments`                      | `wms.adjustment.propose` | IK                                                        |
 | `POST /adjustments/{id}/approve`         | `wms.adjustment.approve` | — (versión)                                               |
 | `POST /adjustments/{id}/reject`          | `wms.adjustment.approve` | — (versión)                                               |

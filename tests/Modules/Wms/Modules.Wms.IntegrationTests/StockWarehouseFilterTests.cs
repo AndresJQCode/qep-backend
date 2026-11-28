@@ -25,6 +25,19 @@ public sealed class StockWarehouseFilterTests
     }
 
     [Fact]
+    public async Task TheSummaryOfAWarehouseThatIsNotTheTenantsGetsForbidden()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+
+        var response = await s.Manager.GetAsync($"{WmsUrl()}/stock/summary?warehouseId={Guid.NewGuid()}", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(response));
+    }
+    [Fact]
     public async Task TheTenantsOwnWarehouseStillAnswersWithItsBalances()
     {
         var (database, factory) = await OpenAsync();

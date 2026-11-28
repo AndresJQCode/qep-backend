@@ -28,7 +28,7 @@ quedan para los bloques 2 y 3 (al final de este documento).
     `StockReadQueries`.
   - Antes de mergear se revisa el plan de la consulta con los índices de `InventoryLedgerSql`.
 - Un `warehouseId` que no es una bodega del tenant (de otro tenant o inexistente) responde 403 `authorization.denied`, nunca una
-  página vacía (decisión del owner, 2026-11-28). Lo mismo vale para `GET /stock?warehouseId=`. Sin `warehouseId` nada cambia.
+  página vacía (decisión del owner, 2026-11-28). Lo mismo vale para `GET /stock`, `GET /stock/summary`, `POST /stock/export` (`warehouseId` del cuerpo) y `GET /adjustments`. Sin `warehouseId` nada cambia.
 
 ### G-3 · Departamento en la bodega
 

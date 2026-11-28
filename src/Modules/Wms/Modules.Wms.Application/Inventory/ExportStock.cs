@@ -61,6 +61,7 @@ public sealed class ExportStockHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IStockReadQueries queries,
+    IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
     IStockExportBuilder builder,
@@ -83,6 +84,7 @@ public sealed class ExportStockHandler(
         ArgumentNullException.ThrowIfNull(command);
         await authorization.EnsureAsync(
             executionContext, command.TenantId, WmsPermissions.StockExport, command.OwnerId, command.WarehouseId, cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, command.TenantId, command.WarehouseId, cancellationToken);
 
         var status = StockStatuses.ParseOrNull(command.Status);
         var search = string.IsNullOrWhiteSpace(command.Search) ? null : command.Search.Trim();
