@@ -75,7 +75,11 @@ public static class WmsAuditActions
         public const string InboundDocument = "wms.inbound_document";
         public const string Receipt = "wms.receipt";
         public const string InventoryEventStop = "wms.inventory_event_stop";
+        public const string Settings = "wms.settings";
     }
+
+    /// <summary>Spec WMS 2026-11-28 §4.7: un cambio de los ajustes del tenant; <c>changedFields</c> lleva sólo lo que cambió.</summary>
+    public const string SettingsUpdated = "wms.settings.updated";
 
     public const string WarehouseCreated = "wms.warehouse.created";
     public const string WarehouseUpdated = "wms.warehouse.updated";
@@ -128,6 +132,10 @@ public interface IWarehouseRepository
 
     /// <summary>Con sus ubicaciones y rastreada: el agregado necesita el árbol entero para sus reglas.</summary>
     Task<Warehouse?> GetAsync(Guid tenantId, WarehouseId id, CancellationToken ct);
+
+    /// <summary>Si la bodega existe <b>en el tenant</b>, sin cargar el árbol de ubicaciones que <see cref="GetAsync"/> trae: la consulta
+    /// liviana del autorizador del hub (spec 2026-11-28 §4.3). Una bodega de otro tenant es lo mismo que una que no existe.</summary>
+    Task<bool> ExistsAsync(Guid tenantId, WarehouseId id, CancellationToken ct);
 
     /// <summary>La bodega principal del tenant (inventario básico §5.3), con sus ubicaciones y rastreada; <c>null</c> si todavía no hay.
     /// Una sola por tenant: lo exige el índice único parcial <c>IX_warehouses_tenant_principal</c>.</summary>

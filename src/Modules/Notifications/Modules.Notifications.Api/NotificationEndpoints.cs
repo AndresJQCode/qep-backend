@@ -43,7 +43,39 @@ public static class NotificationEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-11-28 §4.5: the installations of the mobile app that receive push. Session only, like the bell.
+        var devices = endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/me/devices")
+            .WithTags("Notifications")
+            .RequireAuthorization();
+
+        devices.MapPut("/{installationId:guid}", RegisterDeviceAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        devices.MapDelete("/{installationId:guid}", UnregisterDeviceAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         return endpoints;
+    }
+
+    // A missing body is the same 422 as an empty one.
+    private static async Task<IResult> RegisterDeviceAsync(
+        Guid tenantId, Guid installationId, RegisterPushDeviceRequest? request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(
+            new RegisterPushDeviceCommand(tenantId, installationId, request?.Platform ?? string.Empty, request?.Token ?? string.Empty),
+            cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> UnregisterDeviceAsync(
+        Guid tenantId, Guid installationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new UnregisterPushDeviceCommand(tenantId, installationId), cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListAsync(

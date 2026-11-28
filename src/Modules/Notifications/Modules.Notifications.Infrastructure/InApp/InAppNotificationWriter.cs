@@ -37,7 +37,8 @@ internal static class InAppNotificationWriter
         DateTimeOffset now,
         IRealtimeMemberPublisher publisher,
         CancellationToken cancellationToken,
-        Func<IReadOnlyList<InAppNotification>, Task>? onInserted = null)
+        Func<IReadOnlyList<InAppNotification>, Task>? onInserted = null,
+        bool runHookWithoutEntries = false)
     {
         var inserted = new List<InAppNotification>(entries.Count);
         var resolved = new List<ResolvedRow>();
@@ -57,8 +58,9 @@ internal static class InAppNotificationWriter
                 resolved.AddRange(await ResolveAsync(dbContext, resolution, now));
             }
 
-            // Inside the transaction and only for entries that really are new: a repeated message adds no second row of anything else.
-            if (onInserted is not null && inserted.Count > 0)
+            // Inside the transaction and only for entries that really are new: a repeated message adds no second row of anything else. A
+            // message that never has an entry (a push-only notice) asks to run the hook anyway: its own unique key keeps it idempotent.
+            if (onInserted is not null && (inserted.Count > 0 || (runHookWithoutEntries && entries.Count == 0)))
             {
                 await onInserted(inserted);
             }

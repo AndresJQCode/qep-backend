@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Modules.Notifications.Infrastructure.InApp;
+using Modules.Notifications.Infrastructure.Push;
 
 namespace Modules.Notifications.Infrastructure.Messaging;
 
@@ -15,7 +16,8 @@ internal sealed partial class NotificationsDeliveryWorker(
     IQueueDoorbell doorbell,
     IEnumerable<OutboxDeliveryWorker> definitions,
     IEnumerable<InAppOutboxConsumer> inAppConsumers,
-    ILogger<NotificationsDeliveryWorker> logger) : BackgroundService
+    ILogger<NotificationsDeliveryWorker> logger,
+    PushDeliveryProcessor? push = null) : BackgroundService
 {
     private readonly IReadOnlyList<OutboxDeliveryWorker> _definitions = [.. definitions];
 
@@ -77,6 +79,24 @@ internal sealed partial class NotificationsDeliveryWorker(
             catch (Exception exception)
             {
                 LogTickFailed(logger, consumer.ConsumerName, exception);
+            }
+        }
+
+        // Spec WMS 2026-11-28 §4.6: the push goes last, after the bell's consumers, so a delivery they wrote in this lap is sent in the
+        // same lap. It is a processor, not a hosted service: no doorbell queue and no second loop.
+        if (push is not null)
+        {
+            try
+            {
+                more |= await push.DrainAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                LogTickFailed(logger, "notifications.push", exception);
             }
         }
 
