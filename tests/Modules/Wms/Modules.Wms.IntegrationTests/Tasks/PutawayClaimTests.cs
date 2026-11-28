@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Tasks.PutawayTestSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -68,6 +69,36 @@ public sealed class PutawayClaimTests
         var suggested = task.Lines[0].SuggestedLocations;
         Assert.Equal((holds, "HoldsSameProduct"), (suggested[0].LocationId, suggested[0].Reason));
         Assert.Equal("S-02", suggested[1].Code);
+    }
+
+    [Fact]
+    public async Task OnlyAvailableStockCountsAsHoldingTheSameProduct()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var blocked = await CreateStorageBinAsync(s, "S-01", priority: 1);
+        var available = await CreateStorageBinAsync(s, "S-02", priority: 1);
+        var plain = await CreateStorageBinAsync(s, "S-03", priority: 9);
+        await ReceiveAtDockAsync(factory, s, 10);
+        // Lo bloqueado, en cuarentena o dañado del mismo producto no se consolida: no se vende desde ahí.
+        await PostAsync(
+            factory,
+            Batch(
+                s,
+                Entry(s, s.Supplier, StockStatus.Quarantine, blocked, StockStatus.Quarantine, 3, MovementReason.Receipt),
+                Entry(s, s.Supplier, StockStatus.Damaged, plain, StockStatus.Damaged, 2, MovementReason.Receipt)));
+        await StockAsync(factory, s, available, 3);
+        await SeedPutawayAsync(factory, s);
+        using var client = await OperatorAsync(factory);
+
+        var task = await NextAsync(client, s.WarehouseId);
+
+        var suggested = task.Lines[0].SuggestedLocations;
+        Assert.Equal((available, "HoldsSameProduct"), (suggested[0].LocationId, suggested[0].Reason));
+        Assert.DoesNotContain(suggested.Where(value => value.Reason == "HoldsSameProduct"), value => value.LocationId != available);
+        Assert.Equal([available, plain, blocked], suggested.Select(value => value.LocationId));
     }
 
     [Fact]

@@ -36,7 +36,8 @@ internal sealed class PutawayCandidateRow
 /// <summary>
 /// Las candidatas del almacenamiento dirigido (spec T4 §5.3): una consulta sobre <c>wms.locations</c> unida con un agregado de
 /// <c>wms.stock_balances</c>, sólo tablas del módulo. «Misma variante y mismo lote» compara el lote con <c>IS NOT DISTINCT FROM</c>
-/// (nulo contra nulo) y del mismo dueño; <c>units_in_location</c> suma todo lo que hay en la ubicación y sólo se calcula si la
+/// (nulo contra nulo), del mismo dueño y sólo stock <c>Available</c> (consolidar hacia un bin con lo mismo en cuarentena, dañado o
+/// bloqueado no sirve: de ahí no se vende); <c>units_in_location</c> suma todo lo que hay en la ubicación y sólo se calcula si la
 /// ubicación declara <c>max_units</c>. Filtra lo evidente (física, activa, que admite almacenamiento, de almacenamiento o de picking);
 /// el ranker de dominio repite el filtro y decide.
 /// </summary>
@@ -69,6 +70,7 @@ internal sealed class PutawayCandidateReader(WmsDbContext dbContext) : IPutawayC
                 FROM wms.stock_balances b
                 WHERE b.tenant_id = l.tenant_id AND b.location_id = l.id AND b.owner_id = {ownerId}
                   AND b.variant_id = {variantId} AND b.lot_id IS NOT DISTINCT FROM CAST({lot} AS uuid) AND b.on_hand > 0
+                  AND b.status = 'Available'
                 LIMIT 1) h ON true
             LEFT JOIN LATERAL (
                 SELECT sum(b.on_hand) AS units
