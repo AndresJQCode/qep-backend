@@ -163,6 +163,7 @@ Tipos nuevos en `IncidentType` (agregados al final; el catálogo vive en código
 `POST …/wms/inbound-documents { sourceType: "PurchaseOrder", sourceId, warehouseId }` (IK). Valida tenant y permiso, bodega activa,
 orden recibible (§5.2), no `already_received` (§5.6). Crea el documento o devuelve el abierto (aunque sea de otra bodega: la
 respuesta trae su `warehouseId` y la pantalla lo muestra).
+Una bodega inactiva (o que no es del tenant) responde 404 `wms.warehouse.not_found`, no 422: el mismo código de «no existe» que usa el resto del módulo y que no revela bodegas de otro tenant (decisión del agente, pendiente del owner; la fija `OpeningInAnInactiveWarehouseIs404WarehouseNotFound`).
 
 ### 6.2 Contar
 
