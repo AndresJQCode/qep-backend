@@ -1,6 +1,7 @@
 # RR. HH.: un salario ya usado en una nómina congelada no se reescribe
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/N8gsCU6N>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner en conversación (2026-11-28): se bloquean la edición y las altas fechadas en un
+período congelado.** Tarjeta: <https://trello.com/c/N8gsCU6N>.
 Relacionada: <https://trello.com/c/W4Ijr9DW>, donde se decidió la misma regla para cargo y lugar de trabajo.
 
 ## Por qué
