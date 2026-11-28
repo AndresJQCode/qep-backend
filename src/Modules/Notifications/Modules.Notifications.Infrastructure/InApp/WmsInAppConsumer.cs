@@ -27,19 +27,27 @@ internal sealed class WmsInAppConsumer(
 {
     internal const string InventoryEventStoppedEvent = "wms.inventory.event-stopped.v1";
     internal const string TaskNoticeEvent = "wms.task.notice.v1";
+    internal const string TaskUrgentFreeEvent = "wms.task.urgent-free.v1";
 
     protected override string Consumer => "notifications.in-app.wms";
 
-    protected override IReadOnlyCollection<string> EventNames => [InventoryEventStoppedEvent, TaskNoticeEvent];
+    protected override IReadOnlyCollection<string> EventNames => [InventoryEventStoppedEvent, TaskNoticeEvent, TaskUrgentFreeEvent];
+
+    // Spec §4.6: a free urgent task has no bell entry, so its push is written even though the message builds none.
+    protected override bool RunsHookWithoutEntries(OutboxRecord record) => record.EventName == TaskUrgentFreeEvent;
 
     protected override Task<IReadOnlyList<InAppNotification>> BuildAsync(
         OutboxRecord record, InAppContext context, CancellationToken cancellationToken)
     {
         using var document = JsonDocument.Parse(record.PayloadJson);
         var root = document.RootElement;
-        var entry = record.EventName == TaskNoticeEvent
-            ? BuildTaskNotice(root, record, context)
-            : BuildEventStopped(root, record, context);
+        var entry = record.EventName switch
+        {
+            TaskNoticeEvent => BuildTaskNotice(root, record, context),
+            // Push only: no bell entry (nobody to put it on). The delivery is written by the hook.
+            TaskUrgentFreeEvent => null,
+            _ => BuildEventStopped(root, record, context),
+        };
 
         IReadOnlyList<InAppNotification> entries = entry is null ? [] : [entry];
         return Task.FromResult(entries);
@@ -57,6 +65,12 @@ internal sealed class WmsInAppConsumer(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        if (record.EventName == TaskUrgentFreeEvent)
+        {
+            await InsertUrgentFreeDeliveryAsync(dbContext, record, now);
+            return;
+        }
+
         if (record.EventName != TaskNoticeEvent
             || string.Equals(options.Value.Push.Provider, PushOptions.OffProvider, StringComparison.OrdinalIgnoreCase))
         {
@@ -79,6 +93,34 @@ internal sealed class WmsInAppConsumer(
                 """,
                 CancellationToken.None);
         }
+    }
+
+    /// <summary>
+    /// Spec WMS 2026-11-28 §4.6 and §4.7: <c>wms.task.urgent-free.v1</c> (one message per operator, written by Wms only when the tenant's
+    /// setting is <c>WarehouseOperators</c>) becomes a push delivery with <b>no</b> bell entry, so the app dedupes it by <c>taskId:kind</c>
+    /// instead of a notification id. The key is the history event behind it: a message Wms republishes finds the unique key taken. With
+    /// <c>Push:Provider = off</c> nothing is written.
+    /// </summary>
+    private async Task InsertUrgentFreeDeliveryAsync(NotificationsDbContext dbContext, OutboxRecord record, DateTimeOffset now)
+    {
+        if (string.Equals(options.Value.Push.Provider, PushOptions.OffProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        using var document = JsonDocument.Parse(record.PayloadJson);
+        var root = document.RootElement;
+        var eventId = root.GetProperty("eventId").GetGuid();
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, task_id, warehouse_id, in_app_notification_id, dedupe_key, status, attempts, created_at)
+            VALUES ({Guid.CreateVersion7()}, {root.GetProperty("tenantId").GetGuid()}, {root.GetProperty("memberId").GetGuid()},
+                    {nameof(InAppNotificationKind.WmsTaskUrgent)}, {root.GetProperty("taskId").GetGuid()}, {root.GetProperty("warehouseId").GetGuid()},
+                    NULL, {"wms-urgent-free:" + eventId}, 'Pending', 0, {now.ToUniversalTime()})
+            ON CONFLICT (tenant_id, member_id, dedupe_key) DO NOTHING
+            """,
+            CancellationToken.None);
     }
 
     private static InAppNotification BuildEventStopped(JsonElement root, OutboxRecord record, InAppContext context)

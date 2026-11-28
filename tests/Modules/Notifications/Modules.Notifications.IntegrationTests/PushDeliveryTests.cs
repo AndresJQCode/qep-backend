@@ -312,6 +312,68 @@ public sealed class PushDeliveryTests
         Assert.Single(rig.Sender.Sent);
     }
 
+    // Spec §4.7: a free urgent task has no bell entry; the delivery is written from the message itself and the app dedupes by taskId:kind.
+    [Fact]
+    public async Task APushOnlyUrgentMessageCreatesADeliveryWithoutAnEntryAndIsPushed()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+
+        var taskId = await rig.UrgentFreeAsync(member);
+
+        Assert.Empty(await EntriesAsync(rig.ConnectionString, rig.TenantId));
+        var written = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal("Pending", written.Status);
+        Assert.StartsWith("wms-urgent-free:", written.DedupeKey, StringComparison.Ordinal);
+
+        await rig.RunAsync();
+
+        var (message, token) = Assert.Single(rig.Sender.Sent);
+        Assert.Equal("token-a", token);
+        Assert.Equal(("WmsTaskUrgent", rig.TenantId, taskId, Warehouse, null), (message.Kind, message.TenantId, message.TaskId, message.WarehouseId, message.NotificationId));
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
+    [Fact]
+    public async Task APushOnlyUrgentMessageIsPushedOnlyToTheMemberItNames()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        var (colleague, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-mine");
+        await rig.AddDeviceAsync(colleague, "token-colleague");
+        await rig.UrgentFreeAsync(member);
+
+        await rig.RunAsync();
+
+        Assert.Equal("token-mine", Assert.Single(rig.Sender.Sent).Token);
+    }
+
+    [Fact]
+    public async Task ARepublishedPushOnlyUrgentMessageWritesNoSecondDelivery()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        var taskId = Guid.CreateVersion7();
+        var eventId = Guid.CreateVersion7();
+        await rig.UrgentFreeAsync(member, taskId, eventId);
+        await rig.UrgentFreeAsync(member, taskId, eventId);
+
+        Assert.Single(await rig.DeliveriesAsync());
+    }
+
+    [Fact]
+    public async Task APushOnlyUrgentMessageWritesNothingWhenThePushProviderIsOff()
+    {
+        await using var rig = await Rig.StartAsync(provider: "off");
+        var (member, _) = await rig.NewMemberAsync();
+
+        await rig.UrgentFreeAsync(member);
+
+        Assert.Empty(await rig.DeliveriesAsync());
+    }
+
     [Fact]
     public async Task OffProviderWritesNoDeliveryAndTheProcessorDoesNothing()
     {
@@ -449,6 +511,25 @@ public sealed class PushDeliveryTests
                     taskNumber = "TSK-20261128-0001",
                     warehouseId = Warehouse,
                     kind,
+                    eventId = eventId ?? Guid.CreateVersion7(),
+                }));
+            await DrainAsync(Factory, WmsConsumer);
+            return task;
+        }
+
+        /// <summary>The push-only message Wms writes for each operator of a free urgent task, and one drain of the bell's consumer.</summary>
+        public async Task<Guid> UrgentFreeAsync(Guid memberId, Guid? taskId = null, Guid? eventId = null)
+        {
+            var task = taskId ?? Guid.CreateVersion7();
+            await InsertOutboxAsync(
+                ConnectionString,
+                "wms.task.urgent-free.v1",
+                JsonSerializer.Serialize(new
+                {
+                    tenantId = TenantId,
+                    memberId,
+                    taskId = task,
+                    warehouseId = Warehouse,
                     eventId = eventId ?? Guid.CreateVersion7(),
                 }));
             await DrainAsync(Factory, WmsConsumer);
