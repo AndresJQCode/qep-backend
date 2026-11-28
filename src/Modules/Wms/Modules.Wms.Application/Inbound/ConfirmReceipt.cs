@@ -97,7 +97,15 @@ public sealed class ConfirmReceiptHandler(
 
         var now = clock.UtcNow;
         var posting = await poster.PostAsync(
-            document, receipt.Id, counts, new LedgerActor(member, LedgerActorType.Human, null), key, member, now, cancellationToken);
+            document,
+            receipt.Id,
+            counts,
+            new LedgerActor(member, LedgerActorType.Human, null),
+            key,
+            member,
+            now,
+            new PutawaySource(Modules.Wms.Domain.Tasks.TaskSourceType.Receipt, receipt.Id),
+            cancellationToken);
         receipt.Confirm(member, now);
 
         var changed = new Dictionary<string, string?>

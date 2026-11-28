@@ -80,6 +80,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<InboundDocumentComposer>();
         services.AddScoped<ReceiptComposer>();
         services.AddScoped<ReceivingIncidents>();
+        services.AddScoped<PutawayTaskGenerator>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
         services.AddScoped<ReceivingIncidentResolver>();

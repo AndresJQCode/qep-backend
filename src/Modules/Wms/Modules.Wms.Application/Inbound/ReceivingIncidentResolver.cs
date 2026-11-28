@@ -2,6 +2,7 @@ using Modules.Wms.Domain;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
@@ -21,7 +22,8 @@ public sealed class ReceivingIncidentResolver(
     ILotRepository lots,
     IInventoryLedger ledger,
     ReceivingCountRules countRules,
-    ReceivingStockPoster poster)
+    ReceivingStockPoster poster,
+    PutawayTaskGenerator putaway)
 {
     /// <summary>Devuelve el lote del ledger si la resolución movió stock; <c>null</c> si sólo cambió el estado de la novedad.</summary>
     public async Task<Guid?> ApplyAsync(
@@ -61,6 +63,9 @@ public sealed class ReceivingIncidentResolver(
         switch (incident.Type, resolution)
         {
             case (IncidentType.OverReceipt or IncidentType.UnexpectedItem, IncidentResolution.AcceptIntoStock):
+                // Lo aceptado queda Received en el muelle: genera su tarea de almacenamiento dirigido (spec T4 §5.2). Va antes de la
+                // llamada al ledger (task-seq antes de los saldos).
+                await CreatePutawayAsync(document, incident, now, cancellationToken);
                 batchId = await MoveAsync(
                     document, incident, receiptId, StockStatus.Quarantine, StockStatus.Received, MovementReason.StatusChange, null, key, actor, now, cancellationToken);
                 if (incident.InboundSourceLineId is { } acceptedLine)
@@ -120,6 +125,25 @@ public sealed class ReceivingIncidentResolver(
         }
 
         return batchId;
+    }
+
+    // Una tarea con la cantidad aceptada, de la variante y el lote de la novedad, desde el muelle donde quedó.
+    private async Task CreatePutawayAsync(
+        InboundDocument document, Incident incident, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var dock = incident.LocationId
+            ?? throw new WmsDomainException(WmsErrorCodes.InboundWarehouseWithoutDock, "La novedad no tiene muelle: no hay de dónde mover.");
+        var variant = incident.VariantId ?? throw new InvalidOperationException("A receiving incident that moves stock has a variant.");
+        var quantity = incident.ActualQty ?? throw new InvalidOperationException("A receiving incident that moves stock has a quantity.");
+        await putaway.CreateAsync(
+            document.TenantId,
+            document.WarehouseId,
+            document.OwnerId,
+            dock,
+            [new PutawayLine(variant, incident.LotId, quantity)],
+            new PutawaySource(TaskSourceType.Incident, incident.Id),
+            now,
+            cancellationToken);
     }
 
     // Un movimiento del muelle a sí mismo con otro estado (aceptar) o del muelle a una ubicación virtual (devolver, dar de baja). La
@@ -202,7 +226,15 @@ public sealed class ReceivingIncidentResolver(
         await EnsureOrderReceivableAsync(document, cancellationToken);
         var completed = payload with { LotCode = code, ExpiresOn = expiresOn, LotUnknown = false };
         var posting = await poster.PostAsync(
-            document, incident.ReceiptId ?? incident.Id, [completed.ToCounted()], actor, key, member, now, cancellationToken);
+            document,
+            incident.ReceiptId ?? incident.Id,
+            [completed.ToCounted()],
+            actor,
+            key,
+            member,
+            now,
+            new PutawaySource(TaskSourceType.Incident, incident.Id),
+            cancellationToken);
         return posting.BatchId;
     }
 
@@ -226,7 +258,15 @@ public sealed class ReceivingIncidentResolver(
             document.TenantId, document.OwnerId, payload.VariantId, payload.Delta, payload.LotCode, payload.ExpiresOn, payload.LotUnknown,
             cancellationToken);
         var posting = await poster.PostAsync(
-            document, incident.ReceiptId ?? incident.Id, [payload.ToCounted()], actor, key, member, now, cancellationToken);
+            document,
+            incident.ReceiptId ?? incident.Id,
+            [payload.ToCounted()],
+            actor,
+            key,
+            member,
+            now,
+            new PutawaySource(TaskSourceType.Incident, incident.Id),
+            cancellationToken);
         return posting.BatchId;
     }
 
