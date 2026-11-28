@@ -158,6 +158,79 @@ public sealed class IncidentApiTests
     private static Task<TaskDto> GetTaskAsync(HttpClient client, Guid id) => GetAsync(client, id);
 
     [Fact]
+    public async Task GettingACountVarianceCarriesTheAdjustmentNumberAndStatus()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var adjustment = await AdjustmentTestSupport.ProposeAsync(
+            s.Manager, AdjustmentTestSupport.Body(s, [AdjustmentTestSupport.Line(s.BinA, s.VariantId, -3)]));
+        var variance = await NumberAndSaveAsync(
+            factory,
+            s,
+            number =>
+            {
+                var incident = NewIncident(s, number, IncidentType.CountVariance);
+                incident.AttachAdjustment(adjustment.Id);
+                return incident;
+            });
+
+        var dto = await GetIncidentAsync(s.Manager, variance.Id);
+
+        Assert.Equal(adjustment.Id, dto.AdjustmentId);
+        Assert.Equal((adjustment.Number, "Proposed"), (dto.AdjustmentNumber, dto.AdjustmentStatus));
+        Assert.Null(dto.VerificationTaskNumber);
+    }
+
+    [Fact]
+    public async Task GettingAnIncidentWithAVerificationCarriesTheCountNumberAndStatus()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var (_, client) = await SeedOperatorAsync(factory);
+        using var _c = client;
+        var reported = await ReadAsync<IncidentDto>(
+            await ReportRawAsync(client, ReportBody(s, "LocationMismatch", variant: s.VariantId), NewKey()));
+
+        var dto = await GetIncidentAsync(s.Manager, reported.Id);
+
+        var count = await GetTaskAsync(s.Manager, dto.VerificationTaskId!.Value);
+        Assert.Equal((count.Number, "Ready"), (dto.VerificationTaskNumber, dto.VerificationTaskStatus));
+        Assert.Null(dto.AdjustmentNumber);
+        Assert.Null(dto.AdjustmentStatus);
+    }
+
+    [Fact]
+    public async Task GettingSignsTheUrlOfAnAvailablePhotoOnlyAndTheActionsKeepIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var ready = await SeedEvidenceFileAsync(factory, s.TenantId, available: true);
+        var uploading = await SeedEvidenceFileAsync(factory, s.TenantId);
+        var evidence = new[]
+        {
+            IncidentEvidence.Create(ready, IncidentEvidenceKind.Photo, null),
+            IncidentEvidence.Create(uploading, IncidentEvidenceKind.Photo, null),
+        };
+        var incident = await NumberAndSaveAsync(
+            factory, s, number => NewIncident(s, number, IncidentType.UnreadableLabel, evidence: evidence));
+
+        var dto = await GetIncidentAsync(s.Manager, incident.Id);
+        var reviewed = await ReadAsync<IncidentDto>(
+            await s.Manager.PostAsJsonAsync($"{IncidentsUrl()}/{incident.Id}/review", new { version = dto.Version }, Ct));
+
+        var signed = dto.Evidence.Single(value => value.FileId == ready);
+        Assert.StartsWith("https://", signed.Url, StringComparison.Ordinal);
+        Assert.Null(dto.Evidence.Single(value => value.FileId == uploading).Url);
+        Assert.StartsWith("https://", reviewed.Evidence.Single(value => value.FileId == ready).Url, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ReportingWithoutAnyTaskPermissionIs403()
     {
         var (database, factory) = await OpenAsync();

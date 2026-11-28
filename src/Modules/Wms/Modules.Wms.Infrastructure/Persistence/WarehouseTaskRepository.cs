@@ -122,6 +122,23 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return rows.ToDictionary(row => row.Id, row => row.Number);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, TaskRef>> FindRefsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken)
+    {
+        if (taskIds.Count == 0)
+        {
+            return new Dictionary<Guid, TaskRef>();
+        }
+
+        var ids = taskIds.ToArray();
+        var rows = await dbContext.Set<WarehouseTask>()
+            .AsNoTracking()
+            .Where(task => task.TenantId == tenantId && ids.Contains(task.Id))
+            .Select(task => new { task.Id, task.Number, task.Status })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.Id, row => new TaskRef(row.Number, row.Status));
+    }
+
     public async Task<Guid?> FindWarehouseOfAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
     {
         var warehouses = await dbContext.Set<WarehouseTask>()
