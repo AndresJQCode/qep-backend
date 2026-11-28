@@ -1,0 +1,70 @@
+using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Outbound;
+
+namespace Modules.Wms.Application;
+
+public interface IOutboundOrderRepository
+{
+    void Add(OutboundOrder order);
+
+    /// <summary>Rastreado, con líneas.</summary>
+    Task<OutboundOrder?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Sin rastreo, con líneas: para leer.</summary>
+    Task<OutboundOrder?> FindUntrackedAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>El id del pedido de Quotations de un pedido de salida (sin rastreo): lo necesita quien va a tomar el candado del documento
+    /// antes de cargar el pedido de salida.</summary>
+    Task<Guid?> FindSourceOrderIdAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>El pedido de salida no cancelado de un pedido de Quotations, rastreado y con líneas.</summary>
+    Task<OutboundOrder?> FindActiveByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>Sin rastreo, con líneas, el más reciente primero (<c>released_at DESC, id DESC</c>). <paramref name="search"/> mira el número del
+    /// pedido y el nombre del cliente.</summary>
+    Task<(IReadOnlyList<OutboundOrder> Items, int Total)> ListAsync(
+        Guid tenantId,
+        Guid? warehouseId,
+        OutboundOrderStatus? status,
+        string? source,
+        string? search,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+}
+
+public interface IOutboundRuleRepository
+{
+    void Add(OutboundRule rule);
+
+    /// <summary>Sin rastreo. <c>null</c> si la fuente no tiene fila: vale <c>Manual</c>/<c>Supervisor</c>.</summary>
+    Task<OutboundRule?> FindAsync(Guid tenantId, string source, CancellationToken cancellationToken);
+
+    /// <summary>Con rastreo, para cambiarla.</summary>
+    Task<OutboundRule?> FindForUpdateAsync(Guid tenantId, string source, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<OutboundRule>> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>Las asignaciones por ubicación del pedido (<c>reservations</c> con <c>location_id</c>): el segundo nivel de la reserva
+/// (spec T5 §5.3). Quien las escribe en el saldo es el ledger; esto sólo lleva las filas.</summary>
+public interface IOutboundReservations
+{
+    void AddLocated(Reservation reservation);
+
+    /// <summary>Las asignaciones abiertas del pedido, rastreadas: se cierran al cancelar.</summary>
+    Task<IReadOnlyList<Reservation>> ListOpenLocatedAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>Las asignaciones abiertas de estos pedidos, sin rastreo, para componer la ficha. Incluye las agregadas en esta transacción y
+    /// ya enviadas.</summary>
+    Task<IReadOnlyList<Reservation>> ListOpenLocatedForDisplayAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+}
+
+/// <summary>Los saldos que la estrategia puede apartar para una variante: <b>sin bloquear</b>. Sólo stock <c>Available</c> suelto del
+/// dueño, en ubicaciones físicas <c>Active</c> con <c>allows_picking</c> de la bodega, con <c>on_hand - reserved &gt; 0</c>.</summary>
+public interface IPickCandidateReader
+{
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>>> ReadAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+}

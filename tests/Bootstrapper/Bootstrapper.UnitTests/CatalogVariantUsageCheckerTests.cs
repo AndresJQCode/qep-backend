@@ -186,6 +186,29 @@ public sealed class CatalogVariantUsageCheckerTests
         Assert.Empty(used);
     }
 
+    // Spec T5 (DA-37): una línea de un pedido de salida no cancelado todavía apunta a la variante; la cancelada, no.
+    [Fact]
+    public async Task ALineOfALiveOutboundOrderCountsAsUseAndACancelledOneDoesNot()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateLineTablesAsync(database);
+
+        var live = Guid.CreateVersion7();
+        var cancelledOrder = Guid.CreateVersion7();
+        var cancelledLine = Guid.CreateVersion7();
+        var otherTenant = Guid.CreateVersion7();
+        await AddOutboundLineAsync(database, TenantId, "Pending", "Pending", live);
+        await AddOutboundLineAsync(database, TenantId, "Cancelled", "Cancelled", cancelledOrder);
+        await AddOutboundLineAsync(database, TenantId, "Short", "Cancelled", cancelledLine);
+        await AddOutboundLineAsync(database, OtherTenantId, "Pending", "Pending", otherTenant);
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedAsync(
+            TenantId, [live, cancelledOrder, cancelledLine, otherTenant], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new HashSet<Guid> { live }, used.ToHashSet());
+    }
+
     // Sin ids no consulta: ni siquiera hacen falta las tablas.
     [Fact]
     public async Task NoVariantsGiveNothingWithoutQuerying()
@@ -249,7 +272,20 @@ public sealed class CatalogVariantUsageCheckerTests
             CREATE TABLE wms.tasks (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, status text NOT NULL);
             CREATE TABLE wms.task_lines (task_id uuid NOT NULL REFERENCES wms.tasks (id), variant_id uuid NOT NULL, line_status text NOT NULL);
             CREATE TABLE wms.incidents (tenant_id uuid NOT NULL, variant_id uuid, status text NOT NULL);
+            CREATE TABLE wms.outbound_orders (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, status text NOT NULL);
+            CREATE TABLE wms.outbound_order_lines (
+                outbound_order_id uuid NOT NULL REFERENCES wms.outbound_orders (id), variant_id uuid NOT NULL, line_status text NOT NULL);
             """);
+
+    private static async Task AddOutboundLineAsync(
+        PostgreSqlContainer database, Guid tenantId, string status, string lineStatus, Guid variantId)
+    {
+        var order = Guid.CreateVersion7();
+        await ExecuteAsync(database, $"""
+            INSERT INTO wms.outbound_orders (id, tenant_id, status) VALUES ('{order}', '{tenantId}', '{status}');
+            INSERT INTO wms.outbound_order_lines (outbound_order_id, variant_id, line_status) VALUES ('{order}', '{variantId}', '{lineStatus}');
+            """);
+    }
 
     private static Task AddIncidentAsync(PostgreSqlContainer database, Guid tenantId, string status, Guid variantId) =>
         ExecuteAsync(database, $"INSERT INTO wms.incidents (tenant_id, variant_id, status) VALUES ('{tenantId}', '{variantId}', '{status}');");

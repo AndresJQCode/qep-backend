@@ -263,6 +263,53 @@ public sealed class StockProbeTests
         Assert.Equal(new HashSet<Guid> { openVariant }, used.ToHashSet());
     }
 
+    // Spec T5 (DA-37): la línea de un pedido de salida no cancelado protege la variante; la del cancelado, no.
+    [Fact]
+    public async Task TheRealCheckerSeesALiveOutboundLineAgainstTheMigratedSchema()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var liveVariant = await CreateVariantAsync(factory, "V-LIVE-OUTBOUND", null, [12]);
+        var cancelledVariant = await CreateVariantAsync(factory, "V-CANCELLED-OUTBOUND", null, [12]);
+        var live = NewOutboundOrder(s, liveVariant);
+        var cancelled = NewOutboundOrder(s, cancelledVariant);
+        cancelled.Cancel("prueba", DateTimeOffset.UtcNow);
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            var repository = save.ServiceProvider.GetRequiredService<IOutboundOrderRepository>();
+            repository.Add(live);
+            repository.Add(cancelled);
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var checker = scope.ServiceProvider.GetRequiredService<Modules.Catalog.Application.IVariantUsageChecker>();
+        var used = await checker.FindUsedAsync(s.TenantId, [liveVariant, cancelledVariant], Ct);
+        var fromAnotherTenant = await checker.FindUsedAsync(Guid.CreateVersion7(), [liveVariant], Ct);
+
+        Assert.Equal(new HashSet<Guid> { liveVariant }, used.ToHashSet());
+        Assert.Empty(fromAnotherTenant);
+    }
+
+    private static Modules.Wms.Domain.Outbound.OutboundOrder NewOutboundOrder(LedgerSetup s, Guid variantId) =>
+        Modules.Wms.Domain.Outbound.OutboundOrder.Release(
+            s.TenantId,
+            s.WarehouseId,
+            s.OwnerId,
+            Guid.CreateVersion7(),
+            "PED-" + Guid.NewGuid().ToString("N")[..6],
+            null,
+            null,
+            "Manual",
+            1,
+            null,
+            Modules.Wms.Domain.Outbound.OutboundReleaseVia.Supervisor,
+            Guid.CreateVersion7(),
+            [new Modules.Wms.Domain.Outbound.OutboundLineSnapshot(Guid.CreateVersion7(), variantId, 2m, true)],
+            DateTimeOffset.UtcNow);
+
     private static object UpdateBody(string name, bool isActive) =>
         new { name, identification = "900123", contactEmail = "acme@example.com", isActive, version = 1 };
 

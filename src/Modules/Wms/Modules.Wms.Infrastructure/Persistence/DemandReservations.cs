@@ -64,6 +64,36 @@ internal sealed class DemandReservations(
         Track(open);
     }
 
+    public async Task ShrinkAsync(
+        Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal covered, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(covered, 0m);
+
+        var open = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && reservation.DemandLineId == demandLineId
+                && reservation.Status == ReservationStatus.Open
+                && reservation.LocationId == null)
+            .SingleOrDefaultAsync(ct);
+        if (open is null)
+        {
+            return;
+        }
+
+        var rest = open.Quantity - covered;
+        open.Close();
+        await unitOfWork.FlushAsync(ct);
+        if (rest > 0m)
+        {
+            dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
+                open.TenantId, open.OwnerId, open.WarehouseId, open.VariantId, rest, open.DemandType, open.DemandId, demandLineId, clock.UtcNow));
+        }
+
+        Track([open]);
+    }
+
     public async Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
     {
         var open = await LoadOpenAsync(tenantId, demandType, demandId, ct);

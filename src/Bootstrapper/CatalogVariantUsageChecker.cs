@@ -113,6 +113,11 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
             SELECT i.variant_id
             FROM wms.incidents i
             WHERE i.tenant_id = {tenantId} AND i.status IN ('Open', 'InReview') AND i.variant_id = ANY({ids})
+            UNION
+            SELECT ol.variant_id
+            FROM wms.outbound_order_lines ol
+            JOIN wms.outbound_orders o ON o.id = ol.outbound_order_id
+            WHERE o.tenant_id = {tenantId} AND o.status <> 'Cancelled' AND ol.line_status <> 'Cancelled' AND ol.variant_id = ANY({ids})
             """).ToListAsync(cancellationToken);
 
         return used.ToHashSet();

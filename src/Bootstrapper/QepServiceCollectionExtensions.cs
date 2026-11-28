@@ -1482,6 +1482,25 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
+        // Pedidos de salida (spec T5 §7). Las reglas por fuente (/outbound-rules) llegan con T5c.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReleasableOrdersQuery, Modules.Wms.Application.ReleasableOrderPageDto>,
+            Modules.Wms.Application.ListReleasableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReleaseOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.ReleaseOutboundOrderHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundOrdersQuery, Modules.Wms.Application.OutboundOrderPageDto>,
+            Modules.Wms.Application.ListOutboundOrdersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOutboundOrderQuery, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.GetOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AllocateOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AllocateOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CancelOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.CancelOutboundOrderHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<
@@ -3116,6 +3135,8 @@ public static class QepServiceCollectionExtensions
         // Wms (spec WMS 2026-10-31 §1.3): variantes y ciudades entran por puertos propios; Wms no referencia Catalog ni Geography.
         services.AddScoped<Modules.Wms.Application.IWmsCatalogReader, WmsCatalogReader>();
         services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
+        // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
+        services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
         services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.

@@ -9,6 +9,11 @@ public interface IDocumentStockStates
     Task<DocumentStockState?> FindAsync(Guid tenantId, string documentType, Guid documentId, CancellationToken ct);
 
     void Add(DocumentStockState state);
+
+    /// <summary>El estado de cada documento (sin rastreo) por id, para los que tienen fila. T5: la lista «por preparar» dice por qué un
+    /// pedido no se puede liberar.</summary>
+    Task<IReadOnlyDictionary<Guid, DocumentStockStatus>> FindStatusesAsync(
+        Guid tenantId, string documentType, IReadOnlyCollection<Guid> documentIds, CancellationToken ct);
 }
 
 /// <summary>Lo que el aplicador avisa de lo que aparta o corrige: log y métrica, que Application no conoce.</summary>

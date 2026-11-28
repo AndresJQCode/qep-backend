@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Infrastructure.Excel;
 using Modules.Wms.Infrastructure.Messaging;
 using Modules.Wms.Infrastructure.Pdf;
@@ -60,6 +61,15 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsSettingsRepository, WmsSettingsRepository>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
         services.AddScoped<IReceiptRepository, ReceiptRepository>();
+        // Pedidos de salida (spec T5): repositorios, el lector de candidatos de la estrategia y lo que arma la asignación y la ficha.
+        services.AddScoped<IOutboundOrderRepository, OutboundOrderRepository>();
+        services.AddScoped<IOutboundRuleRepository, OutboundRuleRepository>();
+        services.AddScoped<IOutboundReservations, OutboundReservations>();
+        services.AddScoped<IPickCandidateReader, PickCandidateReader>();
+        services.AddSingleton<IPickAllocationStrategy, PickAllocationStrategy>();
+        services.AddScoped<OutboundAllocator>();
+        services.AddScoped<OutboundCancellation>();
+        services.AddScoped<OutboundOrderComposer>();
         services.AddScoped<IInventoryEventStops, InventoryEventStops>();
         services.AddScoped<InventoryEventStopComposer>();
         services.AddScoped<IWmsEventPublisher, WmsEventPublisher>();
