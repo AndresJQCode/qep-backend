@@ -92,7 +92,8 @@ public sealed class IncidentDtoComposer(
     ILotRepository lots,
     IWmsMemberDirectory members,
     IWarehouseTaskRepository tasks,
-    IVariantProfileRepository profiles)
+    IVariantProfileRepository profiles,
+    IncidentReferenceReader references)
 {
     private const string UnknownName = "Sin nombre";
     private const string SystemName = "Sistema";
@@ -114,6 +115,7 @@ public sealed class IncidentDtoComposer(
             .Concat(incident.ResolvedBy is { } resolver ? [resolver] : []);
         var lookups = await LoadAsync(incident.TenantId, [incident], extraMembers, cancellationToken);
         var summary = ToSummary(incident, lookups);
+        var linked = await references.ReadAsync(incident, cancellationToken);
 
         var lotCode = incident.LotId is { } lotId
             ? (await lots.GetManyAsync(incident.TenantId, [lotId.Value], cancellationToken)).GetValueOrDefault(lotId.Value)?.Code
@@ -148,6 +150,10 @@ public sealed class IncidentDtoComposer(
             summary.VerificationTaskId,
             summary.AdjustmentId,
             summary.Version,
+            linked.AdjustmentNumber,
+            linked.AdjustmentStatus,
+            linked.VerificationTaskNumber,
+            linked.VerificationTaskStatus,
             incident.LotId?.Value,
             lotCode,
             incident.StockStatus?.ToString(),
@@ -165,7 +171,8 @@ public sealed class IncidentDtoComposer(
             IncidentResolutionRules.Allowed(incident, facts),
             IncidentResolutionRules.CanBeRejected(incident),
             [.. incident.Evidence.OrderBy(value => value.Position)
-                .Select(value => new IncidentEvidenceDto(value.FileId, value.Kind.ToString(), value.RawValue))],
+                .Select(value => new IncidentEvidenceDto(
+                    value.FileId, value.Kind.ToString(), value.RawValue, linked.EvidenceUrls.GetValueOrDefault(value.FileId)))],
             [.. history.Select(value => new IncidentEventDto(
                 value.Kind.ToString(),
                 value.MemberId,

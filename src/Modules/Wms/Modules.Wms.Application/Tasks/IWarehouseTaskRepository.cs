@@ -74,6 +74,11 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyDictionary<Guid, string>> FindNumbersAsync(
         Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
 
+    /// <summary>El número y el estado de cada tarea del tenant que esté entre <paramref name="taskIds"/>; la que no existe no viene.
+    /// Para nombrar un conteo en la ficha de una novedad.</summary>
+    Task<IReadOnlyDictionary<Guid, TaskRef>> FindRefsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
+
     /// <summary>La bodega de esa tarea, sin cargarla ni rastrearla; <c>null</c> si no existe en el tenant. Para validar una tarea de origen
     /// sin que el bloqueo que sigue reciba una copia vieja del contexto.</summary>
     Task<Guid?> FindWarehouseOfAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
