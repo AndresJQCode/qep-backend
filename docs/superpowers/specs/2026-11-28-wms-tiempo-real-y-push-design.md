@@ -1,6 +1,7 @@
 # WMS: tiempo real, avisos de tareas y push (FCM) — diseño (backend)
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner**. Repo: `qep-backend`, rama `feature/wms-realtime-fcm`.
+Fecha: 2026-11-28. Estado: **aprobado por el owner el 2026-11-28** («el resto de decisiones apruebo tus recomendaciones»; el
+proyecto de Firebase ya existe): las doce decisiones de §9 quedan como se recomendaron, incluidos los cambios de arquitectura de §7. Repo: `qep-backend`, rama `feature/wms-realtime-fcm`.
 Tarjeta de Trello: <https://trello.com/c/B2w1bi9b> (`[backend]`). Cierra además la brecha **G-10** (tablero en vivo) de
 [`2026-11-27-wms-brechas-consola-bloque-1-design.md`](2026-11-27-wms-brechas-consola-bloque-1-design.md), que esa tarjeta pidió construir aquí.
 Hermano del spec de la app: `qep-android/docs/superpowers/specs/2026-11-27-wms-tiempo-real-y-push-design.md` (rama `feature/wms-realtime`,
