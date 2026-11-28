@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 
 namespace Modules.Wms.Infrastructure.Persistence;
 
@@ -12,6 +13,7 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
     private const string AdjustmentPostedEvent = "wms.adjustment.posted.v1";
     private const string BalanceChangedEvent = "wms.balance.changed.v1";
     private const string ExportReadyEvent = "wms.export-ready.v1";
+    private const string InventoryEventStoppedEvent = "wms.inventory.event-stopped.v1";
 
     public void PublishAdjustmentPosted(Adjustment adjustment, DateTimeOffset occurredAt)
     {
@@ -61,6 +63,18 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         DateTimeOffset occurredAt) =>
         Add(ExportReadyEvent, new ExportReadyPayload(tenantId, subjectId, fileId, downloadUrl, fileName, rowCount, expiresAt), occurredAt);
 
+    // Sólo ids y el tipo de documento: el error y el nombre del evento se leen en la consola, detrás del permiso.
+    public void PublishInventoryEventStopped(Guid memberId, InventoryEventStop inventoryStop, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(inventoryStop);
+
+        Add(
+            InventoryEventStoppedEvent,
+            new InventoryEventStoppedPayload(
+                inventoryStop.TenantId, memberId, inventoryStop.Id, inventoryStop.DocumentType, inventoryStop.DocumentId, inventoryStop.StoppedAt),
+            occurredAt);
+    }
+
     private void Add<TPayload>(string eventName, TPayload payload, DateTimeOffset occurredAt) =>
         dbContext.Outbox.Add(new WmsOutboxMessage
         {
@@ -91,6 +105,14 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         decimal reserved,
         decimal available,
         DateTimeOffset changedAt);
+
+    private sealed record InventoryEventStoppedPayload(
+        Guid tenantId,
+        Guid memberId,
+        Guid stopId,
+        string documentType,
+        Guid documentId,
+        DateTimeOffset stoppedAt);
 
     private sealed record ExportReadyPayload(
         Guid tenantId,

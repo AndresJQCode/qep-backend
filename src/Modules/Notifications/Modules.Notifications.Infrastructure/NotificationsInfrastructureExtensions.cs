@@ -80,6 +80,7 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, BillingInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, SupportInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, HrInAppConsumer>();
+        services.AddSingleton<InAppOutboxConsumer, WmsInAppConsumer>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         services.AddHostedService<NotificationsDeliveryWorker>();
         services.AddHostedService<InAppNotificationRetentionWorker>();

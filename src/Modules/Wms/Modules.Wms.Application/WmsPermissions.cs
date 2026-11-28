@@ -1,7 +1,7 @@
 namespace Modules.Wms.Application;
 
 /// <summary>
-/// Spec WMS 2026-10-31 §11.5 y RF-100, más el del motor de tareas (spec 2026-11-26 §6.11): diecisiete permisos
+/// Spec WMS 2026-10-31 §11.5 y RF-100, más el del motor de tareas (spec 2026-11-26 §6.11) y el de los eventos de inventario detenidos (spec 2026-11-28 §4): dieciocho permisos
 /// <c>wms.&lt;recurso&gt;.&lt;acción&gt;</c>, todos con
 /// <c>RequiredModules: [wms]</c> (con el módulo apagado la máscara de entitlements los quita). Se registran todos desde el primer
 /// corte aunque sus casos de uso lleguen después: <c>CompositionRootTests</c> exige definición y política por cada constante, y
@@ -59,4 +59,8 @@ public static class WmsPermissions
 
     /// <summary>Supervisar tareas: crear, asignar, priorizar, cancelar.</summary>
     public const string TaskManage = "wms.task.manage";
+
+    /// <summary>Ver, reintentar y descartar los eventos de inventario que dejaron de aplicarse (spec 2026-11-28). Lo que se ve es un
+    /// error interno y descartar un evento deja su inventario sin aplicar: sólo tiene sentido para quien puede arreglarlo.</summary>
+    public const string InventoryEventsManage = "wms.inventory_event.manage";
 }

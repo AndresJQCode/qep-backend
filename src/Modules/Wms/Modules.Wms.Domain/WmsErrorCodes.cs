@@ -135,4 +135,9 @@ public static class WmsErrorCodes
     public const string IncidentNotFound = "wms.incident.not_found";
     public const string IncidentSelfResolution = "wms.incident.self_resolution";
     public const string IncidentResolutionNotAllowed = "wms.incident.resolution_not_allowed";
+
+    // Eventos de inventario detenidos (spec 2026-11-28 §4). El 404 sale por ResourceNotFoundException en Application.
+    public const string InventoryEventStopNotFound = "wms.inventory_event_stop.not_found";
+    public const string InventoryEventStopNotStopped = "wms.inventory_event_stop.not_stopped";
+    public const string InventoryEventStopReasonInvalid = "wms.inventory_event_stop.reason_invalid";
 }

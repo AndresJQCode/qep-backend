@@ -25,7 +25,7 @@ internal static partial class WmsApiHarness
     public const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
     public const string OtherSubjectId = "01900000-0000-7000-8000-0000000000fe";
 
-    /// <summary>Las diecisiete constantes de <see cref="WmsPermissions"/>: quien administra el módulo en las pruebas.</summary>
+    /// <summary>Las dieciocho constantes de <see cref="WmsPermissions"/>: quien administra el módulo en las pruebas.</summary>
     public static readonly string[] AllPermissions =
     [
         WmsPermissions.WarehouseManage,
@@ -45,6 +45,7 @@ internal static partial class WmsApiHarness
         WmsPermissions.CountPerform,
         WmsPermissions.CountApprove,
         WmsPermissions.TaskManage,
+        WmsPermissions.InventoryEventsManage,
     ];
 
     /// <summary>La marca de arranque del consumidor de inventario básico en las pruebas: lo anterior no se mira.</summary>

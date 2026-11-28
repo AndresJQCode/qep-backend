@@ -12,7 +12,7 @@ internal sealed class WmsMetrics : IWmsConfirmMetrics
 
     private readonly Counter<long> _movements;
     private readonly Histogram<double> _confirmDuration;
-    private readonly Counter<long> _documentsParked;
+    private readonly Counter<long> _documentsStopped;
     private readonly Counter<long> _linesSkipped;
     private long _balanceDrift;
     private long _partitionMissing;
@@ -22,9 +22,9 @@ internal sealed class WmsMetrics : IWmsConfirmMetrics
     {
         Meter = meterFactory.Create(MeterName);
         _movements = Meter.CreateCounter<long>("qep.wms.movements", description: "Stock movements written to the ledger.");
-        _documentsParked = Meter.CreateCounter<long>(
-            "qep.wms.inventory.documents_parked",
-            description: "Documents of the basic inventory whose event kept failing past the threshold and wait for it to pass.");
+        _documentsStopped = Meter.CreateCounter<long>(
+            "qep.wms.inventory.documents_stopped",
+            description: "Documents of the basic inventory whose event failed ten times and was stopped; they wait for an administrator to retry or discard it.");
         _linesSkipped = Meter.CreateCounter<long>(
             "qep.wms.inventory.lines_skipped",
             description: "Document lines the basic inventory did not move, by reason.");
@@ -55,7 +55,7 @@ internal sealed class WmsMetrics : IWmsConfirmMetrics
     public void RecordLineSkipped(string reason) =>
         _linesSkipped.Add(1, new KeyValuePair<string, object?>("reason", reason));
 
-    public void RecordDocumentParked() => _documentsParked.Add(1);
+    public void RecordDocumentStopped() => _documentsStopped.Add(1);
 
     public void RecordConfirmDuration(double milliseconds) => _confirmDuration.Record(milliseconds);
 

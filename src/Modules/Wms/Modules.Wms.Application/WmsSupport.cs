@@ -73,6 +73,9 @@ internal static class WmsNotFound
     public static ResourceNotFoundException Incident(Guid id) =>
         new(WmsErrorCodes.IncidentNotFound, $"Incident '{id}' was not found.");
 
+    public static ResourceNotFoundException InventoryEventStop(Guid id) =>
+        new(WmsErrorCodes.InventoryEventStopNotFound, $"Inventory event stop '{id}' was not found.");
+
     public static ResourceNotFoundException Adjustment(Guid id) =>
         new(WmsErrorCodes.AdjustmentNotFound, $"Adjustment '{id}' was not found.");
 

@@ -57,6 +57,21 @@ internal static class WmsInboxClaims
             """,
             cancellationToken);
 
+    /// <summary>El reclamo de un mensaje detenido: un instante que no llega. <c>claimed_until &lt; now</c> nunca se cumple, así que
+    /// <see cref="TryClaimAsync"/> no lo reclama y el lote lo salta; <c>processed_at</c> sigue nulo, así que la puerta por documento
+    /// lo cuenta como pendiente (spec 2026-11-28 §1). Una fecha y no <c>infinity</c>: EF no lee ese valor en un
+    /// <c>DateTimeOffset</c>.</summary>
+    public static readonly DateTimeOffset StoppedUntil = new(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Detiene el mensaje: deja de reclamarse y sigue frenando a su documento. Sólo si no se terminó.</summary>
+    public static Task<int> StopAsync(WmsDbContext dbContext, string consumer, Guid messageId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE wms.inbox_messages SET claimed_until = {StoppedUntil}
+            WHERE consumer = {consumer} AND message_id = {messageId} AND processed_at IS NULL
+            """,
+            cancellationToken);
+
     /// <summary>Marca terminado el mensaje <b>sólo si nadie lo terminó antes</b>, dentro de la transacción de quien llama. Devuelve
     /// <c>false</c> si otra réplica ya lo confirmó: quien llama debe deshacer su transacción entera (un reclamo vencido a mitad de
     /// camino no puede contar dos veces).</summary>

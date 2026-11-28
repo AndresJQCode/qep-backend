@@ -381,7 +381,8 @@ public sealed class CompositionRootTests
         // + los dieciséis de bodegas (wms, spec WMS 2026-10-31 §11.5).
         // + el de supervisar tareas de bodega (wms.task.manage, spec 2026-11-26).
         // + el de las colas de la plataforma (operator.queues.read, spec 2026-11-27).
-        Assert.Equal(132, PermissionConstants().Length);
+        // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
+        Assert.Equal(133, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -951,7 +952,7 @@ public sealed class CompositionRootTests
         }
     }
 
-    /// <summary>Spec WMS 2026-10-31 §11.5 y spec 2026-11-26 §6.11: diecisiete permisos con [wms] (la máscara los quita con el módulo
+    /// <summary>Spec WMS 2026-10-31 §11.5, spec 2026-11-26 §6.11 y spec 2026-11-28 §4: dieciocho permisos con [wms] (la máscara los quita con el módulo
     /// apagado), categoría Bodegas, todos en admin y en ninguna plantilla de rol: el resto es rol custom del tenant.</summary>
     [Fact]
     public void TheWmsPermissionsRequireTheWmsModuleAndGoOnlyToAdmin()
@@ -978,6 +979,7 @@ public sealed class CompositionRootTests
             (WmsPermissions.CountPerform, "wms.count", "Conteos", "perform"),
             (WmsPermissions.CountApprove, "wms.count", "Conteos", "approve"),
             (WmsPermissions.TaskManage, "wms.task", "Tareas de bodega", "manage"),
+            (WmsPermissions.InventoryEventsManage, "wms.inventory_event", "Eventos de inventario detenidos", "manage"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
