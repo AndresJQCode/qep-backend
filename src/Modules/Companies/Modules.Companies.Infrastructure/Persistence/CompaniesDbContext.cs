@@ -30,7 +30,7 @@ public sealed class CompaniesDbContext(DbContextOptions<CompaniesDbContext> opti
                 "(country <> 'CO' AND city_id IS NULL AND city_name IS NOT NULL)");
             table.HasCheckConstraint(
                 "CK_companies_document_type",
-                "document_type IN ('NIT','CC','CE','PASAPORTE','NIF','NIE','TAX_ID')");
+                "document_type IN ('NIT','CC','CE','PASAPORTE','NIF','NIE','TAX_ID','CED_FIS','DIMEX','CED_JUR')");
         });
         company.HasKey(value => value.Id);
         company.Property(value => value.Id)
