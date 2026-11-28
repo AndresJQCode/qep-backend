@@ -41,3 +41,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `foreign:{país}:{texto}` y el colombiano `{departmentId}:{texto}`. El reportero y confirmar un texto toman la misma llave: sin ella,
   un reporte que cruza la confirmación deja una ocurrencia nueva en una fila ya resuelta. Si le quitas el prefijo, un texto del
   exterior podría serializarse contra uno colombiano sin motivo (o chocar con él).
+- **«Sólo Shopify reporta a la bandeja de ciudades» es el estado de hoy (2026-10-26), no una regla de diseño:** el owner va a ir
+  sumando proveedores. Un proveedor nuevo necesita su propio reportero hacia el puerto de Geography (con su `source`) y su propio
+  consumidor y worker de corrección (el actual vive en el módulo Shopify); no acoples Geography a un proveedor concreto, y
+  documenta ese dato como «hoy».

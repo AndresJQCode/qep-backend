@@ -241,7 +241,7 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
   `Modules.<Modulo>.Application` no referencia EF Core ni Npgsql, y `ArchitectureTests` lo
   verifica. Discriminar por **nombre de índice**, no sólo por `SqlState 23505`: hay varios
   índices únicos y devolver el código equivocado manda a corregir el campo equivocado
-  (precedente: `catalog.product.code_taken`).
+  (precedente: `catalog.product.code_taken`). Una FK `OnDelete(Restrict)` responde `23001 restrict_violation`, **no** `23503`: acepta `ForeignKeyViolation or RestrictViolation` (`CatalogUnitOfWork`), o el borrado que choca sale como 500; y una prueba que pasa por la consulta previa del handler no ejercita la FK, hay que saltarla.
 - **Auditoría y outbox en la misma transacción.** Dos caminos: el atómico (`IAuditRecorder`,
   atado al `DbContext` del productor) y el de outbox (`I<Modulo>AuditPublisher`), para
   operaciones operativas. Una prueba que verifica sólo el status HTTP deja pasar el efecto que
@@ -251,7 +251,58 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
 
 - **`Api.exe` corriendo bloquea todo.** `dotnet build`, `dotnet test` y los comandos `ef`
   fallan por archivo bloqueado. Detener el proceso primero. El nombre es `Api.exe` porque
-  `src/Api/Api.csproj` no declara `AssemblyName`.
+  `src/Api/Api.csproj` no declara `AssemblyName`. Desde el debugger de VS Code la API corre como
+  `dotnet.exe` ejecutando `src/Api/bin/Debug/net10.0/Api.dll`, **no** como `Api.exe`: `tasklist` no
+  la ve y `dotnet build` muere con `MSB3021` sobre esos DLL (verificado 2026-09-21). Búscala por
+  línea de comando antes de atribuir el bloqueo a OneDrive o a algo transitorio, y si no la
+  lanzaste tú, avisa en vez de detenerla:
+
+  ```powershell
+  Get-CimInstance Win32_Process -Filter "Name='dotnet.exe'" |
+    Select-Object ProcessId, CommandLine |
+    Where-Object { $_.CommandLine -match 'Api\.dll' }
+  ```
+
+  Las pruebas unitarias y las de arquitectura sí corren con la API levantada; sólo se traban las
+  que referencian `src/Api` (integración con `QepApiFactory`).
+- **`dotnet build ... | tail` devuelve el exit code de `tail`, siempre `0`:** un build con 54 errores se reportó «verde» así. Captura
+  `${PIPESTATUS[0]}` en Bash, o corre el build sin pipe y filtra después. Si falla, clasifica antes de concluir: `MSB3021` y
+  `MSB3027` son un proceso bloqueando la copia (el código sí compila); cualquier `CS****` es un error real.
+- **`dotnet format --verify-no-changes` no sirve como gate.** El `.editorconfig` pide `end_of_line = lf` y `charset = utf-8`
+  (sin BOM), pero `core.autocrlf=true` deja CRLF en disco y no hay `.gitattributes` que lo arbitre: el baseline da ~90 000
+  errores `ENDOFLINE` (medido con `git stash` el 2026-09-21), más los `CHARSET` de los ~350 archivos que traen BOM. Ni contar
+  (`grep -c error`) ni mirar `tail -20` alcanza: clasifica con
+  `dotnet format --verify-no-changes 2>&1 | grep -oE 'error [A-Z]+' | sort | uniq -c` y filtra por tus archivos con
+  `grep -v ENDOFLINE`. Para normalizar sólo lo que tocaste: `dotnet format <proyecto>.csproj --no-restore --include <ruta1> <ruta2>`,
+  en su propio commit `style:`, nunca mezclado con uno funcional. Quitar el BOM puede dejar mojibake en los literales acentuados
+  (`"Facturación"`, `DisplayName` visibles) que ningún test de status HTTP detecta: compruébalo contra el binario. Las señales
+  utilizables son `dotnet build` y `dotnet test`.
+- **Edita los `.cs` con la herramienta de edición, nunca con `Get-Content`/`Set-Content`/`Out-File` de PowerShell 5.1:** lee
+  sin BOM como ANSI y escribe con BOM, y deja el archivo con doble UTF-8 (mojibake en las tildes). Compila y `dotnet format` lo deja pasar
+  (2026-10-09: un implementador lo commiteó y sólo lo vio el revisor leyendo bytes). Si hace falta un script, escribe UTF-8 sin
+  BOM y conserva el salto de línea del archivo (en disco es CRLF por `autocrlf`; si `git diff --numstat` avisa «LF will be
+  replaced by CRLF», quedó en LF). Antes de commitear: `git diff --cached` sin mojibake en las tildes (la letra A con tilde seguida de otro símbolo).
+- **Un subagente en un worktree arranca con el cwd en el checkout principal.** Con una ruta relativa escribe allá: `.cs` de 0
+  bytes sin trackear que abortan el merge (2026-10-07), o un script que mutó `OrdersExportProcessor.cs` en `develop`
+  mientras el «revert» se hacía sólo en el worktree (2026-10-25). El encargo lleva rutas absolutas del worktree y
+  `Set-Location <worktree>` al inicio de cada llamada de PowerShell, y tras cada tarea se corre `git status --short` también en
+  el checkout principal. Las corridas largas no se le dejan al subagente: cualquier llamada de más de 10 min pasa sola a
+  segundo plano y nada lo despierta (pasó tres veces el 2026-09-13). El implementador corre sólo las pruebas de su módulo, y
+  quien coordina corre la suite con su propio Bash en segundo plano. Si al retomar un plan aparece el aviso «esta sesión corre en
+  otra ventana» sin ventana visible, es un `claude.exe` huérfano del host de VS Code que sigue escribiendo (2026-11-14): antes de
+  despachar, `git status` y `git log` del worktree, y búscalo con `Get-CimInstance Win32_Process` (mismo `ParentProcessId`,
+  `CreationDate` anterior).
+- **`git worktree remove` falla en Windows por causas que se suman.** (1) `Invalid argument`: un `codegraph serve --mcp` tiene
+  abierto el `.codegraph/codegraph.db`; búscalo por línea de comando
+  (`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match [regex]::Escape('<carpeta>') }`), o por Restart
+  Manager (`rstrtmgr.dll`, `RmGetList` sobre el `.db`) si el dueño es un servidor huérfano que apunta a otro checkout. (2)
+  `Filename too long`: `bin/obj` pasa el límite de rutas (~13 000 archivos); se termina con
+  `Remove-Item -LiteralPath ('\\?\' + $ruta) -Recurse -Force`. (3) `Permission denied`: shells de un subagente colgados con el
+  cwd dentro del worktree; sus hijos (`python3.exe`, `conhost.exe`) no llevan la ruta en la línea de comando y se buscan por
+  `ParentProcessId`. (4) Un remove a medias deja el worktree registrado con `git status` mostrando sólo `D .atl/...` y
+  `D .claude/...`: no es trabajo perdido; confirma con `git merge-base --is-ancestor HEAD origin/develop` y termina el remove.
+  Detener un proceso que no lanzaste, sólo con el OK del developer. Si encadenaste con `&&`, la rama quedó sin borrar:
+  `git branch -d` funciona igual.
 
 ## Reglas por módulo
 
@@ -279,6 +330,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`mayorista-compras`](.claude/rules/mayorista-compras.md) | Mayorista, Compras y Proveedores: invitaciones, órdenes vinculadas, eventos de vuelta, productos creados por Compras |
 | [`buyers-store`](.claude/rules/buyers-store.md) | Compradores y tienda pública: sesión del comprador, enlace pedido-cuenta, nota del comprador, anulación, paridad con Store |
 | [`infra-valkey-sesiones`](.claude/rules/infra-valkey-sesiones.md) | Valkey, sesiones, permisos, timbres y tiempo real: limitadores, ACL, cachés de sesión y permisos, colas con timbre, listener y presencia |
+| [`storage-r2`](.claude/rules/storage-r2.md) | Storage y Cloudflare R2: AWSSDK v4, CORS del bucket privado, `AccessDenied` por la IP del token, URLs prefirmadas (`AbsoluteUri`, escapado en HTML) |
 | [`tenancy-y-servicios`](.claude/rules/tenancy-y-servicios.md) | Tenancy, Identidad, contratos de servicio y API externa: registro de tenant, roles asignables, módulo billing, claves de API |
 | [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): registro legal de facturas, DIAN apagado por defecto, retenciones, `error_detail`, bloqueo de marca manual y anulación |
 | [`wms`](.claude/rules/wms.md) | WMS (bodegas, ledger y saldos): ledger inmutable, clave de `stock_balances`, particiones, ventana de `occurredAt`, idempotencia |
