@@ -3395,7 +3395,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.CountPerform,
                 WmsPermissions.CountApprove,
-                WmsPermissions.TaskManage
+                WmsPermissions.TaskManage,
+                WmsPermissions.InventoryEventsManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Los cinco de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -4947,6 +4948,16 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.task", "Tareas de bodega", "manage"),
         });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.InventoryEventsManage,
+            "Gestionar eventos de inventario detenidos",
+            "Permite ver los eventos de inventario que dejaron de aplicarse, reintentarlos o descartarlos (descartar deja su inventario sin aplicar).",
+            "Bodegas",
+            "high",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.inventory.events", "Eventos de inventario detenidos", "manage"),
+        });
     }
 
     private static void AddAuthentication(
@@ -5567,7 +5578,10 @@ public static class QepServiceCollectionExtensions
                 policy => AddPermissionRequirement(policy, WmsPermissions.CountApprove))
             .AddPolicy(
                 WmsPermissions.TaskManage,
-                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage));
+                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
+            .AddPolicy(
+                WmsPermissions.InventoryEventsManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage));
     }
 
     private static void AddPermissionRequirement(
