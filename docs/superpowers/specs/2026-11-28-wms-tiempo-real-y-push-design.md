@@ -226,13 +226,23 @@ por diseño (`MultiReplicaInventory`, `PerPodByDesign`).
 
 ### 4.7 Ajuste por tenant: «urgente libre → push a operarios»
 
-- **Dónde:** tabla nueva `wms.tenant_settings` en `Modules.Wms` (migración aditiva): `tenant_id` (PK), `urgent_free_task_push` (`varchar(24)`,
-  `CHECK` en `Off`/`WarehouseOperators`), `version`, `updated_at`. Sin fila = `Off` (**no hace falta aprovisionar**; el `GET` devuelve el valor
-  por defecto y el `PUT` crea la fila). Por qué en Wms y no en Notifications: la política es del proceso de bodega y la decide el
-  supervisor del WMS; Notifications no debe saber de tareas. Entidad `WmsSettings : VersionedEntity` como `SchedulingSettings`.
-- **Rutas:** `GET` y `PUT /api/v1/tenants/{tenantId}/wms/settings` con `If-Match` (412 con versión vieja, 428 sin `If-Match`) y
-  `{ "urgentFreeTaskPush": "Off" | "WarehouseOperators" }`; permiso `WmsPermissions.TaskManage` (D-4), 422 `validation.failed` con el mapa
-  `errors` para un valor desconocido. Auditoría atómica `wms.settings.updated` por el `IWmsAuditRecorder`.
+> **Cambio aprobado por el owner el 2026-11-28 (punto 12 de la tarjeta ceXljePH): reemplaza lo que este documento decía de la tabla y de las
+> rutas de los ajustes.** Al salir esta rama, `develop` ya tenía la tabla `wms.settings (tenant_id, receiving_enabled, …)` de T3a y la entidad
+> `WmsSettings`; crear `wms.tenant_settings` y la misma ruta `GET/PUT /wms/settings` habría chocado con T4.
+
+- **Dónde:** la columna `urgent_free_task_push` (`varchar(24)`, `CHECK` en `Off`/`WarehouseOperators`, default `Off`) se **agrega a la tabla
+  existente `wms.settings`** (migración aditiva `AddUrgentFreeTaskPushToSettings`); no hay `wms.tenant_settings`. Sin fila = `Off` (**no hace falta
+  aprovisionar**; el `GET` devuelve los valores por defecto con `version = 0` y el primer `PUT` crea la fila). Por qué en Wms y no en
+  Notifications: la política es del proceso de bodega y la decide el supervisor del WMS; Notifications no debe saber de tareas. La entidad es la
+  `WmsSettings` de T3a (no es `VersionedEntity`: su `Version` es un `long` con `IsConcurrencyToken`, como `Owner`), extendida con
+  `UrgentFreeTaskPush` y `SetUrgentFreeTaskPush`.
+- **Rutas:** `GET /api/v1/tenants/{tenantId}/wms/settings` (permiso `wms.document.read`) devuelve `{ receivingEnabled, urgentFreeTaskPush, version }`,
+  con los valores por defecto si no hay fila. `PUT /api/v1/tenants/{tenantId}/wms/settings/task-push` con `{ "urgentFreeTaskPush": "Off" |
+  "WarehouseOperators", "version": n }` (permiso `WmsPermissions.TaskManage`, D-4) responde **200 con el mismo DTO**. La concurrencia **no va por
+  `If-Match`** sino con `version` en el cuerpo y `WmsVersions.Ensure` (412 `concurrency.conflict`; `version = 0` crea la fila; una carrera por
+  crearla se traduce en Infrastructure, por el nombre de la llave `PK_settings`, al mismo 412); no hay 428. 422 `validation.failed` con el mapa
+  `errors` (`urgentFreeTaskPush`) para un valor desconocido. Auditoría atómica `wms.settings.updated` (recurso `wms.settings`, id = el tenant) por el
+  `IWmsAuditRecorder`. `PUT /wms/settings/receiving` **no** es de esta tarjeta: es de T4.
 - **Quiénes son «los operarios de esa bodega».** No existe asignación de miembros a bodegas (`member_scopes` está vacía y nadie la lee,
   `WmsAuthorization` ignora la bodega). Propuesta: **las membresías activas que tienen el permiso del tipo de la tarea** (`TaskTypePermissions.For`)
   **y** `wms.document.read`, resueltas con `IWmsMemberDirectory.ListWithPermissionAsync` (ya existe y el tablero ya la usa), excluyendo a quien
@@ -273,12 +283,14 @@ Reglas de `infra-valkey-sesiones` y `build-y-despliegue` que aplican:
 | `PUT …/me/devices/{id}` con cuerpo inválido | 422 `validation.failed` + mapa `errors` |
 | `PUT`/`DELETE …/me/devices/{id}` con tenant ajeno o sin membresía activa | 403 `authorization.denied` |
 | `{installationId}` que no es un UUID | 404 (la ruta no casa) |
-| `PUT …/wms/settings` con versión vieja / sin `If-Match` / valor desconocido | 412 / 428 / 422 `validation.failed` |
+| `PUT …/wms/settings/task-push` con `version` vieja / valor desconocido (cambio aprobado el 2026-11-28, ver §4.7: la versión va en el cuerpo, sin `If-Match` ni 428) | 412 `concurrency.conflict` / 422 `validation.failed` + mapa `errors` |
+| `GET …/wms/settings` sin `wms.document.read`, o `PUT …/wms/settings/task-push` sin `wms.task.manage`, o tenant ajeno | 403 `authorization.denied` |
 
 Permisos: **ninguno nuevo** (los dispositivos son del propio miembro, sólo sesión; el ajuste reutiliza `wms.task.manage`; el tópico, `wms.document.read`).
 Por eso `CompositionRootTests` no necesita definición ni política nuevas (D-4 es la alternativa).
 
-Migraciones (todas aditivas, `Down` que borra lo que `Up` creó): `Notifications`: `AddPushDevices` (+ `push_deliveries`); `Wms`: `AddWmsTenantSettings`.
+Migraciones (todas aditivas, `Down` que borra lo que `Up` creó): `Notifications`: `AddPushDevices` (+ `push_deliveries`); `Wms`: `AddUrgentFreeTaskPushToSettings` (una columna con default y su `CHECK` sobre la tabla `wms.settings` de T3a; cambio aprobado el 2026-11-28,
+reemplaza a `AddWmsTenantSettings`) y la tabla `notifications.push_deliveries` de §4.6 (`AddPushDeliveries`).
 Ninguna toca tablas con datos ni la partición del ledger.
 
 ## 5. Contrato con la app Android: coincidencias y desajustes
