@@ -47,11 +47,10 @@ public sealed class AddAssignmentHandler(
         ContractRules.Run(() => employee.AddAssignment(
             contract.Id, id, new AssignmentEntry(effectiveDate, position.Id, area?.Id, site.Id, workplace.Id), document, calendar.UtcNow));
 
-        // Una fecha dentro de un período congelado cambia lo que ese período debió calcular (spec 2026-11-28).
-        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
-        AssignmentPayrollGuard.EnsureDateFree(frozen, contract.CompanyId, effectiveDate, HrErrorCodes.AssignmentUsedByPayroll);
-
+        // El alta rige desde su fecha en adelante: si ese rango alcanza una nómina congelada, la cambia (spec 2026-11-28).
         var next = contract.Assignments.Single(record => record.Id == id);
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureAddedFree(frozen, contract, next);
         return await writes.CommitAsync(
             command.TenantId,
             employee,

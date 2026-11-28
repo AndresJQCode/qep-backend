@@ -66,7 +66,14 @@ internal static class AssignmentPayrollGuard
         }
     }
 
-    /// <summary>Un alta fechada dentro de un período congelado cambia lo que ese período debió calcular: se rechaza.</summary>
-    public static void EnsureDateFree(IReadOnlyList<FrozenPayrollPeriod> frozen, Guid companyId, DateOnly date, string errorCode) =>
-        EnsureFree(frozen, companyId, (date, date), errorCode);
+    /// <summary>
+    /// Un alta ya aplicada rige desde su fecha hasta el día anterior al siguiente registro, o hasta el fin del contrato: si ese rango
+    /// alcanza una nómina congelada, cambia lo que ella calculó y se rechaza.
+    /// </summary>
+    public static void EnsureAddedFree(IReadOnlyList<FrozenPayrollPeriod> frozen, EmploymentContract contract, SalaryRecord added) =>
+        EnsureFree(frozen, contract.CompanyId, RangeOf(contract, added), HrErrorCodes.SalaryUsedByPayroll);
+
+    /// <inheritdoc cref="EnsureAddedFree(IReadOnlyList{FrozenPayrollPeriod}, EmploymentContract, SalaryRecord)"/>
+    public static void EnsureAddedFree(IReadOnlyList<FrozenPayrollPeriod> frozen, EmploymentContract contract, AssignmentRecord added) =>
+        EnsureFree(frozen, contract.CompanyId, RangeOf(contract, added), HrErrorCodes.AssignmentUsedByPayroll);
 }

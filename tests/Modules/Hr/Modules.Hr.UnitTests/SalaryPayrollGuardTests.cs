@@ -72,35 +72,53 @@ public sealed class SalaryPayrollGuardTests
             HrErrorCodes.SalaryUsedByPayroll);
     }
 
-    [Theory]
-    [InlineData("hr.salary.used_by_payroll")]
-    [InlineData("hr.assignment.used_by_payroll")]
-    public void AnAdditionDatedInsideAFrozenPeriodIsRejected(string code)
+    // Un alta rige desde su fecha hasta el día anterior al siguiente, o hasta el fin del contrato: no basta mirar su día.
+    [Fact]
+    public void ASalaryAddedBeforeAFrozenPeriodWithNoRecordInBetweenIsRejected()
     {
-        var exception = Rejects(() => AssignmentPayrollGuard.EnsureDateFree(
-            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15))], CompanyId, new DateOnly(2026, 5, 15), code));
+        var (employee, _, second) = Scene();
 
-        Assert.Equal(code, exception.Code);
+        var exception = Rejects(() => AssignmentPayrollGuard.EnsureAddedFree(
+            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15))], employee.ActiveContract!, second));
+
+        Assert.Equal("hr.salary.used_by_payroll", exception.Code);
     }
 
     [Fact]
-    public void AnAdditionAfterTheLastFrozenPeriodPasses()
+    public void AnAssignmentAddedBeforeAFrozenPeriodWithNoRecordInBetweenIsRejected()
     {
-        AssignmentPayrollGuard.EnsureDateFree(
-            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15))],
-            CompanyId,
-            new DateOnly(2026, 5, 16),
-            HrErrorCodes.SalaryUsedByPayroll);
+        var employee = Hire();
+        var id = AssignmentRecordId.New();
+        employee.AddAssignment(
+            employee.ActiveContract!.Id,
+            id,
+            new AssignmentEntry(new DateOnly(2026, 4, 1), ManagerId, null, Warehouse.SiteId, Warehouse.Id),
+            null,
+            Later);
+        var added = employee.ActiveContract.Assignments.Single(record => record.Id == id);
+
+        var exception = Rejects(() => AssignmentPayrollGuard.EnsureAddedFree(
+            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15))], employee.ActiveContract, added));
+
+        Assert.Equal("hr.assignment.used_by_payroll", exception.Code);
     }
 
     [Fact]
-    public void AnAdditionInAFrozenPeriodOfAnotherCompanyPasses()
+    public void ASalaryAddedAfterTheLastFrozenPeriodPasses()
     {
-        AssignmentPayrollGuard.EnsureDateFree(
-            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15), OtherCompanyId)],
-            CompanyId,
-            new DateOnly(2026, 5, 10),
-            HrErrorCodes.SalaryUsedByPayroll);
+        var (employee, _, second) = Scene();
+
+        AssignmentPayrollGuard.EnsureAddedFree(
+            [Period(new DateOnly(2026, 3, 1), new DateOnly(2026, 3, 15))], employee.ActiveContract!, second);
+    }
+
+    [Fact]
+    public void ASalaryAddedWhileOnlyAnotherCompanyHasAFrozenPeriodPasses()
+    {
+        var (employee, _, second) = Scene();
+
+        AssignmentPayrollGuard.EnsureAddedFree(
+            [Period(new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 15), OtherCompanyId)], employee.ActiveContract!, second);
     }
 
     [Fact]

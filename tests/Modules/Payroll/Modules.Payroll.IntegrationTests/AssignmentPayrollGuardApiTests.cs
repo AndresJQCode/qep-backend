@@ -155,6 +155,13 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
                 $"{url}/salaries",
                 new { effectiveDate = "2026-11-05", amount = 3_000_000m, teleworker = false, acknowledgeBelowMinimum = false },
                 Ct)));
+        // Antes del período, sin registro en medio: rige también esos días, así que también cambia la nómina.
+        Assert.Equal(
+            "hr.salary.used_by_payroll",
+            await ProblemCodeAsync(await client.PostAsJsonAsync(
+                $"{url}/salaries",
+                new { effectiveDate = "2026-10-01", amount = 3_000_000m, teleworker = false, acknowledgeBelowMinimum = false },
+                Ct)));
         Assert.Equal(
             "hr.assignment.used_by_payroll",
             await ProblemCodeAsync(await client.PostAsJsonAsync(
