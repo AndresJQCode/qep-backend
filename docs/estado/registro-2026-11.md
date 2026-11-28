@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, la **ficha de novedad WMS con referencias** (evidencia con URL, ajuste y conteo con número y estado, ficha del ajuste) para el frontend W2 (merge `d2176c71d`, tarjeta `TUn0ncxt`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el **bloqueo de salario y altas contra la nómina congelada** (merge
   `b413c38ef`, tarjeta `N8gsCU6N`): 422 `hr.salary.used_by_payroll` y `canEdit` en el salario.
 - 2026-11-28 — Mergeada a `develop`, sin push, el **alta de cliente con perfiles de facturación** (merge `0b43bf5a6`,
