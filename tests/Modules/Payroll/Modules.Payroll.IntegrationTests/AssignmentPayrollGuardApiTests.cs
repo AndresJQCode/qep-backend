@@ -134,6 +134,8 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
     {
         var scene = await NewSceneAsync(_fixture);
         var client = scene.Tenant.Payroll;
+        // Otro cargo: un alta igual al registro anterior la frena antes el dominio (hr.assignment.unchanged).
+        var coordinator = (await CreatedAsync(client, $"{scene.Tenant.HrBase}/positions", new { name = "Coordinador" })).GetProperty("id").GetGuid();
         await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
         await TransitionAsync(scene, "approve");
 
@@ -166,7 +168,7 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
             "hr.assignment.used_by_payroll",
             await ProblemCodeAsync(await client.PostAsJsonAsync(
                 $"{url}/assignments",
-                new { effectiveDate = "2026-11-05", positionId = scene.Setup.PositionId, areaId = scene.Setup.AreaId, workplaceId = scene.Setup.WorkplaceId },
+                new { effectiveDate = "2026-11-05", positionId = coordinator, areaId = scene.Setup.AreaId, workplaceId = scene.Setup.WorkplaceId },
                 Ct)));
 
         var later = await OkAsync(await client.PostAsJsonAsync(
