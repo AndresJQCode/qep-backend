@@ -26,7 +26,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `QepServiceCollectionExtensions`) con las
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
-  `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Un permiso nuevo
+  `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas
+  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`; spec 2026-11-28 plantillas de rol) no se siembran en
+  el alta: se siembran al prender el módulo (`ITenantModulesActivated`; si falla, sólo log `Error`) y en la reparación al arrancar,
+  con su propia marca en `authorization.role_template_seeds` por (tenant, plantilla). Una empresa que nace con `wms` ya prendido
+  recibe esos roles en el siguiente arranque. **Un permiso nuevo
   en una plantilla sólo llega a los tenants nuevos** (decisión 2 del owner): en los existentes lo marca el administrador. **Renombrar
   o partir un permiso exige una migración de datos sobre `authorization.roles`** (precedente: `RenamePermissionsToOrders`); sin ella
   los roles guardados siguen nombrando el código viejo. Toda plantilla es un subconjunto de `admin`
