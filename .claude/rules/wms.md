@@ -50,7 +50,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   de numerar la novedad: la acción `count` ya tiene la fila del `Count` y luego numera ajuste y novedad, así que enlazar después de
   `incident-seq` es un deadlock. La acción `count` y el gancho `CountVerificationHook` **no toman `count-key:`**.
 - **Un tipo de novedad nuevo necesita**: valor del enum, fila en `IncidentCatalog` (`EveryTypeHasAnEntry` lo exige), `CK_incidents_type`
-  (migración) y, si mueve stock, su resolución en `ResolveIncidentHandler`. `CountVariance` nunca se resuelve ni se rechaza a mano:
+  (migración), que el filtro `KnownIncidentValues` lo cubra (lo hace solo: sale de `Enum.GetValues`) y, si mueve stock, su resolución en
+  `ResolveIncidentHandler`. `CountVariance` nunca se resuelve ni se rechaza a mano:
   la cierra su ajuste (`post` la resuelve, `reject` la rechaza). Separación de funciones: quien contó o reportó el faltante no aprueba
   ese ajuste; se comparan **membresías** (`WmsCaller`), nunca `SubjectId`.
 - **El barrido y el tablero filtran por los valores que el build conoce (`KnownTaskValues`)**: no quites ese filtro, es lo que deja
@@ -79,4 +80,35 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   fila del inbox: descartar (`POST …/discard`) lo marca procesado sin efecto, auditado, y reintentar (`…/retry`) lo deja en cero intentos y
   reclamable. Un `UPDATE … SET claimed_until = now()` masivo (como el de las pruebas) lo revive: filtra por `claimed_until < '9000-01-01'`.
   El tope es el intento 10 (`InventoryRetryCurve`); `ClaimedOutboxConsumer` ya no reprograma pasado el último.
+- **Almacenamiento dirigido (`Putaway`, T4): el `task-seq` va antes que los saldos y `DestinationStatus` en los tres sitios.** Lo que la recepción
+  deja `Received` en el muelle lo recoge una tarea `Putaway` por línea suelta (variante + lote), generada en la **misma transacción** por
+  `PutawayTaskGenerator` desde `ReceivingStockPoster` (confirmar, `CompleteLot`, `LateCount`) y `ReceivingIncidentResolver`
+  (`AcceptIntoStock`). Orden de bloqueos: **documento → `inventory-document` → `incident-seq` → `task-seq` → saldos**; generar después del
+  ledger toma `task-seq` con los saldos bloqueados y reabre los deadlocks. `TaskTypePolicy.DestinationStatus` (`Putaway` → `Available`, el
+  resto conserva el estado de la línea) tiene que usarlo **cada sitio que arme un `LedgerEntry` desde una línea**: hoy `ConfirmTaskLineHandler`,
+  `ShortTaskLineHandler` y `ResolveIncidentHandler.MoveIntoStockAsync` (el `SyncConflict` aceptado). Un cuarto sitio sin él deja el stock
+  `Received` en el bin y nunca `pickable`, sin error.
+- **La sugerencia vive en la línea, no se calcula al leer.** `to_location_id` (la primera) y `suggested_location_ids` (`uuid[]`, hasta 3, sin FK:
+  un id viejo falla la validación del destino, no el guardado) los escribe `PutawaySuggester` al reclamar (`ITaskClaimedHook`; `RenewClaim` **no**
+  recalcula), tras una confirmación parcial y en `location-full`. Confirmar, `short` y el `SyncConflict` leen `to_location_id` sin saber del tipo:
+  no les enseñes `Putaway`. `PutawayCandidateReader` lee `wms.locations` y `wms.stock_balances` **por nombre de columna** (renombrar compila y
+  rompe); `HoldsSameProduct` cuenta sólo stock `Available` (consolidar hacia un bin con lo mismo en cuarentena, dañado o bloqueado no sirve) y
+  `putaway_priority` se prefiere **descendente**.
+- **`location-full` no toca el ledger ni agrega un `TaskEventKind`** (un valor nuevo del enum es un riesgo de despliegue: los pods viejos leen la
+  historia por nombre). Sube la `version` de la tarea y deja una novedad `LocationFull` cuyo sujeto es **el bin lleno** (`Available`), con su
+  `Count` ciego (DA-44); el orden de bloqueos es operario → tarea → `count-key` → `Count` abierto → `incident-seq` → `task-seq`, sin saldos. Los
+  bins que ya no se sugieren se leen de las novedades `LocationFull` con ese `source_task_line_id` (`ListFullLocationsOfLineAsync`, sin columna
+  nueva ni índice: si el plan de ejecución lo pide, el índice va en una migración aparte). `QtyMismatch` se declara con `short` (no hay ruta
+  propia): lo encontrado va al bin planeado y el `Count` del **muelle** (`Received`) verifica la diferencia; `DeclarableOnShort` recibe el tipo de
+  tarea por nombre porque `Control` no ve `Tasks`.
+- **El filtro de novedades por valores conocidos (`KnownIncidentValues`) no se quita.** La bandeja (`ListAsync`), el tablero (`CountOpenAsync`) y los
+  conteos que verifican novedades (`ListOpenVerifiedByAsync`, `ListVerifiedByAsync`) filtran por los tipos y resoluciones que este build sabe
+  leer: una fila con un tipo que sólo conoce un pod más nuevo lanzaría al materializarla y respondería 500 durante el despliegue.
+  `IncidentForwardCompatibilityTests` quita los `CHECK` para probarlo. Un camino nuevo que lea novedades **materializadas** pasa por el mismo filtro.
+- **`Putaway` no depende de `receiving_enabled`.** `ReceivingGate` es de las escrituras de recepción: reclamar, confirmar, cerrar un `Putaway`
+  ya generado y el rescate `POST /tasks/putaway` (`wms.task.manage`, IK, una tarea `Manual` desde el muelle) funcionan con la recepción apagada.
+  `PUT /settings/receiving` (`wms.warehouse.manage`, `{ receivingEnabled, version }`, `version = 0` crea) la enciende y la apaga; apagar con
+  documentos `Open` es 422 `wms.settings.receiving_has_open_documents` y **encenderla bloquea de inmediato el «Recibir» manual de Compras** de
+  toda la empresa (422 `purchases.order.receive_by_wms`). `wms.settings` es **una fila por empresa**, compartida con el aviso en vivo
+  (`urgent_free_task_push`, rama FCM): el `GET /settings` y su DTO son los mismos, no crees otra ruta de lectura.
 - **Los handlers que escriben al ledger abren la transacción con `await using var tx = await uow.BeginTransactionAsync(ct)`**: si `SaveChangesAsync` lanza `OperationReplayedException`, el `await using` deshace la transacción y el filtro relee el recibo; sin el `await using` la relectura corre sobre una transacción abortada y responde 500 donde tocaba 200. Y `Propose` la abre aunque no escriba movimientos: la numeración `ADJ-…` toma `pg_advisory_xact_lock` (bloqueante) y sin transacción no hay lock.

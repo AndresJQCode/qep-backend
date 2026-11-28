@@ -7125,7 +7125,8 @@ rastreo; si el owner prefiere otra regla, se relaja en `VariantLogisticsProfile.
 Spec [`docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md`](docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md)
 §6. Una tarea (`wms.tasks`, con `task_lines` y `task_events`) es una intención; el ledger es el hecho. Crear, asignar, priorizar o
 cancelar nunca mueve stock: sólo la confirmación de una línea, que escribe un movimiento `InternalMove` con documento
-`("Task", taskId, lineId)`. En este corte hay un solo tipo, `Move` (movimiento interno), y ejecutarlo exige `wms.putaway.perform`.
+`("Task", taskId, lineId)`. Hay tres tipos: `Move` (movimiento interno, `wms.putaway.perform`), `Count` (conteo ciego, `wms.count.perform`) y
+`Putaway` (almacenamiento dirigido de lo recibido, `wms.putaway.perform`; ver «Almacenamiento dirigido (T4)» más abajo).
 
 **`allowedActions` (G-7).** `TaskDto`, `TaskSummaryDto` y `AdjustmentDto` traen la lista de lo que el estado deja hacer, calculada por el dominio y cruzada con el permiso de quien llama (`wms.task.manage`, `wms.adjustment.approve`; sin él, vacía), en camelCase y en el orden de los botones. Tareas: `publish`, `hold`, `assign`, `unassign`, `changePriority`, `cancel`, `cancelLine` (en `Planned` también se asigna, se quita la asignación y se cancelan líneas). Ajustes: `approve`, `post`, `reject`. No refleja la separación de funciones del ajuste de conteo ni su vencimiento (422 al actuar).
 
@@ -7140,6 +7141,7 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
+| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }] }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403 |
 | `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Planned`…`Cancelled` y `all`) con los filtros salvo `status`; cada tarea trae `allowedActions` |
 | `GET /tasks/summary?warehouseId` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403. Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
 | `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
@@ -7162,6 +7164,7 @@ sin `events` y se auditan.
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
 | `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId }` | 200 la tarea |
+| `POST /tasks/{id}/lines/{lineId}/location-full` (IK) | `{ leaseToken, locationId, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea con las sugerencias nuevas (T4); sólo un `Putaway` |
 
 `short` confirma lo encontrado hacia el destino planeado, cierra la línea como `Short` y deja la novedad en la misma transacción y con
 la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tipo `Count` (permiso `wms.count.perform`); `confirm` y
@@ -7236,6 +7239,36 @@ atrás a código anterior a T2 una vez que existe una tarea `Count` o una línea
 los cortes siguientes no repiten este problema.
 
 **Migraciones:** `Wms` `AddWarehouseTasks`, `AddTaskBoardIndexes` (índices del tablero y del listado), `AddTaskEventRecordedAt` (`recorded_at` en `task_events`, el orden de la historia), `AddIncidentsAndShortLines` (novedades, evidencia e historia; la línea `Short`) y `AddCountTasks` (el tipo `Count`, `task_lines.quantity_counted`) y `AddIncidentsTenantReportedIndex` (índice `(tenant_id, reported_at, number)` de la bandeja de novedades).
+
+#### Almacenamiento dirigido (T4)
+
+Spec `docs/superpowers/specs/2026-11-28-wms-t4-almacenamiento-dirigido-design.md`; plan `docs/superpowers/plans/2026-11-28-wms-t4-almacenamiento-dirigido.md`.
+
+Lo que la recepción deja en el muelle como `Received` llega a un bin y recién ahí es `Available`, guiado por el servidor. Confirmar una
+recepción, `CompleteLot`, aceptar un `LateCount` y aceptar un sobrante o un producto no esperado generan **una tarea `Putaway` por línea suelta
+(variante + lote)** en la misma transacción (numeración `task-seq` antes del ledger). El operario la pide con `POST /tasks/next`; al
+reclamarla el servidor guarda en la línea hasta tres ubicaciones (`suggestedLocations`: consolidar con lo mismo `Available`, clase de
+almacenamiento, que quepa por `max_units`, `putaway_priority` descendente, `path`), y la primera es `toLocationId`. Escanear una sugerida no
+pide motivo; otro bin pide `overrideReason` (422 `wms.task.location_mismatch` sin él). Sin candidatas el reclamo no falla: la línea queda sin
+sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Received)` a `(bin, Available)`.
+
+- **Ubicación llena.** `POST /tasks/{id}/lines/{lineId}/location-full` deja una novedad `LocationFull` sobre el bin escaneado (con su `Count`
+  ciego), no toca el ledger y vuelve a sugerir sin **ningún** bin reportado lleno para esa línea (vacías si no queda ninguno). El bin tiene que ser
+  una ubicación física de la bodega que admita almacenamiento y distinta del muelle (422 `wms.task.location_invalid`); sobre un `Move`, un
+  `Count` o una línea cerrada, 422 `wms.task.invalid_transition`.
+- **Cantidad que no coincide.** `short` con `incidentType = "QtyMismatch"` en un `Putaway` (`ShortMove` y `LocationMismatch` ahí dan 422
+  `wms.incident.type_not_allowed`): lo encontrado va al bin planeado y el `Count` del muelle verifica la diferencia. Las dos novedades nuevas
+  sólo se aceptan (`Accept`).
+- **Encender la recepción.** `GET /settings` (`wms.document.read`) devuelve `{ receivingEnabled, version }` (sin fila: apagada y `0`; la rama del
+  aviso en vivo le suma `urgentFreeTaskPush`) y `PUT /settings/receiving` (`wms.warehouse.manage`) `{ receivingEnabled, version }` la enciende o la
+  apaga: `version = 0` crea la fila, una versión vieja es 412 y apagar con documentos de entrada abiertos es 422
+  `wms.settings.receiving_has_open_documents` (con `openDocumentCount`). Se audita (`wms.settings.updated`). **Encenderla bloquea el «Recibir»
+  manual de Compras** de toda la empresa (422 `purchases.order.receive_by_wms`). El `Putaway` ya generado se ejecuta con la recepción apagada.
+- **Roles.** La plantilla `warehouse_operator` suma `wms.receipt.perform` (el operario cuenta en el muelle); las plantillas no pisan roles
+  existentes: a los tenants que ya prendieron `wms` se les agrega a mano en la consola de roles.
+- **Despliegue.** La migración `AddPutawayTasks` es sólo de expansión (`CK` más amplios, una columna nula). Antes de revertir el código hay que
+  cerrar o cancelar las `Putaway` abiertas. Hasta T5, las ventas descuentan de la ubicación general: con el putaway repartiendo en otros bins, la
+  general queda en negativo y esos bins en positivo (el total por variante y bodega sigue cuadrando).
 
 **Eventos de inventario detenidos** (spec `2026-11-28-inventario-eventos-detenidos-design.md`). El consumidor `wms.inventory-events`
 reintenta un evento que falla con la curva 5 s, 30 s, 5 min, 15 min, 30 min, 1 h, 2 h, 4 h y 8 h, y **en el intento 10 lo detiene**: deja
