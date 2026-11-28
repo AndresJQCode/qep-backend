@@ -126,6 +126,22 @@ public sealed class InboundDocumentTests
     }
 
     [Fact]
+    public void AClosedDocumentStillLetsReturnedOrWrittenOffGoodsLeaveTheLine()
+    {
+        var doc = OpenWithOneLine();
+        doc.AddQuarantined(L1, 2m);
+        doc.AddDamaged(L1, 2m);
+        doc.Close(Member, Now.AddHours(1));
+
+        doc.RemoveQuarantined(L1, 1m);
+        doc.RemoveDamaged(L1, 2m);
+
+        var line = Assert.Single(doc.Lines);
+        Assert.Equal(1m, line.QuarantinedQty);
+        Assert.Equal(0m, line.DamagedQty);
+    }
+
+    [Fact]
     public void AClosedDocumentRejectsQuantityChangesAndASecondClose()
     {
         var doc = OpenWithOneLine();
@@ -138,8 +154,6 @@ public sealed class InboundDocumentTests
         Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.AddQuarantined(L1, 1m)).Code);
         Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.AddDamaged(L1, 1m)).Code);
         Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.MoveQuarantinedToReceived(L1, 1m)).Code);
-        Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.RemoveQuarantined(L1, 1m)).Code);
-        Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.RemoveDamaged(L1, 1m)).Code);
         Assert.Equal(WmsErrorCodes.DocumentInvalidTransition, Assert.Throws<WmsDomainException>(() => doc.Close(Member, Now)).Code);
     }
 

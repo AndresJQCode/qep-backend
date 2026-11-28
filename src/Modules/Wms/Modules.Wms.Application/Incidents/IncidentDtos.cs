@@ -78,7 +78,12 @@ public sealed record IncidentDto(
     IReadOnlyList<string> AllowedResolutions,
     bool CanBeRejected,
     IReadOnlyList<IncidentEvidenceDto> Evidence,
-    IReadOnlyList<IncidentEventDto> Events);
+    IReadOnlyList<IncidentEventDto> Events,
+    // Recepción (spec T3a §12 Q4): la pantalla del supervisor enlaza la novedad con su documento y su recepción sin otra llamada, y
+    // pinta el ícono de fotos sin traer la evidencia de cada fila. Nulos / falso en una novedad que no es de recepción.
+    Guid? InboundDocumentId,
+    Guid? ReceiptId,
+    bool HasEvidence);
 
 public sealed record IncidentPageDto(IReadOnlyList<IncidentSummaryDto> Items, int Page, int PageSize, int TotalCount);
 
@@ -104,8 +109,10 @@ public sealed record ReportIncidentRequest(
 /// <summary>Cuerpo de <c>review</c>: la versión que el supervisor leyó (412 si cambió).</summary>
 public sealed record IncidentVersionRequest(long Version) : IVersionedRequest;
 
-/// <summary>Cuerpo de <c>resolve</c>. En T2 no lleva destino ni lote (DA-19 del plan): las resoluciones de T2 no los usan.</summary>
-public sealed record ResolveIncidentRequest(long Version, string? Resolution, string? Note) : IVersionedRequest;
+/// <summary>Cuerpo de <c>resolve</c>. <c>LotCode</c> y <c>ExpiresOn</c> sólo los usa <c>CompleteLot</c> de una <c>LotMissing</c> (spec T3a §6.4);
+/// las resoluciones de T2 no los usan.</summary>
+public sealed record ResolveIncidentRequest(long Version, string? Resolution, string? Note, string? LotCode = null, DateOnly? ExpiresOn = null)
+    : IVersionedRequest;
 
 public sealed record RejectIncidentRequest(long Version, string? Note) : IVersionedRequest;
 

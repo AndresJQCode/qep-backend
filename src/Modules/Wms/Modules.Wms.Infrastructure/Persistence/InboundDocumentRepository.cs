@@ -49,6 +49,13 @@ internal sealed class InboundDocumentRepository(WmsDbContext dbContext) : IInbou
         return rows.ToDictionary(row => row.SourceId, row => row.Id);
     }
 
+    public async Task<InboundDocumentStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        await dbContext.Set<InboundDocument>()
+            .AsNoTracking()
+            .Where(document => document.TenantId == tenantId && document.Id == id)
+            .Select(document => (InboundDocumentStatus?)document.Status)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlySet<Guid>> FindClosedSourcesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken)
     {

@@ -72,6 +72,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ReceiptComposer>();
         services.AddScoped<ReceivingIncidents>();
         services.AddScoped<ReceivingStockPoster>();
+        services.AddScoped<ReceivingIncidentResolver>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();
         services.AddSingleton<IStockExportBuilder, ClosedXmlStockExportBuilder>();

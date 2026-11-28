@@ -21,6 +21,10 @@ public interface IInboundDocumentRepository
     /// <summary>Las órdenes de la lista cuyo documento ya está cerrado.</summary>
     Task<IReadOnlySet<Guid>> FindClosedSourcesAsync(Guid tenantId, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken);
 
+    /// <summary>El estado del documento, sin rastreo y sin cargar líneas: la ficha de una novedad de recepción lo necesita para saber si
+    /// todavía puede aceptarse en el stock. <c>null</c> si no existe en el tenant.</summary>
+    Task<InboundDocumentStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     /// <summary>Sin rastreo, con líneas; del más reciente al más antiguo (<c>opened_at DESC, id DESC</c>).</summary>
     Task<(IReadOnlyList<InboundDocument> Items, int Total)> ListAsync(
         Guid tenantId, InboundDocumentStatus? status, Guid? warehouseId, int page, int pageSize, CancellationToken cancellationToken);

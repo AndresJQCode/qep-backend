@@ -157,15 +157,15 @@ public sealed class InboundDocument
         Line(sourceLineId).Adjust(received: amount, quarantined: -amount);
     }
 
+    /// <summary>Sale de la línea aun con el documento cerrado: el supervisor sigue resolviendo novedades después de cerrar (spec T3a §12 Q3).</summary>
     public void RemoveQuarantined(Guid sourceLineId, decimal qty)
     {
-        EnsureOpen();
         Line(sourceLineId).Adjust(quarantined: -Positive(qty));
     }
 
+    /// <summary>Sale de la línea aun con el documento cerrado: el supervisor sigue resolviendo novedades después de cerrar (spec T3a §12 Q3).</summary>
     public void RemoveDamaged(Guid sourceLineId, decimal qty)
     {
-        EnsureOpen();
         Line(sourceLineId).Adjust(damaged: -Positive(qty));
     }
 
