@@ -27,6 +27,57 @@ internal sealed class TenantRoleSeedStore(AuthorizationDbContext dbContext) : IT
             .Select(role => role.Key)
             .ToArrayAsync(cancellationToken);
 
+    public async Task<IReadOnlySet<string>> TemplateMarksAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.RoleTemplateSeeds
+            .AsNoTracking()
+            .Where(seed => seed.TenantId == tenantId)
+            .Select(seed => seed.TemplateKey)
+            .ToHashSetAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<Guid>> TenantsMarkedForTemplateAsync(string templateKey, CancellationToken cancellationToken) =>
+        await dbContext.RoleTemplateSeeds
+            .AsNoTracking()
+            .Where(seed => seed.TemplateKey == templateKey)
+            .Select(seed => seed.TenantId)
+            .ToHashSetAsync(cancellationToken);
+
+    public async Task<bool> TrySaveTemplatesAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Role> roles,
+        IReadOnlyCollection<string> templateKeys,
+        DateTimeOffset seededAt,
+        CancellationToken cancellationToken)
+    {
+        dbContext.Roles.AddRange(roles);
+        dbContext.RoleTemplateSeeds.AddRange(templateKeys.Select(key => new RoleTemplateSeed
+        {
+            TenantId = tenantId,
+            TemplateKey = key,
+            SeededAt = seededAt,
+        }));
+        try
+        {
+            // Un solo SaveChanges: quedan los roles y las marcas, o nada. Mismo orden que TrySaveAsync: EF inserta por nombre de
+            // tabla y authorization.role_template_seeds va antes que authorization.roles, así que la segunda siembra espera en
+            // PK_role_template_seeds sin tener otro candado. Si renombras cualquiera de las dos tablas, ese orden tiene que
+            // seguir igual.
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "PK_role_template_seeds" or "IX_roles_tenant_key",
+        })
+        {
+            return false;
+        }
+        finally
+        {
+            dbContext.ChangeTracker.Clear();
+        }
+    }
+
     public async Task<bool> TrySaveAsync(
         Guid tenantId,
         IReadOnlyCollection<Role> roles,
