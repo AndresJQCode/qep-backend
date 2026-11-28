@@ -54,6 +54,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddScoped<IWmsEventPublisher, WmsEventPublisher>();
         services.AddScoped<AdjustmentDtoComposer>();
+        services.AddScoped<MovementActorNamer>();
         services.AddScoped<WarehouseTaskDtoComposer>();
         services.AddScoped<SupervisorTaskRunner>();
         services.AddScoped<OperatorTaskGuard>();

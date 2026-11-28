@@ -47,6 +47,7 @@ public sealed class ListStockMovementsHandler(
     IStockReadQueries queries,
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
+    MovementActorNamer actorNamer,
     IValidator<ListStockMovementsQuery> validator)
     : IQueryHandler<ListStockMovementsQuery, MovementPageDto>
 {
@@ -83,6 +84,9 @@ public sealed class ListStockMovementsHandler(
         var baseUoms = (await profiles.ListAsync(query.TenantId, variantIds, cancellationToken))
             .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
 
+        // G-5: los nombres de quienes hicieron los movimientos, en una sola lectura por página.
+        var actors = await actorNamer.LoadAsync(query.TenantId, result.Rows.Select(row => row.ActorId), cancellationToken);
+
         var items = result.Rows.Select(row => new MovementDto(
             row.Id,
             row.OccurredAt,
@@ -106,7 +110,7 @@ public sealed class ListStockMovementsHandler(
             row.BatchId,
             row.ReversesMovementId,
             row.ActorId,
-            ActorName: null,
+            actors.NameOf(row.ActorId),
             row.ActorType,
             row.DeviceId)).ToList();
 
