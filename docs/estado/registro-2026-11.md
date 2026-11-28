@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push: el push con campana a un miembro **conectado** ya no se salta a la primera; se vuelve a mirar a los 45 s,
+  porque con ahorro de batería el celular sigue «conectado» hasta 30 s tras salir de la app (merge `60332ff1c`, tarjeta `6WesunL9`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el arreglo de **publicar un agente cuya conexión ocupa otro agente** (pausado o activo): era 500
   (`21000`) y ahora es 409 `ai.agent.connection_taken` con el ocupante (merge `547ac58cb`, sin tarjeta: lo reportó el owner en el chat).
 - 2026-11-28 — Mergeada a `develop`, sin push, la **recepción contra la orden de compra del WMS (T3a)**, apagada hasta T4 (merge `a7ac296b9`, tarjeta `3Ft6shos`):
