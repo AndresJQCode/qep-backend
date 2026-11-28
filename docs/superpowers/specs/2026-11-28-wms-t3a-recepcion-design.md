@@ -1,6 +1,6 @@
 # WMS T3a: recepción contra la orden de compra
 
-Fecha: 2026-11-28. Repo: `qep-backend`. Tarjeta: https://trello.com/c/3Ft6shos. Estado: **borrador, sin aprobar**.
+Fecha: 2026-11-28. Repo: `qep-backend`. Tarjeta: https://trello.com/c/3Ft6shos. Estado: **aprobada por el owner el 2026-11-28**, con la revisión de Fable (§12), que manda sobre lo anterior.
 
 Fuentes: diseño del WMS `docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md` (§7.1, §8, §9.1, §13.1 O-1),
 inventario básico `docs/superpowers/specs/2026-11-27-inventario-basico-design.md` (§5.7), spec de recepción del frontend
@@ -148,10 +148,13 @@ Tipos nuevos en `IncidentType` (agregados al final; el catálogo vive en código
 1. **Compras, «Recibir» manual:** si `receiving_enabled` está encendido para el tenant, 422 `purchases.order.receive_by_wms`. Puerto
    nuevo de Compras `IReceivingModeReader.IsReceivingEnabledAsync(tenantId)`, adaptador en Bootstrapper que lee `wms.settings` por
    nombre de columna (regla `sql-entre-modulos`). Sin el módulo `wms`, falso.
-2. **WMS, consumidor del inventario básico:** al llegar un `received` con origen `Manual` de una orden que tiene `InboundDocument`
-   (abierto o cerrado), se aparta con log y métrica, sin asiento. Cubre la carrera entre el manual y la apertura del documento.
-3. **WMS, abrir documento:** si la fila de la orden en `document_stock_states` está `Received` (la sumó el inventario básico), 422
-   `wms.inbound.already_received`. Al confirmar la primera recepción, la fila pasa a `ReceivedByWms` (se crea si no existe).
+2. **WMS, consumidor del inventario básico (revisión de Fable, B4):** un `received` con origen `Manual` se aparta **sólo si la fila
+   de la orden ya está `ReceivedByWms`**, que es lo que `DocumentStockMachine` ya hace (`(None, PurchaseReceived) when IsManual`); no
+   se mira si existe documento. Así un manual que llegó con el documento abierto pero sin confirmar sí suma.
+3. **WMS, abrir y confirmar:** si la fila de la orden en `document_stock_states` está `Received` (la sumó el inventario básico), 422
+   `wms.inbound.already_received`, al abrir y también al confirmar. `confirm` toma el candado del aplicador
+   `inventory-document:PurchaseOrder:{id}` (después del candado del documento y antes de los saldos), relee la fila, y al confirmar
+   la primera recepción la pasa a `ReceivedByWms` (la crea si no existe).
 
 ## 6. Flujos
 
@@ -234,8 +237,7 @@ agente; cambia lo que se le propuso al owner el 2026-11-28, que incluía generar
 | `POST /receipts/{id}/discard` | `wms.receipt.perform` | `{ version }` |
 | `POST /inbound-documents/{id}/close` | `wms.discrepancy.resolve` | SK, `{ version, acceptShortfall }`: cerrar con faltantes es decisión del supervisor |
 
-Más: `resolve` de `/incidents/{id}` gana `lotCode?` y `expiresOn?`; `StockSummaryDto.expected` deja de ser 0 (suma de `expected_qty
-− received_qty − quarantined_qty − damaged_qty` de los documentos abiertos, mínimo 0 por línea, por bodega y variante);
+Más: `resolve` de `/incidents/{id}` gana `lotCode?` y `expiresOn?`; `StockSummaryDto.expected` deja de ser 0 (la regla de §10b.12, por bodega y variante);
 `StockTotalsDto` y `StockRowDto` no cambian. En Compras, el 422 nuevo `purchases.order.receive_by_wms`.
 
 Códigos nuevos: `wms.inbound.source_not_receivable`, `wms.inbound.already_received`, `wms.inbound.line_without_variant`,
@@ -249,8 +251,9 @@ de cero; los enums por nombre).
 
 ## 8. Restricciones
 
-- Capas y áreas del dominio verificadas por `WmsLayerTests`: `Inbound` es un área de proceso nueva al nivel de `Tasks` y `Control`
-  (depende de `Inventory` y `Warehousing`). **Cambio de arquitectura: lo autoriza el owner antes del merge.**
+- Capas y áreas del dominio verificadas por `WmsLayerTests`: el área `Inbound` ya está declarada (`WmsLayerTests.cs:122`) y esa
+  prueba no cambia. Lo que sí necesita autorización del owner antes del merge son las referencias nuevas entre módulos (puerto de
+  Compras hacia el WMS y consumidor del evento) y el cambio de `allowedActions` de Compras (§12, I10).
 - Doble capa de tenant (403, nunca 404) y revalidación en el handler. Cada permiso con su política en `AddAuthorization`.
 - Migraciones sólo aditivas (expand), con los CHECK de enum ampliados como en T2 y compatibilidad hacia adelante en lecturas.
 - Una falla de Compras al consumir el cierre no deshace nada en el WMS.
@@ -300,6 +303,79 @@ confirmar con la orden cancelada; conteo tardío; `LotMissing` completado; cerra
     `wms.inbound.source_not_receivable`.
 16. **Líneas de la orden.** Una orden `Confirmed` ya no se edita (`AllowedActions` sólo da `Receive` y `Cancel`,
     `PurchaseOrder.cs:328`), así que la foto de `expected_qty` al abrir no queda vieja.
+
+## 12. Revisión de Fable (2026-11-28), aceptada por el owner
+
+El owner aceptó todas las recomendaciones («Acepta las recomendaciones de fable y continúa»). Donde chocan con lo anterior, manda
+esta sección.
+
+**Bloqueantes**
+
+- **B1. La compuerta del apagado.** Toda escritura de recepción (`POST /inbound-documents`, `…/receipts`, `…/counts`, `confirm`,
+  `discard`, `close` y `resolve` de novedades de recepción) responde 422 `wms.inbound.receiving_disabled` si `receiving_enabled` está
+  apagado. Las lecturas responden listas vacías o 404. Las pruebas encienden el ajuste escribiendo la fila.
+- **B2. Conteo contra confirmación.** Cada conteo toma un candado **bloqueante** sobre la fila de la recepción (`SELECT … FOR UPDATE`,
+  no `TryLockDocumentAsync`, que le daría `wms.document.busy` a dos celulares a la vez), relee su estado y recién ahí inserta o
+  manda a `LateCount`. `confirm` y `discard` toman el mismo candado antes de sumar. La regla de suma no negativa se revisa bajo ese
+  candado. Índice único `(tenant_id, operation_key)` en `receipt_counts`; `LateCount` también guarda `operation_key`.
+- **B3. `LotMissing`.** El delta `lotUnknown` se guarda en `receipt_counts` como un conteo más (con su condición). La novedad nace al
+  **confirmar**, y si la recepción se descarta, muere con ella. `LotMissing` se puede rechazar. `close` se bloquea con `LotMissing` o
+  `LateCount` abiertos: 422 `wms.inbound.pending_incidents`. Así no aparece un falso `ShortReceipt`, y la parte de §10b.14 sobre lotes
+  después de cerrar desaparece.
+- **B4.** Ver §5.6.2 y §5.6.3, ya corregidos.
+
+**Importantes**
+
+1. **Muelle.** `receiving_dock_id` admite nulo y no tuvo relleno (`20261128042741_AddWarehouseReceivingLocationIds.cs:14-19`). La
+   migración de T3a lo rellena con la ubicación de rol `Receiving` y tipo `Dock` de cada bodega. Si sigue nulo, abrir y confirmar
+   dan 422 `wms.inbound.warehouse_without_dock`. `confirm` también puede dar `wms.location.blocked` y `wms.location.counting`, que
+   se agregan a §7.
+2. **Órdenes vinculadas.** §10b.16 no vale para ellas: una línea `Confirmed` gana variante después (`PurchaseOrder.cs:258`,
+   `WholesaleOrderEventApplier.cs:152`). Al iniciar cada recepción se refresca `variant_id` de las líneas que lo tengan nulo, y una
+   línea refrescada se puede contar desde ahí. Una línea con `ConfirmedQuantity = 0` (rechazada) no se copia; si `ConfirmedQuantity`
+   y `Quantity` son nulas, tampoco.
+3. **Reversa manual.** `ReverseMovementHandler` rechaza también los movimientos de documento `InboundDocument`
+   (`wms.movement.reverse_from_document`), sin agregarlo a `InventoryDocumentTypes.All` ni tocar `CK_document_stock_states_type`.
+4. **Separación de funciones.** Ver la respuesta a la pregunta 2, abajo.
+5. **Fotos.** Un `DamagedOnReceipt` por cada conteo `Damaged` (no uno por clave), así cada uno respeta `Incident.MaxEvidence = 5`.
+6. **Hora del conteo.** `counted_at` se guarda tal cual; el asiento usa la hora de `confirm`. Un conteo con `countedAt` fuera de la
+   ventana ya no da 422. Con la orden cancelada, un conteo va a `LateCount` (200), no a 422: la cola sin conexión no queda trabada.
+7. **`version` de la recepción.** Contar **no** sube la `version`; sólo la suben `confirm` y `discard`. `confirm` suma bajo el
+   candado de B2, así que confirma lo que esté guardado en ese momento, aunque la pantalla no lo haya visto.
+8. `expected` usa sólo la regla de §10b.12 (§7 corregido).
+9. **Módulo.** Se usa `ITenantModules` con `?.IsEnabled(TenantModule.Wms) == true`, como el consumidor del inventario básico, no
+   `TenantModuleGuard`, que deja pasar a un tenant sin fila (`TenantModuleGuard.cs:23`).
+10. **Compras.** Con el ajuste encendido, `PurchaseOrderComposer` deja de ofrecer `Receive` en `allowedActions`. Es un cambio de
+    contrato de Compras.
+11. **GET de la recepción para la app (A2).** Por línea: códigos de barras de la variante, `tracking`, `tracksExpiry`, unidad base y
+    su precisión. La recepción trae su `version` y, por cada clave, el total y los deltas del operario que pregunta.
+
+**Menores**
+
+- **Despliegue.** `Incident.Type` se guarda como texto sin filtro, y `CK_incidents_type`/`CK_incidents_resolution` están cerrados
+  (`IncidentModel.cs:33, 36`). La migración los amplía. Un pod viejo que lea `OverReceipt` rompería la lista; con B1 no pasa en T3a,
+  pero T4 debe filtrar los tipos que el build no conoce, como hace T2 con las tareas.
+- `lotCode`/`expiresOn` en el cuerpo de `resolve` cambian el `request_hash` de reintentos en vuelo durante el despliegue: aceptado.
+- Un lote existente con otro vencimiento: 422 `wms.lot.expiry_mismatch` al contar.
+- Si el consumidor de Compras falla, la orden queda `Confirmed` con el documento `Closed`: reintento del inbox y métrica
+  `qep.purchases.inbound_closed.failures`.
+- Para T4: el movimiento lleva `receipt_id` en su `LedgerDocument` y `source_line_id` en la línea.
+
+**Preguntas de negocio, respondidas con la recomendación de Fable (el owner la aceptó por adelantado)**
+
+1. **Lo dañado cuenta como «llegó».** El faltante de una línea es `max(0, expected_qty − received_qty − damaged_qty)`; con eso se
+   calculan `wms.inbound.shortfall_not_acknowledged`, `ShortReceipt.actual_qty` y `closedWithShortfall`. `quarantined_qty` no
+   cuenta (es sobrante o no esperado). `wms.inbound.closed.v1` gana `damagedQty` por línea.
+2. **Quien confirmó puede resolver; quien contó eso mismo, no.** Las novedades que nacen al confirmar o al cerrar llevan
+   `ReportedBy = Guid.Empty` (sistema). `LotMissing` y `LateCount` llevan `ReportedBy = counted_by`, y ese miembro no las resuelve
+   con `AcceptIntoStock` ni `CompleteLot` (422 `wms.incident.self_resolution`). `ReturnToSupplier` y `WriteOff` exigen `note` y se
+   auditan, sin regla de segunda persona. Endurecerlo queda para T4.
+3. **Orden cancelada con mercancía recibida: el stock se queda.** Lo confirmado no se toca; no se abren recepciones ni se confirma
+   (422 `wms.inbound.source_not_receivable`); los conteos que lleguen crean `LateCount`, que sólo se rechaza. El documento se cierra
+   sin `acceptShortfall` y sin `ShortReceipt`, y el consumidor de Compras no hace nada. Para devolver, el supervisor usa
+   `ReturnToSupplier` sobre las novedades o un ajuste.
+4. **Las fotos no son obligatorias.** `photoFileIds` de 0 a 5, sólo con `condition = Damaged` (con `Good`, 422
+   `wms.incident.evidence_invalid`). La ficha de `DamagedOnReceipt` trae `hasEvidence`.
 
 ## 11. Al criterio del constructor
 
