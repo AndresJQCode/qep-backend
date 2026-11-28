@@ -20,6 +20,7 @@ public sealed class ReceivingIncidentResolver(
     IVariantProfileRepository profiles,
     ILotRepository lots,
     IInventoryLedger ledger,
+    ReceivingCountRules countRules,
     ReceivingStockPoster poster)
 {
     /// <summary>Devuelve el lote del ledger si la resolución movió stock; <c>null</c> si sólo cambió el estado de la novedad.</summary>
@@ -219,6 +220,11 @@ public sealed class ReceivingIncidentResolver(
         var payload = ReceivingCountPayload.TryParse(incident.RawPayload)
             ?? throw new WmsDomainException(WmsErrorCodes.IncidentResolutionNotAllowed, "La novedad no trae el conteo que aplicar.");
         await EnsureOrderReceivableAsync(document, cancellationToken);
+        // Revisión final: el conteo tardío se guardó sin validar; aceptarlo en el stock corre las reglas del §6.2 (variante, lote, vencimiento
+        // contra el lote que ya exista, decimales) antes de tocar el ledger. Si fallan, la novedad sigue abierta y nada se movió.
+        await countRules.EnsureValidAsync(
+            document.TenantId, document.OwnerId, payload.VariantId, payload.Delta, payload.LotCode, payload.ExpiresOn, payload.LotUnknown,
+            cancellationToken);
         var posting = await poster.PostAsync(
             document, incident.ReceiptId ?? incident.Id, [payload.ToCounted()], actor, key, member, now, cancellationToken);
         return posting.BatchId;

@@ -107,9 +107,7 @@ public sealed class RecordReceiptCountHandler(
     IReceiptRepository receipts,
     IInboundDocumentRepository documents,
     IWmsPurchaseOrderReader orders,
-    IWmsCatalogReader catalog,
-    IVariantProfileRepository profiles,
-    ILotRepository lots,
+    ReceivingCountRules rules,
     TaskIncidentRecorder evidenceRecorder,
     ReceivingIncidents incidents,
     IValidator<RecordReceiptCountCommand> validator)
@@ -186,7 +184,9 @@ public sealed class RecordReceiptCountHandler(
             return new CountAttempt(null, new LateCountContext(document, receipt), evidence);
         }
 
-        await ValidateAsync(command, document, cancellationToken);
+        await rules.EnsureValidAsync(
+            command.TenantId, document.OwnerId, command.VariantId, command.Delta, command.LotCode, command.ExpiresOn, command.LotUnknown,
+            cancellationToken);
         if (command.SourceLineId is { } named && document.Lines.SingleOrDefault(line => line.SourceLineId == named) is { VariantId: null })
         {
             throw new WmsDomainException(WmsErrorCodes.InboundLineWithoutVariant, "Esa línea de la orden no tiene producto: no se puede contar.");
@@ -291,63 +291,5 @@ public sealed class RecordReceiptCountHandler(
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
-    }
-
-    // Las reglas de spec §6.2 en el orden del plan: variante conocida y física, seguimiento, lote y vencimiento, vencimiento de un lote
-    // existente y decimales de la unidad base.
-    private async Task ValidateAsync(
-        RecordReceiptCountCommand command, InboundDocument document, CancellationToken cancellationToken)
-    {
-        var snapshot = (await catalog.GetVariantsAsync(command.TenantId, [command.VariantId], cancellationToken)).SingleOrDefault()
-            ?? throw new WmsDomainException(WmsErrorCodes.ProfileVariantUnknown, $"Variant '{command.VariantId}' is not known to the catalog.");
-        if (snapshot.Kind != BuildingBlocks.Domain.Catalog.ProductKind.Physical)
-        {
-            throw new WmsDomainException(WmsErrorCodes.InboundNotPhysical, "Un servicio no se recibe: no es un producto físico.");
-        }
-
-        var profile = await profiles.GetOrCreateDefaultAsync(command.TenantId, command.VariantId, cancellationToken);
-        if (profile.Tracking == TrackingPolicy.Serial)
-        {
-            throw new WmsDomainException(
-                WmsErrorCodes.SerialRequired, "Este producto se controla por serie y todavía no se puede recibir con el WMS.");
-        }
-
-        var lotCode = string.IsNullOrWhiteSpace(command.LotCode) ? null : command.LotCode.Trim();
-        if (profile.Tracking == TrackingPolicy.Lot && !command.LotUnknown)
-        {
-            if (lotCode is null)
-            {
-                throw new WmsDomainException(WmsErrorCodes.LotRequired, "Este producto se controla por lote: indica el lote.");
-            }
-
-            // Sólo un producto por lote guarda su vencimiento en el lote (un lote es lo que lo lleva).
-            if (profile.TracksExpiry && command.ExpiresOn is null)
-            {
-                throw new WmsDomainException(WmsErrorCodes.LotExpiryRequired, "Este producto controla vencimiento: indica la fecha de vencimiento.");
-            }
-        }
-
-        if (profile.Tracking == TrackingPolicy.None && (lotCode is not null || command.ExpiresOn is not null || command.LotUnknown))
-        {
-            throw new WmsDomainException(WmsErrorCodes.LotNotAllowed, "Este producto no se controla por lote.");
-        }
-
-        if (lotCode is not null)
-        {
-            var existing = await lots.FindAsync(command.TenantId, document.OwnerId, command.VariantId, lotCode, cancellationToken);
-            if (existing is not null && existing.ExpirationDate != command.ExpiresOn)
-            {
-                throw new WmsDomainException(
-                    WmsErrorCodes.LotExpiryMismatch, "El lote ya existe con otra fecha de vencimiento.");
-            }
-        }
-
-        var amount = Math.Abs(command.Delta);
-        if (decimal.Round(amount, profile.BaseUomPrecision) != amount)
-        {
-            throw new WmsDomainException(
-                WmsErrorCodes.UomPrecisionExceeded,
-                $"La cantidad admite como máximo {profile.BaseUomPrecision} decimales para esta variante.");
-        }
     }
 }

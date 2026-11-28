@@ -125,6 +125,12 @@ public sealed class ReceivingStockPoster(
             var existing = await lots.FindAsync(document.TenantId, document.OwnerId, allocation.VariantId, allocation.LotCode!, cancellationToken);
             if (existing is not null)
             {
+                // Nunca se reusa en silencio un lote con otro vencimiento: el stock quedaría con una fecha que nadie contó.
+                if (existing.ExpirationDate != allocation.ExpiresOn)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.LotExpiryMismatch, "El lote ya existe con otra fecha de vencimiento.");
+                }
+
                 map[key] = existing;
                 continue;
             }
