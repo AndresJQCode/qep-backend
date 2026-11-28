@@ -16,6 +16,8 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
 
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
 
+    public DbSet<PushDelivery> PushDeliveries => Set<PushDelivery>();
+
     internal DbSet<NotificationInboxMessage> Inbox => Set<NotificationInboxMessage>();
 
     internal DbSet<OutboxRecord> Outbox => Set<OutboxRecord>();
@@ -27,6 +29,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         ConfigureTaskNoticeEscalations(modelBuilder);
         ConfigureHrBirthdayDeliveries(modelBuilder);
         ConfigurePushDevices(modelBuilder);
+        ConfigurePushDeliveries(modelBuilder);
         ConfigureInbox(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
     }
@@ -49,6 +52,34 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         device.HasIndex(value => value.Token).IsUnique().HasDatabaseName("UX_push_devices_token");
         device.HasIndex(value => new { value.TenantId, value.MemberId }).HasDatabaseName("IX_push_devices_member");
         device.HasIndex(value => value.RenewedAt).HasDatabaseName("IX_push_devices_renewed");
+    }
+
+    // Spec WMS 2026-11-28 §4.6. Names by hand: the consumers insert these rows with raw SQL (ON CONFLICT on the unique key) and the
+    // processor claims them the same way.
+    private static void ConfigurePushDeliveries(ModelBuilder modelBuilder)
+    {
+        var delivery = modelBuilder.Entity<PushDelivery>();
+        delivery.ToTable("push_deliveries", "notifications");
+        delivery.HasKey(value => value.Id);
+        delivery.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        delivery.Property(value => value.TenantId).HasColumnName("tenant_id");
+        delivery.Property(value => value.MemberId).HasColumnName("member_id");
+        delivery.Property(value => value.Kind).HasColumnName("kind").HasMaxLength(PushDelivery.KindMaxLength);
+        delivery.Property(value => value.TaskId).HasColumnName("task_id");
+        delivery.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
+        delivery.Property(value => value.InAppNotificationId).HasColumnName("in_app_notification_id");
+        delivery.Property(value => value.DedupeKey).HasColumnName("dedupe_key").HasMaxLength(PushDelivery.DedupeKeyMaxLength);
+        delivery.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        delivery.Property(value => value.SkipReason).HasColumnName("skip_reason").HasMaxLength(32);
+        delivery.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(0);
+        delivery.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
+        delivery.Property(value => value.CreatedAt).HasColumnName("created_at");
+        delivery.Property(value => value.CompletedAt).HasColumnName("completed_at");
+        delivery.HasIndex(value => new { value.TenantId, value.MemberId, value.DedupeKey }).IsUnique().HasDatabaseName("UX_push_deliveries_dedupe");
+        delivery.HasIndex(value => new { value.Status, value.CreatedAt }).HasDatabaseName("IX_push_deliveries_pending");
+        delivery.HasIndex(value => value.InAppNotificationId).HasDatabaseName("IX_push_deliveries_notification");
+        // The 90-day retention deletes the entry; the delivery finished long before. A push-only delivery has no entry to cascade from.
+        delivery.HasOne<InAppNotification>().WithMany().HasForeignKey(value => value.InAppNotificationId).OnDelete(DeleteBehavior.Cascade);
     }
 
     private static void ConfigureNotification(ModelBuilder modelBuilder)

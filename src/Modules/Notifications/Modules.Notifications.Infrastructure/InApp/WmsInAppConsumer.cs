@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
 
@@ -19,7 +21,8 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// another notice, and a message Wms republishes writes nothing twice. Only ids and the task number are stored.
 /// </para>
 /// </summary>
-internal sealed class WmsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<WmsInAppConsumer> logger)
+internal sealed class WmsInAppConsumer(
+    IServiceScopeFactory scopeFactory, ILogger<WmsInAppConsumer> logger, IOptions<NotificationsOptions> options)
     : InAppOutboxConsumer(scopeFactory, logger)
 {
     internal const string InventoryEventStoppedEvent = "wms.inventory.event-stopped.v1";
@@ -40,6 +43,42 @@ internal sealed class WmsInAppConsumer(IServiceScopeFactory scopeFactory, ILogge
 
         IReadOnlyList<InAppNotification> entries = entry is null ? [] : [entry];
         return Task.FromResult(entries);
+    }
+
+    /// <summary>
+    /// Spec WMS 2026-11-28 §4.6: the push of a task notice is owed in the same transaction as its bell entry, so it carries the entry's id
+    /// (the app dedupes the push against the bell by it). Only the entries that really were new get a row; a redelivered message finds the
+    /// unique key taken. With <c>Push:Provider = off</c> (the default) no row is written and the cost is zero.
+    /// </summary>
+    protected override async Task OnInsertedAsync(
+        NotificationsDbContext dbContext,
+        OutboxRecord record,
+        IReadOnlyList<InAppNotification> inserted,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (record.EventName != TaskNoticeEvent
+            || string.Equals(options.Value.Push.Provider, PushOptions.OffProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        using var document = JsonDocument.Parse(record.PayloadJson);
+        var warehouseId = document.RootElement.GetProperty("warehouseId").GetGuid();
+        var created = now.ToUniversalTime();
+        foreach (var entry in inserted)
+        {
+            // ON CONFLICT: idempotent even if the entry came from an earlier claim.
+            await dbContext.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO notifications.push_deliveries
+                    (id, tenant_id, member_id, kind, task_id, warehouse_id, in_app_notification_id, dedupe_key, status, attempts, created_at)
+                VALUES ({Guid.CreateVersion7()}, {entry.TenantId}, {entry.MemberId}, {entry.Kind.ToString()}, {entry.ResourceId}, {warehouseId},
+                        {entry.Id}, {entry.DedupeKey}, 'Pending', 0, {created})
+                ON CONFLICT (tenant_id, member_id, dedupe_key) DO NOTHING
+                """,
+                CancellationToken.None);
+        }
     }
 
     private static InAppNotification BuildEventStopped(JsonElement root, OutboxRecord record, InAppContext context)
