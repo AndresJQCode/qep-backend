@@ -10,7 +10,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 namespace Modules.Wms.IntegrationTests;
 
 /// <summary>Spec inventario básico §5.2: el consumidor <c>wms.inventory-events</c> con un aplicador grabador. Prueba el orden por
-/// documento, la marca de arranque, la idempotencia, el payload malformado y el estacionamiento de un documento que no pasa.</summary>
+/// documento, la marca de arranque, la idempotencia, el payload malformado y la detención de un mensaje que no pasa.</summary>
 public sealed class InventoryEventsConsumerTests
 {
     private const string Created = "quotations.order.created.v1";
@@ -59,7 +59,7 @@ public sealed class InventoryEventsConsumerTests
     }
 
     private static Task<int> ExpireClaimsAsync(PostgreSqlContainer database) =>
-        ExecuteAsync(database, "UPDATE wms.inbox_messages SET claimed_until = now() - interval '1 second' WHERE processed_at IS NULL");
+        ExecuteAsync(database, "UPDATE wms.inbox_messages SET claimed_until = now() - interval '1 second' WHERE processed_at IS NULL AND claimed_until < '9000-01-01'");
 
     private static WmsInventoryEventsProcessor Processor(QepApiFactory factory) =>
         factory.Services.GetRequiredService<WmsInventoryEventsProcessor>();
@@ -285,34 +285,62 @@ public sealed class InventoryEventsConsumerTests
     }
 
     [Fact]
-    public async Task AFailingMessagePastTheThresholdParksItsDocumentAndLogsAnError()
+    public async Task AMessageThatFailsTenTimesIsNoLongerClaimedAndStillBlocksItsDocument()
     {
         var (database, factory, applier, logs) = await OpenWithRecorderAsync();
         await using var _db = database;
         using var _f = factory;
         var documentId = Guid.CreateVersion7();
         var stuck = await PublishAsync(database, documentId, 1, Recent());
-        var free = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(1));
+        var next = await PublishAsync(database, documentId, 2, Recent(1));
+        var free = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(2));
         applier.FailAlways(stuck);
         var processor = Processor(factory);
 
-        for (var attempt = 0; attempt < ClaimedOutboxConsumer.ParkAfterAttempts; attempt++)
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts; attempt++)
         {
             await processor.ProcessBatchAsync(Ct);
             await ExpireClaimsAsync(database);
         }
 
+        // Una pasada más: el detenido ya no se reclama, pero el siguiente del documento tampoco pasa por encima.
+        await processor.ProcessBatchAsync(Ct);
+        await ExpireClaimsAsync(database);
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(InventoryRetryCurve.MaxAttempts, applier.Attempts(stuck));
         Assert.Equal(
-            "Parked",
-            await ScalarAsync<string>(
-                database,
-                "SELECT status FROM wms.document_stock_states WHERE tenant_id = @t AND document_type = 'Order' AND document_id = @d",
-                ("t", Tenant),
-                ("d", documentId)));
+            InventoryRetryCurve.MaxAttempts,
+            await ScalarAsync<int>(database, "SELECT attempts FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck)));
         Assert.Null(await ScalarAsync<DateTime?>(
             database, "SELECT processed_at FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck)));
         Assert.Equal([free], applier.Applied.Select(message => message.MessageId));
+        Assert.DoesNotContain(next, applier.Applied.Select(message => message.MessageId));
         Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task AttemptNineStillComesBackWithTheLongestWait()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var stuck = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
+        applier.FailAlways(stuck);
+        var processor = Processor(factory);
+
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts - 1; attempt++)
+        {
+            await processor.ProcessBatchAsync(Ct);
+            await ExpireClaimsAsync(database);
+        }
+
+        // Tras el intento 9 queda esperando 8 horas, no detenido.
+        await processor.ProcessBatchAsync(Ct);
+        var wait = await ScalarAsync<double>(
+            database, "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck));
+        Assert.Equal(InventoryRetryCurve.MaxAttempts, applier.Attempts(stuck));
+        Assert.InRange(wait, TimeSpan.FromHours(8).TotalSeconds - 60, TimeSpan.FromHours(8).TotalSeconds);
     }
 
     private sealed class RecordingApplier : IInventoryEventApplier
@@ -320,6 +348,7 @@ public sealed class InventoryEventsConsumerTests
         private readonly HashSet<Guid> _failOnce = [];
         private readonly HashSet<Guid> _failAlways = [];
         private readonly ConcurrentQueue<InventoryMessage> _applied = [];
+        private readonly ConcurrentDictionary<Guid, int> _calls = [];
 
         public IReadOnlyList<InventoryMessage> Applied => [.. _applied];
 
@@ -327,10 +356,16 @@ public sealed class InventoryEventsConsumerTests
 
         public void FailAlways(Guid messageId) => _failAlways.Add(messageId);
 
+        public void StopFailing(Guid messageId) => _failAlways.Remove(messageId);
+
+        /// <summary>Cuántas veces se llamó al aplicador con ese mensaje, haya fallado o no.</summary>
+        public int Attempts(Guid messageId) => _calls.TryGetValue(messageId, out var count) ? count : 0;
+
         public Func<InventoryMessage, Task>? OnApply { get; set; }
 
         public async Task ApplyAsync(InventoryMessage message, CancellationToken cancellationToken)
         {
+            _calls.AddOrUpdate(message.MessageId, 1, (_, count) => count + 1);
             if (OnApply is not null)
             {
                 await OnApply(message);

@@ -1,4 +1,4 @@
-using BuildingBlocks.Application;
+﻿using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Infrastructure.Persistence;
@@ -31,12 +31,8 @@ internal sealed class ClaimedOutboxConsumer(
     public const int BatchSize = 20;
 
     /// <summary>Cuánto dura un reclamo mientras el mensaje se procesa: más que cualquier transacción normal (que puede aprovisionar una
-    /// bodega). Es distinto de la espera de reintento tras un fallo, que fijan <c>leases</c> (5 s, 30 s, 5 minutos).</summary>
+    /// bodega). Es distinto de la espera de reintento tras un fallo, que fija <c>leases</c> (<see cref="InventoryRetryCurve"/>).</summary>
     public static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(2);
-
-    /// <summary>Desde qué intento una falla se loguea en Error y el documento queda <c>Parked</c>: el primero que deja la espera de
-    /// 5 minutos por delante (la curva es la de Purchases: 5 s, 30 s, 5 minutos).</summary>
-    public const int ParkAfterAttempts = 3;
 
     // La versión del payload como número; un payload sin ella (o con otra cosa) cuenta como 0 y no tumba la consulta del lote.
     private static string VersionOf(string alias) =>
@@ -91,9 +87,9 @@ internal sealed class ClaimedOutboxConsumer(
             }
             catch (Exception exception)
             {
-                // El intento ya quedó contado en el reclamo: el mensaje vuelve tras la espera de la curva, siempre. Si ni siquiera eso se
-                // puede escribir, queda el reclamo (2 minutos).
-                if (attempts is { } attempt)
+                // El intento ya quedó contado en el reclamo: el mensaje vuelve tras la espera de la curva. Si ni siquiera eso se puede
+                // escribir, queda el reclamo (2 minutos). Pasado el último intento no hay espera: quien llama detiene el mensaje.
+                if (attempts is { } attempt && attempt <= leases.Count)
                 {
                     await ScheduleRetryAsync(record, attempt, cancellationToken);
                 }
@@ -126,7 +122,7 @@ internal sealed class ClaimedOutboxConsumer(
             await using var scope = scopeFactory.CreateAsyncScope();
             var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
             var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
-            var delay = leases[Math.Min(attempt, leases.Count) - 1];
+            var delay = leases[attempt - 1];
             await WmsInboxClaims.ScheduleRetryAsync(dbContext, consumer, record.Id, now, delay, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
