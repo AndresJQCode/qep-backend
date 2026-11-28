@@ -99,4 +99,84 @@ public sealed class WmsUnitOfWorkRealtimeTests
         Assert.Empty(spy.Published);
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE id = @id", ("id", task.Id)));
     }
+
+    [Fact]
+    public async Task DisposingTheTransactionWithoutSavingEmptiesThePendingNotices()
+    {
+        var (database, factory) = await OpenAsync(configureServices: RecordMembers);
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        var (worker, workerClient) = await SeedOperatorAsync(factory);
+        using var _w = workerClient;
+        var spy = factory.Services.GetRequiredService<RecordingMemberPublisher>();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = (Modules.Wms.Infrastructure.Persistence.WmsUnitOfWork)scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>().Add(NewMove(s, s.BinA, destination, assignTo: worker));
+
+        await using (await unitOfWork.BeginTransactionAsync(Ct))
+        {
+            await unitOfWork.FlushAsync(Ct);
+            Assert.True(unitOfWork.HasPendingTaskNotices);
+        }
+
+        // Rollback: lo visto no se queda esperando al próximo commit del mismo scope.
+        Assert.False(unitOfWork.HasPendingTaskNotices);
+        await unitOfWork.SaveChangesAsync(Ct);
+        await Task.Delay(300, Ct);
+        Assert.Empty(spy.Published);
+    }
+
+    [Fact]
+    public async Task AFailedSaveEmptiesThePendingNotices()
+    {
+        var (database, factory) = await OpenAsync(configureServices: RecordMembers);
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        var (worker, workerClient) = await SeedOperatorAsync(factory);
+        using var _w = workerClient;
+        var task = await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination, 1)]));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = (Modules.Wms.Infrastructure.Persistence.WmsUnitOfWork)scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        var loaded = await scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>().GetAsync(s.TenantId, task.Id, Ct);
+        Assert.NotNull(loaded);
+        loaded.Assign(worker, Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);
+        await ExecuteAsync(database, "UPDATE wms.tasks SET version = version + 1 WHERE id = @id", ("id", task.Id));
+
+        await Assert.ThrowsAsync<RequestConcurrencyException>(() => unitOfWork.SaveChangesAsync(Ct));
+
+        Assert.False(unitOfWork.HasPendingTaskNotices);
+    }
+
+    [Fact]
+    public async Task SweeperExpiringALeaseNeverNoticesTheAssignee()
+    {
+        var (database, factory) = await OpenAsync(configureServices: RecordMembers);
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        var (worker, workerClient) = await SeedOperatorAsync(factory);
+        using var _w = workerClient;
+        var spy = factory.Services.GetRequiredService<RecordingMemberPublisher>();
+        var claimedAt = DateTimeOffset.UtcNow;
+        var task = NewMove(s, s.BinA, destination, assignTo: worker, createdAt: claimedAt);
+        task.Claim(worker, "device-1", claimedAt);
+        await SaveAsync(factory, task);
+        var liveBefore = spy.Published.Count;
+        var bellBefore = await ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'wms.task.notice.v1'");
+        var sweeper = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
+            .OfType<Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper>().Single();
+
+        // InProgress vuelve a Assigned con el mismo asignado: sólo LeaseExpired, que es del tópico de la bodega.
+        Assert.Equal(1, await sweeper.RunOnceAsync(claimedAt.AddMinutes(16), Ct));
+
+        Assert.Equal(liveBefore, spy.Published.Count);
+        Assert.Equal(
+            bellBefore,
+            await ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'wms.task.notice.v1'"));
+    }
 }

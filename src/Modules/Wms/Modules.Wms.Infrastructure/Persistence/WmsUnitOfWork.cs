@@ -32,6 +32,9 @@ internal sealed partial class WmsUnitOfWork(
 {
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
+    /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
+    internal bool HasPendingTaskNotices => !_taskNotices.IsEmpty;
+
     /// <summary>Primera clave del lock de dos claves de Bodegas, distinta de las de Automations, Identity y Pos. La numeración de
     /// ajustes la comparte con su propio lock bloqueante.</summary>
     internal const int WmsLockNamespace = 7401;
@@ -45,7 +48,25 @@ internal sealed partial class WmsUnitOfWork(
     {
         // Una transacción nueva es una unidad nueva: lo que la anterior vio sin commitear (disposed sin guardar) no sale.
         _taskNotices.Clear();
-        return await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        return new NoticeScopedTransaction(transaction, _taskNotices);
+    }
+
+    /// <summary>Al disponer la transacción (commiteada o deshecha) lo que la unidad vio sin commitear se descarta: un rollback no deja
+    /// avisos esperando al próximo commit del mismo scope.</summary>
+    private sealed class NoticeScopedTransaction(IDbContextTransaction inner, WmsTaskNoticeBuffer notices) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await inner.DisposeAsync();
+            }
+            finally
+            {
+                notices.Clear();
+            }
+        }
     }
 
     // Precedente: AutomationsUnitOfWork. La forma de dos claves es un espacio aparte del de una sola clave, y sin transacción abierta
@@ -99,6 +120,8 @@ internal sealed partial class WmsUnitOfWork(
         {
             // Un guardado que falla no deja los avisos rastreados: quien reintente en este mismo contexto no los escribiría dos veces.
             DiscardUnsavedBellNotices();
+            // Las instantáneas viejas no sirven a un reintento del mismo scope: lo que se relea parte de otro «antes».
+            _taskNotices.Clear();
             throw;
         }
 
