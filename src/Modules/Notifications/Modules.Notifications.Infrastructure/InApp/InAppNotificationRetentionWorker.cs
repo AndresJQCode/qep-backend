@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
 
 namespace Modules.Notifications.Infrastructure.InApp;
@@ -39,6 +40,7 @@ internal sealed partial class InAppNotificationRetentionWorker(
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
                 await PurgeAsync(now, stoppingToken);
+                await PurgeStaleDevicesAsync(now, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -50,6 +52,39 @@ internal sealed partial class InAppNotificationRetentionWorker(
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push device retention deleted {Deleted} devices not renewed in {Days} days.")]
+    private static partial void LogDevicesPurged(ILogger logger, int deleted, int days);
+
+    /// <summary>
+    /// Spec 2026-11-28 §4.5: a device not renewed in <see cref="PushDevice.StaleAfterDays"/> days is gone for FCM too, so it is deleted
+    /// (<c>DELETE</c> by cutoff, in batches: idempotent, safe on every replica). The app renews on each start.
+    /// </summary>
+    /// <returns>How many devices were deleted. Internal for the tests.</returns>
+    internal async Task<int> PurgeStaleDevicesAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var cutoff = now.AddDays(-PushDevice.StaleAfterDays).ToUniversalTime();
+
+        var total = 0;
+        int deleted;
+        do
+        {
+            deleted = await dbContext.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM notifications.push_devices
+                WHERE id IN (
+                    SELECT id FROM notifications.push_devices WHERE renewed_at < {cutoff} ORDER BY renewed_at LIMIT {BatchSize})
+                """,
+                cancellationToken);
+            total += deleted;
+        }
+        while (deleted == BatchSize);
+
+        LogDevicesPurged(logger, total, PushDevice.StaleAfterDays);
+        return total;
     }
 
     /// <returns>How many entries were deleted. Internal for the tests.</returns>
