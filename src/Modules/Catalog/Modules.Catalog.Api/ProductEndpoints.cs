@@ -38,6 +38,14 @@ public static class ProductEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Tarjeta JOCs7vNS: el formulario avisa mientras se escribe si el código o el código de barras ya es de otro
+        // producto. ProductManage y no ProductRead: es ayuda de quien crea o edita, no una búsqueda del catálogo.
+        group.MapGet("/products/identifier-availability", GetIdentifierAvailabilityAsync)
+            .RequireAuthorization(CatalogPermissions.ProductManage)
+            .Produces<ProductIdentifierAvailabilityDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/products/{productId:guid}", GetProductAsync)
             .RequireAuthorization(CatalogPermissions.ProductRead)
             .Produces<ProductResponse>()
@@ -173,6 +181,17 @@ public static class ProductEndpoints
             result.Page,
             result.PageSize));
     }
+
+    private static async Task<IResult> GetIdentifierAvailabilityAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? code = null,
+        string? barcode = null,
+        Guid? excludeProductId = null) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new GetProductIdentifierAvailabilityQuery(tenantId, code, barcode, excludeProductId),
+            cancellationToken));
 
     private static async Task<IResult> GetProductAsync(
         Guid tenantId,

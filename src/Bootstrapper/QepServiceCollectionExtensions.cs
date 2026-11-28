@@ -253,6 +253,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
             GetCurrenciesInUseHandler>();
         services.AddScoped<
+            IQueryHandler<GetProductIdentifierAvailabilityQuery, ProductIdentifierAvailabilityDto>,
+            GetProductIdentifierAvailabilityHandler>();
+        services.AddScoped<
             ICommandHandler<CreateProductCommand, ProductDto>,
             CreateProductHandler>();
         services.AddScoped<
@@ -1040,6 +1043,7 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Purchases.Application.ListSupplierCatalogCategoriesQuery, Modules.Purchases.Application.SupplierCatalogCategoriesDto>,
             Modules.Purchases.Application.ListSupplierCatalogCategoriesHandler>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
+        services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
 
         // Wholesale, spec 2026-11-17. A mano: un handler olvidado responde 500.
         // Spec 2026-11-22: las listas pasaron a Catalog; queda la vista previa del distribuidor.
@@ -1434,6 +1438,37 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.RejectIncidentCommand, Modules.Wms.Application.IncidentDto>,
             Modules.Wms.Application.RejectIncidentHandler>();
+        // Recepción contra la orden de compra (spec T3a §7).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReceivableOrdersQuery, Modules.Wms.Application.ReceivableOrderPageDto>,
+            Modules.Wms.Application.ListReceivableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenInboundDocumentCommand, Modules.Wms.Application.OpenedInboundDocument>,
+            Modules.Wms.Application.OpenInboundDocumentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInboundDocumentsQuery, Modules.Wms.Application.InboundDocumentPageDto>,
+            Modules.Wms.Application.ListInboundDocumentsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInboundDocumentQuery, Modules.Wms.Application.InboundDocumentDto>,
+            Modules.Wms.Application.GetInboundDocumentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.StartReceiptCommand, Modules.Wms.Application.StartedReceipt>,
+            Modules.Wms.Application.StartReceiptHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetReceiptQuery, Modules.Wms.Application.ReceiptDto>,
+            Modules.Wms.Application.GetReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecordReceiptCountCommand, Modules.Wms.Application.ReceiptCountResultDto>,
+            Modules.Wms.Application.RecordReceiptCountHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ConfirmReceiptCommand, Modules.Wms.Application.ReceiptConfirmationDto>,
+            Modules.Wms.Application.ConfirmReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardReceiptCommand, Modules.Wms.Application.ReceiptDto>,
+            Modules.Wms.Application.DiscardReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
+            Modules.Wms.Application.CloseInboundDocumentHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<
@@ -2802,6 +2837,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Purchases.Application.IPurchaseOrderEmail, PurchaseOrderEmailSender>();
         services.AddScoped<Modules.Purchases.Application.IPurchasesCatalogLookup, PurchasesCatalogLookup>();
         services.AddScoped<Modules.Purchases.Application.IPurchasesMemberDirectory, PurchasesMemberDirectory>();
+        // Spec WMS T3a §5.6.1: Compras sabe si el tenant recibe con el WMS leyendo wms.settings por nombre (sql-entre-modulos).
+        services.AddScoped<Modules.Purchases.Application.IReceivingModeReader, PurchasesReceivingModeReader>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();
@@ -3056,6 +3093,8 @@ public static class QepServiceCollectionExtensions
 
         // Wms (spec WMS 2026-10-31 §1.3): variantes y ciudades entran por puertos propios; Wms no referencia Catalog ni Geography.
         services.AddScoped<Modules.Wms.Application.IWmsCatalogReader, WmsCatalogReader>();
+        services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
+        services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
         services.AddScoped<Modules.Wms.Application.IWmsMemberDirectory, WmsMemberDirectory>();

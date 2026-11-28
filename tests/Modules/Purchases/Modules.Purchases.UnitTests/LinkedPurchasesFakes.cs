@@ -52,6 +52,15 @@ internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
         CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<(IReadOnlyList<PurchaseOrder> Items, int Total)> SearchReceivableAsync(
+        Guid tenantId,
+        string? numberSearch,
+        IReadOnlyCollection<Guid>? supplierIdsMatchingSearch,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<IReadOnlyDictionary<PurchaseOrderStatus, int>> CountByStatusAsync(
         Guid tenantId,
         Guid? supplierId,

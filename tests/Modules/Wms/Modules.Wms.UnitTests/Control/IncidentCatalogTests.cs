@@ -25,7 +25,13 @@ public sealed class IncidentCatalogTests
     [InlineData(IncidentType.LocationMismatch, false)]
     [InlineData(IncidentType.UnreadableLabel, false)]
     [InlineData(IncidentType.CountVariance, false)]
-    public void OnlyASyncConflictCanBeRejected(IncidentType type, bool expected) =>
+    [InlineData(IncidentType.OverReceipt, false)]
+    [InlineData(IncidentType.UnexpectedItem, false)]
+    [InlineData(IncidentType.DamagedOnReceipt, false)]
+    [InlineData(IncidentType.ShortReceipt, false)]
+    [InlineData(IncidentType.LotMissing, true)]
+    [InlineData(IncidentType.LateCount, true)]
+    public void OnlyTheTypesThatMovedNothingCanBeRejected(IncidentType type, bool expected) =>
         Assert.Equal(expected, IncidentCatalog.CanBeRejected(type));
 
     [Theory]
@@ -34,8 +40,63 @@ public sealed class IncidentCatalogTests
     [InlineData(IncidentType.UnreadableLabel, false)]
     [InlineData(IncidentType.CountVariance, false)]
     [InlineData(IncidentType.SyncConflict, false)]
+    [InlineData(IncidentType.OverReceipt, false)]
+    [InlineData(IncidentType.UnexpectedItem, false)]
+    [InlineData(IncidentType.DamagedOnReceipt, false)]
+    [InlineData(IncidentType.ShortReceipt, false)]
+    [InlineData(IncidentType.LotMissing, false)]
+    [InlineData(IncidentType.LateCount, false)]
     public void OnlyAShortAndALocationMismatchRequestAVerification(IncidentType type, bool expected) =>
         Assert.Equal(expected, IncidentCatalog.RequestsVerification(type));
+
+    [Theory]
+    [InlineData(IncidentType.OverReceipt)]
+    [InlineData(IncidentType.UnexpectedItem)]
+    public void QuarantinedGoodsAreAcceptedOrReturned(IncidentType type) =>
+        Assert.Equal(
+            [IncidentResolution.AcceptIntoStock, IncidentResolution.ReturnToSupplier],
+            IncidentCatalog.ResolutionsOf(type).Order());
+
+    [Fact]
+    public void DamagedGoodsAreReturnedWrittenOffOrAccepted() =>
+        Assert.Equal(
+            [IncidentResolution.Accept, IncidentResolution.ReturnToSupplier, IncidentResolution.WriteOff],
+            IncidentCatalog.ResolutionsOf(IncidentType.DamagedOnReceipt).Order());
+
+    [Fact]
+    public void AShortReceiptIsOnlyAccepted() =>
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(IncidentType.ShortReceipt));
+
+    [Fact]
+    public void ALotMissingIsCompletedOrRejected()
+    {
+        Assert.Equal([IncidentResolution.CompleteLot], IncidentCatalog.ResolutionsOf(IncidentType.LotMissing));
+        Assert.True(IncidentCatalog.CanBeRejected(IncidentType.LotMissing));
+    }
+
+    [Fact]
+    public void ALateCountIsAcceptedIntoStockOrRejected()
+    {
+        Assert.Equal([IncidentResolution.AcceptIntoStock], IncidentCatalog.ResolutionsOf(IncidentType.LateCount));
+        Assert.True(IncidentCatalog.CanBeRejected(IncidentType.LateCount));
+    }
+
+    [Fact]
+    public void OnlyTheSixReceivingTypesAreReceiving()
+    {
+        var receiving = Enum.GetValues<IncidentType>().Where(IncidentCatalog.IsReceiving).Order().ToArray();
+
+        Assert.Equal(
+            [
+                IncidentType.OverReceipt,
+                IncidentType.UnexpectedItem,
+                IncidentType.DamagedOnReceipt,
+                IncidentType.ShortReceipt,
+                IncidentType.LotMissing,
+                IncidentType.LateCount,
+            ],
+            receiving);
+    }
 
     [Fact]
     public void AMoveTaskDeclaresAShortOrALocationMismatch() =>

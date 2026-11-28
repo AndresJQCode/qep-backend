@@ -324,4 +324,61 @@ public sealed class IncidentLifecycleTests
         conflict.Reject(Supervisor, "duplicada", Now);
         Assert.Throws<InvalidTransitionException>(() => conflict.EnsureCanResolve(IncidentResolution.AcceptIntoStock));
     }
+
+    [Fact]
+    public void TheCounterCannotCompleteTheLotOfTheirOwnLotMissing()
+    {
+        var incident = Report(IncidentType.LotMissing);
+
+        var error = Assert.Throws<WmsDomainException>(() => incident.EnsureNotSelfResolution(IncidentResolution.CompleteLot, Reporter));
+
+        Assert.Equal(WmsErrorCodes.IncidentSelfResolution, error.Code);
+        incident.EnsureNotSelfResolution(IncidentResolution.CompleteLot, Supervisor);
+    }
+
+    [Fact]
+    public void ASystemReportedIncidentCanBeAcceptedIntoStockByAnyone()
+    {
+        var incident = Incident.Report(
+            Tenant, "NOV-20261126-0002", WarehouseId.New(), OwnerId.New(), IncidentType.OverReceipt, IncidentSubject.Empty,
+            null, null, null, [], Guid.Empty, null, null, Now, Now);
+
+        incident.EnsureNotSelfResolution(IncidentResolution.AcceptIntoStock, Reporter);
+        incident.EnsureNotSelfResolution(IncidentResolution.AcceptIntoStock, Guid.Empty);
+    }
+
+    [Theory]
+    [InlineData(IncidentType.OverReceipt, IncidentResolution.ReturnToSupplier)]
+    [InlineData(IncidentType.UnexpectedItem, IncidentResolution.ReturnToSupplier)]
+    [InlineData(IncidentType.DamagedOnReceipt, IncidentResolution.ReturnToSupplier)]
+    [InlineData(IncidentType.DamagedOnReceipt, IncidentResolution.WriteOff)]
+    public void ReturningOrWritingOffWithoutANoteIsRejected(IncidentType type, IncidentResolution resolution)
+    {
+        var incident = Report(type);
+
+        foreach (var note in new string?[] { null, "  " })
+        {
+            var error = Assert.Throws<WmsDomainException>(() => incident.Resolve(resolution, Supervisor, note, null, Now));
+            Assert.Equal(WmsErrorCodes.IncidentInvalid, error.Code);
+        }
+
+        Assert.Equal((IncidentStatus.Open, 1L), (incident.Status, incident.Version));
+        incident.Resolve(resolution, Supervisor, "Devuelto al proveedor", Guid.NewGuid(), Now);
+        Assert.Equal(IncidentStatus.Resolved, incident.Status);
+    }
+
+    [Fact]
+    public void TheInboundIdsTravelFromTheSubjectToTheIncident()
+    {
+        var document = Guid.NewGuid();
+        var receipt = Guid.NewGuid();
+        var line = Guid.NewGuid();
+        var subject = IncidentSubject.Empty with { InboundDocumentId = document, ReceiptId = receipt, InboundSourceLineId = line };
+
+        var incident = Incident.Report(
+            Tenant, "NOV-20261126-0003", WarehouseId.New(), OwnerId.New(), IncidentType.OverReceipt, subject,
+            null, null, null, [], Guid.Empty, null, null, Now, Now);
+
+        Assert.Equal((document, receipt, line), (incident.InboundDocumentId, incident.ReceiptId, incident.InboundSourceLineId));
+    }
 }

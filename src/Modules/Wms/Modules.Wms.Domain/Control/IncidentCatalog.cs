@@ -11,6 +11,13 @@ public static class IncidentCatalog
 
     private static readonly HashSet<IncidentResolution> NoResolution = [];
 
+    private static readonly HashSet<IncidentResolution> QuarantinedGoods = [IncidentResolution.AcceptIntoStock, IncidentResolution.ReturnToSupplier];
+
+    private static readonly HashSet<IncidentResolution> DamagedGoods =
+        [IncidentResolution.ReturnToSupplier, IncidentResolution.WriteOff, IncidentResolution.Accept];
+
+    private static readonly HashSet<IncidentResolution> LotCompletion = [IncidentResolution.CompleteLot];
+
     private static readonly HashSet<IncidentType> OnAMove = [IncidentType.ShortMove, IncidentType.LocationMismatch];
 
     private static readonly HashSet<IncidentType> NoType = [];
@@ -25,14 +32,21 @@ public static class IncidentCatalog
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel => AcceptOnly,
         IncidentType.SyncConflict => IntoStockOnly,
         IncidentType.CountVariance => NoResolution,
+        IncidentType.OverReceipt or IncidentType.UnexpectedItem => QuarantinedGoods,
+        IncidentType.DamagedOnReceipt => DamagedGoods,
+        IncidentType.ShortReceipt => AcceptOnly,
+        IncidentType.LotMissing => LotCompletion,
+        IncidentType.LateCount => IntoStockOnly,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
-    /// <summary>Sólo <c>SyncConflict</c> se rechaza: no puso nada en el ledger, así que descartarlo no deja nada por deshacer.</summary>
+    /// <summary>Se rechazan las que no pusieron nada en el ledger, así que descartarlas no deja nada por deshacer: <c>SyncConflict</c>,
+    /// <c>LotMissing</c> (spec T3a §12 B3) y <c>LateCount</c> (§5.4). Las de cuarentena y daño ya movieron stock: se resuelven.</summary>
     public static bool CanBeRejected(IncidentType type) => type switch
     {
-        IncidentType.SyncConflict => true,
-        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.CountVariance => false,
+        IncidentType.SyncConflict or IncidentType.LotMissing or IncidentType.LateCount => true,
+        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.CountVariance
+            or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt or IncidentType.ShortReceipt => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
@@ -40,9 +54,17 @@ public static class IncidentCatalog
     public static bool RequestsVerification(IncidentType type) => type switch
     {
         IncidentType.ShortMove or IncidentType.LocationMismatch => true,
-        IncidentType.UnreadableLabel or IncidentType.CountVariance or IncidentType.SyncConflict => false,
+        IncidentType.UnreadableLabel or IncidentType.CountVariance or IncidentType.SyncConflict
+            or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt
+            or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
+
+    /// <summary>Las seis novedades de recepción (spec T3a §5.4): las que la compuerta de <c>receiving_enabled</c> protege y las que
+    /// <c>close</c> mira.</summary>
+    public static bool IsReceiving(IncidentType type) => type is
+        IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt
+        or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount;
 
     /// <summary>Los tipos que el operario declara al reportar un faltante en una línea. Recibe el tipo de la tarea <b>por nombre</b>:
     /// <c>Control</c> no ve <c>Tasks</c> (<c>DomainAreasOnlyDependDownwards</c>).</summary>

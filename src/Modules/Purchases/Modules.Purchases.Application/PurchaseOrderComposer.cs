@@ -10,7 +10,8 @@ namespace Modules.Purchases.Application;
 public sealed class PurchaseOrderComposer(
     IExecutionContext executionContext,
     IPurchasesSupplierLookup suppliers,
-    IPurchasesMemberDirectory members)
+    IPurchasesMemberDirectory members,
+    IReceivingModeReader receivingMode)
 {
     /// <summary>Lo que se muestra cuando la membresía ya no existe o el proveedor no está en el directorio.</summary>
     public const string UnknownName = "Sin nombre";
@@ -36,6 +37,9 @@ public sealed class PurchaseOrderComposer(
             ? new PurchaseOrderSupplierDto(found.Id, found.Name, found.IsActive, found.LinkedTenantId is not null)
             : new PurchaseOrderSupplierDto(order.SupplierId, UnknownName, false);
         var totals = order.Totals();
+        // Spec T3a §12 I10: un tenant que recibe con el WMS no ofrece «receive» (el handler lo rechazaría con 422). Una sola lectura.
+        var receivesWithWms = order.Status == PurchaseOrderStatus.Confirmed
+            && await receivingMode.IsReceivingEnabledAsync(order.TenantId, cancellationToken);
 
         return new PurchaseOrderDetailDto(
             order.Id.Value,
@@ -58,7 +62,7 @@ public sealed class PurchaseOrderComposer(
                     entry.OccurredAt,
                     order.IsLinked && entry.MemberId == Guid.Empty ? WholesalerName : NameOf(names, entry.MemberId)))
                 .ToList(),
-            AllowedActions(order),
+            AllowedActions(order, receivesWithWms),
             ModeOf(order),
             order.LinkedOrderNumber is { } linkedOrderNumber ? new PurchaseOrderLinkedDto(linkedOrderNumber) : null,
             new PurchaseOrderChangesDto(
@@ -111,14 +115,17 @@ public sealed class PurchaseOrderComposer(
     /// <summary>Reenviar el correo no es una transición del dominio: se suma al final cuando la orden ya salió y no está cancelada.</summary>
     public const string ResendEmailAction = "resend_email";
 
-    private List<string> AllowedActions(PurchaseOrder order)
+    private List<string> AllowedActions(PurchaseOrder order, bool receivesWithWms)
     {
         if (!executionContext.HasPermission(PurchasesPermissions.OrderManage))
         {
             return [];
         }
 
-        var actions = order.AllowedActions().Select(action => action.ToString().ToLowerInvariant()).ToList();
+        var actions = order.AllowedActions()
+            .Where(action => !(receivesWithWms && action == PurchaseOrderAction.Receive))
+            .Select(action => action.ToString().ToLowerInvariant())
+            .ToList();
         if (order.CanEmailSupplier)
         {
             actions.Add(ResendEmailAction);
