@@ -8,4 +8,9 @@ internal sealed class WmsSettingsRepository(WmsDbContext dbContext) : IWmsSettin
 {
     public Task<WmsSettings?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
         dbContext.Set<WmsSettings>().AsNoTracking().FirstOrDefaultAsync(settings => settings.TenantId == tenantId, cancellationToken);
+
+    public Task<WmsSettings?> FindForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        dbContext.Set<WmsSettings>().FirstOrDefaultAsync(settings => settings.TenantId == tenantId, cancellationToken);
+
+    public void Add(WmsSettings settings) => dbContext.Set<WmsSettings>().Add(settings);
 }

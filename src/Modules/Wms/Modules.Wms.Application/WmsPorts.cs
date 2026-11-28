@@ -75,7 +75,11 @@ public static class WmsAuditActions
         public const string InboundDocument = "wms.inbound_document";
         public const string Receipt = "wms.receipt";
         public const string InventoryEventStop = "wms.inventory_event_stop";
+        public const string Settings = "wms.settings";
     }
+
+    /// <summary>Spec WMS 2026-11-28 §4.7: un cambio de los ajustes del tenant; <c>changedFields</c> lleva sólo lo que cambió.</summary>
+    public const string SettingsUpdated = "wms.settings.updated";
 
     public const string WarehouseCreated = "wms.warehouse.created";
     public const string WarehouseUpdated = "wms.warehouse.updated";

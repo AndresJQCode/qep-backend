@@ -43,6 +43,7 @@ public sealed class TaskRoutesTests
             ("GET", "/assignees", manage),
             ("GET", "/mine", read),
             ("POST", "/next", read),
+            ("POST", "/putaway", manage),
             ("GET", "/summary", read),
             ("GET", "/{id:guid}", read),
             ("POST", "/{id:guid}/assign", manage),

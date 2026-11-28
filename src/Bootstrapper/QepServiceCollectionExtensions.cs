@@ -1291,6 +1291,14 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateOwnerCommand, Modules.Wms.Application.OwnerDto>,
             Modules.Wms.Application.UpdateOwnerHandler>();
+        // Spec WMS 2026-11-28 §4.7: los ajustes del tenant (lectura y el interruptor del push de la tarea urgente libre).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWmsSettingsQuery, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.GetWmsSettingsHandler>();
+        // Spec T4 §5.7: encender o apagar la recepción con el WMS.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateReceivingSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateReceivingSettingHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
@@ -1412,6 +1420,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreatePutawayTaskCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.CreatePutawayTaskHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CountTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CountTaskLineHandler>();
@@ -3649,9 +3660,13 @@ public static class QepServiceCollectionExtensions
         services.AddSingleton(new RoleTemplate(
             RoleTemplateKeys.WarehouseOperator,
             "Operario de bodega",
-            "Ejecuta las tareas que le asignan o le llegan por Siguiente tarea: ubicar mercancía y contar.",
+            "Ejecuta las tareas que le asignan o le llegan por Siguiente tarea: ubicar mercancía y contar, y cuenta lo que llega al muelle.",
             [
                 WmsPermissions.DocumentRead,
+                // D-7 (spec T4 §5.8, autorizado por el owner): sin `wms.receipt.perform` sólo `admin` contaba y confirmaba una
+                // recepción, y es el operario quien cuenta en el muelle. Las plantillas nunca pisan un rol existente: a los tenants
+                // que ya prendieron `wms` se les agrega a mano en la consola de roles.
+                WmsPermissions.ReceiptPerform,
                 WmsPermissions.PutawayPerform,
                 WmsPermissions.CountPerform
             ],

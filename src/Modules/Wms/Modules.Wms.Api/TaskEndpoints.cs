@@ -33,6 +33,20 @@ internal static class TaskEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // El rescate de un almacenamiento dirigido (spec T4 D-8): lo que quedó en el muelle sin tarea, por el supervisor.
+        group.MapPost("/tasks/putaway", CreatePutawayAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Accepts<CreatePutawayTaskRequest>("application/json")
+            .Produces<TaskDto>(StatusCodes.Status201Created)
+            .Produces<TaskDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/tasks/{id:guid}", GetAsync)
             .RequireAuthorization(WmsPermissions.DocumentRead)
             .Produces<TaskDto>()
@@ -258,6 +272,13 @@ internal static class TaskEndpoints
         Guid tenantId, CreateMoveTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var task = await dispatcher.SendAsync(CreateMoveTaskCommand.From(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
+    }
+
+    private static async Task<IResult> CreatePutawayAsync(
+        Guid tenantId, CreatePutawayTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(CreatePutawayTaskCommand.From(tenantId, request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
     }
 

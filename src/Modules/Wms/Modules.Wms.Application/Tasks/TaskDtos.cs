@@ -24,6 +24,18 @@ public sealed record MoveTaskLineRequest(
     Guid ToLocationId,
     decimal Quantity);
 
+/// <summary>El cuerpo de <c>POST /tasks/putaway</c> (rescate del supervisor, spec T4 D-8): una tarea <c>Putaway</c> con las líneas de lo
+/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.</summary>
+public sealed record CreatePutawayTaskRequest(
+    Guid WarehouseId,
+    Guid? OwnerId,
+    string? Note,
+    IReadOnlyList<PutawayTaskLineRequest>? Lines) : IIdempotentRequest;
+
+/// <summary>La cantidad va en unidad base; el lote es obligatorio sólo si la variante se controla por lote (lo valida el ledger al
+/// confirmar).</summary>
+public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal Quantity);
+
 /// <summary>Una tarea en un listado. <c>ClaimedBy*</c> sólo viene mientras está <c>InProgress</c>: el reclamo vencido que la base
 /// conserva para la confirmación tardía no es de nadie en pantalla. <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer al
 /// supervisor con <c>wms.task.manage</c> de quien llama (vacía sin él), en camelCase y en el orden de los botones: <c>publish</c>,

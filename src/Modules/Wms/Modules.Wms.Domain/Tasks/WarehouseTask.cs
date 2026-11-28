@@ -155,7 +155,8 @@ public sealed class WarehouseTask
     /// <summary>El almacenamiento dirigido de lo recibido (spec T4 §5.1): nace publicado, sin asignado y del sistema
     /// (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea es lo recibido en el muelle (<c>Received</c>) sin destino: el
     /// servidor lo sugiere al reclamar (<see cref="SuggestDestinations"/>). <paramref name="sourceId"/> es la recepción o la novedad que
-    /// dejó el stock en el muelle.</summary>
+    /// dejó el stock en el muelle. El rescate de un supervisor (<c>POST /tasks/putaway</c>, D-8) lo crea con
+    /// <paramref name="createdBy"/> (su membresía), <see cref="TaskSourceType.Manual"/>, sin origen y con su <paramref name="note"/>.</summary>
     public static WarehouseTask CreatePutaway(
         Guid tenantId,
         string number,
@@ -163,8 +164,10 @@ public sealed class WarehouseTask
         OwnerId owner,
         IReadOnlyList<WarehouseTaskLine> lines,
         TaskSourceType sourceType,
-        Guid sourceId,
-        DateTimeOffset now)
+        Guid? sourceId,
+        DateTimeOffset now,
+        Guid? createdBy = null,
+        string? note = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
@@ -177,10 +180,11 @@ public sealed class WarehouseTask
                 "Cada línea de un almacenamiento dirigido es lo recibido en el muelle (estado Received) y no trae destino.");
         }
 
+        var author = createdBy ?? Guid.Empty;
         var task = NewTask(
-            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty, sourceType,
+            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, note, lines, null, author, sourceType,
             sourceId, now);
-        task.Release(Guid.Empty, now);
+        task.Release(author, now);
         return task;
     }
 
