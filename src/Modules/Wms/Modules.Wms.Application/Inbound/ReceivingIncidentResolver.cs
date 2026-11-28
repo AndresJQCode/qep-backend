@@ -45,7 +45,7 @@ public sealed class ReceivingIncidentResolver(
             throw new WmsDomainException(WmsErrorCodes.IncidentInvalid, "La nota es obligatoria para devolver o dar de baja.");
         }
 
-        await unitOfWork.LockAsync(documentId.ToString("D"), cancellationToken);
+        await unitOfWork.LockDocumentAsync(documentId, cancellationToken);
         var document = await documents.GetAsync(incident.TenantId, documentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(documentId);
 

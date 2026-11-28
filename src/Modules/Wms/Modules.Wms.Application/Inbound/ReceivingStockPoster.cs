@@ -52,10 +52,10 @@ public sealed class ReceivingStockPoster(
                 WmsErrorCodes.InboundAlreadyReceived, "El inventario básico ya sumó esta orden: no se recibe otra vez con el WMS.");
         }
 
-        // Lo que falta se relee bajo el candado: un documento ya cerrado no tiene nada que falte, y todo lo bueno es de más (§10b.14).
-        var closed = document.Status == InboundDocumentStatus.Closed;
+        // Lo que falta se relee bajo el candado. Un documento cerrado no llega acá: confirmar exige una recepción en conteo (y cerrar exige
+        // que no haya ninguna), y aceptar un conteo tardío o completar un lote exigen el documento abierto (ReceivingIncidentResolver).
         var lineStates = document.Lines
-            .Select(line => new InboundLineState(line.SourceLineId, line.VariantId, closed ? 0m : line.Remaining))
+            .Select(line => new InboundLineState(line.SourceLineId, line.VariantId, line.Remaining))
             .ToList();
         var allocations = ReceiptAllocator.Allocate(lineStates, [.. counts.Select(count => WithLine(document, count))]);
 
@@ -82,15 +82,20 @@ public sealed class ReceivingStockPoster(
             Apply(document, allocation);
         }
 
-        if (state is null)
+        // Sólo un lote en el ledger es «recibido»: si todo fue de lote desconocido (nada entró), el inventario básico todavía puede sumar la
+        // orden y la fila de estado no se toca. Completar el lote después pasa por acá otra vez y la marca.
+        if (batchId is not null)
         {
-            state = DocumentStockState.Create(document.TenantId, InventoryDocumentTypes.PurchaseOrder, document.SourceId, now);
-            state.MarkReceivedByWms(now);
-            stockStates.Add(state);
-        }
-        else if (state.Status != DocumentStockStatus.ReceivedByWms)
-        {
-            state.MarkReceivedByWms(now);
+            if (state is null)
+            {
+                state = DocumentStockState.Create(document.TenantId, InventoryDocumentTypes.PurchaseOrder, document.SourceId, now);
+                state.MarkReceivedByWms(now);
+                stockStates.Add(state);
+            }
+            else if (state.Status != DocumentStockStatus.ReceivedByWms)
+            {
+                state.MarkReceivedByWms(now);
+            }
         }
 
         document.Touch();

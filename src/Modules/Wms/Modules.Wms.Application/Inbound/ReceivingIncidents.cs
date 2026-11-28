@@ -52,7 +52,8 @@ public sealed class ReceivingIncidents(
             now,
             now);
         incidents.Add(incident);
-        // La numeración sale del máximo guardado: sin enviar ésta, la siguiente novedad de la misma transacción repetiría el número.
+        // La numeración es count + 1 bajo el candado advisory de incident-seq (NextNumberAsync): sin enviar ésta, la siguiente novedad de la
+        // misma transacción contaría una menos y repetiría el número.
         await unitOfWork.FlushAsync(cancellationToken);
         return incident;
     }

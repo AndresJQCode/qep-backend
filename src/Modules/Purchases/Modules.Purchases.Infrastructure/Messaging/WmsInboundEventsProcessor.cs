@@ -56,6 +56,8 @@ internal sealed partial class WmsInboundEventsProcessor(
         }
         else
         {
+            // Reintentarlo no lo arregla, así que se marca procesado; pero alguien tiene que verlo: cuenta como falla.
+            metrics.RecordInboundClosedFailure();
             LogMalformed(logger, record.Id, record.EventName);
         }
 

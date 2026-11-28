@@ -39,7 +39,7 @@ public sealed class StartReceiptHandler(
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        await unitOfWork.LockAsync(command.DocumentId.ToString("D"), cancellationToken);
+        await unitOfWork.LockDocumentAsync(command.DocumentId, cancellationToken);
 
         var document = await documents.GetAsync(command.TenantId, command.DocumentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(command.DocumentId);

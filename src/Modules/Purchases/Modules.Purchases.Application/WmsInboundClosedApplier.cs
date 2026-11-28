@@ -19,7 +19,7 @@ public enum InboundClosedOutcome
 /// procesador, que marca el mensaje procesado en el mismo guardado que el efecto.
 /// <list type="bullet">
 /// <item>Orden <c>Confirmed</c>: se recibe con <c>ClosedBy</c> como autor, sale <c>purchases.order.received.v1</c> con
-/// <c>origin = WmsReceipt</c> y queda la auditoría, firmada por nadie (el actor es el sistema).</item>
+/// <c>origin = WmsReceipt</c> y queda la auditoría, firmada por quien cerró.</item>
 /// <item>Orden que no existe, ya recibida o cancelada (el WMS también publica el cierre de una orden cancelada, §12 Q3): se ignora y se
 /// registra. El consumidor nunca deshace lo que hizo el WMS ni resucita una orden cancelada.</item>
 /// </list>
@@ -54,7 +54,7 @@ public sealed partial class WmsInboundClosedApplier(
         events.PublishReceived(order, PurchaseOrderEventOrigins.WmsReceipt, now);
         auditPublisher.Publish(
             order.TenantId,
-            Guid.Empty,
+            evt.ClosedBy,
             PurchasesAuditActions.Received,
             PurchasesAuditActions.Resources.PurchaseOrder,
             order.Id.ToString(),
