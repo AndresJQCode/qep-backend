@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeada a `develop`, sin push, la **recepción contra la orden de compra del WMS (T3a)**, apagada hasta T4 (merge `a7ac296b9`, tarjeta `3Ft6shos`):
+  conteo desde varios celulares, confirmar al muelle y cierre que marca la orden `Received` en Compras.
 - 2026-11-28 — Mergeado a `develop`, sin push, la **disponibilidad de código y código de barras** del catálogo, para el aviso en vivo del formulario de producto (merge `430a9b236`, tarjeta `JOCs7vNS`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el **bloque 1 de brechas de la consola WMS** (G-3, G-4, G-5, G-6, G-8) y el 403 para bodegas ajenas en los filtros (merge `1ad0190c6`, tarjeta `ck9h9QAI`).
 - 2026-11-28 — Mergeado a `develop`, sin push, los **eventos de inventario detenidos** del WMS (tope de 10 intentos, aviso y acciones del admin); también arregla la prueba de Notifications que `develop` tenía roja (merge `879ddfdcf`, tarjeta `BU0KIZxc`).
