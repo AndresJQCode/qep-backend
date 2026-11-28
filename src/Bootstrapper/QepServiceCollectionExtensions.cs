@@ -1040,6 +1040,7 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Purchases.Application.ListSupplierCatalogCategoriesQuery, Modules.Purchases.Application.SupplierCatalogCategoriesDto>,
             Modules.Purchases.Application.ListSupplierCatalogCategoriesHandler>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
+        services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
 
         // Wholesale, spec 2026-11-17. A mano: un handler olvidado responde 500.
         // Spec 2026-11-22: las listas pasaron a Catalog; queda la vista previa del distribuidor.
