@@ -42,6 +42,7 @@ public sealed class ListAdjustmentsHandler(
 
         var result = await adjustments.ListAsync(query.TenantId, status, query.WarehouseId, page, pageSize, cancellationToken);
         var items = await composer.ComposeManyAsync(query.TenantId, result.Items, cancellationToken);
-        return new AdjustmentPageDto(items, page, pageSize, result.TotalCount);
+        var counts = await adjustments.CountByStatusAsync(query.TenantId, query.WarehouseId, cancellationToken);
+        return new AdjustmentPageDto(items, page, pageSize, result.TotalCount, AdjustmentStatusCountsDto.From(counts));
     }
 }

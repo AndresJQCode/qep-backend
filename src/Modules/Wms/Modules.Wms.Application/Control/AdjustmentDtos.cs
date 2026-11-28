@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
@@ -68,7 +69,33 @@ public sealed record AdjustmentDto(
     string? RejectNote,
     long Version);
 
-public sealed record AdjustmentPageDto(IReadOnlyList<AdjustmentDto> Items, int Page, int PageSize, int TotalCount);
+/// <summary>
+/// Cuántos ajustes hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Las claves del contrato
+/// son el nombre del estado tal cual y <c>all</c> en minúscula, así que cada propiedad lleva su <c>JsonPropertyName</c> explícito y la
+/// política camelCase de la API no las toca. Siempre vienen las cinco, también en cero; <c>All</c> es la suma de los cuatro estados.
+/// </summary>
+public sealed record AdjustmentStatusCountsDto(
+    [property: JsonPropertyName("Proposed")] int Proposed,
+    [property: JsonPropertyName("Approved")] int Approved,
+    [property: JsonPropertyName("Posted")] int Posted,
+    [property: JsonPropertyName("Rejected")] int Rejected,
+    [property: JsonPropertyName("all")] int All)
+{
+    public static AdjustmentStatusCountsDto From(IReadOnlyDictionary<AdjustmentStatus, int> counts)
+    {
+        ArgumentNullException.ThrowIfNull(counts);
+
+        var proposed = counts.GetValueOrDefault(AdjustmentStatus.Proposed);
+        var approved = counts.GetValueOrDefault(AdjustmentStatus.Approved);
+        var posted = counts.GetValueOrDefault(AdjustmentStatus.Posted);
+        var rejected = counts.GetValueOrDefault(AdjustmentStatus.Rejected);
+        return new(proposed, approved, posted, rejected, proposed + approved + posted + rejected);
+    }
+}
+
+/// <summary><c>Counts</c> lo calcula el servidor: la pantalla nunca suma páginas (G-9).</summary>
+public sealed record AdjustmentPageDto(
+    IReadOnlyList<AdjustmentDto> Items, int Page, int PageSize, int TotalCount, AdjustmentStatusCountsDto Counts);
 
 /// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
 /// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>

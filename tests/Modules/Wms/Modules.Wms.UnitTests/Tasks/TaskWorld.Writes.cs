@@ -357,6 +357,23 @@ internal sealed partial class TaskWorld
             Task.FromResult<IReadOnlyList<TaskStatusCount>>(
                 [.. world.Tasks.GroupBy(task => task.Status).Select(group => new TaskStatusCount(group.Key, group.Count()))]);
 
+        public Task<IReadOnlyList<TaskStatusCount>> CountListByStatusAsync(
+            Guid tenantId,
+            Guid? warehouseId,
+            WarehouseTaskType? type,
+            Guid? assignedMemberId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskStatusCount>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && (warehouseId is null || task.WarehouseId.Value == warehouseId)
+                        && (type is null || task.Type == type)
+                        && (assignedMemberId is null || task.AssignedMemberId == assignedMemberId))
+                    .GroupBy(task => task.Status)
+                    .Select(group => new TaskStatusCount(group.Key, group.Count())),
+            ]);
+
         public Task<IReadOnlyList<TaskTypeCount>> CountOpenByTypeAsync(
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<TaskTypeCount>>(

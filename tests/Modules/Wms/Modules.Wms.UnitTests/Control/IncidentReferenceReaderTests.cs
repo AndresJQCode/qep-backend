@@ -42,6 +42,9 @@ public sealed class IncidentReferenceReaderTests
 
         public void Add(Adjustment adjustment) => throw new NotSupportedException();
 
+        public Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(
+            Guid tenantId, Guid? warehouseId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<AdjustmentPage> ListAsync(
             Guid tenantId, AdjustmentStatus? status, Guid? warehouseId, int page, int pageSize, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
