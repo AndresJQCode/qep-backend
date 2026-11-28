@@ -26,22 +26,30 @@ Decisión del owner, 2026-11-26. Los agentes de este repo **no hacen tareas de `
 escriben archivos, specs ni planes allá, no crean ramas ni worktrees, no commitean y no lanzan subagentes para hacerlo.
 **Leer** el otro repo para verificar un contrato sí se puede.
 
-Cuando un trabajo cruza repos, terminas la parte del backend y **le entregas al owner un prompt** para la sesión del otro
-repo. El prompt se entiende sin esta conversación: qué se pide y por qué, el contrato (rutas, campos, permisos y códigos
-de error verificados en el código), la ruta del spec del backend, la rama y el commit donde está, si ya se mergeó o
-desplegó, y las decisiones pendientes.
+Cuando un trabajo cruza repos, terminas la parte del backend y **creas la tarjeta `[frontend]`** en «Por hacer» con la
+skill `qcode-dev-ai:entregar-al-otro-repo` (decisión del owner, 2026-11-28; reemplaza el «prompt al owner»). La tarjeta se
+entiende sola: qué se pide y por qué, el contrato verificado en el código, el spec, la rama o el merge y
+`Estado: rama | develop | desplegado`, y las decisiones pendientes.
 
-## Tablero de trabajo
+## Flujo de trabajo: plugin `qcode-dev-ai`
 
-Este repo se trabaja en el tablero de Trello **Lulo CRM** (workspace QCode): <https://trello.com/b/hhjA716M/lulo-crm>.
-Tus tarjetas son las que empiezan por `[backend]`. Las reglas para tomarlas, crearlas, bloquearlas y cerrarlas están
-en el `CLAUDE.md` de la raíz del workspace (`../CLAUDE.md`), compartidas con `qep-frontend`.
+Decisión del owner, 2026-11-28. El flujo con agentes vive en el plugin de Claude Code `qcode-dev-ai`
+(<https://github.com/AndresJQCode/qcode-dev-ai>, privado), que sirve para cualquier proyecto. Este repo declara sus valores
+en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json`; cada persona lo instala una vez:
+`claude plugin install qcode-dev-ai@qcode-dev-ai`.
 
-**Tarjetas que necesitan la aprobación del owner** (decisión del owner, 2026-11-26): una tarjeta que espera una decisión o
-una aprobación suya, incluida la de un spec, se mueve a la columna «Bloqueadas» con un comentario que diga qué hay que
-aprobar y de qué columna venía. No se implementa ni se toma hasta que responda. Con la respuesta, se comenta en la
-tarjeta y vuelve a «Por hacer», o a «En progreso» si la sigue la misma sesión. Una tarjeta que sólo espera a otra se
-queda en «Por hacer».
+- **Tablero:** Trello **Lulo CRM** (<https://trello.com/b/hhjA716M/lulo-crm>), tarjetas `[backend]`. Tomar, bloquear,
+  devolver y cerrar se hace con la skill `qcode-dev-ai:tarjeta`. Las decisiones del owner viven en la tarjeta
+  (`APROBADO`, `CAMBIAR:`, `RECHAZADO`); un spec pide aprobación sólo si cambia un contrato o la arquitectura.
+- **Cerrar una rama:** skill `qcode-dev-ai:cerrar-rama`, con las excepciones de la regla «Una rama terminada se cierra
+  sola» de abajo.
+- **Implementar:** el agente `qcode-dev-ai:implementador`, con el encargo, el spec y los trailers de commit.
+- **Proceso:** superpowers (specs y planes en `docs/superpowers/`). No se usa ODD ni `odd/tasks/`, ni copia en Engram,
+  aunque un `CLAUDE.md` global lo pida. Se conserva la línea `Risk:` al cerrar un cambio y la copia literal del pedido
+  en el spec.
+- **Dónde va cada dato:** Trello dice qué se está haciendo; `docs/estado.md` dice qué existe; las lecciones van a
+  `.claude/rules/` o a este archivo. La memoria local del agente es sólo para lo efímero: no viaja a otro PC.
+- **Prohibido usar la API de Claude** para desarrollar: sólo la suscripción del equipo (`/login`).
 
 ## Reglas duras
 
@@ -285,8 +293,13 @@ justo cuando alguien renombra una columna o toca el adaptador.
 Los comandos (`restore` / `format` / `build` / `test`) están en
 [README § Verificación](README.md#verificación). Las pruebas van en dos niveles (decisión del owner, 2026-11-24):
 
-- **Para mergear a `develop`** basta `.\scripts\test-feature.ps1` en verde, **leyendo sus avisos**. No se corre el
-  proyecto de integración completo de cada módulo tocado.
+- **El implementador hace TDD rápido y nunca corre el gate** (decisión del owner, 2026-11-28). RED y GREEN con el build,
+  las unitarias y la integración **filtrada por el nombre de sus pruebas**. El contenedor de Postgres **no** se comparte
+  entre clases: se prioriza el aislamiento sobre la velocidad.
+- **Para mergear a `develop`** basta `.\scripts\test-feature.ps1` en verde, **leyendo sus avisos**. Lo corre la sesión
+  que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
+  integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
+  para esperar turno, `scripts\turno.ps1` del plugin.
 - **La suite completa** (`.\scripts\run-all-tests.ps1`) corre de noche o antes de llevar `develop` a `main`.
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.

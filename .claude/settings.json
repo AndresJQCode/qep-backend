@@ -1,4 +1,12 @@
 {
+  "extraKnownMarketplaces": {
+    "qcode-dev-ai": {
+      "source": { "source": "github", "repo": "AndresJQCode/qcode-dev-ai" }
+    }
+  },
+  "enabledPlugins": {
+    "qcode-dev-ai@qcode-dev-ai": true
+  },
   "permissions": {
     "allow": [
       "Bash(dotnet build *)",
