@@ -7215,6 +7215,24 @@ los cortes siguientes no repiten este problema.
 
 **Migraciones:** `Wms` `AddWarehouseTasks`, `AddTaskBoardIndexes` (índices del tablero y del listado), `AddTaskEventRecordedAt` (`recorded_at` en `task_events`, el orden de la historia), `AddIncidentsAndShortLines` (novedades, evidencia e historia; la línea `Short`) y `AddCountTasks` (el tipo `Count`, `task_lines.quantity_counted`) y `AddIncidentsTenantReportedIndex` (índice `(tenant_id, reported_at, number)` de la bandeja de novedades).
 
+**Eventos de inventario detenidos** (spec `2026-11-28-inventario-eventos-detenidos-design.md`). El consumidor `wms.inventory-events`
+reintenta un evento que falla con la curva 5 s, 30 s, 5 min, 15 min, 30 min, 1 h, 2 h, 4 h y 8 h, y **en el intento 10 lo detiene**: deja
+de reclamarlo (su `claimed_until` pasa a `9999-12-31`), sigue sin procesar (por eso la puerta por documento sigue frenando a los eventos
+siguientes de ese documento), deja una fila en `wms.inventory_event_stops` y avisa en la campana (`WmsInventoryEventStopped`, con
+`{ stopId, documentType, documentId }`) a los miembros con `wms.inventory.events.manage`, por el evento `wms.inventory.event-stopped.v1`.
+La métrica `qep.wms.inventory.documents_stopped` cuenta las detenciones. Todo exige `wms.inventory.events.manage` (sólo `admin`).
+
+| Ruta                                                   | Cuerpo                | Respuesta                                                                                                          |
+| ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /inventory/stopped-events?status&page&pageSize`   | —                     | página, las `Stopped` primero, con `counts { stopped, retried, discarded }` del tenant entero                      |
+| `GET /inventory/stopped-events/{stopId}`               | —                     | documento, evento, intentos, error, `lines` del evento e `history` de las detenciones del mismo mensaje            |
+| `POST /inventory/stopped-events/{stopId}/retry`        | —                     | el detalle ya `Retried`; el mensaje vuelve a cero intentos y se reclama en el siguiente lote                       |
+| `POST /inventory/stopped-events/{stopId}/discard`      | `{ reason }` (≤ 500)  | `{ stop, notApplied { documentType, documentId, eventName, lines } }`; 422 `validation.failed` sin motivo           |
+
+Errores: `wms.inventory_event_stop.not_found` (404) y `wms.inventory_event_stop.not_stopped` (422, ya reintentada o descartada). Descartar
+marca el mensaje procesado **sin efecto**: el inventario de ese evento no se aplica, los siguientes del documento sí, en orden, y se audita
+(`wms.inventory_event.discarded`).
+
 ## Verificación
 
 ```powershell

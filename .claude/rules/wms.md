@@ -73,4 +73,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   serializan con `task-line:{id}` (después del bloqueo del documento, antes de los saldos).
 - **La FK de `task_lines.lot_id` no mira tenant, dueño ni variante**: `CreateMoveTaskHandler` lo comprueba antes de guardar, como el
   ledger al confirmar.
+- **Un evento de inventario detenido es un mensaje con `claimed_until = 9999-12-31` y `processed_at` nulo** (spec 2026-11-28): el reclamo
+  (`claimed_until < now`) y el lote (`claimed_until >= @now`) lo saltan, y la puerta por documento (sólo mira `processed_at`) lo sigue
+  contando como pendiente, así que lo posterior de su documento espera. No pongas `processed_at` para «sacarlo del camino» ni borres la
+  fila del inbox: descartar (`POST …/discard`) lo marca procesado sin efecto, auditado, y reintentar (`…/retry`) lo deja en cero intentos y
+  reclamable. Un `UPDATE … SET claimed_until = now()` masivo (como el de las pruebas) lo revive: filtra por `claimed_until < '9000-01-01'`.
+  El tope es el intento 10 (`InventoryRetryCurve`); `ClaimedOutboxConsumer` ya no reprograma pasado el último.
 - **Los handlers que escriben al ledger abren la transacción con `await using var tx = await uow.BeginTransactionAsync(ct)`**: si `SaveChangesAsync` lanza `OperationReplayedException`, el `await using` deshace la transacción y el filtro relee el recibo; sin el `await using` la relectura corre sobre una transacción abortada y responde 500 donde tocaba 200. Y `Propose` la abre aunque no escriba movimientos: la numeración `ADJ-…` toma `pg_advisory_xact_lock` (bloqueante) y sin transacción no hay lock.
