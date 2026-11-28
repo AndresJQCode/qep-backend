@@ -29,7 +29,7 @@ public sealed class ListWarehousesHandler(
         return new WarehousesDto(found
             .Select(warehouse => WarehouseDtoMapper.ToDto(
                 warehouse,
-                warehouse.CityId is { } cityId && cities.TryGetValue(cityId, out var city) ? city.Name : null))
+                warehouse.CityId is { } cityId ? cities.GetValueOrDefault(cityId) : null))
             .ToList());
     }
 }

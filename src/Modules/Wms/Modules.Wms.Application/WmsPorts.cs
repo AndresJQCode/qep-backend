@@ -236,7 +236,8 @@ public interface IWmsCatalogReader
     Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
-public sealed record WmsCityRef(Guid CityId, string Name);
+/// <summary>La ciudad de una bodega con su departamento: el formulario necesita los dos para preseleccionar el selector de municipio.</summary>
+public sealed record WmsCityRef(Guid CityId, string Name, Guid DepartmentId, string DepartmentName);
 
 public interface IWmsGeographyReader
 {
