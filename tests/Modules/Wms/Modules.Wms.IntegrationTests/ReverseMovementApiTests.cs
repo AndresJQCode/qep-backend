@@ -133,6 +133,30 @@ public sealed class ReverseMovementApiTests
         Assert.Equal(7m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
     }
 
+    // Spec T3a §12 I3: lo que asienta una recepción se deshace con las novedades de la recepción, no a mano.
+    [Fact]
+    public async Task ReversingAMovementOfAnInboundDocumentIsRejected()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var posting = await PostAsync(factory, Batch(s, new LedgerEntry(
+            new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, StockStatus.Received),
+            new StockKey(s.OwnerId, s.Receiving, s.VariantId, null, StockStatus.Received),
+            4,
+            null,
+            MovementReason.Receipt,
+            new LedgerDocument(InventoryDocumentTypes.InboundDocument, Guid.CreateVersion7(), Guid.CreateVersion7()),
+            DateTimeOffset.UtcNow)));
+
+        var response = await ReverseRawAsync(s.Manager, posting.MovementIds.Single(), Guid.NewGuid().ToString());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.movement.reverse_from_document", await CodeOfAsync(response));
+        Assert.Equal(4m, await OnHandAsync(database, s.Receiving, s.VariantId, StockStatus.Received));
+    }
+
     [Fact]
     public async Task ReversingTwiceIs422AlreadyReversed()
     {

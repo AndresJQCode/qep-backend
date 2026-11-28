@@ -42,6 +42,9 @@ public sealed class ReceiptCount
     /// <summary>Las fotos de un conteo dañado; es el tope de evidencia de una novedad, que <c>Inbound</c> no puede leer de <c>Control</c>.</summary>
     public const int MaxPhotos = 5;
 
+    // Un puñado de ids sin identidad que viaja entero con la fila (como `DocumentStockState.SkippedLineIds`).
+    private List<Guid> _photoFileIds = [];
+
     private ReceiptCount()
     {
     }
@@ -68,7 +71,7 @@ public sealed class ReceiptCount
 
     public string? RawCode { get; private set; }
 
-    public IReadOnlyList<Guid> PhotoFileIds { get; private set; } = [];
+    public IReadOnlyList<Guid> PhotoFileIds => _photoFileIds;
 
     public Guid CountedBy { get; private set; }
 
@@ -110,7 +113,7 @@ public sealed class ReceiptCount
             LotUnknown = input.LotUnknown,
             Delta = input.Delta,
             RawCode = string.IsNullOrWhiteSpace(input.RawCode) ? null : input.RawCode.Trim(),
-            PhotoFileIds = photos.ToArray(),
+            _photoFileIds = [.. photos],
             CountedBy = countedBy,
             DeviceId = string.IsNullOrWhiteSpace(input.DeviceId) ? null : input.DeviceId.Trim(),
             CountedAt = input.CountedAt.ToUniversalTime(),

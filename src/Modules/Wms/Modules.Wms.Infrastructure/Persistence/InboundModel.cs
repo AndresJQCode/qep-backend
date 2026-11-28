@@ -1,0 +1,171 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Wms.Domain.Inbound;
+using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
+
+namespace Modules.Wms.Infrastructure.Persistence;
+
+/// <summary>El mapeo de la recepción contra la orden de compra (spec T3a §5). Mismo criterio que <see cref="IncidentModel"/>: enums como
+/// texto, <c>version</c> como bigint y cantidades <c>numeric(18,6)</c>, fijados a mano. Las FKs del documento hacia <c>warehouses</c> y
+/// <c>owners</c> no se declaran aquí: el dominio las guarda como <see cref="Guid"/> y EF no cruza ese tipo con los ids de
+/// <c>Warehousing</c>; la migración las crea a mano (<c>FK_inbound_documents_warehouse</c>, <c>FK_inbound_documents_owner</c>).</summary>
+internal static class InboundModel
+{
+    private const string Schema = WmsDbContext.Schema;
+
+    private const int EnumMaxLength = 32;
+
+    public static void Configure(ModelBuilder modelBuilder)
+    {
+        ConfigureSettings(modelBuilder);
+        ConfigureDocument(modelBuilder);
+        ConfigureLine(modelBuilder);
+        ConfigureReceipt(modelBuilder);
+        ConfigureCount(modelBuilder);
+    }
+
+    private static void ConfigureSettings(ModelBuilder modelBuilder)
+    {
+        var settings = modelBuilder.Entity<WmsSettings>();
+        settings.ToTable("settings", Schema);
+        settings.HasKey(value => value.TenantId);
+        settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        settings.Property(value => value.ReceivingEnabled).HasColumnName("receiving_enabled").HasDefaultValue(false);
+        settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+    }
+
+    private static void ConfigureDocument(ModelBuilder modelBuilder)
+    {
+        var document = modelBuilder.Entity<InboundDocument>();
+        document.ToTable("inbound_documents", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_inbound_documents_status", "status IN ('Open','Closed')");
+            table.HasCheckConstraint("CK_inbound_documents_source_type", "source_type IN ('PurchaseOrder')");
+        });
+        document.HasKey(value => value.Id);
+        document.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        document.Property(value => value.TenantId).HasColumnName("tenant_id");
+        document.Property(value => value.OwnerId).HasColumnName("owner_id");
+        document.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
+        document.Property(value => value.SourceType).HasColumnName("source_type").HasMaxLength(EnumMaxLength);
+        document.Property(value => value.SourceId).HasColumnName("source_id");
+        document.Property(value => value.SourceNumber).HasColumnName("source_number").HasMaxLength(64);
+        document.Property(value => value.SupplierName).HasColumnName("supplier_name").HasMaxLength(200);
+        document.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(EnumMaxLength);
+        document.Property(value => value.OpenedBy).HasColumnName("opened_by");
+        document.Property(value => value.OpenedAt).HasColumnName("opened_at");
+        document.Property(value => value.ClosedBy).HasColumnName("closed_by");
+        document.Property(value => value.ClosedAt).HasColumnName("closed_at");
+        document.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        document.Ignore(value => value.NothingArrived);
+
+        // Un documento abierto por orden de compra, en cualquier bodega del tenant (spec §5.2).
+        document.HasIndex(value => new { value.TenantId, value.SourceType, value.SourceId }, WmsDbContext.InboundOpenSourceIndex)
+            .IsUnique()
+            .HasFilter("status = 'Open'");
+        document.HasIndex(value => new { value.TenantId, value.Status, value.WarehouseId }, "IX_inbound_documents_tenant_status");
+
+        document.HasMany(value => value.Lines)
+            .WithOne()
+            .HasForeignKey(line => line.InboundDocumentId)
+            .HasConstraintName("FK_inbound_document_lines_document")
+            .OnDelete(DeleteBehavior.Cascade);
+        document.Navigation(value => value.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    private static void ConfigureLine(ModelBuilder modelBuilder)
+    {
+        var line = modelBuilder.Entity<InboundDocumentLine>();
+        line.ToTable("inbound_document_lines", Schema, table =>
+            table.HasCheckConstraint(
+                "CK_inbound_document_lines_quantities",
+                "expected_qty >= 0 AND received_qty >= 0 AND quarantined_qty >= 0 AND damaged_qty >= 0"));
+        line.HasKey(value => value.Id);
+        line.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        line.Property(value => value.InboundDocumentId).HasColumnName("inbound_document_id");
+        line.Property(value => value.SourceLineId).HasColumnName("source_line_id");
+        line.Property(value => value.VariantId).HasColumnName("variant_id");
+        line.Property(value => value.Code).HasColumnName("code").HasMaxLength(64);
+        line.Property(value => value.Name).HasColumnName("name").HasMaxLength(300);
+        line.Property(value => value.ExpectedQty).HasColumnName("expected_qty").HasPrecision(18, 6);
+        line.Property(value => value.ReceivedQty).HasColumnName("received_qty").HasPrecision(18, 6);
+        line.Property(value => value.QuarantinedQty).HasColumnName("quarantined_qty").HasPrecision(18, 6);
+        line.Property(value => value.DamagedQty).HasColumnName("damaged_qty").HasPrecision(18, 6);
+        line.Property(value => value.Position).HasColumnName("position");
+        line.Ignore(value => value.Remaining);
+        line.Ignore(value => value.ShortfallQty);
+        line.HasIndex(value => new { value.InboundDocumentId, value.SourceLineId }, "IX_inbound_document_lines_source").IsUnique();
+    }
+
+    private static void ConfigureReceipt(ModelBuilder modelBuilder)
+    {
+        var receipt = modelBuilder.Entity<Receipt>();
+        receipt.ToTable("receipts", Schema, table =>
+            table.HasCheckConstraint("CK_receipts_status", "status IN ('Counting','Confirmed','Discarded')"));
+        receipt.HasKey(value => value.Id);
+        receipt.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        receipt.Property(value => value.TenantId).HasColumnName("tenant_id");
+        receipt.Property(value => value.InboundDocumentId).HasColumnName("inbound_document_id");
+        receipt.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(EnumMaxLength);
+        receipt.Property(value => value.StartedBy).HasColumnName("started_by");
+        receipt.Property(value => value.StartedAt).HasColumnName("started_at");
+        receipt.Property(value => value.ConfirmedBy).HasColumnName("confirmed_by");
+        receipt.Property(value => value.ConfirmedAt).HasColumnName("confirmed_at");
+        receipt.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+
+        // A lo sumo una recepción en conteo por documento (spec §5.3).
+        receipt.HasIndex(value => value.InboundDocumentId, WmsDbContext.ReceiptCountingIndex)
+            .IsUnique()
+            .HasFilter("status = 'Counting'");
+        receipt.HasIndex(value => new { value.TenantId, value.InboundDocumentId }, "IX_receipts_document");
+        receipt.HasOne<InboundDocument>()
+            .WithMany()
+            .HasForeignKey(value => value.InboundDocumentId)
+            .HasConstraintName("FK_receipts_document")
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    // Sólo se insertan: es la historia del conteo. `tenant_id` va en la fila por el índice único de la clave de operación (spec §12 B2).
+    private static void ConfigureCount(ModelBuilder modelBuilder)
+    {
+        var count = modelBuilder.Entity<ReceiptCount>();
+        count.ToTable("receipt_counts", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_receipt_counts_condition", "condition IN ('Good','Damaged')");
+            table.HasCheckConstraint("CK_receipt_counts_delta", "delta <> 0");
+        });
+        count.HasKey(value => value.Id);
+        count.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        count.Property(value => value.TenantId).HasColumnName("tenant_id");
+        count.Property(value => value.ReceiptId).HasColumnName("receipt_id");
+        count.Property(value => value.VariantId).HasColumnName("variant_id");
+        count.Property(value => value.SourceLineId).HasColumnName("source_line_id");
+        count.Property(value => value.LotCode).HasColumnName("lot_code").HasMaxLength(Lot.CodeMaxLength);
+        count.Property(value => value.ExpiresOn).HasColumnName("expires_on");
+        count.Property(value => value.Condition).HasColumnName("condition").HasConversion<string>().HasMaxLength(EnumMaxLength);
+        count.Property(value => value.LotUnknown).HasColumnName("lot_unknown");
+        count.Property(value => value.Delta).HasColumnName("delta").HasPrecision(18, 6);
+        count.Property(value => value.RawCode).HasColumnName("raw_code").HasMaxLength(200);
+        // Hasta cinco ids de archivo: un puñado sin identidad que viaja entero con la fila.
+        count.PrimitiveCollection<List<Guid>>("_photoFileIds")
+            .HasColumnName("photo_file_ids")
+            .HasColumnType("jsonb")
+            .IsRequired()
+            .HasDefaultValueSql("'[]'::jsonb");
+        count.Ignore(value => value.PhotoFileIds);
+        count.Ignore(value => value.Key);
+        count.Property(value => value.CountedBy).HasColumnName("counted_by");
+        count.Property(value => value.DeviceId).HasColumnName("device_id").HasMaxLength(WarehouseTask.DeviceIdMaxLength);
+        count.Property(value => value.CountedAt).HasColumnName("counted_at");
+        count.Property(value => value.OperationKey).HasColumnName("operation_key").HasMaxLength(OperationReceipt.KeyMaxLength);
+
+        count.HasIndex(value => new { value.TenantId, value.OperationKey }, WmsDbContext.ReceiptCountOperationKeyIndex).IsUnique();
+        count.HasIndex(value => value.ReceiptId, "IX_receipt_counts_receipt");
+        count.HasOne<Receipt>()
+            .WithMany()
+            .HasForeignKey(value => value.ReceiptId)
+            .HasConstraintName("FK_receipt_counts_receipt")
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
