@@ -26,8 +26,9 @@ sólo por id, sin número ni estado. Por la regla BFF, el frontend no arma esos 
 
 - **`IncidentEvidenceDto.Url`** (`string?`): URL firmada de lectura de la foto.
   - Es `null` si el archivo todavía no terminó de subirse o ya no existe.
-  - Vence a los 15 minutos, como las demás URLs firmadas de lectura de la consola (se confirma contra el precedente al
-    implementar).
+  - Vence con el plazo por defecto de Storage (`PresignedUrlMinutes`, hoy 5 minutos y configurable), como las demás URLs
+    firmadas de lectura de la consola (`IssueDownloadUrl`). Al implementar se vio que no eran 15 minutos.
+  - `POST /adjustments` pasa a devolver `Location` hacia `/adjustments/{id}`, ahora que esa ruta existe.
 - **`IncidentDto` suma cuatro campos,** planos como `SourceTaskNumber`:
   - `AdjustmentNumber` y `AdjustmentStatus` (`Proposed`, `Approved`, `Posted` o `Rejected`, con su nombre), nulos si no
     hay ajuste;
