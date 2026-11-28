@@ -1396,6 +1396,19 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CountTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CountTaskLineHandler>();
+        // Eventos de inventario detenidos (spec 2026-11-28 §4).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInventoryEventStopsQuery, Modules.Wms.Application.InventoryEventStopPageDto>,
+            Modules.Wms.Application.ListInventoryEventStopsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInventoryEventStopQuery, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.GetInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RetryInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.RetryInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDiscardedDto>,
+            Modules.Wms.Application.DiscardInventoryEventStopHandler>();
         // Novedades (spec 2026-11-26 §8.5).
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListIncidentsQuery, Modules.Wms.Application.IncidentPageDto>,

@@ -52,6 +52,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IAdjustmentRepository, AdjustmentRepository>();
         services.AddScoped<IWarehouseTaskRepository, WarehouseTaskRepository>();
         services.AddScoped<IIncidentRepository, IncidentRepository>();
+        services.AddScoped<IInventoryEventStops, InventoryEventStops>();
+        services.AddScoped<InventoryEventStopComposer>();
         services.AddScoped<IWmsEventPublisher, WmsEventPublisher>();
         services.AddScoped<AdjustmentDtoComposer>();
         services.AddScoped<WarehouseTaskDtoComposer>();

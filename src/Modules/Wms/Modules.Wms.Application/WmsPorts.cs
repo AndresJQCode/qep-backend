@@ -67,6 +67,7 @@ public static class WmsAuditActions
         public const string Export = "wms.export";
         public const string Task = "wms.task";
         public const string Incident = "wms.incident";
+        public const string InventoryEventStop = "wms.inventory_event_stop";
     }
 
     public const string WarehouseCreated = "wms.warehouse.created";
@@ -103,6 +104,10 @@ public static class WmsAuditActions
     public const string IncidentReviewed = "wms.incident.reviewed";
     public const string IncidentResolved = "wms.incident.resolved";
     public const string IncidentRejected = "wms.incident.rejected";
+
+    // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
+    public const string InventoryEventRetried = "wms.inventory_event.retried";
+    public const string InventoryEventDiscarded = "wms.inventory_event.discarded";
 }
 
 public interface IWarehouseRepository
