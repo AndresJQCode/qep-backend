@@ -34,6 +34,14 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
             occurredAt);
     }
 
+    public void PublishInboundClosed(InboundClosedEvent evt, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(evt);
+
+        // El payload es el record tal cual (camelCase por nombre de parámetro): Compras lo lee por nombre y el contrato lo fija una prueba.
+        Add(InboundClosedEvent.EventName, evt, occurredAt, evt.purchaseOrderId.ToString());
+    }
+
     public void PublishBalanceChanged(BalanceChangedPayload payload, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(payload);
@@ -75,13 +83,13 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
             occurredAt);
     }
 
-    private void Add<TPayload>(string eventName, TPayload payload, DateTimeOffset occurredAt) =>
+    private void Add<TPayload>(string eventName, TPayload payload, DateTimeOffset occurredAt, string? correlationId = null) =>
         dbContext.Outbox.Add(new WmsOutboxMessage
         {
             Id = Guid.CreateVersion7(),
             EventName = eventName,
             PayloadJson = JsonSerializer.Serialize(payload),
-            CorrelationId = Guid.NewGuid().ToString(),
+            CorrelationId = correlationId ?? Guid.NewGuid().ToString(),
             OccurredAt = occurredAt,
         });
 

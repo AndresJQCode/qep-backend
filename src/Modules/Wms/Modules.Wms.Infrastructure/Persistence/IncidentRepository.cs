@@ -53,6 +53,17 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
         return new IncidentPage(items, total);
     }
 
+    public Task<int> CountOpenByInboundAsync(
+        Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken) =>
+        dbContext.Set<Incident>()
+            .AsNoTracking()
+            .CountAsync(
+                incident => incident.TenantId == tenantId
+                    && incident.InboundDocumentId == inboundDocumentId
+                    && types.Contains(incident.Type)
+                    && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview),
+                cancellationToken);
+
     public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
         var id = new WarehouseId(warehouseId);
@@ -147,6 +158,8 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
         var existing = await dbContext.Database
             .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM wms.incidents WHERE tenant_id = {tenantId} AND number LIKE {pattern}")
             .ToListAsync(cancellationToken);
+        // count + 1 sólo es único mientras nunca se borre una novedad (hoy ninguna ruta las borra): con un borrado, el conteo bajaría y el
+        // número repetiría uno ya usado, y sólo el índice único del número lo frenaría.
         return prefix + (existing.Single() + 1).ToString("D4", CultureInfo.InvariantCulture);
     }
 }

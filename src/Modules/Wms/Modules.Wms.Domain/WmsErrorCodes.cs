@@ -8,6 +8,10 @@ namespace Modules.Wms.Domain;
 public static class WmsErrorCodes
 {
     public const string WarehouseNotFound = "wms.warehouse.not_found";
+
+    /// <summary>422: la bodega existe pero está inactiva y no recibe (abrir un documento de entrada; decisión del owner, 2026-11-28).</summary>
+    public const string WarehouseInactive = "wms.warehouse.inactive";
+
     public const string WarehouseCodeTaken = "wms.warehouse.code_taken";
     public const string WarehouseCodeInvalid = "wms.warehouse.code_invalid";
     public const string WarehouseCityUnknown = "wms.warehouse.city_unknown";
@@ -136,6 +140,32 @@ public static class WmsErrorCodes
     public const string IncidentSelfResolution = "wms.incident.self_resolution";
     public const string IncidentResolutionNotAllowed = "wms.incident.resolution_not_allowed";
 
+    // Recepción contra la orden de compra (spec T3a 2026-11-28 §7 y §12).
+    public const string InboundSourceNotReceivable = "wms.inbound.source_not_receivable";
+    public const string InboundAlreadyReceived = "wms.inbound.already_received";
+    public const string InboundLineWithoutVariant = "wms.inbound.line_without_variant";
+    public const string InboundNotPhysical = "wms.inbound.not_physical";
+    public const string InboundReceiptInProgress = "wms.inbound.receipt_in_progress";
+    public const string InboundNothingReceived = "wms.inbound.nothing_received";
+    public const string InboundShortfallNotAcknowledged = "wms.inbound.shortfall_not_acknowledged";
+    public const string InboundNotFound = "wms.inbound.not_found";
+
+    /// <summary>422: el tenant tiene la recepción con el WMS apagada (spec §12 B1); toda escritura de recepción lo responde.</summary>
+    public const string InboundReceivingDisabled = "wms.inbound.receiving_disabled";
+
+    /// <summary>422: la bodega no tiene muelle de recepción (<c>receiving_dock_id</c> nulo, spec §12 I1).</summary>
+    public const string InboundWarehouseWithoutDock = "wms.inbound.warehouse_without_dock";
+
+    /// <summary>422: cerrar con una <c>LotMissing</c> o una <c>LateCount</c> abiertas (spec §12 B3).</summary>
+    public const string InboundPendingIncidents = "wms.inbound.pending_incidents";
+
+    public const string ReceiptNotFound = "wms.receipt.not_found";
+    public const string ReceiptEmpty = "wms.receipt.empty";
+    public const string ReceiptCountNegative = "wms.receipt.count_negative";
+    public const string ReceiptNotCounting = "wms.receipt.not_counting";
+
+    /// <summary>422: el lote ya existe con otro vencimiento (spec §12, menores).</summary>
+    public const string LotExpiryMismatch = "wms.lot.expiry_mismatch";
     // Eventos de inventario detenidos (spec 2026-11-28 §4). El 404 sale por ResourceNotFoundException en Application.
     public const string InventoryEventStopNotFound = "wms.inventory_event_stop.not_found";
     public const string InventoryEventStopNotStopped = "wms.inventory_event_stop.not_stopped";

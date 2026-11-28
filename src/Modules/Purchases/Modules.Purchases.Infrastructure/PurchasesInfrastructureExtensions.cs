@@ -38,6 +38,12 @@ public static class PurchasesInfrastructureExtensions
         services.AddSingleton<WholesaleOrderEventsProcessor>();
         services.AddHostedService<WholesaleOrderEventsWorker>();
 
+        // WMS T3a (spec §5.5): el consumidor de wms.inbound.closed.v1, con su reclamo e inbox propios (consumer
+        // purchases.wms-inbound-events), y el contador de intentos fallidos. El aplicador lo registra Bootstrapper.
+        services.AddSingleton<PurchasesMetrics>();
+        services.AddSingleton<WmsInboundEventsProcessor>();
+        services.AddHostedService<WmsInboundEventsWorker>();
+
         // El PDF de la orden, con sección y clave propias de qcode-pdf. Sin la clave en Production el pod no arranca
         // (ValidateOnStart). Singleton por fábrica con un HttpClient propio y su timeout, como SupportPdfRenderer: sin estado.
         services.AddOptions<PurchasesPdfOptions>().Bind(configuration.GetSection(PurchasesPdfOptions.SectionName)).ValidateOnStart();

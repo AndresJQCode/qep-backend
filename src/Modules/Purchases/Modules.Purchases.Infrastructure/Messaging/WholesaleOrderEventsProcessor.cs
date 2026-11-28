@@ -87,6 +87,7 @@ internal sealed partial class WholesaleOrderEventsProcessor(IServiceScopeFactory
 
         if (outcome == WholesaleEventOutcome.RetryLater)
         {
+            await Claims.ScheduleRetryAsync(message, cancellationToken);
             if (RetryLaterLevel(message.Attempts) == LogLevel.Warning)
             {
                 LogRetryLaterTooLong(logger, record.Id, record.EventName, message.Attempts);

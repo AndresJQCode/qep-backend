@@ -13,7 +13,10 @@ public sealed record IncidentSubject(
     LotId? LotId,
     StockStatus? StockStatus,
     decimal? ExpectedQty,
-    decimal? ActualQty)
+    decimal? ActualQty,
+    Guid? InboundDocumentId = null,
+    Guid? ReceiptId = null,
+    Guid? InboundSourceLineId = null)
 {
     public static IncidentSubject Empty { get; } = new(null, null, null, null, null, null, null, null);
 }

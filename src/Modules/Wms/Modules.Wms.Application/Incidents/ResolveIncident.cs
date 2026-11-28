@@ -8,7 +8,8 @@ using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
-public sealed record ResolveIncidentCommand(Guid TenantId, Guid IncidentId, long Version, string Resolution, string? Note)
+public sealed record ResolveIncidentCommand(
+    Guid TenantId, Guid IncidentId, long Version, string Resolution, string? Note, string? LotCode = null, DateOnly? ExpiresOn = null)
     : ICommand<IncidentResolutionDto>
 {
     public static ResolveIncidentCommand From(Guid tenantId, Guid incidentId, ResolveIncidentRequest request)
@@ -16,7 +17,7 @@ public sealed record ResolveIncidentCommand(Guid TenantId, Guid IncidentId, long
         ArgumentNullException.ThrowIfNull(request);
 
         // Una resolución ausente llega null: se vuelve vacía para que la atrape el validador.
-        return new(tenantId, incidentId, request.Version, request.Resolution ?? string.Empty, request.Note);
+        return new(tenantId, incidentId, request.Version, request.Resolution ?? string.Empty, request.Note, request.LotCode, request.ExpiresOn);
     }
 }
 
@@ -32,6 +33,9 @@ public sealed class ResolveIncidentValidator : AbstractValidator<ResolveIncident
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
+            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.");
     }
 }
 
@@ -55,6 +59,8 @@ public sealed class ResolveIncidentHandler(
     IWarehouseTaskRepository tasks,
     IVariantProfileRepository profiles,
     IInventoryLedger ledger,
+    ReceivingGate gate,
+    ReceivingIncidentResolver receivingResolver,
     IValidator<ResolveIncidentCommand> validator)
     : ICommandHandler<ResolveIncidentCommand, IncidentResolutionDto>
 {
@@ -92,7 +98,15 @@ public sealed class ResolveIncidentHandler(
 
         var now = clock.UtcNow;
         Guid? batchId = null;
-        if (resolution == IncidentResolution.AcceptIntoStock)
+        if (IncidentCatalog.IsReceiving(incident.Type))
+        {
+            // Novedades de recepción (spec T3a §12 B1): con la recepción apagada no se resuelven, y su camino (ledger, documento y
+            // lotes) es otro que el del conflicto de sincronización de T2.
+            await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
+            batchId = await receivingResolver.ApplyAsync(
+                incident, resolution, member, command.Note, command.LotCode, command.ExpiresOn, key, now, cancellationToken);
+        }
+        else if (resolution == IncidentResolution.AcceptIntoStock)
         {
             batchId = await MoveIntoStockAsync(incident, member, key, now, cancellationToken);
         }

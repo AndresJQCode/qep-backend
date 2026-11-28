@@ -105,4 +105,48 @@ public sealed class IncidentReportTests
         var five = Report(evidence: [.. six.Take(Incident.MaxEvidence)]);
         Assert.Equal([0, 1, 2, 3, 4], five.Evidence.Select(value => value.Position));
     }
+
+    [Fact]
+    public void AReportedResolvedIncidentIsBornResolvedBySystemWithBothEvents()
+    {
+        var incident = Incident.ReportResolved(
+            Tenant,
+            "NOV-20261126-0002",
+            WarehouseId.New(),
+            OwnerId.New(),
+            IncidentType.ShortReceipt,
+            new IncidentSubject(null, null, null, Guid.NewGuid(), null, null, 10, 7),
+            "Faltaron 3",
+            IncidentResolution.Accept,
+            "Cierre con faltante aceptado.",
+            Now);
+
+        Assert.Equal(IncidentStatus.Resolved, incident.Status);
+        Assert.Equal(IncidentResolution.Accept, incident.Resolution);
+        Assert.Equal(Guid.Empty, incident.ReportedBy);
+        Assert.Equal(Guid.Empty, incident.ResolvedBy);
+        Assert.Equal(Now, incident.ResolvedAt);
+        Assert.Equal("Cierre con faltante aceptado.", incident.ResolutionNote);
+        Assert.Equal(
+            [IncidentEventKind.Reported, IncidentEventKind.Resolved],
+            incident.Events.OrderBy(value => value.Kind).Select(value => value.Kind));
+    }
+
+    [Fact]
+    public void AReportedResolvedIncidentOnlyTakesAResolutionItsTypeAdmits()
+    {
+        var error = Assert.Throws<WmsDomainException>(() => Incident.ReportResolved(
+            Tenant,
+            "NOV-20261126-0003",
+            WarehouseId.New(),
+            OwnerId.New(),
+            IncidentType.ShortReceipt,
+            IncidentSubject.Empty,
+            null,
+            IncidentResolution.AcceptIntoStock,
+            "x",
+            Now));
+
+        Assert.Equal(WmsErrorCodes.IncidentResolutionNotAllowed, error.Code);
+    }
 }

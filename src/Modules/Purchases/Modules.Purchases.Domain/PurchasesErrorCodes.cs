@@ -46,4 +46,7 @@ public static class PurchasesErrorCodes
 
     /// <summary>502: <c>qcode-pdf</c> no devolvió el PDF. No está en el contrato del spec (pendiente del owner, R8).</summary>
     public const string PdfRenderFailed = "purchases.order.pdf_render_failed";
+
+    /// <summary>422: el tenant recibe con el WMS (<c>receiving_enabled</c>), así que la orden no se recibe a mano (spec T3a §5.6.1).</summary>
+    public const string ReceiveByWms = "purchases.order.receive_by_wms";
 }

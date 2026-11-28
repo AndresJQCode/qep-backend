@@ -75,11 +75,13 @@ public sealed class ReverseMovementHandler(
 
         // Inventario básico §5.6: lo que asentó una orden de compra, un pedido o una venta se deshace desde su documento. Si no, una
         // reversa manual seguida de un «deshacer preparado» o una anulación devolvería dos veces.
-        if (InventoryDocumentTypes.IsInventoryDocument(movement.DocumentType))
+        if (InventoryDocumentTypes.IsReversedFromDocument(movement.DocumentType))
         {
             throw new WmsDomainException(
                 WmsErrorCodes.MovementReverseFromDocument,
-                "Este movimiento viene de una orden, un pedido o una venta: se deshace desde el documento, no a mano.");
+                movement.DocumentType == InventoryDocumentTypes.InboundDocument
+                    ? "Este movimiento viene de una recepción: se deshace con las novedades de la recepción, no a mano."
+                    : "Este movimiento viene de una orden, un pedido o una venta: se deshace desde el documento, no a mano.");
         }
 
         // Reversar un compensatorio sería reaplicar el original por la puerta de atrás: el camino es proponer otro ajuste.
