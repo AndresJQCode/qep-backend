@@ -1,6 +1,6 @@
 # WMS: brechas de la consola web, bloque 1 (G-3, G-4, G-5 en movimientos, G-6, G-8)
 
-Fecha: 2026-11-27. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/ck9h9QAI>.
+Fecha: 2026-11-27. Estado: **aprobado por el owner en conversación (2026-11-28).** Tarjeta: <https://trello.com/c/ck9h9QAI>.
 Fuente de las brechas: `qep-frontend`, `develop:docs/superpowers/plans/2026-11-26-wms-web-consola.md`, líneas 497-508.
 
 ## Por qué en bloques
