@@ -1,6 +1,7 @@
 # RR. HH.: todo PDF que se suelta se purga de R2
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/HguYDih9>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner en conversación (2026-11-28): ningún documento se conserva por ley, la purga es
+inmediata y el trabajo de huérfanos corre también en producción.** Tarjeta: <https://trello.com/c/HguYDih9>.
 
 ## Por qué
 
