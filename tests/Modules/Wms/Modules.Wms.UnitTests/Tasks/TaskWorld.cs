@@ -30,6 +30,9 @@ internal sealed partial class TaskWorld
 
     public Warehouse Warehouse { get; }
 
+    /// <summary>Otra bodega del mismo tenant: existe para el repositorio, pero no tiene ubicaciones ni tareas.</summary>
+    public Warehouse OtherWarehouse { get; } = Warehouse.Create(WarehouseId.New(), Tenant, "MED", "Medellín", null, Start);
+
     public LocationId From { get; }
 
     public LocationId To { get; }

@@ -26,7 +26,11 @@ internal sealed partial class TaskWorld
         public Task<Warehouse?> GetAsync(Guid tenantId, WarehouseId id, CancellationToken ct)
         {
             world.Log.Add("warehouse-tree");
-            return Task.FromResult(tenantId == Tenant && id == world.Warehouse.Id ? world.Warehouse : null);
+            return Task.FromResult(
+                tenantId != Tenant ? null
+                : id == world.Warehouse.Id ? world.Warehouse
+                : id == world.OtherWarehouse.Id ? world.OtherWarehouse
+                : null);
         }
 
         public Task<IReadOnlyList<Warehouse>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct)
