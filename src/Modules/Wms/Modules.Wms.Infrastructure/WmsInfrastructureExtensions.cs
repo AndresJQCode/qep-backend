@@ -69,6 +69,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<CountVarianceFreshness>();
         services.AddScoped<IncidentDtoComposer>();
         services.AddScoped<InboundDocumentComposer>();
+        services.AddScoped<ReceiptComposer>();
+        services.AddScoped<ReceivingIncidents>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();
         services.AddSingleton<IStockExportBuilder, ClosedXmlStockExportBuilder>();

@@ -43,6 +43,35 @@ internal static class InboundEndpoints
             .Produces<InboundDocumentDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/inbound-documents/{id:guid}/receipts", StartReceiptAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Produces<ReceiptDto>(StatusCodes.Status201Created)
+            .Produces<ReceiptDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/receipts/{id:guid}", GetReceiptAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<ReceiptDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Un conteo tardío responde 200 con su novedad, no 409: el celular sin señal no debe reintentar para siempre.
+        group.MapPost("/receipts/{id:guid}/counts", CountAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<RecordReceiptCountRequest>("application/json")
+            .Produces<ReceiptCountResultDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
 
     private static async Task<IResult> ListReceivableAsync(
@@ -73,4 +102,21 @@ internal static class InboundEndpoints
     private static async Task<IResult> GetAsync(
         Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetInboundDocumentQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> StartReceiptAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var started = await dispatcher.SendAsync(new StartReceiptCommand(tenantId, id), cancellationToken);
+        return started.Created
+            ? Results.Created($"/api/v1/tenants/{tenantId}/wms/receipts/{started.Receipt.Id}", started.Receipt)
+            : Results.Ok(started.Receipt);
+    }
+
+    private static async Task<IResult> GetReceiptAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetReceiptQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> CountAsync(
+        Guid tenantId, Guid id, RecordReceiptCountRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(RecordReceiptCountCommand.From(tenantId, id, request), cancellationToken));
 }

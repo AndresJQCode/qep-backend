@@ -133,6 +133,23 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The incident for this operation key already exists.", exception);
         }
+        // Recepción (spec T3a §12 B2). Último recurso en los tres: los candados (por orden, por documento, por fila de la recepción)
+        // serializan primero. Un solo documento abierto por orden y una sola recepción en conteo por documento: se relee y se reintenta.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.InboundOpenSourceIndex))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The inbound document of this order was opened by another request.", exception);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.ReceiptCountingIndex))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The document already has a receipt being counted.", exception);
+        }
+        // La misma Idempotency-Key de un conteo llegó dos veces a la vez: el índice la frena. El filtro del API relee el recibo de la
+        // ganadora y repite su respuesta, igual que con la PK del recibo de operaciones.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.ReceiptCountOperationKeyIndex))
+        {
+            var count = exception.Entries.Select(entry => entry.Entity).OfType<Modules.Wms.Domain.Inbound.ReceiptCount>().FirstOrDefault();
+            throw new OperationReplayedException(count?.TenantId ?? Guid.Empty, count?.OperationKey ?? string.Empty);
+        }
         // El operario ya tenía otra tarea en curso: el lock del handler lo evita al pedir la siguiente, pero reanudar una confirmación
         // tardía llega hasta acá.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskMemberInProgressIndex))

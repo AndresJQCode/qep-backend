@@ -45,10 +45,10 @@ public sealed class InboundRoutesTests
             ("POST", "/inbound-documents/{id:guid}/close", WmsPermissions.DiscrepancyResolve),
             ("POST", "/inbound-documents/{id:guid}/receipts", perform),
             ("GET", "/inbound/receivable-orders", perform),
+            ("GET", "/receipts/{id:guid}", read),
             ("POST", "/receipts/{id:guid}/confirm", perform),
             ("POST", "/receipts/{id:guid}/counts", perform),
             ("POST", "/receipts/{id:guid}/discard", perform),
-            ("GET", "/receipts/{id:guid}", read),
         ];
         Assert.Equal(expected.Where(item => !Pending.Contains(item.Route)), routes);
     }
@@ -57,10 +57,7 @@ public sealed class InboundRoutesTests
     private static readonly HashSet<string> Pending =
     [
         "/inbound-documents/{id:guid}/close",
-        "/inbound-documents/{id:guid}/receipts",
         "/receipts/{id:guid}/confirm",
-        "/receipts/{id:guid}/counts",
         "/receipts/{id:guid}/discard",
-        "/receipts/{id:guid}",
     ];
 }

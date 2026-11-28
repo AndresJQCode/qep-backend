@@ -183,6 +183,96 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<InboundDocumentDto>(TestContext.Current.CancellationToken))!;
     }
 
+    public Task<HttpResponseMessage> StartReceiptRawAsync(Guid documentId, string? key = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}/inbound-documents/{documentId}/receipts");
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return (client ?? Manager).SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    public async Task<ReceiptDto> StartReceiptAsync(Guid documentId, HttpClient? client = null)
+    {
+        var response = await StartReceiptRawAsync(documentId, client: client);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<ReceiptDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    /// <summary>El cuerpo de un conteo: lo que manda el celular al escanear.</summary>
+    public static object CountBody(
+        Guid variantId,
+        decimal delta,
+        Guid? lineId = null,
+        string? lot = null,
+        DateOnly? expiresOn = null,
+        string condition = "Good",
+        Guid[]? photos = null,
+        bool unreadable = false,
+        bool lotUnknown = false) =>
+        new
+        {
+            variantId,
+            sourceLineId = lineId,
+            delta,
+            lotCode = lot,
+            expiresOn,
+            condition,
+            photoFileIds = photos ?? [],
+            rawCode = (string?)null,
+            deviceId = "zebra-01",
+            countedAt = DateTimeOffset.UtcNow,
+            unreadableLabel = unreadable,
+            lotUnknown,
+        };
+
+    public Task<HttpResponseMessage> CountRawAsync(Guid receiptId, object body, string? key = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}/receipts/{receiptId}/counts") { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return (client ?? Manager).SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    public async Task<ReceiptCountResultDto> CountAsync(Guid receiptId, object body, HttpClient? client = null)
+    {
+        var response = await CountRawAsync(receiptId, body, client: client);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<ReceiptCountResultDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    public async Task<ReceiptDto> GetReceiptAsync(Guid receiptId, HttpClient? client = null)
+    {
+        var response = await (client ?? Manager).GetAsync($"{Url}/receipts/{receiptId}", TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<ReceiptDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    /// <summary>Otro operario del mismo tenant: su membresía y un cliente con todos los permisos (separación de funciones, dos celulares).</summary>
+    public async Task<(HttpClient Client, Guid MemberId)> SecondMemberAsync()
+    {
+        var subject = $"01900000-0000-7000-8000-00000000{Random.Shared.Next(0x1000, 0xfffe):x4}";
+        var member = await SeedCallerMembershipAsync(Factory, TenantId, subject);
+        return (CreateClient(Factory, subject, TenantId, AllPermissions), member);
+    }
+
+    /// <summary>El perfil de la variante con ese seguimiento (el perfil nace por defecto al abrir el documento).</summary>
+    public Task<int> SetTrackingAsync(Guid variantId, string tracking, bool tracksExpiry = false) =>
+        ExecuteAsync(
+            _database,
+            "UPDATE wms.variant_profiles SET tracking = @t, tracks_expiry = @e WHERE variant_id = @v",
+            ("t", tracking),
+            ("e", tracksExpiry),
+            ("v", variantId));
+
+    public async Task SeedLotAsync(Guid variantId, string code, DateOnly? expiresOn)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IWmsProvisioner>().EnsureAsync(Tenant, ct);
+        var owner = await scope.ServiceProvider.GetRequiredService<IOwnerRepository>().GetSelfAsync(Tenant, ct);
+        scope.ServiceProvider.GetRequiredService<ILotRepository>()
+            .Add(Lot.Create(Tenant, owner.Id.Value, variantId, code, expiresOn, null, false, DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(ct);
+    }
+
     // --- Siembra por los mismos puertos que usa un handler ---
 
     /// <summary>Un documento ya <c>Closed</c> de la orden (la consumidora de Compras todavía no la marcó recibida).</summary>

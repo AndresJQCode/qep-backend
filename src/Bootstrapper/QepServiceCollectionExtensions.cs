@@ -1428,6 +1428,15 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetInboundDocumentQuery, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.GetInboundDocumentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.StartReceiptCommand, Modules.Wms.Application.StartedReceipt>,
+            Modules.Wms.Application.StartReceiptHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetReceiptQuery, Modules.Wms.Application.ReceiptDto>,
+            Modules.Wms.Application.GetReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecordReceiptCountCommand, Modules.Wms.Application.ReceiptCountResultDto>,
+            Modules.Wms.Application.RecordReceiptCountHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<
