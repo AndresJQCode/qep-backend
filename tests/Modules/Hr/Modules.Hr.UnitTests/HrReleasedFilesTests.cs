@@ -113,6 +113,7 @@ public sealed class HrReleasedFilesTests
         releases.PublishIfAny(Tenant, files, Now);
 
         var published = Assert.Single(releases.Published);
-        Assert.Equal((Tenant, files, Now), (published.TenantId, published.FileIds, published.OccurredAt));
+        Assert.Equal((Tenant, Now), (published.TenantId, published.OccurredAt));
+        Assert.Equal(files, published.FileIds);
     }
 }
