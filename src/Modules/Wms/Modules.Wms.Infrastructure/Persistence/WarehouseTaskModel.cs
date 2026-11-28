@@ -150,6 +150,8 @@ internal static class WarehouseTaskModel
         // `status` es de la tarea: en la línea la columna se llama line_status (spec §6.1).
         line.Property(value => value.Status).HasColumnName("line_status").HasConversion<string>().HasMaxLength(EnumMaxLength);
         line.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(WarehouseTask.ReasonMaxLength);
+        // T5 D-11: la asignación que mueve la línea de un reabastecimiento; nula en el resto. Restrict: no se borra una reserva con línea.
+        line.Property(value => value.ReservationId).HasColumnName("reservation_id");
         line.Ignore(value => value.Remaining);
         line.HasIndex("TaskId", nameof(WarehouseTaskLine.Position)).IsUnique().HasDatabaseName("IX_task_lines_position");
 
@@ -167,6 +169,11 @@ internal static class WarehouseTaskModel
             .WithMany()
             .HasForeignKey(value => value.LotId)
             .HasConstraintName("FK_task_lines_lot")
+            .OnDelete(DeleteBehavior.Restrict);
+        line.HasOne<Reservation>()
+            .WithMany()
+            .HasForeignKey(value => value.ReservationId)
+            .HasConstraintName("FK_task_lines_reservation")
             .OnDelete(DeleteBehavior.Restrict);
     }
 

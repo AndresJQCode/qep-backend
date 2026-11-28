@@ -1856,6 +1856,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("quantity_planned");
 
+                    b.Property<Guid?>("ReservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reservation_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1885,6 +1889,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex("FromLocationId");
 
                     b.HasIndex("LotId");
+
+                    b.HasIndex("ReservationId");
 
                     b.HasIndex("ToLocationId");
 
@@ -2625,6 +2631,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasForeignKey("LotId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_task_lines_lot");
+
+                    b.HasOne("Modules.Wms.Domain.Inventory.Reservation", null)
+                        .WithMany()
+                        .HasForeignKey("ReservationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_task_lines_reservation");
 
                     b.HasOne("Modules.Wms.Domain.Tasks.WarehouseTask", null)
                         .WithMany("Lines")

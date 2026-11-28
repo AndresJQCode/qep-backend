@@ -33,6 +33,10 @@ public sealed class WarehouseTaskLine
     /// válida.</summary>
     public decimal? QuantityCounted { get; private set; }
 
+    /// <summary>T5 D-11: la asignación (<see cref="Reservation"/> con ubicación) que esta línea mueve; la fila viaja con el stock cuando
+    /// la línea se confirma. <c>null</c> en toda línea que no es de un reabastecimiento.</summary>
+    public Guid? ReservationId { get; private set; }
+
     public TaskLineStatus Status { get; private set; }
 
     public string? CancelReason { get; private set; }
@@ -42,7 +46,7 @@ public sealed class WarehouseTaskLine
     public decimal Remaining => QuantityPlanned - QuantityConfirmed;
 
     public static WarehouseTaskLine Create(
-        Guid variantId, LotId? lotId, StockStatus stockStatus, LocationId from, LocationId? to, decimal quantity)
+        Guid variantId, LotId? lotId, StockStatus stockStatus, LocationId from, LocationId? to, decimal quantity, Guid? reservationId = null)
     {
         if (quantity <= 0)
         {
@@ -63,6 +67,7 @@ public sealed class WarehouseTaskLine
             FromLocationId = from,
             ToLocationId = to,
             QuantityPlanned = quantity,
+            ReservationId = reservationId,
             Status = TaskLineStatus.Open,
         };
     }
