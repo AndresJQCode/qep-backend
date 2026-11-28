@@ -41,6 +41,9 @@ public sealed class SiigoOrderSourceTests
             nameof(PartyIdentificationType.Nif),
             nameof(PartyIdentificationType.Nie),
             nameof(PartyIdentificationType.TaxId),
+            nameof(PartyIdentificationType.CedFis),
+            nameof(PartyIdentificationType.Dimex),
+            nameof(PartyIdentificationType.CedJur),
         ];
         Assert.Equal(expected.Order(), supported.Select(kind => kind.ToString()).Order());
     }

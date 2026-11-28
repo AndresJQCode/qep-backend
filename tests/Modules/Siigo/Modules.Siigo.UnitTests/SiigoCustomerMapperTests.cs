@@ -154,6 +154,9 @@ public sealed class SiigoCustomerMapperTests
     [InlineData(SiigoIdentificationKind.TaxId, "50")]
     [InlineData(SiigoIdentificationKind.Nif, "42")]
     [InlineData(SiigoIdentificationKind.Nie, "42")]
+    [InlineData(SiigoIdentificationKind.CedFis, "50")]
+    [InlineData(SiigoIdentificationKind.Dimex, "50")]
+    [InlineData(SiigoIdentificationKind.CedJur, "50")]
     public void AForeignDocumentHasItsSiigoCode(SiigoIdentificationKind kind, string code) =>
         Assert.Equal(code, SiigoIdentificationTypes.CodeFor(kind));
 
@@ -161,6 +164,9 @@ public sealed class SiigoCustomerMapperTests
     [InlineData(SiigoIdentificationKind.Nif, " X-123.4 ", "X1234")]
     [InlineData(SiigoIdentificationKind.Nie, "y 9876543-z", "y9876543z")]
     [InlineData(SiigoIdentificationKind.TaxId, "12-3456789", "123456789")]
+    [InlineData(SiigoIdentificationKind.CedFis, "1-0234-0567", "102340567")]
+    [InlineData(SiigoIdentificationKind.Dimex, "1558 1234 5678", "155812345678")]
+    [InlineData(SiigoIdentificationKind.CedJur, "3-101-123456", "3101123456")]
     public void AForeignDocumentTravelsLikeThePassport(SiigoIdentificationKind kind, string raw, string expected) =>
         Assert.Equal(expected, SiigoCustomerMapper.Identification(Person() with { IdentificationType = kind, Identification = raw }));
 
