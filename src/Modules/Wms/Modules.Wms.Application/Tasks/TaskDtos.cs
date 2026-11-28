@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Modules.Wms.Domain.Tasks;
+
 namespace Modules.Wms.Application;
 
 /// <summary>El cuerpo de <c>POST /tasks</c>: un movimiento interno. Sin dueño es el Self del tenant; sin <c>Publish</c> se publica.
@@ -22,7 +25,10 @@ public sealed record MoveTaskLineRequest(
     decimal Quantity);
 
 /// <summary>Una tarea en un listado. <c>ClaimedBy*</c> sólo viene mientras está <c>InProgress</c>: el reclamo vencido que la base
-/// conserva para la confirmación tardía no es de nadie en pantalla.</summary>
+/// conserva para la confirmación tardía no es de nadie en pantalla. <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer al
+/// supervisor con <c>wms.task.manage</c> de quien llama (vacía sin él), en camelCase y en el orden de los botones: <c>publish</c>,
+/// <c>hold</c>, <c>assign</c>, <c>unassign</c>, <c>changePriority</c>, <c>cancel</c>, <c>cancelLine</c>; la pantalla no deriva nada
+/// del estado.</summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,
@@ -43,7 +49,8 @@ public sealed record TaskSummaryDto(
     int OpenLineCount,
     string FirstFromLocationCode,
     DateTimeOffset? LastActivityAt,
-    long Version);
+    long Version,
+    IReadOnlyList<string> AllowedActions);
 
 public sealed record TaskLineDto(
     Guid Id,
@@ -107,9 +114,41 @@ public sealed record TaskDto(
     Guid? LeaseToken,
     DateTimeOffset? LeaseExpiresAt,
     IReadOnlyList<TaskLineDto> Lines,
-    IReadOnlyList<TaskEventDto> Events);
+    IReadOnlyList<TaskEventDto> Events,
+    IReadOnlyList<string> AllowedActions);
 
-public sealed record TaskPageDto(IReadOnlyList<TaskSummaryDto> Items, int Page, int PageSize, int TotalCount);
+/// <summary>
+/// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que
+/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las siete.
+/// </summary>
+public sealed record TaskStatusCountsDto(
+    [property: JsonPropertyName("Planned")] int Planned,
+    [property: JsonPropertyName("Ready")] int Ready,
+    [property: JsonPropertyName("Assigned")] int Assigned,
+    [property: JsonPropertyName("InProgress")] int InProgress,
+    [property: JsonPropertyName("Done")] int Done,
+    [property: JsonPropertyName("Cancelled")] int Cancelled,
+    [property: JsonPropertyName("all")] int All)
+{
+    public static TaskStatusCountsDto From(IReadOnlyList<TaskStatusCount> counts)
+    {
+        ArgumentNullException.ThrowIfNull(counts);
+
+        int Of(WarehouseTaskStatus status) => counts.Where(value => value.Status == status).Sum(value => value.Count);
+
+        var planned = Of(WarehouseTaskStatus.Planned);
+        var ready = Of(WarehouseTaskStatus.Ready);
+        var assigned = Of(WarehouseTaskStatus.Assigned);
+        var inProgress = Of(WarehouseTaskStatus.InProgress);
+        var done = Of(WarehouseTaskStatus.Done);
+        var cancelled = Of(WarehouseTaskStatus.Cancelled);
+        return new(planned, ready, assigned, inProgress, done, cancelled, planned + ready + assigned + inProgress + done + cancelled);
+    }
+}
+
+/// <summary><c>Counts</c> lo calcula el servidor: la pantalla nunca suma páginas (G-9).</summary>
+public sealed record TaskPageDto(
+    IReadOnlyList<TaskSummaryDto> Items, int Page, int PageSize, int TotalCount, TaskStatusCountsDto Counts);
 
 public sealed record TaskStatusSliceDto(string Status, int Count);
 

@@ -18,6 +18,7 @@ public sealed class OperatorTaskHandlersTests
         new NextTaskHandler(
                 world.Context(),
                 world.Authorization,
+                world.Warehouses(),
                 world.Caller(),
                 world.UnitOfWork(),
                 world.Repository(),
@@ -349,7 +350,7 @@ public sealed class OperatorTaskHandlersTests
         Assert.NotNull(result.Task);
         Assert.Equal(("InProgress", task.LeaseToken), (result.Task.Status, result.Task.LeaseToken));
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "candidate", "load-task", "save"], world.Log);
+            ["warehouse-tree", "begin", $"lock task-member:{TaskWorld.Member:D}", "candidate", "load-task", "save"], world.Log);
     }
 
     [Fact]
@@ -377,7 +378,7 @@ public sealed class OperatorTaskHandlersTests
         Assert.Equal((task.Id, task.LeaseToken, 2L), (result.Task!.Id, result.Task.LeaseToken, result.Task.Version));
         Assert.Equal(TaskWorld.Start.AddMinutes(35), result.Task.LeaseExpiresAt);
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "save"], world.Log);
+            ["warehouse-tree", "begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "save"], world.Log);
     }
 
     // M2: si el barrido la venció entre la lectura y el bloqueo, «siguiente» se la vuelve a dar a quien la tenía, con el mismo token
@@ -488,9 +489,20 @@ public sealed class OperatorTaskHandlersTests
         var world = new TaskWorld();
         var (task, _) = ClaimedByCaller(world);
 
-        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => NextAsync(world, Guid.NewGuid()));
+        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => NextAsync(world, world.OtherWarehouse.Id.Value));
 
         Assert.Equal(task.Id, error.TaskId);
+    }
+
+    // Una bodega que no es del tenant (o no existe) es 403 aunque el operario tenga una tarea en curso en otra: antes recibía
+    // TaskMemberBusy y el id de la tarea.
+    [Fact]
+    public async Task NextInAWarehouseThatIsNotTheTenantsIs403EvenWithATaskInProgress()
+    {
+        var world = new TaskWorld();
+        ClaimedByCaller(world);
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => NextAsync(world, Guid.NewGuid()));
     }
 
     [Fact]

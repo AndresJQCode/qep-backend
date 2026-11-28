@@ -30,6 +30,9 @@ internal sealed partial class TaskWorld
 
     public Warehouse Warehouse { get; }
 
+    /// <summary>Otra bodega del mismo tenant: existe para el repositorio, pero no tiene ubicaciones ni tareas.</summary>
+    public Warehouse OtherWarehouse { get; } = Warehouse.Create(WarehouseId.New(), Tenant, "MED", "Medellín", null, Start);
+
     public LocationId From { get; }
 
     public LocationId To { get; }
@@ -72,5 +75,5 @@ internal sealed partial class TaskWorld
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);
 
     public WarehouseTaskDtoComposer Composer() =>
-        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this));
+        new(Context(), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this));
 }

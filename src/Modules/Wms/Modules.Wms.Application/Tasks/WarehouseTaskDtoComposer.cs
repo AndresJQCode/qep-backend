@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
@@ -9,6 +10,7 @@ namespace Modules.Wms.Application;
 /// perfil, el código del lote de los lotes y los nombres de las personas de Tenancy. Las lecturas van a la base: lo que la transacción acaba
 /// de crear tiene que estar enviado (<see cref="IWmsUnitOfWork.FlushAsync"/>) antes de componer.</summary>
 public sealed class WarehouseTaskDtoComposer(
+    IExecutionContext executionContext,
     IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     ILotRepository lots,
@@ -44,7 +46,7 @@ public sealed class WarehouseTaskDtoComposer(
             task.TenantId,
             MembersOf(task).Concat(history.Where(value => value.MemberId is not null).Select(value => value.MemberId!.Value)),
             cancellationToken);
-        var summary = ToSummary(task, codes, names, clock.UtcNow);
+        var summary = ToSummary(task, codes, names, clock.UtcNow, AllowedActionsOf(task));
         var inProgress = task.Status == WarehouseTaskStatus.InProgress;
 
         return new TaskDto(
@@ -105,7 +107,8 @@ public sealed class WarehouseTaskDtoComposer(
                 value.LineId,
                 value.Quantity,
                 value.Detail,
-                value.OccurredAt))]);
+                value.OccurredAt))],
+            summary.AllowedActions);
     }
 
     public async Task<IReadOnlyList<TaskSummaryDto>> ComposeSummariesAsync(
@@ -126,15 +129,20 @@ public sealed class WarehouseTaskDtoComposer(
 
         return
         [
-            .. tasks.Select(task => ToSummary(task, codes, names, now)),
+            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task))),
         ];
     }
+
+    // G-7: lo que el estado permite, cruzado con el permiso de supervisar; sin él la pantalla no pinta botones.
+    private IReadOnlyList<string> AllowedActionsOf(WarehouseTask task) =>
+        executionContext.HasPermission(WmsPermissions.TaskManage) ? WmsActionNames.Of(task.AllowedActions()) : [];
 
     private static TaskSummaryDto ToSummary(
         WarehouseTask task,
         IReadOnlyDictionary<LocationId, string> codes,
         IReadOnlyDictionary<Guid, string> names,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlyList<string> allowedActions)
     {
         var claimer = task.Status == WarehouseTaskStatus.InProgress ? task.ClaimedByMemberId : null;
         var first = FirstLine(task);
@@ -159,7 +167,8 @@ public sealed class WarehouseTaskDtoComposer(
             task.Lines.Count(line => line.Status == TaskLineStatus.Open),
             first is null ? string.Empty : CodeOf(codes, first.FromLocationId),
             task.LastActivityAt,
-            task.Version);
+            task.Version,
+            allowedActions);
     }
 
     private static WarehouseTaskLine? FirstLine(WarehouseTask task) => task.Lines.MinBy(line => line.Position);

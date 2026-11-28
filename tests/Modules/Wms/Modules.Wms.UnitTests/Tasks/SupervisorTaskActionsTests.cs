@@ -151,6 +151,19 @@ public sealed class SupervisorTaskActionsTests
             error => error.PropertyName == "Type");
     }
 
+    // Una bodega ajena o inexistente es 403 y no 404: el 404 confirmaría que el id existe en otro tenant.
+    [Fact]
+    public async Task TheBoardOfAWarehouseThatIsNotTheTenantsIs403()
+    {
+        var world = new TaskWorld();
+        var handler = new GetTaskBoardHandler(
+            world.Context(), world.Authorization, world.Warehouses(), world.Repository(), world.IncidentRepository(), world.Members(),
+            world.Clock());
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => handler.HandleAsync(new GetTaskBoardQuery(TaskWorld.Tenant, Guid.NewGuid()), Ct));
+    }
+
     [Fact]
     public async Task TheBoardListsEveryStatusAndTypeEvenAtZero()
     {

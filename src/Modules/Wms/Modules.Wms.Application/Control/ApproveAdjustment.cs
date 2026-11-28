@@ -35,10 +35,11 @@ public sealed class ApproveAdjustmentHandler(
 
         // Un ajuste que propuso un conteo no lo aprueba quien contó ni quien reportó el faltante (DA-17, DA-47). Se comparan
         // membresías (WmsCaller), nunca SubjectId. Sin novedad detrás, el ajuste se aprueba como siempre y no pide membresía.
+        // G-5: el ajuste guarda la membresía de quien aprueba, así que siempre se pide (sin membresía activa, 403).
+        var member = await caller.RequireAsync(command.TenantId, cancellationToken);
         var variance = await incidents.FindByAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken);
         if (variance is not null)
         {
-            var member = await caller.RequireAsync(command.TenantId, cancellationToken);
             // Los reportantes salen de toda novedad que el Count de origen verificaba, sin mirar su estado ni su padre.
             var reporters = variance.SourceTaskId is { } countTaskId
                 ? await incidents.ListReportersVerifiedByAsync(command.TenantId, countTaskId, cancellationToken)
@@ -55,7 +56,7 @@ public sealed class ApproveAdjustmentHandler(
             await freshness.EnsureFreshAsync(adjustment, variance, now, cancellationToken);
         }
 
-        adjustment.Approve(executionContext.SubjectId, now);
+        adjustment.Approve(member, now);
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

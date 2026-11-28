@@ -52,6 +52,15 @@ public interface IWarehouseTaskRepository
     /// <summary>Sólo los estados con tareas: quien arma el tablero completa los ceros.</summary>
     Task<IReadOnlyList<TaskStatusCount>> CountByStatusAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>Lo mismo con los filtros de <see cref="ListAsync"/> salvo el estado, para las pestañas de la lista (G-9): bodega, tipo y
+    /// asignado, todos opcionales. Sólo los estados con tareas.</summary>
+    Task<IReadOnlyList<TaskStatusCount>> CountListByStatusAsync(
+        Guid tenantId,
+        Guid? warehouseId,
+        WarehouseTaskType? type,
+        Guid? assignedMemberId,
+        CancellationToken cancellationToken);
+
     /// <summary>Las abiertas (ni <c>Done</c> ni <c>Cancelled</c>) por tipo. Sólo los tipos que tienen: quien arma el tablero completa
     /// los ceros.</summary>
     Task<IReadOnlyList<TaskTypeCount>> CountOpenByTypeAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);

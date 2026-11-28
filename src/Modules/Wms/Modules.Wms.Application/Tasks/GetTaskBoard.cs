@@ -25,8 +25,8 @@ public sealed class GetTaskBoardHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
-        _ = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
-            ?? throw WmsNotFound.Warehouse(query.WarehouseId);
+        // Una bodega que no es del tenant (o no existe) es 403, nunca 404: el 404 confirmaría que el id existe en otro tenant.
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var byStatus = (await tasks.CountByStatusAsync(query.TenantId, query.WarehouseId, cancellationToken))
             .ToDictionary(count => count.Status, count => count.Count);

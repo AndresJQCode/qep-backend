@@ -171,6 +171,21 @@ public sealed class InitialBalanceImportTests
         Assert.Equal("wms.import.invalid_file", await CodeOfAsync(commit));
     }
 
+    // Una bodega que no es del tenant (o no existe) es 403 y no 404: el 404 confirmaría que el id existe en otro tenant.
+    [Fact]
+    public async Task APreviewOfAForeignWarehouseIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+
+        var response = await PreviewRawAsync(s.Manager, Guid.NewGuid(), Workbook([new SheetRow("V1", "A-01-02", 1m)]));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(response));
+    }
+
     [Fact]
     public async Task APreviewWithIssuesIs200AndTheCommitIs422()
     {

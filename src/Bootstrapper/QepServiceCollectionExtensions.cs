@@ -1301,6 +1301,12 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.GetVariantProfilesQuery, Modules.Wms.Application.VariantProfilesDto>,
             Modules.Wms.Application.GetVariantProfilesHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListVariantProfilesQuery, Modules.Wms.Application.VariantProfilePageDto>,
+            Modules.Wms.Application.ListVariantProfilesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.SearchWmsVariantsQuery, Modules.Wms.Application.WmsVariantPageDto>,
+            Modules.Wms.Application.SearchWmsVariantsHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateVariantProfileCommand, Modules.Wms.Application.VariantProfileDto>,
             Modules.Wms.Application.UpdateVariantProfileHandler>();
         services.AddScoped<
