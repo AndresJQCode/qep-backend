@@ -57,6 +57,25 @@ public static class WmsErrorCodes
     // Ledger y saldos (plan WMS-D). UomPrecisionExceeded ya viene de WMS-B.
     public const string StockInsufficient = "wms.stock.insufficient";
     public const string StockReserved = "wms.stock.reserved";
+
+    /// <summary>409: la asignación que una entrada llevaba cambió entre su lectura y el bloqueo de los saldos (otra confirmación la movió
+    /// o la cerró); se reintenta.</summary>
+    public const string ReservationChanged = "wms.reservation.changed";
+
+    // Pedidos de salida (spec T5 2026-11-28 §7).
+    public const string OutboundNotFound = "wms.outbound.not_found";
+    public const string OutboundSourceOrderNotFound = "wms.outbound.source_order_not_found";
+    public const string OutboundOrderNotReleasable = "wms.outbound.order_not_releasable";
+    public const string OutboundStockStateInvalid = "wms.outbound.stock_state_invalid";
+    public const string OutboundAlreadyReleased = "wms.outbound.already_released";
+    public const string OutboundOrderEventPending = "wms.outbound.order_event_pending";
+    public const string OutboundAllocationContended = "wms.outbound.allocation_contended";
+    public const string OutboundInvalidTransition = "wms.outbound.invalid_transition";
+    public const string OutboundWarehouseInvalid = "wms.outbound.warehouse_invalid";
+    public const string OutboundRuleInvalid = "wms.outbound.rule_invalid";
+
+    /// <summary>422: el pedido no trae ninguna línea física con variante (todo son servicios): no hay nada que sacar de la bodega.</summary>
+    public const string OutboundNoPhysicalLines = "wms.outbound.no_physical_lines";
     public const string StockStatusInvalid = "wms.stock.status_invalid";
     public const string IdempotencyKeyRequired = "wms.idempotency_key_required";
     public const string IdempotencyKeyReused = "wms.idempotency_key_reused";

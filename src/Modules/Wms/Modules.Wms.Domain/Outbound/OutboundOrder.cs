@@ -1,0 +1,274 @@
+using BuildingBlocks.Domain;
+
+namespace Modules.Wms.Domain.Outbound;
+
+/// <summary>Una línea del pedido tal como llega de Quotations. <see cref="IsPhysical"/> falso (servicio) o sin variante no entra al pedido
+/// de salida: no hay nada que sacar de la bodega.</summary>
+public sealed record OutboundLineSnapshot(Guid OrderLineId, Guid? VariantId, decimal Quantity, bool IsPhysical);
+
+/// <summary>Lo que una pasada de asignación apartó para una línea (<c>Added</c>) y lo que quedó cubierto por un reabastecimiento.</summary>
+public sealed record OutboundLineAllocation(Guid LineId, decimal AllocatedAdded, decimal AwaitingAdded);
+
+/// <summary>Una acción que el estado del pedido no admite (<c>wms.outbound.invalid_transition</c>, 422): lleva el estado de partida y la acción.</summary>
+public sealed class OutboundTransitionException(string from, string action)
+    : DomainException(WmsErrorCodes.OutboundInvalidTransition, $"El pedido de salida está en estado {from} y no admite la acción '{action}'."),
+      IHasProblemExtensions
+{
+    public IReadOnlyDictionary<string, object?> ProblemExtensions { get; } = new Dictionary<string, object?>
+    {
+        ["from"] = from,
+        ["action"] = action,
+    };
+}
+
+/// <summary>
+/// La foto del pedido en una bodega, creada al liberar (spec T5 §5.2). Puro: no conoce tareas ni ubicaciones. El estado sale de las
+/// líneas (<see cref="Recompute"/>), nunca se asigna a mano.
+/// </summary>
+public sealed class OutboundOrder
+{
+    private readonly List<OutboundOrderLine> _lines = [];
+
+    private OutboundOrder()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid TenantId { get; private set; }
+
+    public Guid WarehouseId { get; private set; }
+
+    public Guid OwnerId { get; private set; }
+
+    /// <summary>El pedido en Quotations; sin FK entre módulos.</summary>
+    public Guid OrderId { get; private set; }
+
+    public string OrderNumber { get; private set; } = string.Empty;
+
+    public string? CustomerName { get; private set; }
+
+    public string? CarrierName { get; private set; }
+
+    public string Source { get; private set; } = string.Empty;
+
+    public long SourceVersion { get; private set; }
+
+    public DateTimeOffset? SourceChangedAt { get; private set; }
+
+    public OutboundOrderStatus Status { get; private set; }
+
+    public DateTimeOffset? DueAt { get; private set; }
+
+    public OutboundReleaseVia ReleasedVia { get; private set; }
+
+    /// <summary><c>Guid.Empty</c> es el sistema (la liberación por regla).</summary>
+    public Guid ReleasedBy { get; private set; }
+
+    public DateTimeOffset ReleasedAt { get; private set; }
+
+    public DateTimeOffset? CancelledAt { get; private set; }
+
+    public string? CancelReason { get; private set; }
+
+    public long Version { get; private set; }
+
+    public IReadOnlyList<OutboundOrderLine> Lines => _lines;
+
+    public bool SourceChanged => SourceChangedAt is not null;
+
+    public static OutboundOrder Release(
+        Guid tenantId,
+        Guid warehouseId,
+        Guid ownerId,
+        Guid orderId,
+        string orderNumber,
+        string? customerName,
+        string? carrierName,
+        string source,
+        long sourceVersion,
+        DateTimeOffset? dueAt,
+        OutboundReleaseVia via,
+        Guid releasedBy,
+        IReadOnlyList<OutboundLineSnapshot> lines,
+        DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(orderNumber);
+        ArgumentNullException.ThrowIfNull(lines);
+        if (!OutboundSources.TryParse(source, out var knownSource))
+        {
+            throw new ArgumentException($"'{source}' is not an outbound source.", nameof(source));
+        }
+
+        var physical = lines.Where(line => line.IsPhysical && line.VariantId is not null && line.Quantity > 0m).ToList();
+        if (physical.Count == 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.OutboundNoPhysicalLines, "El pedido no tiene líneas físicas con variante que sacar de la bodega.");
+        }
+
+        var order = new OutboundOrder
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            WarehouseId = warehouseId,
+            OwnerId = ownerId,
+            OrderId = orderId,
+            OrderNumber = orderNumber,
+            CustomerName = customerName,
+            CarrierName = carrierName,
+            Source = knownSource,
+            SourceVersion = sourceVersion,
+            Status = OutboundOrderStatus.Pending,
+            DueAt = dueAt?.ToUniversalTime(),
+            ReleasedVia = via,
+            ReleasedBy = releasedBy,
+            ReleasedAt = now,
+            Version = 1,
+        };
+        var position = 0;
+        foreach (var line in physical)
+        {
+            order._lines.Add(OutboundOrderLine.Create(order.Id, ++position, line.OrderLineId, line.VariantId!.Value, line.Quantity));
+        }
+
+        return order;
+    }
+
+    public IReadOnlyList<OutboundAction> AllowedActions => Status switch
+    {
+        OutboundOrderStatus.Pending or OutboundOrderStatus.Short => [OutboundAction.Allocate, OutboundAction.Cancel],
+        OutboundOrderStatus.Allocated => [OutboundAction.Cancel],
+        _ => [],
+    };
+
+    public void EnsureCanAllocate()
+    {
+        if (Status is not (OutboundOrderStatus.Pending or OutboundOrderStatus.Short))
+        {
+            throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.Allocate));
+        }
+    }
+
+    /// <summary>Aplica una pasada de asignación: suma lo apartado y lo que espera reposición, fija el estado de cada línea y recalcula el pedido.
+    /// Una línea que tras la pasada sigue sin cubrirse queda <see cref="OutboundLineStatus.Short"/>.</summary>
+    public void ApplyAllocationPass(IReadOnlyList<OutboundLineAllocation> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        EnsureCanAllocate();
+
+        foreach (var result in results)
+        {
+            var line = _lines.Single(candidate => candidate.Id == result.LineId);
+            line.ApplyPass(result.AllocatedAdded, result.AwaitingAdded);
+        }
+
+        // Una línea que no figuraba en la pasada (nada que apartar) conserva su estado.
+        Recompute();
+        Version++;
+    }
+
+    /// <summary>El estado del pedido sale de sus líneas: alguna <c>Short</c> es <c>Short</c>; todas <c>Allocated</c> es <c>Allocated</c>; el resto
+    /// (sin asignar o esperando reposición) es <c>Pending</c>. Un pedido cancelado no se recalcula.</summary>
+    public void Recompute()
+    {
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            return;
+        }
+
+        var active = _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled).ToList();
+        Status = active.Any(line => line.LineStatus == OutboundLineStatus.Short)
+            ? OutboundOrderStatus.Short
+            : active.Count > 0 && active.All(line => line.LineStatus == OutboundLineStatus.Allocated)
+                ? OutboundOrderStatus.Allocated
+                : OutboundOrderStatus.Pending;
+    }
+
+    public void Cancel(string reason, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.Cancel));
+        }
+
+        Status = OutboundOrderStatus.Cancelled;
+        CancelledAt = now;
+        CancelReason = reason;
+        foreach (var line in _lines)
+        {
+            line.Cancel();
+        }
+
+        Version++;
+    }
+
+    /// <summary>El pedido cambió en Quotations después de liberarlo (D-9): sólo avisa, no cambia lo apartado.</summary>
+    public void MarkSourceChanged(long sourceVersion, DateTimeOffset now)
+    {
+        if (Status == OutboundOrderStatus.Cancelled || sourceVersion <= SourceVersion)
+        {
+            return;
+        }
+
+        SourceVersion = sourceVersion;
+        SourceChangedAt = now;
+        Version++;
+    }
+}
+
+public sealed class OutboundOrderLine
+{
+    private OutboundOrderLine()
+    {
+    }
+
+    public Guid Id { get; private set; }
+
+    public Guid OutboundOrderId { get; private set; }
+
+    public int Position { get; private set; }
+
+    /// <summary>La línea del pedido en Quotations.</summary>
+    public Guid OrderLineId { get; private set; }
+
+    public Guid VariantId { get; private set; }
+
+    public decimal QuantityRequested { get; private set; }
+
+    public decimal QuantityAllocated { get; private set; }
+
+    /// <summary>Cubierta por un reabastecimiento abierto (T5d).</summary>
+    public decimal QuantityAwaiting { get; private set; }
+
+    public OutboundLineStatus LineStatus { get; private set; }
+
+    /// <summary>Nada derivable se guarda: lo que ni está apartado ni viene en camino.</summary>
+    public decimal QuantityShort => Math.Max(0m, QuantityRequested - QuantityAllocated - QuantityAwaiting);
+
+    internal static OutboundOrderLine Create(Guid outboundOrderId, int position, Guid orderLineId, Guid variantId, decimal quantity) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            OutboundOrderId = outboundOrderId,
+            Position = position,
+            OrderLineId = orderLineId,
+            VariantId = variantId,
+            QuantityRequested = quantity,
+            LineStatus = OutboundLineStatus.Pending,
+        };
+
+    internal void ApplyPass(decimal allocatedAdded, decimal awaitingAdded)
+    {
+        QuantityAllocated += allocatedAdded;
+        QuantityAwaiting += awaitingAdded;
+        LineStatus = QuantityAllocated >= QuantityRequested
+            ? OutboundLineStatus.Allocated
+            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+    }
+
+    internal void Cancel()
+    {
+        LineStatus = OutboundLineStatus.Cancelled;
+    }
+}

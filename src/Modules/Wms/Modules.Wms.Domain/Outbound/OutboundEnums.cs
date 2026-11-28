@@ -1,0 +1,64 @@
+// «Short» es el nombre del estado en el contrato HTTP y en la base (spec T5 §5.2): CA1720 lo confunde con el tipo System.Int16.
+#pragma warning disable CA1720
+namespace Modules.Wms.Domain.Outbound;
+
+/// <summary>Los estados del pedido de salida que T5 usa (spec T5 §5.2); <c>Picking</c> y los siguientes entran con su corte.</summary>
+public enum OutboundOrderStatus
+{
+    /// <summary>Sin asignar todavía, o asignándose: alguna línea espera un reabastecimiento.</summary>
+    Pending,
+
+    /// <summary>Todas las líneas tienen todo su stock apartado en ubicaciones de picking.</summary>
+    Allocated,
+
+    /// <summary>Tras asignar, alguna línea tiene cantidad que ni está apartada ni viene en un reabastecimiento.</summary>
+    Short,
+
+    Cancelled,
+}
+
+public enum OutboundLineStatus
+{
+    Pending,
+    Allocated,
+    Awaiting,
+    Short,
+    Cancelled,
+}
+
+/// <summary>Quién liberó el pedido: el supervisor desde la consola o una regla por fuente.</summary>
+public enum OutboundReleaseVia
+{
+    Supervisor,
+    Rule,
+}
+
+public enum OutboundReleaseMode
+{
+    Manual,
+    Auto,
+}
+
+public enum OutboundAllocationMode
+{
+    Rules,
+    Supervisor,
+}
+
+public enum OutboundAction
+{
+    Allocate,
+    Cancel,
+}
+
+/// <summary>Las cinco fuentes del pedido (los nombres de <c>OrderSource</c> de Quotations, que el WMS no referencia).</summary>
+public static class OutboundSources
+{
+    public static IReadOnlyList<string> All { get; } = ["Manual", "Shopify", "Store", "Quotation", "Wholesale"];
+
+    public static bool TryParse(string? value, out string source)
+    {
+        source = All.FirstOrDefault(known => string.Equals(known, value, StringComparison.Ordinal)) ?? string.Empty;
+        return source.Length > 0;
+    }
+}

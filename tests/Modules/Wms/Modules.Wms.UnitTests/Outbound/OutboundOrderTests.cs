@@ -1,0 +1,120 @@
+using Modules.Wms.Domain;
+using Modules.Wms.Domain.Outbound;
+
+namespace Modules.Wms.UnitTests.Outbound;
+
+/// <summary>T5 §5.2 y §5.1: el pedido de salida es puro (el estado sale de las líneas) y las reglas por fuente tienen un default.</summary>
+public sealed class OutboundOrderTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
+    private static readonly Guid Tenant = Guid.CreateVersion7();
+
+    private static OutboundOrder Release(params OutboundLineSnapshot[] lines) =>
+        OutboundOrder.Release(
+            Tenant, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), "PED-1", "Cliente", null, "Shopify", 3, null,
+            OutboundReleaseVia.Supervisor, Guid.CreateVersion7(), lines, Now);
+
+    private static OutboundLineSnapshot Line(decimal quantity = 5m, bool physical = true, bool withVariant = true) =>
+        new(Guid.CreateVersion7(), withVariant ? Guid.CreateVersion7() : null, quantity, physical);
+
+    [Fact]
+    public void OutboundOrderStatusIsDerivedFromLines()
+    {
+        var order = Release(Line(5m), Line(3m));
+        Assert.Equal(OutboundOrderStatus.Pending, order.Status);
+
+        // Una línea completa y otra sin nada que apartar: Short.
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 5m, 0m), new(order.Lines[1].Id, 0m, 0m)]);
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+        Assert.Equal(OutboundLineStatus.Allocated, order.Lines[0].LineStatus);
+        Assert.Equal(3m, order.Lines[1].QuantityShort);
+
+        // Completar lo que faltaba la deja Allocated.
+        order.ApplyAllocationPass([new(order.Lines[1].Id, 3m, 0m)]);
+        Assert.Equal(OutboundOrderStatus.Allocated, order.Status);
+
+        // Una línea que espera reposición mantiene el pedido en Pending.
+        var waiting = Release(Line(4m));
+        waiting.ApplyAllocationPass([new(waiting.Lines[0].Id, 1m, 3m)]);
+        Assert.Equal(OutboundLineStatus.Awaiting, waiting.Lines[0].LineStatus);
+        Assert.Equal(OutboundOrderStatus.Pending, waiting.Status);
+        Assert.Equal(0m, waiting.Lines[0].QuantityShort);
+    }
+
+    [Fact]
+    public void ReleaseNeedsPhysicalLinesWithVariant()
+    {
+        var error = Assert.Throws<WmsDomainException>(() => Release(Line(physical: false), Line(withVariant: false)));
+        Assert.Equal("wms.outbound.no_physical_lines", error.Code);
+
+        // Las de servicio y las sin variante no entran; la física sí.
+        var order = Release(Line(2m), Line(physical: false), Line(withVariant: false));
+        Assert.Single(order.Lines);
+        Assert.Equal(2m, order.Lines[0].QuantityRequested);
+    }
+
+    [Fact]
+    public void CancelClosesEveryLineAndRefusesASecondCancel()
+    {
+        var order = Release(Line());
+
+        order.Cancel("anulado", Now);
+
+        Assert.Equal(OutboundOrderStatus.Cancelled, order.Status);
+        Assert.All(order.Lines, line => Assert.Equal(OutboundLineStatus.Cancelled, line.LineStatus));
+        Assert.Empty(order.AllowedActions);
+        var second = Assert.Throws<OutboundTransitionException>(() => order.Cancel("otra vez", Now));
+        Assert.Equal("wms.outbound.invalid_transition", second.Code);
+    }
+
+    [Fact]
+    public void AllocatedOrdersCannotBeAllocatedAgain()
+    {
+        var order = Release(Line(2m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 2m, 0m)]);
+
+        Assert.Equal([OutboundAction.Cancel], order.AllowedActions);
+        Assert.Throws<OutboundTransitionException>(() => order.EnsureCanAllocate());
+    }
+
+    [Fact]
+    public void MarkSourceChangedOnlyMovesForward()
+    {
+        var order = Release(Line());
+
+        order.MarkSourceChanged(3, Now);
+        Assert.False(order.SourceChanged);
+
+        order.MarkSourceChanged(4, Now);
+        Assert.True(order.SourceChanged);
+        Assert.Equal(4, order.SourceVersion);
+    }
+
+    [Fact]
+    public void NoRuleMeansManualAndSupervisor()
+    {
+        var rule = OutboundRule.DefaultFor(Tenant, "Store");
+
+        Assert.Equal(OutboundReleaseMode.Manual, rule.ReleaseMode);
+        Assert.Equal(OutboundAllocationMode.Supervisor, rule.AllocationMode);
+        Assert.Null(rule.WarehouseId);
+        Assert.Equal(["Manual", "Shopify", "Store", "Quotation", "Wholesale"], OutboundSources.All);
+    }
+
+    [Fact]
+    public void AutoReleaseNeedsAResolvableWarehouse()
+    {
+        var principal = Guid.CreateVersion7();
+
+        var error = Assert.Throws<WmsDomainException>(() =>
+            OutboundRule.Create(Tenant, "Shopify", OutboundReleaseMode.Auto, OutboundAllocationMode.Rules, null, null, Now));
+        Assert.Equal("wms.outbound.rule_invalid", error.Code);
+
+        var fromPrincipal = OutboundRule.Create(Tenant, "Shopify", OutboundReleaseMode.Auto, OutboundAllocationMode.Rules, null, principal, Now);
+        Assert.Equal(principal, fromPrincipal.ResolveWarehouse(principal));
+        Assert.Null(fromPrincipal.ResolveWarehouse(null));
+
+        // La regla manual no necesita bodega.
+        OutboundRule.Create(Tenant, "Shopify", OutboundReleaseMode.Manual, OutboundAllocationMode.Supervisor, null, null, Now);
+    }
+}
