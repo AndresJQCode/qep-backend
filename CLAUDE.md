@@ -113,6 +113,20 @@ queda en «Por hacer».
 - **Prohibido mergear a `main`** (decisión del owner, 2026-10-10). Los merges de un agente
   terminan en `develop`; llevar `develop` a `main` lo hace el owner, nunca un agente. Un pedido de
   "mergear" o "publicar" sin destino significa `develop`.
+- **Una rama terminada se cierra sola, sin que el owner lo pida** (decisión del owner, 2026-11-28: «siempre pido al agente
+  que merge a develop, que borre su rama y su worktree … no quiero estar repitiendo siempre la misma instrucción»). Cuando
+  `.\scripts\test-feature.ps1` queda en verde, o con rojas que no son de la rama (demostrado corriéndolas aparte o porque
+  la rama no toca ese código), el agente hace todo esto sin preguntar:
+  1. trae `develop` a la rama si avanzó, y vuelve a correr el gate si el merge trajo cambios del mismo módulo;
+  2. desde el checkout principal, en `develop` y limpio, `git merge --no-ff` de la rama y build de `src/Api`;
+  3. fila de `docs/estado.md` y entrada del registro, en un commit `docs:` aparte;
+  4. borra el worktree y la rama local (`git worktree remove` y `git branch -D`, después de comprobar con
+     `git merge-base --is-ancestor` que está en `develop`);
+  5. comenta en la tarjeta la rama, el merge, qué se probó y qué no, la mueve a «Code Review» y, si habilita al otro
+     repo, crea su tarjeta con el contrato.
+
+  **Sigue pidiendo la decisión del owner** cuando hay un aviso «Requiere autorización del owner», un contrato HTTP sin
+  spec aprobado o una desviación del spec aprobado. Nunca hace push ni toca `main`.
 - **Un cambio de arquitectura lo autoriza el owner antes del merge** (decisión del owner, 2026-11-25). Es cambio de
   arquitectura cualquier aviso «Requiere autorización del owner» de `.\scripts\test-feature.ps1` (una prueba de
   `tests/ArchitectureTests/` modificada o una referencia nueva entre módulos) y, aunque el script no lo vea, un contrato
