@@ -385,7 +385,7 @@ public sealed class InventoryEventsConsumerTests
         await processor.ProcessBatchAsync(Ct);
 
         var stopId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck));
-        Assert.Equal([(Tenant, "wms.inventory.events.manage")], members.Asked);
+        Assert.Equal([(Tenant, "wms.inventory_event.manage")], members.Asked);
         var recipients = await ScalarAsync<string>(
             database,
             """
@@ -433,17 +433,18 @@ public sealed class InventoryEventsConsumerTests
         applier.FailAlways(stuck);
         var processor = Processor(factory);
 
-        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts - 1; attempt++)
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts - 2; attempt++)
         {
             await processor.ProcessBatchAsync(Ct);
             await ExpireClaimsAsync(database);
         }
 
-        // Tras el intento 9 queda esperando 8 horas, no detenido.
+        // Tras el intento 9 queda esperando 8 horas, no detenido. La espera la fija el reloj de la aplicación, así que se mide contra el
+        // mismo reloj: el `now()` del contenedor de Postgres puede ir unos segundos atrás del anfitrión.
         await processor.ProcessBatchAsync(Ct);
         var wait = await ScalarAsync<double>(
-            database, "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck));
-        Assert.Equal(InventoryRetryCurve.MaxAttempts, applier.Attempts(stuck));
+            database, "SELECT extract(epoch FROM (claimed_until - @now))::float8 FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck), ("now", DateTimeOffset.UtcNow));
+        Assert.Equal(InventoryRetryCurve.MaxAttempts - 1, applier.Attempts(stuck));
         Assert.InRange(wait, TimeSpan.FromHours(8).TotalSeconds - 60, TimeSpan.FromHours(8).TotalSeconds);
     }
 
