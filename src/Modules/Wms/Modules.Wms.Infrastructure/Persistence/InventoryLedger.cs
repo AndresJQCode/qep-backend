@@ -49,6 +49,11 @@ internal sealed class InventoryLedger(
                 entry, variants[entry.From.VariantId], locations[entry.From.LocationId], locations[entry.To.LocationId], now);
         }
 
+        foreach (var shift in batch.ReservationShifts)
+        {
+            LedgerEntryRules.ValidateShift(shift, variants[shift.Key.VariantId], locations[shift.Key.LocationId]);
+        }
+
         var carried = await LoadCarriedReservationsAsync(batch, locations, cancellationToken);
         var lotsById = await LoadLotsAsync(batch, cancellationToken);
         var serialUnits = await LoadSerialUnitsAsync(batch, cancellationToken);
@@ -57,6 +62,11 @@ internal sealed class InventoryLedger(
         if (dbContext.ChangeTracker.Entries<Lot>().Any(entry => entry.State == EntityState.Added))
         {
             await unitOfWork.FlushAsync(cancellationToken);
+        }
+
+        if (carried.Count > 0)
+        {
+            await LockAndRevalidateCarriedAsync(batch, carried, locations, cancellationToken);
         }
 
         // Movimientos y apartados en una sola pasada, en el orden de StockKeyComparer: no hay otro orden de bloqueo (D-11).
@@ -149,7 +159,8 @@ internal sealed class InventoryLedger(
     private async Task<Dictionary<Guid, LedgerVariantRules>> LoadVariantRulesAsync(LedgerBatch batch, CancellationToken ct)
     {
         var rules = new Dictionary<Guid, LedgerVariantRules>();
-        foreach (var variantId in batch.Entries.Select(entry => entry.From.VariantId).Distinct())
+        foreach (var variantId in batch.Entries.Select(entry => entry.From.VariantId)
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key.VariantId)).Distinct())
         {
             var profile = await profiles.FindAsync(batch.TenantId, variantId, ct)
                 ?? await CreateDefaultProfileAsync(batch.TenantId, variantId, ct);
@@ -201,13 +212,14 @@ internal sealed class InventoryLedger(
 
         // El lote tiene que ser de esa variante y ese dueño: su FK sólo prueba que existe, y un saldo con el lote de otra variante
         // quedaría escrito sin error.
-        foreach (var entry in batch.Entries.Where(entry => entry.From.LotId is not null))
+        var keys = batch.Entries.Select(entry => entry.From).Concat(batch.ReservationShifts.Select(shift => shift.Key));
+        foreach (var key in keys.Where(key => key.LotId is not null))
         {
-            if (!found.TryGetValue(entry.From.LotId!.Value, out var lot)
-                || lot.VariantId != entry.From.VariantId
-                || lot.OwnerId != entry.From.OwnerId)
+            if (!found.TryGetValue(key.LotId!.Value, out var lot)
+                || lot.VariantId != key.VariantId
+                || lot.OwnerId != key.OwnerId)
             {
-                throw new ResourceNotFoundException(WmsErrorCodes.LotNotFound, $"Lot '{entry.From.LotId}' was not found.");
+                throw new ResourceNotFoundException(WmsErrorCodes.LotNotFound, $"Lot '{key.LotId}' was not found.");
             }
         }
 
@@ -447,14 +459,64 @@ internal sealed class InventoryLedger(
                 throw new InvalidOperationException($"Reservation '{entry.CarriesReservation}' does not exist for the tenant.");
             }
 
-            LedgerReservationRules.EnsureCanCarry(entry, reservation);
-            if (locations[entry.To.LocationId].WarehouseId != reservation.WarehouseId)
-            {
-                throw new InvalidOperationException($"Reservation '{reservation.Id}' cannot travel to another warehouse.");
-            }
+            // La validación de fondo (abierta, en el origen, cubre la cantidad) va después de los bloqueos: ver
+            // LockAndRevalidateCarriedAsync. Acá sólo se lee, sin bloquear.
         }
 
         return found;
+    }
+
+    // Orden: saldos de todas las claves del lote (StockKeyComparer), luego las filas de reserva que viajan, y sólo entonces se revalida lo
+    // que se leyó antes de los bloqueos. Sin esto, dos confirmaciones de la misma asignación pasaban la lectura sin bloqueo y la segunda
+    // caía en una InvalidOperationException (500) o, peor, movía de más. Quien pierde la carrera recibe un 409 reintentable.
+    private async Task LockAndRevalidateCarriedAsync(
+        LedgerBatch batch, Dictionary<Guid, Reservation> carried, Dictionary<Guid, LedgerLocationInfo> locations, CancellationToken ct)
+    {
+        var tenantId = batch.TenantId;
+        var keys = batch.Entries.SelectMany(entry => new[] { entry.From, entry.To })
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key))
+            .Distinct()
+            .Order(StockKeyComparer.Instance);
+        foreach (var key in keys)
+        {
+            var status = key.Status.ToString();
+            var lot = key.LotId;
+            var unit = key.HandlingUnitId;
+            await dbContext.Database.SqlQuery<int>(
+                $"""
+                SELECT 1 AS "Value"
+                FROM wms.stock_balances
+                WHERE tenant_id = {tenantId} AND owner_id = {key.OwnerId} AND location_id = {key.LocationId}
+                  AND variant_id = {key.VariantId} AND lot_id IS NOT DISTINCT FROM {lot}::uuid AND status = {status}
+                  AND handling_unit_id IS NOT DISTINCT FROM {unit}::uuid
+                FOR UPDATE
+                """).ToListAsync(ct);
+        }
+
+        var ids = carried.Keys.Order().ToArray();
+        await dbContext.Database.SqlQuery<Guid>(
+            $"""
+            SELECT id AS "Value" FROM wms.reservations WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE
+            """).ToListAsync(ct);
+
+        foreach (var entry in batch.Entries.Where(entry => entry.CarriesReservation is not null))
+        {
+            var reservation = carried[entry.CarriesReservation!.Value];
+            await dbContext.Entry(reservation).ReloadAsync(ct);
+            try
+            {
+                LedgerReservationRules.EnsureCanCarry(entry, reservation);
+                if (locations[entry.To.LocationId].WarehouseId != reservation.WarehouseId)
+                {
+                    throw new InvalidOperationException($"Reservation '{reservation.Id}' cannot travel to another warehouse.");
+                }
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new ResourceConflictException(
+                    WmsErrorCodes.ReservationChanged, "La asignación cambió mientras se confirmaba: reintenta.", exception);
+            }
+        }
     }
 
     // La fila viaja en la misma transacción que sus saldos (el llamador confirma con SaveChangesAsync): un viaje completo conserva el id; uno

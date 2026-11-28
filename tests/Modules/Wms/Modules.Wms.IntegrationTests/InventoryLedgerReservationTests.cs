@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -226,11 +227,12 @@ public sealed class InventoryLedgerReservationTests
         Assert.Equal("wms.stock.reserved", debit.Code);
 
         // Una asignación que no está en el origen del movimiento no puede viajar.
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // Tras el bloqueo se revalida y el desajuste es un 409 de dominio, nunca un 500.
+        await Assert.ThrowsAsync<ResourceConflictException>(() =>
             PostAsync(factory, Batch(s, Carry(s, s.Receiving, s.BinA, 1, reservationId))));
         // Ni una cerrada.
         await ReleaseAsync(factory, s, reservationId, 5);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ResourceConflictException>(() =>
             PostAsync(factory, Batch(s, Carry(s, s.BinA, s.Receiving, 1, reservationId))));
 
         Assert.Equal(
@@ -287,6 +289,123 @@ public sealed class InventoryLedgerReservationTests
         Assert.Equal(30m, await ReservedAsync(database, s.Receiving, s.VariantId, l1));
         Assert.Equal(30m, await ReservedAsync(database, s.BinA, v2));
         Assert.Equal(100m, await OnHandAsync(database, s.BinA, s.VariantId, Available, l1));
+    }
+
+    [Fact]
+    public async Task TwoConcurrentCarriesOfTheSameAllocationMoveItOnlyOnce()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.BinA, 10);
+        var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
+
+        // Las dos leen la asignación antes de que ninguna tome los saldos: la que pierde tiene que revalidar tras el bloqueo y responder
+        // 409 de dominio, no mover de más ni caer en una InvalidOperationException (500).
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+        {
+            try
+            {
+                await PostAsync(factory, Batch(s, Carry(s, s.BinA, s.Receiving, 4, reservationId)));
+                return (Exception?)null;
+            }
+            catch (Exception exception)
+            {
+                return exception;
+            }
+        }, Ct)));
+
+        Assert.Single(attempts, attempt => attempt is null);
+        var failure = Assert.IsAssignableFrom<ResourceConflictException>(Assert.Single(attempts, attempt => attempt is not null));
+        Assert.Equal("wms.reservation.changed", failure.Code);
+        Assert.Equal(4m, await ReservedAsync(database, s.Receiving, s.VariantId));
+        Assert.Equal(0m, await ReservedAsync(database, s.BinA, s.VariantId));
+        Assert.Equal(4m, await OnHandAsync(database, s.Receiving, s.VariantId, Available));
+    }
+
+    [Fact]
+    public async Task AReservationOnlyLivesOnAvailableStock()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.BinA, 5);
+        var reservationId = await AllocateAsync(factory, s, s.BinA, 2);
+
+        var shift = Assert.Throws<WmsDomainException>(() =>
+            new ReservationShift(new StockKey(s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Quarantine), 1));
+        Assert.Equal("wms.stock.status_invalid", shift.Code);
+
+        var carry = new LedgerEntry(
+            new StockKey(s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Available),
+            new StockKey(s.OwnerId, s.Receiving, s.VariantId, null, StockStatus.Quarantine),
+            1,
+            null,
+            MovementReason.InternalMove,
+            null,
+            DateTimeOffset.UtcNow,
+            carriesReservation: reservationId);
+        var error = await Assert.ThrowsAnyAsync<DomainException>(() => PostAsync(factory, Batch(s, carry)));
+        Assert.Equal("wms.stock.status_invalid", error.Code);
+        Assert.Equal(2m, await ReservedAsync(database, s.BinA, s.VariantId));
+    }
+
+    [Fact]
+    public async Task AShiftObeysTheTrackingRulesAndTheLotOfItsKey()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        // El perfil se fija con versión 0: antes de que el ledger cree el de defecto.
+        var tracked = await CreateVariantAsync(factory, "V2", null, [12]);
+        var other = await CreateVariantAsync(factory, "V3", null, [12]);
+        await SetTrackingAsync(s.Manager, tracked, "Lot");
+        await SetTrackingAsync(s.Manager, other, "Lot");
+        var lotOfOther = await CreateLotAsync(factory, s, other, "X1");
+        var unknownLot = await ScalarAsync<Guid>(database, "SELECT gen_random_uuid()");
+
+        // Sin seguimiento por lote, una clave con lote no se aparta.
+        var notAllowed = await Assert.ThrowsAnyAsync<DomainException>(() =>
+            PostAsync(factory, ShiftBatch(s, new ReservationShift(KeyOf(s, s.BinA, lot: unknownLot), 1))));
+        Assert.Equal("wms.lot.not_allowed", notAllowed.Code);
+
+        var required = await Assert.ThrowsAnyAsync<DomainException>(() =>
+            PostAsync(factory, ShiftBatch(s, new ReservationShift(KeyOf(s, s.BinA, tracked), 1))));
+        Assert.Equal("wms.lot.required", required.Code);
+
+        // Un lote que no existe, o que es de otra variante, no es un 23503 ni un 500.
+        var missing = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            PostAsync(factory, ShiftBatch(s, new ReservationShift(KeyOf(s, s.BinA, tracked, unknownLot), 1))));
+        Assert.Equal("wms.lot.not_found", missing.Code);
+        var foreign = await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
+            PostAsync(factory, ShiftBatch(s, new ReservationShift(KeyOf(s, s.BinA, tracked, lotOfOther), 1))));
+        Assert.Equal("wms.lot.not_found", foreign.Code);
+    }
+
+    [Fact]
+    public async Task ReversingAMovementThatCarriedAnAllocationLeavesTheAllocationAtTheDestination()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.BinA, 5);
+        var reservationId = await AllocateAsync(factory, s, s.BinA, 4);
+        var carry = Carry(s, s.BinA, s.Receiving, 4, reservationId);
+        var posting = await PostAsync(factory, Batch(s, carry));
+
+        // El reverso no lleva la asignación: queda en el destino y el freno decide si el saldo todavía puede darla.
+        var reversal = LedgerEntry.Reverse(carry, posting.MovementIds.Single(), carry.OccurredAt, DateTimeOffset.UtcNow, null);
+        var error = await Assert.ThrowsAnyAsync<DomainException>(() => PostAsync(factory, Batch(s, reversal)));
+
+        Assert.Equal("wms.stock.reserved", error.Code);
+        Assert.Equal(4m, await ReservedAsync(database, s.Receiving, s.VariantId));
+        Assert.Equal(4m, await OnHandAsync(database, s.Receiving, s.VariantId, Available));
+        Assert.Equal(s.Receiving, await ScalarAsync<Guid>(
+            database, "SELECT location_id FROM wms.reservations WHERE id = @id AND status = 'Open'", ("id", reservationId)));
     }
 
     [Fact]

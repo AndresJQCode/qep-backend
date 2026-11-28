@@ -14,6 +14,12 @@ public sealed record ReservationShift
             throw new WmsDomainException(WmsErrorCodes.MovementQuantityInvalid, "El cambio de lo apartado no puede ser cero.");
         }
 
+        // Lo apartado sólo vive sobre stock disponible: es el que las vistas y el pick leen.
+        if (key.Status != StockStatus.Available)
+        {
+            throw new WmsDomainException(WmsErrorCodes.StockStatusInvalid, "Sólo se aparta stock en estado Available.");
+        }
+
         Key = key;
         Quantity = quantity;
     }

@@ -15,6 +15,12 @@ public static class LedgerReservationRules
             throw new ArgumentException("The reservation is not the one the entry carries.", nameof(reservation));
         }
 
+        // El estado es dato del movimiento, no de la reserva: una asignación sólo viaja de Available a Available.
+        if (entry.From.Status != StockStatus.Available || entry.To.Status != StockStatus.Available)
+        {
+            throw new WmsDomainException(WmsErrorCodes.StockStatusInvalid, "Una asignación sólo viaja entre saldos en estado Available.");
+        }
+
         if (reservation.Status != ReservationStatus.Open)
         {
             throw new InvalidOperationException($"Reservation '{reservation.Id}' is {reservation.Status}: only an open one can travel.");
