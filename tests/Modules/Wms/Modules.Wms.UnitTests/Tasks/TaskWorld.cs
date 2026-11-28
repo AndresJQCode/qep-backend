@@ -72,5 +72,5 @@ internal sealed partial class TaskWorld
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);
 
     public WarehouseTaskDtoComposer Composer() =>
-        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this));
+        new(Context(), new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this));
 }

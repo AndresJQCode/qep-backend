@@ -115,6 +115,15 @@ public sealed class Adjustment
         return adjustment;
     }
 
+    /// <summary>Lo que el estado permite, en el orden del contrato (G-7). No mira permisos ni la separación de funciones de un ajuste de
+    /// conteo: eso se resuelve al actuar. <c>AdjustmentAllowedActionsTests</c> amarra cada acción con su transición real.</summary>
+    public IReadOnlyList<AdjustmentAction> AllowedActions() => Status switch
+    {
+        AdjustmentStatus.Proposed => [AdjustmentAction.Approve, AdjustmentAction.Reject],
+        AdjustmentStatus.Approved => [AdjustmentAction.Post, AdjustmentAction.Reject],
+        _ => [],
+    };
+
     public void Approve(Guid by, DateTimeOffset now)
     {
         EnsureStatus(AdjustmentStatus.Proposed, "approve");

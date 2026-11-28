@@ -6,7 +6,7 @@ namespace Modules.Wms.UnitTests.Tasks;
 internal sealed partial class TaskWorld
 {
     public AdjustmentDtoComposer AdjustmentComposer() =>
-        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this));
+        new(Context(), new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this));
 
     public MovementActorNamer ActorNamer() => new(new FakeMembers(this));
 }

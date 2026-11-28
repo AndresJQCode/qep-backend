@@ -107,6 +107,14 @@ internal static class WmsNotFound
         new(WmsErrorCodes.TaskNotFound, $"Task line '{id}' was not found.");
 }
 
+/// <summary>El nombre que una acción permitida lleva en el contrato (<c>allowedActions</c>): el del enum en camelCase.</summary>
+internal static class WmsActionNames
+{
+    public static IReadOnlyList<string> Of<TAction>(IEnumerable<TAction> actions)
+        where TAction : struct, Enum =>
+        [.. actions.Select(action => char.ToLowerInvariant(action.ToString()[0]) + action.ToString()[1..])];
+}
+
 internal static class WmsVersions
 {
     /// <summary>La versión que el cliente leyó tiene que ser la actual: si no, 412 sin tocar nada.</summary>

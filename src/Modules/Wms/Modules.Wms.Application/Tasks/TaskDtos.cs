@@ -25,7 +25,10 @@ public sealed record MoveTaskLineRequest(
     decimal Quantity);
 
 /// <summary>Una tarea en un listado. <c>ClaimedBy*</c> sólo viene mientras está <c>InProgress</c>: el reclamo vencido que la base
-/// conserva para la confirmación tardía no es de nadie en pantalla.</summary>
+/// conserva para la confirmación tardía no es de nadie en pantalla. <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer al
+/// supervisor con <c>wms.task.manage</c> de quien llama (vacía sin él), en camelCase y en el orden de los botones: <c>publish</c>,
+/// <c>hold</c>, <c>assign</c>, <c>unassign</c>, <c>changePriority</c>, <c>cancel</c>, <c>cancelLine</c>; la pantalla no deriva nada
+/// del estado.</summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,
@@ -46,7 +49,8 @@ public sealed record TaskSummaryDto(
     int OpenLineCount,
     string FirstFromLocationCode,
     DateTimeOffset? LastActivityAt,
-    long Version);
+    long Version,
+    IReadOnlyList<string> AllowedActions);
 
 public sealed record TaskLineDto(
     Guid Id,
@@ -110,7 +114,8 @@ public sealed record TaskDto(
     Guid? LeaseToken,
     DateTimeOffset? LeaseExpiresAt,
     IReadOnlyList<TaskLineDto> Lines,
-    IReadOnlyList<TaskEventDto> Events);
+    IReadOnlyList<TaskEventDto> Events,
+    IReadOnlyList<string> AllowedActions);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que

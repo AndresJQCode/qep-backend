@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
@@ -48,6 +49,9 @@ public sealed record AdjustmentLineDto(
     string? CapturedUom,
     decimal? CapturedQty);
 
+/// <summary><c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer con <c>wms.adjustment.approve</c> de quien llama (vacía sin
+/// él), en camelCase y en el orden de los botones: <c>approve</c>, <c>post</c>, <c>reject</c>. No refleja la separación de funciones de
+/// un ajuste de conteo ni su vencimiento: esos se responden al actuar (422).</summary>
 public sealed record AdjustmentDto(
     Guid Id,
     string Number,
@@ -67,7 +71,8 @@ public sealed record AdjustmentDto(
     DateTimeOffset? PostedAt,
     DateTimeOffset? RejectedAt,
     string? RejectNote,
-    long Version);
+    long Version,
+    IReadOnlyList<string> AllowedActions);
 
 /// <summary>
 /// Cuántos ajustes hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Las claves del contrato
@@ -100,7 +105,11 @@ public sealed record AdjustmentPageDto(
 /// <summary>Arma los DTO de ajustes: los códigos de bodega y ubicación salen de las bodegas, el producto de Catalog, el código del
 /// lote de los lotes (incluidos los que la misma transacción acaba de crear) y la unidad base del perfil logístico de la variante.</summary>
 public sealed class AdjustmentDtoComposer(
-    IWarehouseRepository warehouses, IWmsCatalogReader catalog, ILotRepository lots, IVariantProfileRepository profiles)
+    IExecutionContext executionContext,
+    IWarehouseRepository warehouses,
+    IWmsCatalogReader catalog,
+    ILotRepository lots,
+    IVariantProfileRepository profiles)
 {
     public async Task<AdjustmentDto> ComposeAsync(Adjustment adjustment, Warehouse? warehouse, CancellationToken cancellationToken)
     {
@@ -149,7 +158,11 @@ public sealed class AdjustmentDtoComposer(
         return new LoadedContext(variants, lotsById, baseUoms);
     }
 
-    private static AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, LoadedContext context) =>
+    // G-7: lo que el estado permite, cruzado con el permiso de aprobar (aprobar, contabilizar y rechazar lo exigen las tres).
+    private IReadOnlyList<string> AllowedActionsOf(Adjustment adjustment) =>
+        executionContext.HasPermission(WmsPermissions.AdjustmentApprove) ? WmsActionNames.Of(adjustment.AllowedActions()) : [];
+
+    private AdjustmentDto ToDto(Adjustment adjustment, Warehouse warehouse, LoadedContext context) =>
         new(
             adjustment.Id,
             adjustment.Number,
@@ -169,7 +182,8 @@ public sealed class AdjustmentDtoComposer(
             adjustment.PostedAt,
             adjustment.RejectedAt,
             adjustment.RejectNote,
-            adjustment.Version);
+            adjustment.Version,
+            AllowedActionsOf(adjustment));
 
     private static AdjustmentLineDto ToLineDto(AdjustmentLine line, Warehouse warehouse, LoadedContext context)
     {
