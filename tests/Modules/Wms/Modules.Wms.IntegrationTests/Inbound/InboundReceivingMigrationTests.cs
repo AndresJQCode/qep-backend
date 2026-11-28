@@ -125,6 +125,81 @@ public sealed class InboundReceivingMigrationTests
     }
 
     [Fact]
+    public async Task TheBackfillPrefersARealDockOverAVirtualOneAndASecondDockKeepsTheLowestId()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        var dock = await DockOfAsync(database, warehouse.Id);
+
+        await RewindAndMigrateAsync(
+            database.GetConnectionString(),
+            async () =>
+            {
+                await ExecuteAsync(database, "UPDATE wms.warehouses SET receiving_dock_id = NULL WHERE id = @w", ("w", warehouse.Id));
+                // REC-01 renombrado: ya no gana por código. Un muelle virtual con un id menor y uno real más nuevo no la desplazan.
+                await ExecuteAsync(database, "UPDATE wms.locations SET code = 'REC-X' WHERE id = @d", ("d", dock));
+                await CopyDockAsync(database, dock, Guid.Parse("00000000-0000-7000-8000-000000000001"), "REC-V", isVirtual: true);
+                await CopyDockAsync(database, dock, Guid.CreateVersion7(), "REC-02", isVirtual: false);
+            });
+
+        Assert.Equal(dock, await ScalarAsync<Guid>(database, "SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w", ("w", warehouse.Id)));
+    }
+
+    private static Task<int> CopyDockAsync(PostgreSqlContainer database, Guid source, Guid id, string code, bool isVirtual) =>
+        ExecuteAsync(
+            database,
+            """
+            CREATE TEMP TABLE dock_copy AS SELECT * FROM wms.locations WHERE id = @source;
+            UPDATE dock_copy SET id = @id, code = @code, path = path || @code, is_virtual = @virtual, allows_storage = allows_storage AND NOT @virtual, allows_picking = allows_picking AND NOT @virtual;
+            INSERT INTO wms.locations SELECT * FROM dock_copy;
+            DROP TABLE dock_copy;
+            """,
+            ("source", source),
+            ("id", id),
+            ("code", code),
+            ("virtual", isVirtual));
+
+    [Fact]
+    public async Task AnInboundDocumentNeedsARealWarehouseAndOwner()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        async Task<PostgresException> InsertAsync(Guid owner, Guid warehouse) =>
+            await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+                database,
+                InsertDocument,
+                ("id", Guid.CreateVersion7()),
+                ("tenant", Guid.Parse(WmsApiHarness.TenantId)),
+                ("owner", owner),
+                ("warehouse", warehouse),
+                ("source", Guid.CreateVersion7()),
+                ("status", "Open"),
+                ("by", Guid.CreateVersion7())));
+
+        var error = await InsertAsync(Guid.CreateVersion7(), Guid.CreateVersion7());
+        Assert.Equal("23503", error.SqlState);
+        Assert.Contains("FK_inbound_documents_", error.ConstraintName);
+
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "FKW");
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.owners (id, tenant_id, kind, name, is_active, version, created_at, updated_at)
+            VALUES (@id, @tenant, 'Client', 'Dueño', true, 1, now(), now())
+            """,
+            ("id", Guid.Parse("00000000-0000-7000-8000-0000000000aa")),
+            ("tenant", Guid.Parse(WmsApiHarness.TenantId)));
+        Assert.Equal("FK_inbound_documents_warehouse", (await InsertAsync(Guid.Parse("00000000-0000-7000-8000-0000000000aa"), Guid.CreateVersion7())).ConstraintName);
+        Assert.Equal("FK_inbound_documents_owner", (await InsertAsync(Guid.CreateVersion7(), warehouse.Id)).ConstraintName);
+    }
+
+    [Fact]
     public async Task OnlyOneOpenDocumentPerPurchaseOrderEvenInAnotherWarehouse()
     {
         var (database, factory) = await OpenAsync();

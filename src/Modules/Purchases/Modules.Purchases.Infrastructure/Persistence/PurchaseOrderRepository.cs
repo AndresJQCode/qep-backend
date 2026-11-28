@@ -57,7 +57,7 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
         var items = await WithOrderedLines(orders)
             .OrderByDescending(order => order.History
                 .Where(entry => entry.Status == PurchaseOrderStatus.Confirmed)
-                .Max(entry => (DateTimeOffset?)entry.OccurredAt))
+                .Max(entry => (DateTimeOffset?)entry.OccurredAt) ?? order.UpdatedAt)
             .ThenByDescending(order => order.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)

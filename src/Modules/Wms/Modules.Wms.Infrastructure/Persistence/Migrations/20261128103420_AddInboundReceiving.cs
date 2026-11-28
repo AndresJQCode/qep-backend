@@ -255,13 +255,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                 columns: new[] { "tenant_id", "inbound_document_id" });
 
             // Relleno del muelle (spec T3a §12 I1): receiving_dock_id nació nulo y sin relleno en AddWarehouseReceivingLocationIds. Se
-            // apunta cada bodega sin muelle a su ubicación de rol Receiving y tipo Dock (REC-01 si hay varias). Sólo escribe donde la
+            // apunta cada bodega sin muelle a su ubicación de rol Receiving y tipo Dock (REC-01 si hay varias; nunca una virtual). Sólo escribe donde la
             // columna es nula, no toca version ni updated_at (una pantalla abierta no recibe 412 por esto) y un pod anterior sólo la lee.
             migrationBuilder.Sql(
                 """
                 UPDATE wms.warehouses w SET receiving_dock_id = d.id
                 FROM (SELECT DISTINCT ON (warehouse_id) warehouse_id, id FROM wms.locations
-                      WHERE role = 'Receiving' AND kind = 'Dock'
+                      WHERE role = 'Receiving' AND kind = 'Dock' AND NOT is_virtual
                       ORDER BY warehouse_id, (code = 'REC-01') DESC, id) d
                 WHERE w.id = d.warehouse_id AND w.receiving_dock_id IS NULL;
                 """);
@@ -271,6 +271,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             // El relleno de warehouses.receiving_dock_id no se deshace: es un dato correcto que AddWarehouseReceivingLocationIds deja nulo.
+            // Este Down sólo es válido mientras no existan novedades de recepción (CK_incidents_type y CK_incidents_resolution vuelven
+            // a su forma anterior) ni recepciones: no borra datos, y con filas de esos tipos el rollback fallaría. Revertir el código y
+            // dejar el esquema es el camino seguro (como el Down de AddInventoryLedger).
             migrationBuilder.DropTable(
                 name: "inbound_document_lines",
                 schema: "wms");

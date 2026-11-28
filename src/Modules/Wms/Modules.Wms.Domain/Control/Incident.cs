@@ -366,7 +366,7 @@ public sealed class Incident
         if (resolution is IncidentResolution.AcceptIntoStock or IncidentResolution.CompleteLot && ReportedBy != Guid.Empty && ReportedBy == by)
         {
             throw new WmsDomainException(
-                WmsErrorCodes.IncidentSelfResolution, "Quien reportó la novedad no puede aceptarla en el stock.");
+                WmsErrorCodes.IncidentSelfResolution, "Quien reportó la novedad no puede resolverla: tiene que hacerlo otra persona.");
         }
     }
 
