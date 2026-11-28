@@ -64,15 +64,21 @@ internal static class WmsTaskNoticePlanner
         var assignedBefore = before is { Status: WarehouseTaskStatus.Assigned } ? before.AssignedMemberId : null;
         var assignedNow = after.Status == WarehouseTaskStatus.Assigned ? after.AssignedMemberId : null;
 
+        // Una transición de estado sin un hecho que asigne no es una asignación: ExpireLease devuelve InProgress a Assigned con el mismo
+        // asignado y sólo registra LeaseExpired (§4.2: eso es del tópico de la bodega).
+        var assigns = events.Any(value => value.Kind is TaskEventKind.Assigned or TaskEventKind.Published or TaskEventKind.Created);
+        var unassigns = events.Any(value => value.Kind is TaskEventKind.Unassigned or TaskEventKind.Assigned);
+
         // Queda asignada a alguien que no la tenía asignada.
-        if (assignedNow is { } receiver && assignedBefore != receiver)
+        if (assigns && assignedNow is { } receiver && assignedBefore != receiver)
         {
             AddBoth(receiver, "Assigned", WmsTaskNoticeKind.Assigned, EventOf(events, TaskEventKind.Assigned, TaskEventKind.Published, TaskEventKind.Created));
         }
 
         // Deja de estarlo sin haber empezado: quitada, o pasada a otra persona. Si sigue asignada a él (retenida, cancelada) el aviso es
         // el de esa transición, más abajo.
-        if (assignedBefore is { } loser && after.AssignedMemberId != loser)
+        // Unclaimed (el operario suelta su propia tarea) no avisa: lo sabe porque lo hizo.
+        if (unassigns && assignedBefore is { } loser && after.AssignedMemberId != loser)
         {
             AddBoth(loser, "Unassigned", WmsTaskNoticeKind.Unassigned, EventOf(events, TaskEventKind.Unassigned, TaskEventKind.Assigned));
         }

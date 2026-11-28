@@ -230,4 +230,45 @@ public sealed class WmsTaskNoticePlannerTests
 
         Assert.All(plan.Bell, value => Assert.Equal(assigned.Id, value.EventId));
     }
+
+    [Fact]
+    public void AnExpiredLeaseBackToAssignedNoticesTheWarehouseOnly()
+    {
+        var task = NewMove(assignTo: X);
+        task.Claim(X, Device, Now);
+
+        // El cambio de estado real: InProgress a Assigned con el mismo asignado y sólo LeaseExpired en la historia.
+        var plan = Plan(task, () => task.ExpireLease(Now.AddMinutes(16)));
+
+        Assert.Equal(WarehouseTaskStatus.Assigned, task.Status);
+        Assert.Empty(plan.Live);
+        Assert.Empty(plan.Bell);
+        Assert.Single(plan.Warehouses);
+    }
+
+    [Fact]
+    public void UnclaimByTheOperatorNoticesTheWarehouseOnly()
+    {
+        var task = NewMove(assignTo: X);
+        task.Claim(X, Device, Now);
+
+        var plan = Plan(task, () => task.Unclaim(X, task.LeaseToken!.Value, TaskUnclaimReason.ShiftEnd, Now));
+
+        Assert.Empty(plan.Live);
+        Assert.Empty(plan.Bell);
+        Assert.Single(plan.Warehouses);
+    }
+
+    [Fact]
+    public void AnUnclaimedTaskThatWasAssignedNoticesNobodyEvenFromAssigned()
+    {
+        // Reclamo resumible: la tarea figuraba Assigned y el propio operario la suelta.
+        var before = Snapshot(WarehouseTaskStatus.Assigned, assigned: X, claimed: X);
+        var after = before with { Status = WarehouseTaskStatus.Ready, AssignedMemberId = null, ClaimedByMemberId = null };
+
+        var plan = WmsTaskNoticePlanner.Plan(before, after, [Fact(TaskEventKind.Unclaimed)]);
+
+        Assert.Empty(plan.Live);
+        Assert.Empty(plan.Bell);
+    }
 }
