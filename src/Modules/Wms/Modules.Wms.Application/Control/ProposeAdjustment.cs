@@ -86,6 +86,7 @@ public sealed class ProposeAdjustmentHandler(
     IWmsCatalogReader catalog,
     AdjustmentDtoComposer composer,
     WmsNumberingDay numberingDay,
+    WmsCaller caller,
     IValidator<ProposeAdjustmentCommand> validator)
     : ICommandHandler<ProposeAdjustmentCommand, AdjustmentDto>
 {
@@ -100,6 +101,9 @@ public sealed class ProposeAdjustmentHandler(
             : WmsPermissions.AdjustmentApprove;
         await authorization.EnsureAsync(executionContext, command.TenantId, permission, warehouseId: command.WarehouseId, ct: cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+
+        // G-5: el ajuste guarda la membresía de quien actúa (como el ledger), no el id de usuario; sin membresía activa, 403.
+        var actor = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         // S5: sin dueño el ajuste es del Self, y el Self lo escribe sólo el provisioner. Va antes de abrir la transacción: abre la suya
         // sobre el mismo contexto y EF no admite una transacción dentro de otra.
@@ -132,7 +136,7 @@ public sealed class ProposeAdjustmentHandler(
             command.Note,
             command.OccurredAt,
             lines,
-            executionContext.SubjectId,
+            actor,
             now);
         adjustments.Add(adjustment);
 
@@ -153,7 +157,7 @@ public sealed class ProposeAdjustmentHandler(
 
         if (command.AutoApprove && executionContext.HasPermission(WmsPermissions.AdjustmentApprove))
         {
-            adjustment.Approve(executionContext.SubjectId, now);
+            adjustment.Approve(actor, now);
             auditRecorder.Record(
                 command.TenantId,
                 executionContext.SubjectId,

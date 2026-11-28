@@ -109,9 +109,12 @@ internal sealed partial class TaskWorld
     private sealed class FakeMembers(TaskWorld world) : IWmsMemberDirectory
     {
         public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct)
+        {
+            world.NameReads++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
                 world.Names.Where(pair => memberIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
+        }
 
         public Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct) =>
             Task.FromResult(world.Eligible.Contains(memberId));
@@ -125,4 +128,7 @@ internal sealed partial class TaskWorld
     }
 
     public List<Lot> Lots { get; } = [];
+
+    /// <summary>Lecturas del directorio de nombres.</summary>
+    public int NameReads { get; set; }
 }

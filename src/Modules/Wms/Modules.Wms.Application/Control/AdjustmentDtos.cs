@@ -49,7 +49,10 @@ public sealed record AdjustmentLineDto(
     string? CapturedUom,
     decimal? CapturedQty);
 
-/// <summary><c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer con <c>wms.adjustment.approve</c> de quien llama (vacía sin
+/// <summary><c>ProposedBy</c>, <c>ApprovedBy</c> y <c>RejectedBy</c> son <b>membresías</b> (G-5), como en el ledger; <c>Guid.Empty</c> es
+/// el sistema (el rechazo automático de un conteo vencido) y los nombres salen de <see cref="MovementActorNamer"/>, con sus mismos
+/// textos. Las filas anteriores a G-5 guardan un id de usuario, que no resuelve y se muestra «Sin nombre».
+/// <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer con <c>wms.adjustment.approve</c> de quien llama (vacía sin
 /// él), en camelCase y en el orden de los botones: <c>approve</c>, <c>post</c>, <c>reject</c>. No refleja la separación de funciones de
 /// un ajuste de conteo ni su vencimiento: esos se responden al actuar (422).</summary>
 public sealed record AdjustmentDto(
@@ -58,6 +61,7 @@ public sealed record AdjustmentDto(
     Guid WarehouseId,
     string WarehouseCode,
     Guid OwnerId,
+    string OwnerName,
     string Reason,
     string Status,
     string? Note,
@@ -65,11 +69,15 @@ public sealed record AdjustmentDto(
     IReadOnlyList<AdjustmentLineDto> Lines,
     Guid? BatchId,
     Guid ProposedBy,
+    string ProposedByName,
     DateTimeOffset ProposedAt,
     Guid? ApprovedBy,
+    string? ApprovedByName,
     DateTimeOffset? ApprovedAt,
     DateTimeOffset? PostedAt,
     DateTimeOffset? RejectedAt,
+    Guid? RejectedBy,
+    string? RejectedByName,
     string? RejectNote,
     long Version,
     IReadOnlyList<string> AllowedActions);
@@ -109,7 +117,9 @@ public sealed class AdjustmentDtoComposer(
     IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     ILotRepository lots,
-    IVariantProfileRepository profiles)
+    IVariantProfileRepository profiles,
+    MovementActorNamer actorNamer,
+    IOwnerRepository owners)
 {
     public async Task<AdjustmentDto> ComposeAsync(Adjustment adjustment, Warehouse? warehouse, CancellationToken cancellationToken)
     {
@@ -142,7 +152,9 @@ public sealed class AdjustmentDtoComposer(
     private sealed record LoadedContext(
         IReadOnlyDictionary<Guid, WmsVariantSnapshot> Variants,
         IReadOnlyDictionary<Guid, Lot> Lots,
-        IReadOnlyDictionary<Guid, string> BaseUoms);
+        IReadOnlyDictionary<Guid, string> BaseUoms,
+        MovementActorNames Actors,
+        IReadOnlyDictionary<OwnerId, string> OwnerNames);
 
     private async Task<LoadedContext> LoadAsync(Guid tenantId, IReadOnlyList<Adjustment> adjustments, CancellationToken cancellationToken)
     {
@@ -155,7 +167,13 @@ public sealed class AdjustmentDtoComposer(
         // historial de movimientos.
         var baseUoms = (await profiles.ListAsync(tenantId, variantIds, cancellationToken))
             .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
-        return new LoadedContext(variants, lotsById, baseUoms);
+        // Una lectura del directorio y una de dueños por página (G-5).
+        var actors = await actorNamer.LoadAsync(
+            tenantId,
+            adjustments.SelectMany(adjustment => new[] { adjustment.ProposedBy, adjustment.ApprovedBy ?? Guid.Empty, adjustment.RejectedBy ?? Guid.Empty }),
+            cancellationToken);
+        var ownerNames = (await owners.ListAsync(tenantId, cancellationToken)).ToDictionary(owner => owner.Id, owner => owner.Name);
+        return new LoadedContext(variants, lotsById, baseUoms, actors, ownerNames);
     }
 
     // G-7: lo que el estado permite, cruzado con el permiso de aprobar (aprobar, contabilizar y rechazar lo exigen las tres).
@@ -169,6 +187,7 @@ public sealed class AdjustmentDtoComposer(
             adjustment.WarehouseId.Value,
             warehouse.Code,
             adjustment.OwnerId.Value,
+            context.OwnerNames.GetValueOrDefault(adjustment.OwnerId) ?? string.Empty,
             adjustment.Reason.ToString(),
             adjustment.Status.ToString(),
             adjustment.Note,
@@ -176,11 +195,15 @@ public sealed class AdjustmentDtoComposer(
             adjustment.Lines.OrderBy(line => line.Position).Select(line => ToLineDto(line, warehouse, context)).ToList(),
             adjustment.BatchId,
             adjustment.ProposedBy,
+            context.Actors.NameOf(adjustment.ProposedBy),
             adjustment.ProposedAt,
             adjustment.ApprovedBy,
+            adjustment.ApprovedBy is { } approver ? context.Actors.NameOf(approver) : null,
             adjustment.ApprovedAt,
             adjustment.PostedAt,
             adjustment.RejectedAt,
+            adjustment.RejectedBy,
+            adjustment.RejectedBy is { } rejecter ? context.Actors.NameOf(rejecter) : null,
             adjustment.RejectNote,
             adjustment.Version,
             AllowedActionsOf(adjustment));
