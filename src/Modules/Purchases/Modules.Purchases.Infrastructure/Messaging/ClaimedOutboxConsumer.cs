@@ -14,8 +14,10 @@ namespace Modules.Purchases.Infrastructure.Messaging;
 /// <para><b>Lote.</b> Los mensajes de sus eventos sin fila en el inbox, o reclamados y sin terminar con el reclamo vencido, en
 /// orden de llegada. Uno que espera su reintento no entra, así que no le quita lugar a otro.</para>
 /// <para><b>Reclamo.</b> <see cref="PurchasesInboxClaims"/> antes de procesar: una sentencia que se commitea sola y suma el
-/// intento. El reclamo número n dura <c>leases[n - 1]</c>, y desde el último en adelante, el último. Nunca se abandona un
-/// mensaje: un evento perdido dejaría una orden sin confirmar o sin anular.</para>
+/// intento. Mientras se procesa dura <see cref="ClaimLease"/> (2 minutos: más que cualquier transacción normal), y es distinto de la
+/// espera de reintento tras un fallo, que fija <c>leases</c> (n-ésimo intento, <c>leases[n - 1]</c>, y desde el último en adelante, el
+/// último). Marcar terminado es condicional: si el reclamo venció a mitad de camino y otra réplica terminó el mensaje, lanza y la
+/// transacción entera se deshace. Nunca se abandona un mensaje: un evento perdido dejaría una orden sin confirmar o sin anular.</para>
 /// <para><b>Un scope por mensaje.</b> Con su propio <see cref="PurchasesDbContext"/>: lo que dejó rastreado un mensaje que falla
 /// muere con su scope.</para>
 /// </remarks>
@@ -26,6 +28,9 @@ internal sealed class ClaimedOutboxConsumer(
     IReadOnlyList<TimeSpan> leases)
 {
     public const int BatchSize = 20;
+
+    /// <summary>Cuánto dura un reclamo mientras el mensaje se procesa. Es distinto de la espera de reintento (<c>leases</c>).</summary>
+    public static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(2);
 
     public IReadOnlyList<TimeSpan> Leases => leases;
 
@@ -62,7 +67,7 @@ internal sealed class ClaimedOutboxConsumer(
             {
                 var dbContext = services.GetRequiredService<PurchasesDbContext>();
                 var now = services.GetRequiredService<IClock>().UtcNow;
-                attempts = await PurchasesInboxClaims.TryClaimAsync(dbContext, consumer, record.Id, now, leases, cancellationToken);
+                attempts = await PurchasesInboxClaims.TryClaimAsync(dbContext, consumer, record.Id, now, ClaimLease, cancellationToken);
                 if (attempts is null)
                 {
                     // Otra réplica lo tiene, o ya se terminó desde que se armó el lote.
@@ -77,7 +82,13 @@ internal sealed class ClaimedOutboxConsumer(
             }
             catch (Exception exception)
             {
-                // El intento ya quedó contado en el reclamo: el mensaje vuelve cuando ese reclamo venza, siempre.
+                // El intento ya quedó contado en el reclamo: el mensaje vuelve tras la espera de la curva, siempre. Si ni siquiera eso se
+                // puede escribir, queda el reclamo largo.
+                if (attempts is { } attempt)
+                {
+                    await ScheduleRetryAsync(record.Id, attempt, cancellationToken);
+                }
+
                 onFailure(exception, record, attempts);
             }
         }
@@ -85,14 +96,40 @@ internal sealed class ClaimedOutboxConsumer(
         return pending.Count == BatchSize;
     }
 
-    /// <summary>Marca como terminada la fila que dejó el reclamo, sin guardar: quien llama la guarda en el mismo SaveChanges que su
-    /// efecto, así que un mensaje procesado nunca queda sin marcar.</summary>
+    /// <summary>Marca como terminada la fila que dejó el reclamo, dentro de la transacción de quien llama y <b>sólo si sigue sin
+    /// terminar</b>. Si otra réplica ya lo terminó (el reclamo de ésta venció a mitad de camino) lanza, y la transacción entera (efecto,
+    /// evento de salida y auditoría) se deshace: un mensaje no cuenta dos veces.</summary>
     public async Task MarkProcessedAsync(ClaimedMessage message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
-        var entry = await message.DbContext.Inbox.SingleAsync(
-            candidate => candidate.Consumer == consumer && candidate.MessageId == message.Record.Id, cancellationToken);
-        entry.ProcessedAt = message.Now;
+        if (!await PurchasesInboxClaims.TryMarkProcessedAsync(message.DbContext, consumer, message.Record.Id, message.Now, cancellationToken))
+        {
+            throw new InvalidOperationException($"Outbox message '{message.Record.Id}' was already processed by another replica.");
+        }
+    }
+
+    /// <summary>Un «todavía no» sin excepción (<c>RetryLater</c> del mayorista): el mensaje vuelve tras la espera de la curva, como un fallo,
+    /// no cuando venza el reclamo largo.</summary>
+    public Task ScheduleRetryAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        return ScheduleRetryAsync(message.Record.Id, message.Attempts, cancellationToken);
+    }
+
+    private async Task ScheduleRetryAsync(Guid messageId, int attempt, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<PurchasesDbContext>();
+            var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
+            var delay = leases[Math.Min(attempt, leases.Count) - 1];
+            await PurchasesInboxClaims.ScheduleRetryAsync(dbContext, consumer, messageId, now, delay, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Queda el reclamo largo: más lento, pero nunca se pierde el mensaje.
+        }
     }
 }
 

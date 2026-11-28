@@ -42,7 +42,7 @@ internal sealed partial class WmsInboundEventsProcessor(
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    internal async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IPurchasesUnitOfWork>();
         var applier = message.Services.GetRequiredService<WmsInboundClosedApplier>();
@@ -65,7 +65,7 @@ internal sealed partial class WmsInboundEventsProcessor(
     }
 
     // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
-    private void LogFailure(Exception exception, PurchasesOutboxRecord record, int? attempts)
+    internal void LogFailure(Exception exception, PurchasesOutboxRecord record, int? attempts)
     {
         if (attempts is not { } attempt)
         {

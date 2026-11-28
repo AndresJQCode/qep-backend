@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Purchases.Application;
+using Modules.Purchases.Infrastructure;
 using Modules.Purchases.Infrastructure.Messaging;
 using Modules.Purchases.Infrastructure.Persistence;
 using Modules.Wms.Application;
@@ -81,6 +82,24 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
         while (await processor.ProcessBatchAsync(Ct))
         {
         }
+    }
+
+    // Sólo el instrumento de este host: el Meter es el de su PurchasesMetrics (una instancia por host de prueba), no cualquiera que se
+    // llame igual en el proceso. El contador no lleva etiqueta de tenant a propósito (cardinalidad), así que el host es el aislamiento.
+    private MeterListener ListenToFailures(Action<long> add)
+    {
+        var meter = Factory.Services.GetRequiredService<PurchasesMetrics>().Meter;
+        var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (ReferenceEquals(instrument.Meter, meter) && instrument.Name == "qep.purchases.inbound_closed.failures")
+            {
+                meterListener.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) => add(value));
+        listener.Start();
+        return listener;
     }
 
     private Task<int> ReceivedEventsAsync(Guid orderId) =>
@@ -185,16 +204,7 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
         var confirmed = await ConfirmedOrderAsync(scenario);
         await PublishClosedAsync(scenario.TenantId, confirmed.Id, scenario.Tenant.MemberId);
         var failures = 0L;
-        using var listener = new MeterListener();
-        listener.InstrumentPublished = (instrument, meterListener) =>
-        {
-            if (instrument.Meter.Name == "Qep.Purchases" && instrument.Name == "qep.purchases.inbound_closed.failures")
-            {
-                meterListener.EnableMeasurementEvents(instrument);
-            }
-        };
-        listener.SetMeasurementEventCallback<long>((_, value, _, _) => Interlocked.Add(ref failures, value));
-        listener.Start();
+        using var listener = ListenToFailures(value => Interlocked.Add(ref failures, value));
 
         Factory.Services.GetRequiredService<ThrowOnceSwitch>().Armed = true;
         await DrainAsync();
@@ -211,6 +221,37 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
 
         var applied = await GetOrderAsync(scenario.Manager, scenario.TenantId, confirmed.Id);
         Assert.Equal("Received", applied.Status);
+        Assert.Equal(1, Interlocked.Read(ref failures));
+    }
+
+    // Revisión final, I2: el reclamo de un intento venció a mitad de camino y otra réplica terminó el mensaje. El primero no puede marcarlo
+    // otra vez: lanza, su transacción se deshace, y el efecto (la orden recibida y su evento) queda una sola vez.
+    [Fact]
+    public async Task TwoScopesProcessingTheSameMessageReceiveOnceAndTheLoserFailsOnce()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var confirmed = await ConfirmedOrderAsync(scenario);
+        await PublishClosedAsync(scenario.TenantId, confirmed.Id, scenario.Tenant.MemberId);
+        var failures = 0L;
+        using var listener = ListenToFailures(value => Interlocked.Add(ref failures, value));
+        var processor = Factory.Services.GetRequiredService<WmsInboundEventsProcessor>();
+
+        await processor.Claims.ProcessBatchAsync(
+            async (first, ct) =>
+            {
+                // Mientras el primero sigue vivo, su reclamo vence y otra réplica procesa el mensaje completo.
+                await ExecuteAsync(
+                    Factory,
+                    $"UPDATE purchases.inbox_messages SET claimed_until = now() - interval '1 second' WHERE consumer = 'purchases.wms-inbound-events'");
+                await processor.ProcessBatchAsync(ct);
+                await processor.ProcessAsync(first, ct);
+            },
+            processor.LogFailure,
+            Ct);
+
+        var order = await GetOrderAsync(scenario.Manager, scenario.TenantId, confirmed.Id);
+        Assert.Equal(1, order.History.Count(entry => entry.Status == "Received"));
+        Assert.Equal(1, await ReceivedEventsAsync(confirmed.Id));
         Assert.Equal(1, Interlocked.Read(ref failures));
     }
 
