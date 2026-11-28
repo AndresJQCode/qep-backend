@@ -8,6 +8,7 @@ using Modules.Wms.Infrastructure.Excel;
 using Modules.Wms.Infrastructure.Messaging;
 using Modules.Wms.Infrastructure.Pdf;
 using Modules.Wms.Infrastructure.Persistence;
+using Modules.Wms.Infrastructure.Realtime;
 using Modules.Wms.Infrastructure.Workers;
 
 namespace Modules.Wms.Infrastructure;
@@ -25,6 +26,10 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<WmsAuthorization>();
         services.AddScoped<WmsCaller>();
         services.AddScoped<IWmsUnitOfWork, WmsUnitOfWork>();
+        // En vivo (spec 2026-11-28 §4.3): la ventana de ráfaga de cada bodega es estado por pod por diseño (MultiReplicaInventory).
+        services.AddSingleton<WmsWarehouseNoticeCoalescer>();
+        // Quién puede escuchar el tópico de una bodega; el autorizador del hub (Wms.Api) sólo la llama.
+        services.AddScoped<WmsRealtimeAccess>();
         services.AddScoped<IWmsAuditRecorder, WmsAuditRecorder>();
         services.AddScoped<IUserReferenceProbe, WmsUserReferenceProbe>();
         services.AddScoped<IWmsProvisioner, WmsProvisioner>();

@@ -47,6 +47,9 @@ internal sealed partial class TaskWorld
 
         public void Add(Warehouse warehouse) => throw new NotSupportedException();
 
+        public Task<bool> ExistsAsync(Guid tenantId, WarehouseId id, CancellationToken ct) =>
+            Task.FromResult(tenantId == Tenant && id == world.Warehouse.Id);
+
         public Task<Warehouse?> FindPrincipalAsync(Guid tenantId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Location?> GetLocationAsync(Guid tenantId, LocationId id, CancellationToken ct) => throw new NotSupportedException();

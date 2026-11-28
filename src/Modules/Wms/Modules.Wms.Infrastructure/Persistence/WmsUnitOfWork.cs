@@ -1,17 +1,33 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Application.Realtime;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
+using Modules.Wms.Infrastructure.Realtime;
 using Npgsql;
 
 namespace Modules.Wms.Infrastructure.Persistence;
 
-internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsUnitOfWork> logger) : IWmsUnitOfWork
+/// <summary>
+/// Spec 2026-11-28 §4.1: además de guardar, es el <b>único punto</b> por donde sale todo cambio de una tarea que el operario o el
+/// supervisor deben ver. Compara, por tarea, la instantánea de la primera vez que la unidad la vio con el estado final al commit
+/// (<see cref="WmsTaskNoticePlanner"/>) y publica en vivo <b>después</b> del commit: <c>wmsTaskChanged</c> al miembro afectado y
+/// <c>wmsWarehouseTasksChanged</c> a la bodega, por el coalescedor. Si la transacción se deshace o se dispone sin guardar, lo pendiente
+/// se descarta. Publicar nunca rompe la escritura: cada publicación va en su <c>try</c> y deja log sólo con ids.
+/// </summary>
+internal sealed partial class WmsUnitOfWork(
+    WmsDbContext dbContext,
+    ILogger<WmsUnitOfWork> logger,
+    IRealtimeMemberPublisher memberPublisher,
+    WmsWarehouseNoticeCoalescer warehouseNotices) : IWmsUnitOfWork
 {
+    private readonly WmsTaskNoticeBuffer _taskNotices = new();
+
     /// <summary>Primera clave del lock de dos claves de Bodegas, distinta de las de Automations, Identity y Pos. La numeración de
     /// ajustes la comparte con su propio lock bloqueante.</summary>
     internal const int WmsLockNamespace = 7401;
@@ -21,8 +37,12 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
     [LoggerMessage(Level = LogLevel.Error, Message = "ledger mutation attempted")]
     private static partial void LogLedgerMutationAttempted(ILogger logger, Exception exception);
 
-    public async Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken) =>
-        await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    public async Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        // Una transacción nueva es una unidad nueva: lo que la anterior vio sin commitear (disposed sin guardar) no sale.
+        _taskNotices.Clear();
+        return await dbContext.Database.BeginTransactionAsync(cancellationToken);
+    }
 
     // Precedente: AutomationsUnitOfWork. La forma de dos claves es un espacio aparte del de una sola clave, y sin transacción abierta
     // el lock no serializaría nada: se libera con ella.
@@ -53,19 +73,94 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
+        // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF
+        // conserva los valores originales.
+        ObserveTasks();
+        var plan = _taskNotices.Plan(FinalSnapshotsOf());
+
         var written = await PersistAsync(cancellationToken);
         if (dbContext.Database.CurrentTransaction is { } transaction)
         {
             await transaction.CommitAsync(cancellationToken);
         }
 
+        // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
+        _taskNotices.Clear();
+        await PublishLiveAsync(plan);
         return written;
     }
 
     public Task FlushAsync(CancellationToken cancellationToken) => PersistAsync(cancellationToken);
 
+    // Guarda sin commitear (CreateMoveTask, ReportIncident llaman FlushAsync): tras este SaveChanges EF reinicia los valores originales,
+    // así que lo que la unidad ve en cada guardado se anota antes y la instantánea inicial sobrevive hasta el commit.
+    private void ObserveTasks()
+    {
+        var newEvents = dbContext.ChangeTracker.Entries<WarehouseTaskEvent>()
+            .Where(entry => entry.State == EntityState.Added)
+            .GroupBy(entry => entry.Entity.TaskId)
+            .ToDictionary(group => group.Key, group => group.Select(entry => new TaskEventFact(entry.Entity.Id, entry.Entity.Kind)).ToList());
+
+        foreach (var entry in dbContext.ChangeTracker.Entries<WarehouseTask>())
+        {
+            if (entry.State is EntityState.Detached or EntityState.Deleted)
+            {
+                continue;
+            }
+
+            _taskNotices.Observe(
+                entry.Entity.Id,
+                () => entry.State == EntityState.Added ? null : OriginalSnapshotOf(entry),
+                newEvents.TryGetValue(entry.Entity.Id, out var facts) ? facts : []);
+        }
+    }
+
+    private static TaskSnapshot OriginalSnapshotOf(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<WarehouseTask> entry) =>
+        new(
+            entry.Entity.TenantId,
+            entry.Entity.Id,
+            entry.Entity.Number,
+            entry.Property(task => task.WarehouseId).OriginalValue.Value,
+            entry.Property(task => task.Status).OriginalValue,
+            entry.Property(task => task.AssignedMemberId).OriginalValue,
+            entry.Property(task => task.ClaimedByMemberId).OriginalValue,
+            entry.Property(task => task.Urgent).OriginalValue);
+
+    private Func<Guid, TaskSnapshot?> FinalSnapshotsOf()
+    {
+        var finals = dbContext.ChangeTracker.Entries<WarehouseTask>()
+            .Where(entry => entry.State is not (EntityState.Detached or EntityState.Deleted))
+            .ToDictionary(entry => entry.Entity.Id, entry => TaskSnapshot.Of(entry.Entity));
+        return taskId => finals.GetValueOrDefault(taskId);
+    }
+
+    private async Task PublishLiveAsync(TaskNoticePlan plan)
+    {
+        foreach (var notice in plan.Live)
+        {
+            try
+            {
+                await memberPublisher.PublishToMemberAsync(
+                    notice.TenantId, notice.MemberId, WmsRealtimeEvents.TaskChanged,
+                    new { taskId = notice.TaskId, kind = notice.Kind }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.MemberNoticeFailed(logger, notice.TenantId, notice.MemberId, notice.TaskId, exception);
+            }
+        }
+
+        foreach (var touch in plan.Warehouses)
+        {
+            // El coalescedor no lanza: publica por su cuenta, con su propio log.
+            warehouseNotices.Notify(touch.TenantId, touch.WarehouseId);
+        }
+    }
+
     private async Task<int> PersistAsync(CancellationToken cancellationToken)
     {
+        ObserveTasks();
+
         // Propio y no el automático de EF: la consulta del 23505 necesita la transacción viva, sin depender de una opción del contexto.
         // Sin transacción explícita no hace falta: SaveChanges ya revirtió la suya.
         var transaction = dbContext.Database.CurrentTransaction;

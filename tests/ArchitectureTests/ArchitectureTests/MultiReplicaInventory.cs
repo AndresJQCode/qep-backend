@@ -297,6 +297,8 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/WmsMetrics.cs:15-17 — la última lectura de cada gauge en el pod, sin etiqueta de tenant; el dashboard agrega con max"),
         new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker", StateClassification.PerPodByDesign,
             "Modules/Wms/Modules.Wms.Infrastructure/Workers/BalanceReconciliationWorker.cs:21-22 — la marca de «hoy ya corrió» es de cada pod; lo que dos pods harían doble lo cubre su entrada AdvisoryLock de Workers"),
+        new("Modules.Wms.Infrastructure.Realtime.WmsWarehouseNoticeCoalescer", StateClassification.PerPodByDesign,
+            "Modules/Wms/Modules.Wms.Infrastructure/Realtime/WmsWarehouseNoticeCoalescer.cs:23-26 — la ventana de ráfaga (1 s) de cada bodega es del pod que commiteó; con N pods el peor caso son N eventos por ventana y wmsWarehouseTasksChanged es idempotente (la pantalla vuelve a pedir el tablero), spec WMS 2026-11-28 §4.3"),
     ];
 
     /// <summary>

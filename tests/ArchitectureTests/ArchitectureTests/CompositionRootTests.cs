@@ -1671,6 +1671,27 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-11-28 §4.3 y §7: el tópico <c>wms:warehouse:{id}</c> necesita un autorizador de prefijo <c>wms</c>, o el hub lo
+    /// rechaza con el código genérico. Como el de Mensajería, lo registra <c>Program</c> (Bootstrapper no referencia <c>Wms.Api</c>);
+    /// esta prueba lo agrega igual que <c>Program</c> y comprueba que ningún otro autorizador comparte el prefijo.
+    /// </summary>
+    [Fact]
+    public void TheWmsRealtimeAuthorizerClaimsTheWmsPrefix()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        Modules.Wms.Api.WmsRealtimeExtensions.AddWmsRealtimeAuthorizer(services);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var authorizers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IRealtimeTopicAuthorizer>().ToList();
+
+        var wms = Assert.Single(authorizers, authorizer => authorizer.Prefix == "wms");
+        Assert.Equal("wms.realtime.topic_forbidden", wms.ForbiddenCode);
+        Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
     /// Observabilidad fase 2: sin el muestreador registrado los gauges de cola no publican nada y nadie se entera; y como los gauges
     /// son singleton, ValidateScopes caza que dependan de un servicio scoped (IClock lo es).
     /// </summary>

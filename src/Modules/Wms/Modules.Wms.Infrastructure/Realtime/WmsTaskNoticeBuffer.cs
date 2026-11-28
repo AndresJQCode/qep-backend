@@ -1,0 +1,74 @@
+namespace Modules.Wms.Infrastructure.Realtime;
+
+/// <summary>
+/// Spec 2026-11-28 §4.1: lo que una unidad de trabajo vio de las tareas, hasta su commit. La instantánea de «antes» se guarda <b>la
+/// primera vez</b> que la unidad ve la tarea y no se pisa: <c>FlushAsync</c> guarda sin commitear (<c>CreateMoveTask</c>,
+/// <c>ReportIncident</c>) y, tras un guardado, EF reinicia los valores originales, así que el segundo guardado ya ve el estado
+/// intermedio. Si la transacción se deshace o se dispone sin guardar, <see cref="Clear"/> lo descarta y no sale nada.
+/// </summary>
+internal sealed class WmsTaskNoticeBuffer
+{
+    private readonly Dictionary<Guid, TaskSnapshot?> _before = [];
+    private readonly Dictionary<Guid, List<TaskEventFact>> _events = [];
+
+    public bool IsEmpty => _before.Count == 0;
+
+    /// <param name="before">Se evalúa sólo la primera vez que se ve la tarea; <c>null</c> es una tarea nueva.</param>
+    public void Observe(Guid taskId, Func<TaskSnapshot?> before, IEnumerable<TaskEventFact> newEvents)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(newEvents);
+
+        if (!_before.ContainsKey(taskId))
+        {
+            _before[taskId] = before();
+            _events[taskId] = [];
+        }
+
+        var seen = _events[taskId];
+        foreach (var fact in newEvents)
+        {
+            if (!seen.Exists(value => value.Id == fact.Id))
+            {
+                seen.Add(fact);
+            }
+        }
+    }
+
+    public int EventCountOf(Guid taskId) => _events.TryGetValue(taskId, out var seen) ? seen.Count : 0;
+
+    /// <param name="finalOf">El estado final de la tarea, al commit; <c>null</c> si ya no está rastreada (no hay nada que avisar).</param>
+    public TaskNoticePlan Plan(Func<Guid, TaskSnapshot?> finalOf)
+    {
+        ArgumentNullException.ThrowIfNull(finalOf);
+
+        if (_before.Count == 0)
+        {
+            return TaskNoticePlan.Empty;
+        }
+
+        var live = new List<LiveTaskNotice>();
+        var bell = new List<TaskBellNotice>();
+        var warehouses = new HashSet<WarehouseTouch>();
+        foreach (var (taskId, before) in _before)
+        {
+            if (finalOf(taskId) is not { } after)
+            {
+                continue;
+            }
+
+            var plan = WmsTaskNoticePlanner.Plan(before, after, _events[taskId]);
+            live.AddRange(plan.Live);
+            bell.AddRange(plan.Bell);
+            warehouses.UnionWith(plan.Warehouses);
+        }
+
+        return new TaskNoticePlan(live, bell, warehouses);
+    }
+
+    public void Clear()
+    {
+        _before.Clear();
+        _events.Clear();
+    }
+}
