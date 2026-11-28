@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, el arreglo de **publicar un agente cuya conexión ocupa otro agente** (pausado o activo): era 500
+  (`21000`) y ahora es 409 `ai.agent.connection_taken` con el ocupante (merge `547ac58cb`, sin tarjeta: lo reportó el owner en el chat).
 - 2026-11-28 — Mergeada a `develop`, sin push, la **recepción contra la orden de compra del WMS (T3a)**, apagada hasta T4 (merge `a7ac296b9`, tarjeta `3Ft6shos`):
   conteo desde varios celulares, confirmar al muelle y cierre que marca la orden `Received` en Compras.
 - 2026-11-28 — Mergeado a `develop`, sin push, **WMS en tiempo real, campana de tareas y push por FCM** (apagado por defecto), con el ajuste de urgente libre en `wms.settings` (merge `54bc9a8cc`, tarjeta `B2w1bi9b`).
