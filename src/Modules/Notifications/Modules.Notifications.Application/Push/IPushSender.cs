@@ -1,0 +1,42 @@
+namespace Modules.Notifications.Application;
+
+/// <summary>
+/// Spec WMS 2026-11-28 §4.6: what a push carries. Data only, never business data: ids and the kind (the app asks the API for the rest with
+/// its own authorization). <paramref name="Kind"/> is the bell's (<c>WmsTaskAssigned</c>…); <paramref name="NotificationId"/> is the bell
+/// entry the push duplicates, or <c>null</c> for a push-only notice (the app then dedupes by <c>taskId:kind</c>).
+/// </summary>
+public sealed record PushMessage(string Kind, Guid TenantId, Guid TaskId, Guid WarehouseId, Guid? NotificationId);
+
+/// <summary>What the provider said about one device token.</summary>
+public enum PushTokenResult
+{
+    /// <summary>The provider accepted the message for this token.</summary>
+    Accepted,
+
+    /// <summary>The token is dead or never was one (unregistered, malformed, another sender): the device is deleted.</summary>
+    DeleteDevice,
+
+    /// <summary>A transient failure (provider unavailable, quota, network): the delivery is retried through its claim.</summary>
+    Retry,
+
+    /// <summary>Configuration (an invalid credential, a rejected sender): retrying cannot help and it is logged as an error.</summary>
+    Failed,
+}
+
+/// <summary>
+/// Sends one push to one device token. Adapters (FCM in production, a log channel in development) never leak the provider's types to the
+/// processor, and never log the token: it is a credential to push to the device. Like <see cref="IEmailChannel"/>, a port with one
+/// implementation chosen by <c>Notifications:Push:Provider</c>.
+/// </summary>
+public interface IPushSender
+{
+    Task<PushTokenResult> SendAsync(PushMessage message, string token, CancellationToken cancellationToken);
+}
+
+/// <summary>Spec §4.6: the membership and the module behind a delivery, asked right before sending. Implemented in Bootstrapper
+/// (Notifications references neither Tenancy.Infrastructure nor Wms).</summary>
+public interface IPushRecipientGate
+{
+    /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c> or <c>module_off</c>).</summary>
+    Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+}
