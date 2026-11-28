@@ -8,4 +8,10 @@ public interface IWmsEvidenceLookup
     /// de otro tenant o de otro tipo de dueño no vienen, como uno que no existe.</summary>
     Task<IReadOnlySet<Guid>> FindEvidenceAsync(
         Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
+
+    /// <summary>La URL firmada de lectura (<c>fileId → url</c>) de los archivos <c>WmsEvidence</c> del tenant que ya están disponibles,
+    /// en una sola llamada. La foto que todavía sube, la que ya no existe y la de otro tenant no vienen: la pantalla las pinta sin
+    /// imagen en vez de romper la ficha. La URL vence pronto (la vida por defecto de Storage), así que cada lectura de la ficha firma de nuevo.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> ReadUrlsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
 }

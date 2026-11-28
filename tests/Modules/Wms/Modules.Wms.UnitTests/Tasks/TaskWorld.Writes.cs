@@ -236,6 +236,10 @@ internal sealed partial class TaskWorld
         public Task<IReadOnlySet<Guid>> FindEvidenceAsync(
             Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+        public Task<IReadOnlyDictionary<Guid, string>> ReadUrlsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     }
 
     private sealed class FakeTasks(TaskWorld world) : IWarehouseTaskRepository
@@ -246,6 +250,10 @@ internal sealed partial class TaskWorld
         public void Add(WarehouseTask task) => world.Tasks.Add(task);
 
         public Task<IReadOnlyDictionary<Guid, string>> FindNumbersAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, TaskRef>> FindRefsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
