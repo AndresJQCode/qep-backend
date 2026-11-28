@@ -5,7 +5,7 @@ namespace Modules.Support.Application;
 
 /// <summary>
 /// Lo que la página necesita para dibujar el formulario. <see cref="Fields"/> sale de <c>SupportFormFields</c> y
-/// <see cref="DocumentTypesByCountry"/> de la tabla compartida (<c>CO</c>, <c>ES</c> y <c>*</c> para el resto): la pantalla no conoce
+/// <see cref="DocumentTypesByCountry"/> de la tabla compartida (<c>CO</c>, <c>ES</c>, <c>CR</c> y <c>*</c> para el resto): la pantalla no conoce
 /// ninguna de las dos reglas. <see cref="FormVersion"/> y la versión de cada documento de <see cref="Legal"/> vuelven en el radicado para
 /// detectar que algo cambió mientras la persona escribía. <see cref="Attachments"/> dice si se reciben adjuntos y con qué límites.
 /// </summary>
@@ -25,7 +25,7 @@ public sealed record SupportPublicFormDto(
 
 /// <summary>
 /// The tenant company that answers (spec 2026-11-15 §9.3, D-6): <c>Company.Name</c>, <c>Company.DocumentType.ToWire()</c> (<c>NIT</c>,
-/// <c>CC</c>, <c>CE</c>, <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>) and <c>Company.TaxId</c>. Null = the tenant chose
+/// <c>CC</c>, <c>CE</c>, <c>PASAPORTE</c>, <c>NIF</c>, <c>NIE</c>, <c>TAX_ID</c>, <c>CED_FIS</c>, <c>DIMEX</c>, <c>CED_JUR</c>) and <c>Company.TaxId</c>. Null = the tenant chose
 /// none. A deactivated company is still shown. <c>GET /form</c> takes it from the published version, <c>GET /consult</c> from the
 /// current one even if unpublished.
 /// </summary>

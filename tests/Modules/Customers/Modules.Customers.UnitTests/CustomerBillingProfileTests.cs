@@ -235,6 +235,59 @@ public sealed class CustomerBillingProfileTests
         Assert.Contains("IdentificationType", error.FieldErrors.Keys);
     }
 
+    private static CustomerBillingProfileDetails CostaRican(string type, string personType) =>
+        new()
+        {
+            Name = "Distribuidora Tica S.A.",
+            PersonType = personType,
+            IdentificationType = type,
+            IdentificationNumber = "3101123456",
+            Address = "Avenida Central 100",
+            Country = "CR",
+            CityName = "San José"
+        };
+
+    [Theory]
+    [InlineData("CED_FIS")]
+    [InlineData("DIMEX")]
+    [InlineData("PASAPORTE")]
+    public void JuridicaInCostaRicaRequiresCedJur(string type)
+    {
+        var error = Assert.Throws<CustomersDomainException>(() => NewCustomer().EnsureBillingProfile(
+            CostaRican(type, "Juridica"), false, Later));
+
+        Assert.Equal("customers.billing_profile.person_type_requires_ced_jur", error.Code);
+        Assert.Contains("IdentificationType", error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void JuridicaWithCedJurInCostaRicaIsAllowed()
+    {
+        var (profile, added) = NewCustomer().EnsureBillingProfile(CostaRican("CED_JUR", "Juridica"), false, Later);
+
+        Assert.True(added);
+        Assert.Equal("CED_JUR", profile.IdentificationType);
+    }
+
+    [Fact]
+    public void NaturalCannotUseCedJur()
+    {
+        var error = Assert.Throws<CustomersDomainException>(() => NewCustomer().EnsureBillingProfile(
+            CostaRican("CED_JUR", "Natural"), false, Later));
+
+        Assert.Equal("customers.billing_profile.ced_jur_requires_juridica", error.Code);
+        Assert.Contains("IdentificationType", error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void NaturalWithCedFisInCostaRicaIsAllowed()
+    {
+        var (profile, added) = NewCustomer().EnsureBillingProfile(CostaRican("CED_FIS", "Natural"), false, Later);
+
+        Assert.True(added);
+        Assert.Equal("CED_FIS", profile.IdentificationType);
+    }
+
     [Fact]
     public void JuridicaWithNifInSpainIsAllowed()
     {

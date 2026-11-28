@@ -405,7 +405,7 @@ public sealed class Company
             "companies.company.tax_id_too_long",
             $"The company tax id cannot exceed {TaxIdMaxLength} characters.");
 
-    // NIT, CC y CE solo llevan dígitos (con punto, guion y espacio); un NIE, un pasaporte o un TAX_ID pueden
+    // NIT, CC, CE, CED_FIS, DIMEX y CED_JUR solo llevan dígitos (con punto, guion y espacio); un NIE, un pasaporte o un TAX_ID pueden
     // llevar letras. Se bloquea siempre, también un número viejo que se reenvía sin cambios: vive solo en el
     // alta y la edición, nunca al leer del repositorio, así que una empresa ya guardada con letras se sigue leyendo.
     private static void EnsureTaxIdIsNumeric(CompanyDocumentType documentType, string taxId)

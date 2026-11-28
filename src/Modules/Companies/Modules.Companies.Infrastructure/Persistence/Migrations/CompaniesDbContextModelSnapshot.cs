@@ -125,7 +125,7 @@ namespace Modules.Companies.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_companies_city_lane", "(country = 'CO' AND city_id IS NOT NULL AND city_name IS NULL AND region_id IS NULL) OR (country <> 'CO' AND city_id IS NULL AND city_name IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_companies_document_type", "document_type IN ('NIT','CC','CE','PASAPORTE','NIF','NIE','TAX_ID')");
+                            t.HasCheckConstraint("CK_companies_document_type", "document_type IN ('NIT','CC','CE','PASAPORTE','NIF','NIE','TAX_ID','CED_FIS','DIMEX','CED_JUR')");
                         });
                 });
 

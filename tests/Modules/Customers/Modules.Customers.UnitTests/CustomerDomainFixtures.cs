@@ -39,6 +39,16 @@ internal static class CustomerDomainFixtures
             CityName = "Madrid"
         };
 
+    public static CustomerContactInfo CostaRican() =>
+        new()
+        {
+            Phone = "+506 2222 3333",
+            Email = "compras@verde.cr",
+            Address = "Avenida Central 100",
+            Country = "CR",
+            CityName = "San José"
+        };
+
     public static CustomerCommercialInfo Commercial() => new() { ClassificationId = ClassificationId };
 
     public static Customer Create(

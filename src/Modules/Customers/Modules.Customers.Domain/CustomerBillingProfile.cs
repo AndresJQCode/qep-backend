@@ -27,6 +27,8 @@ public static class CustomerBillingProfileErrors
     public const string DocumentTypeNotAllowed = "customers.billing_profile.document_type_not_allowed";
     public const string PersonTypeInvalid = "customers.billing_profile.person_type_invalid";
     public const string PersonTypeRequiresNit = "customers.billing_profile.person_type_requires_nit";
+    public const string PersonTypeRequiresCedJur = "customers.billing_profile.person_type_requires_ced_jur";
+    public const string CedJurRequiresJuridica = "customers.billing_profile.ced_jur_requires_juridica";
     public const string PhoneTooLong = "customers.billing_profile.phone_too_long";
     public const string EmailInvalid = "customers.billing_profile.email_invalid";
     public const string AddressRequired = "customers.billing_profile.address_required";
@@ -329,7 +331,8 @@ public sealed record CustomerBillingProfileDetails
             });
     }
 
-    // Misma regla que Customer.EnsurePersonTypeMatches: en Colombia una persona juridica se identifica con NIT.
+    // Misma regla que Customer.EnsurePersonTypeMatches: en Colombia una persona juridica se identifica con NIT y en Costa Rica
+    // con CED_JUR, que una persona natural no puede usar (spec 2026-11-28).
     private static string? NormalizePersonType(string? personType, string identificationType, string country)
     {
         if (string.IsNullOrWhiteSpace(personType))
@@ -342,12 +345,29 @@ public sealed record CustomerBillingProfileDetails
             ?? throw new CustomersDomainException(
                 CustomerBillingProfileErrors.PersonTypeInvalid, "The person type must be Natural or Juridica.");
 
-        if (known == Domain.PersonType.Juridica.ToWireValue()
+        var isJuridica = known == Domain.PersonType.Juridica.ToWireValue();
+        if (known == Domain.PersonType.Natural.ToWireValue()
+            && identificationType == Domain.IdentificationType.CedJur.ToWireValue())
+        {
+            throw IdentificationTypeError(
+                CustomerBillingProfileErrors.CedJurRequiresJuridica,
+                "The legal entity identification is only for legal entities.");
+        }
+
+        if (isJuridica
             && country == Customer.ColombiaCountryCode
             && identificationType != Domain.IdentificationType.Nit.ToWireValue())
         {
             throw IdentificationTypeError(
                 CustomerBillingProfileErrors.PersonTypeRequiresNit, "A legal entity is identified by its NIT.");
+        }
+
+        if (isJuridica
+            && country == DocumentTypesByCountry.CostaRicaCountryCode
+            && identificationType != Domain.IdentificationType.CedJur.ToWireValue())
+        {
+            throw IdentificationTypeError(
+                CustomerBillingProfileErrors.PersonTypeRequiresCedJur, "A legal entity is identified by its CED_JUR.");
         }
 
         return known;
