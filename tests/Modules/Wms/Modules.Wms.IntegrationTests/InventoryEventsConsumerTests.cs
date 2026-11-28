@@ -19,7 +19,8 @@ public sealed class InventoryEventsConsumerTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingApplier Applier, CapturedLogs Logs)> OpenWithRecorderAsync()
+    private static async Task<(PostgreSqlContainer Database, QepApiFactory Factory, RecordingApplier Applier, CapturedLogs Logs)> OpenWithRecorderAsync(
+        IWmsMemberDirectory? members = null)
     {
         var applier = new RecordingApplier();
         var logs = new CapturedLogs();
@@ -27,6 +28,10 @@ public sealed class InventoryEventsConsumerTests
         {
             services.AddScoped<IInventoryEventApplier>(_ => applier);
             services.AddLogging(builder => builder.AddProvider(logs));
+            if (members is not null)
+            {
+                services.AddScoped(_ => members);
+            }
         });
         return (database, factory, applier, logs);
     }
@@ -358,6 +363,67 @@ public sealed class InventoryEventsConsumerTests
     }
 
     [Fact]
+    public async Task AStopPublishesOneNoticePerMemberHoldingTheManagePermission()
+    {
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var members = new FixedMembers([first, second]);
+        var (database, factory, applier, _) = await OpenWithRecorderAsync(members);
+        await using var _db = database;
+        using var _f = factory;
+        var documentId = Guid.CreateVersion7();
+        var stuck = await PublishAsync(database, documentId, 1, Recent());
+        applier.FailAlways(stuck);
+        var processor = Processor(factory);
+
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts; attempt++)
+        {
+            await processor.ProcessBatchAsync(Ct);
+            await ExpireClaimsAsync(database);
+        }
+
+        await processor.ProcessBatchAsync(Ct);
+
+        var stopId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck));
+        Assert.Equal([(Tenant, "wms.inventory.events.manage")], members.Asked);
+        var recipients = await ScalarAsync<string>(
+            database,
+            """
+            SELECT string_agg(payload->>'memberId', ',' ORDER BY payload->>'memberId')
+            FROM platform.outbox_messages WHERE event_name = 'wms.inventory.event-stopped.v1'
+            """);
+        Assert.Equal(string.Join(',', new[] { first, second }.Select(id => id.ToString()).Order(StringComparer.Ordinal)), recipients);
+        Assert.Equal(
+            $"{Tenant}|{stopId}|Order|{documentId}",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT (payload->>'tenantId') || '|' || (payload->>'stopId') || '|' || (payload->>'documentType') || '|' || (payload->>'documentId')
+                FROM platform.outbox_messages WHERE event_name = 'wms.inventory.event-stopped.v1' LIMIT 1
+                """));
+    }
+
+    [Fact]
+    public async Task AStopWithNobodyToTellStillStopsTheMessage()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync(new FixedMembers([]));
+        await using var _db = database;
+        using var _f = factory;
+        var stuck = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
+        applier.FailAlways(stuck);
+        var processor = Processor(factory);
+
+        for (var attempt = 0; attempt < InventoryRetryCurve.MaxAttempts; attempt++)
+        {
+            await processor.ProcessBatchAsync(Ct);
+            await ExpireClaimsAsync(database);
+        }
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.inventory_event_stops WHERE message_id = @id", ("id", stuck)));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'wms.inventory.event-stopped.v1'"));
+    }
+
+    [Fact]
     public async Task AttemptNineStillComesBackWithTheLongestWait()
     {
         var (database, factory, applier, _) = await OpenWithRecorderAsync();
@@ -379,6 +445,26 @@ public sealed class InventoryEventsConsumerTests
             database, "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck));
         Assert.Equal(InventoryRetryCurve.MaxAttempts, applier.Attempts(stuck));
         Assert.InRange(wait, TimeSpan.FromHours(8).TotalSeconds - 60, TimeSpan.FromHours(8).TotalSeconds);
+    }
+
+    /// <summary>Un directorio de membresías fijo: a quién avisa un documento que se detiene.</summary>
+    private sealed class FixedMembers(IReadOnlyList<Guid> allowed) : IWmsMemberDirectory
+    {
+        private readonly ConcurrentQueue<(Guid TenantId, string Permission)> _asked = [];
+
+        public IReadOnlyList<(Guid TenantId, string Permission)> Asked => [.. _asked];
+
+        public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct)
+        {
+            _asked.Enqueue((tenantId, permission));
+            return Task.FromResult(allowed);
+        }
+
+        public Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct) =>
+            Task.FromResult(allowed.Contains(memberId));
+
+        public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     }
 
     private sealed class RecordingApplier : IInventoryEventApplier

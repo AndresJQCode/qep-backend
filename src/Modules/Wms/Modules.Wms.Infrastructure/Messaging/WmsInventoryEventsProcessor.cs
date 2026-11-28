@@ -112,7 +112,7 @@ internal sealed partial class WmsInventoryEventsProcessor(
                 stop => stop.MessageId == record.Id && stop.Status == InventoryEventStopStatus.Stopped, cancellationToken);
             if (!alreadyRecorded && InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out var parsed))
             {
-                dbContext.InventoryEventStops.Add(InventoryEventStop.Stop(
+                var stop = InventoryEventStop.Stop(
                     Guid.CreateVersion7(),
                     parsed.TenantId,
                     parsed.DocumentType,
@@ -122,7 +122,19 @@ internal sealed partial class WmsInventoryEventsProcessor(
                     attempt,
                     exception.GetType().FullName ?? exception.GetType().Name,
                     exception.Message,
-                    now));
+                    now);
+                dbContext.InventoryEventStops.Add(stop);
+
+                // Spec 2026-11-28 §2: un aviso por miembro con el permiso, en la misma transacción que la detención. Sin nadie con el
+                // permiso no se publica nada y la detención igual queda en la bandeja.
+                var members = await services.GetRequiredService<IWmsMemberDirectory>()
+                    .ListWithPermissionAsync(parsed.TenantId, WmsPermissions.InventoryEventsManage, cancellationToken);
+                var publisher = services.GetRequiredService<IWmsEventPublisher>();
+                foreach (var memberId in members)
+                {
+                    publisher.PublishInventoryEventStopped(memberId, stop, now);
+                }
+
                 metrics.RecordDocumentStopped();
             }
 

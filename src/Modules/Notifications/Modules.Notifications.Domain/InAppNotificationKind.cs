@@ -19,4 +19,5 @@ public enum InAppNotificationKind
     HrExitExamRequired,
     ServicePriceReviewsDue,
     HrBirthdays,
+    WmsInventoryEventStopped,
 }

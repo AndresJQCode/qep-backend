@@ -128,6 +128,7 @@ internal static class InAppNotificationMapper
         InAppNotificationKind.HrMedicalExamsDue => ["pendingCount", "runDate"],
         InAppNotificationKind.HrExitExamRequired => ["employeeId", "employeeName", "dueDate"],
         InAppNotificationKind.HrBirthdays => ["runDate", "today", "todayTotal", "upcoming", "upcomingTotal", "upcomingDate"],
+        InAppNotificationKind.WmsInventoryEventStopped => ["stopId", "documentType", "documentId"],
         _ => [],
     };
 
