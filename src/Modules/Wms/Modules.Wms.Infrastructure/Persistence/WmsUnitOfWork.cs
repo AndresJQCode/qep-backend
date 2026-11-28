@@ -39,6 +39,18 @@ internal sealed partial class WmsUnitOfWork(WmsDbContext dbContext, ILogger<WmsU
         return taken.Single();
     }
 
+    // La misma clave de dos claves que TryLockDocumentAsync: quien espera aquí queda detrás de confirmar, cerrar o descartar el documento.
+    public async Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockDocumentAsync requires the transaction from BeginTransactionAsync.");
+        }
+
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({WmsLockNamespace}, hashtext({documentId.ToString()}))", cancellationToken);
+    }
+
     public async Task LockAsync(string key, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

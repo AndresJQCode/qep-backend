@@ -86,7 +86,14 @@ public sealed class RecordReceiptCountValidator : AbstractValidator<RecordReceip
 /// Un conteo por deltas (spec T3a §6.2, §12 B2, B3, I6, Q4). Ruta IK. Toma el candado <b>bloqueante</b> de la fila de la recepción
 /// (nunca <c>TryLockDocumentAsync</c>: dos celulares a la vez esperan, no reciben <c>wms.document.busy</c>), relee su estado y recién
 /// ahí inserta o manda el conteo a una novedad <c>LateCount</c>. Contar no sube la versión de la recepción ni mueve cantidades del
-/// documento. Orden de bloqueos: fila de la recepción → <c>incident-seq</c>.
+/// documento. Orden de bloqueos del conteo normal: fila de la recepción → <c>incident-seq</c>.
+/// <para><b>El camino tardío</b> (recepción confirmada o descartada, documento cerrado u orden ya no recibible) toma además el candado
+/// <b>bloqueante</b> del documento antes de insertar la <c>LateCount</c>, para que cerrar no pase <c>pending_incidents</c> mientras la
+/// novedad se inserta. Confirmar y descartar toman documento → fila, así que el conteo no puede pedir el documento con la fila en la mano
+/// (interbloqueo): al ver que es tardío suelta su transacción (no escribió nada) y empieza otra con el orden documento → fila →
+/// <c>incident-seq</c>. «Tardío» no se revierte (una recepción no vuelve a <c>Counting</c>, un documento cerrado no se reabre, una orden
+/// cancelada no se reconfirma), así que lo ya leído sigue siendo válido tras retomar los dos candados. El conteo normal nunca toma el
+/// candado del documento: dos celulares contando no reciben <c>wms.document.busy</c>.</para>
 /// </summary>
 public sealed class RecordReceiptCountHandler(
     IExecutionContext executionContext,
@@ -118,6 +125,35 @@ public sealed class RecordReceiptCountHandler(
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
         var condition = Enum.Parse<ReceiptCondition>(command.Condition);
 
+        var attempt = await TryCountAsync(command, condition, member, key, cancellationToken);
+        if (attempt.Result is { } counted)
+        {
+            return counted;
+        }
+
+        var (late, evidence) = (attempt.Late!, attempt.Evidence);
+        await using var lateTransaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockDocumentAsync(late.Document.Id, cancellationToken);
+        if (!await receipts.LockAsync(command.TenantId, command.ReceiptId, cancellationToken))
+        {
+            throw WmsNotFound.Receipt(command.ReceiptId);
+        }
+
+        return await RecordLateAsync(
+            command, late.Document, late.Receipt, condition, evidence, member, key, clock.UtcNow, cancellationToken);
+    }
+
+    private sealed record LateCountContext(InboundDocument Document, Receipt Receipt);
+
+    /// <param name="Result">El conteo ya registrado, o <c>null</c> si es tardío: entonces <paramref name="Late"/> trae lo leído.</param>
+    private sealed record CountAttempt(
+        ReceiptCountResultDto? Result, LateCountContext? Late, IReadOnlyList<IncidentEvidence> Evidence);
+
+    // El conteo normal, bajo la fila de la recepción. Un conteo tardío no se escribe acá: se devuelve sin guardar (la transacción se
+    // deshace al salir) para que el llamador retome los candados en el orden documento → fila.
+    private async Task<CountAttempt> TryCountAsync(
+        RecordReceiptCountCommand command, ReceiptCondition condition, Guid member, string key, CancellationToken cancellationToken)
+    {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (!await receipts.LockAsync(command.TenantId, command.ReceiptId, cancellationToken))
         {
@@ -147,7 +183,7 @@ public sealed class RecordReceiptCountHandler(
 
         if (late)
         {
-            return await RecordLateAsync(command, document, receipt, condition, evidence, member, key, now, cancellationToken);
+            return new CountAttempt(null, new LateCountContext(document, receipt), evidence);
         }
 
         await ValidateAsync(command, document, cancellationToken);
@@ -206,7 +242,7 @@ public sealed class RecordReceiptCountHandler(
         var dto = new ReceiptCountResultDto(count.Id, null, unreadableId, keyTotal);
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return dto;
+        return new CountAttempt(dto, null, evidence);
     }
 
     // Spec §6.2 y §12 B3: el conteo llegó con la recepción cerrada, descartada o la orden ya no recibible. Se guarda aparte, en una

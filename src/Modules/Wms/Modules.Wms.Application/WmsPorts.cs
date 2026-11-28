@@ -19,6 +19,11 @@ public interface IWmsUnitOfWork
     /// lo suelta el fin de la transacción. Exige la de <see cref="BeginTransactionAsync"/>.</summary>
     Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
 
+    /// <summary>El mismo candado de documento que <see cref="TryLockDocumentAsync"/> (misma clave), pero <b>bloqueante</b>: espera a quien lo tenga
+    /// en vez de devolver <c>false</c>. Para el camino que no puede responder <c>wms.document.busy</c> (el conteo tardío de un celular sin señal).
+    /// Exige la transacción de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
+    Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
+
     /// <summary>Lock de transacción <b>bloqueante</b> sobre una clave de negocio (no un documento): quien llega segundo espera a que el
     /// primero confirme en vez de recibir un 409. Exige la de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
     Task LockAsync(string key, CancellationToken cancellationToken);

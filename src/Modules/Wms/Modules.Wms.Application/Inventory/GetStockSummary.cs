@@ -11,7 +11,8 @@ public sealed class GetStockSummaryHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IStockReadQueries queries,
-    IInboundDocumentRepository inboundDocuments)
+    IInboundDocumentRepository inboundDocuments,
+    ReceivingGate receivingGate)
     : IQueryHandler<GetStockSummaryQuery, StockSummaryDto>
 {
     public async Task<StockSummaryDto> HandleAsync(GetStockSummaryQuery query, CancellationToken cancellationToken)
@@ -22,7 +23,13 @@ public sealed class GetStockSummaryHandler(
 
         var row = await queries.SummarizeAsync(query.TenantId, query.WarehouseId, query.OwnerId, query.VariantId, cancellationToken);
 
-        return new StockSummaryDto(row.OnHand, row.Received, row.Available, row.Pickable, row.Reserved, row.Blocked, row.InTransit,
-            await inboundDocuments.SumExpectedAsync(query.TenantId, query.WarehouseId, query.OwnerId, query.VariantId, cancellationToken));
+        // Con la recepción apagada (spec T3a 12 B1) los documentos abiertos que hayan quedado no prometen nada: no se puede recibir contra
+        // ellos, así que lo esperado es 0 y la pantalla no muestra un faltante que nadie puede contar.
+        var expected = await receivingGate.IsEnabledAsync(query.TenantId, cancellationToken)
+            ? await inboundDocuments.SumExpectedAsync(query.TenantId, query.WarehouseId, query.OwnerId, query.VariantId, cancellationToken)
+            : 0m;
+
+        return new StockSummaryDto(
+            row.OnHand, row.Received, row.Available, row.Pickable, row.Reserved, row.Blocked, row.InTransit, expected);
     }
 }

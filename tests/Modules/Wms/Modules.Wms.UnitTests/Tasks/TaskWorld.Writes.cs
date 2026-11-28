@@ -158,6 +158,8 @@ internal sealed partial class TaskWorld
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         private sealed class Transaction : IAsyncDisposable
         {
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;

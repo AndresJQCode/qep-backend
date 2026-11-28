@@ -16,6 +16,9 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// abre las novedades del reparto y asienta <b>un</b> lote <c>SUPPLIER(estado) → muelle(estado)</c> (el mismo estado en los dos
 /// extremos). Orden de bloqueos (plan, Global Constraints): <c>inventory-document:PurchaseOrder:{id}</c> → <c>incident-seq</c> (la
 /// numeración) → lotes → saldos (ledger); el llamador ya tomó la novedad o el documento y la fila de la recepción.
+/// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
+/// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
+/// lo serializa con confirmar y cerrar es el candado del documento.</para>
 /// </summary>
 public sealed class ReceivingStockPoster(
     IWmsUnitOfWork unitOfWork,
