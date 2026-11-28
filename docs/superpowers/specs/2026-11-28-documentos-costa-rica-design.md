@@ -1,6 +1,6 @@
 # Tipos de documento de Costa Rica
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/I2t3vqCz>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner en conversación (2026-11-28), con las cuatro propuestas.** Tarjeta: <https://trello.com/c/I2t3vqCz>.
 
 ## Por qué
 
