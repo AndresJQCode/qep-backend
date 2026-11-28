@@ -8,6 +8,7 @@ using Modules.Notifications.Infrastructure.HrBirthdays;
 using Modules.Notifications.Infrastructure.InApp;
 using Modules.Notifications.Infrastructure.Messaging;
 using Modules.Notifications.Infrastructure.Persistence;
+using Modules.Notifications.Infrastructure.Push;
 using Modules.Notifications.Infrastructure.TaskNotices;
 
 namespace Modules.Notifications.Infrastructure;
@@ -82,6 +83,8 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, HrInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, WmsInAppConsumer>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
+        // Spec 2026-11-28 §4.5: the registered installations of the mobile app. The stale ones go in InAppNotificationRetentionWorker.
+        services.AddScoped<IPushDeviceRepository, PushDeviceRepository>();
         services.AddHostedService<NotificationsDeliveryWorker>();
         services.AddHostedService<InAppNotificationRetentionWorker>();
         // Task-notices spec 2026-11-22 §5.4: the escalation of unread assignments, a pass a minute; ports implemented in Bootstrapper.

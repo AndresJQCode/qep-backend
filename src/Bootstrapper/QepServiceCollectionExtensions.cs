@@ -2607,6 +2607,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Notifications.Application.MarkResourceNotificationsReadCommand, Modules.Notifications.Application.MarkResourceReadResultDto>,
             Modules.Notifications.Application.MarkResourceNotificationsReadHandler>();
+        // Spec 2026-11-28 §4.5: registro de dispositivos push (sólo sesión). El validador lo registra el escaneo de abajo.
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.RegisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.RegisterPushDeviceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.UnregisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.UnregisterPushDeviceHandler>();
         services.AddValidatorsFromAssemblyContaining<Modules.Notifications.Application.ListInAppNotificationsValidator>();
         // Spec 2026-10-21 D-I3: el nombre de los chatbots que firman mensajes, leído de Automations.
         services.AddScoped<IAutomationsChatbotNames, AutomationsChatbotNames>();
