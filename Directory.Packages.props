@@ -9,6 +9,11 @@
          13.3.0 es la última estable con dos semanas de publicada al 2026-11-13. -->
     <PackageVersion Include="Anthropic" Version="13.3.0" />
     <PackageVersion Include="AWSSDK.S3" Version="4.0.100.2" />
+    <!-- Spec WMS 2026-11-28 §8 (opción A, aprobada): SDK de Google para el push FCM (cuenta de servicio, token de acceso y los
+         códigos de error de HTTP v1). Sólo Modules.Notifications.Infrastructure lo referencia, tras IPushSender
+         (NotificationsLayerTests.OnlyInfrastructureMayReferenceTheFcmSdk lo prohíbe en Domain y Application). 3.7.1 se publicó el
+         2026-11-12: más de dos semanas al 2026-11-28. Cambiarlo exige regenerar los packages.lock.json. -->
+    <PackageVersion Include="FirebaseAdmin" Version="3.7.1" />
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
     <PackageVersion Include="Concentus" Version="2.2.2" />
     <PackageVersion Include="Concentus.Oggfile" Version="1.0.7" />

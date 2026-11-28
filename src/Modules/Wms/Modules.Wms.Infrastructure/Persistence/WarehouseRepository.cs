@@ -16,6 +16,9 @@ internal sealed class WarehouseRepository(WmsDbContext dbContext) : IWarehouseRe
             .Include(warehouse => warehouse.Locations)
             .FirstOrDefaultAsync(warehouse => warehouse.TenantId == tenantId && warehouse.Id == id, ct);
 
+    public Task<bool> ExistsAsync(Guid tenantId, WarehouseId id, CancellationToken ct) =>
+        dbContext.Warehouses.AsNoTracking().AnyAsync(warehouse => warehouse.TenantId == tenantId && warehouse.Id == id, ct);
+
     public Task<Warehouse?> FindPrincipalAsync(Guid tenantId, CancellationToken ct) =>
         dbContext.Warehouses
             .Include(warehouse => warehouse.Locations)

@@ -138,8 +138,10 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs:201-216 (LockExpiredAsync) — toma las tareas vencidas con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (ExpireLease) no hace nada si el lease ya no está vencido"),
-        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes.
-        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed, OutboxDelivery),
+        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
+        // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
+        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,
+            OutboxDelivery + "; las entregas de push: Modules/Notifications/Modules.Notifications.Infrastructure/Push/PushDeliveryProcessor.cs:102-111 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min (renovado justo antes de enviar), intento contado al reclamar"),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker", WorkerClassification.Claimed,
             "Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationProcessor.cs:89-92 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la escalada)"),
         new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker", WorkerClassification.Claimed,
@@ -299,6 +301,8 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/WmsMetrics.cs:15-17 — la última lectura de cada gauge en el pod, sin etiqueta de tenant; el dashboard agrega con max"),
         new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker", StateClassification.PerPodByDesign,
             "Modules/Wms/Modules.Wms.Infrastructure/Workers/BalanceReconciliationWorker.cs:21-22 — la marca de «hoy ya corrió» es de cada pod; lo que dos pods harían doble lo cubre su entrada AdvisoryLock de Workers"),
+        new("Modules.Wms.Infrastructure.Realtime.WmsWarehouseNoticeCoalescer", StateClassification.PerPodByDesign,
+            "Modules/Wms/Modules.Wms.Infrastructure/Realtime/WmsWarehouseNoticeCoalescer.cs:23-26 — la ventana de ráfaga (1 s) de cada bodega es del pod que commiteó; con N pods el peor caso son N eventos por ventana y wmsWarehouseTasksChanged es idempotente (la pantalla vuelve a pedir el tablero), spec WMS 2026-11-28 §4.3"),
     ];
 
     /// <summary>

@@ -1,0 +1,271 @@
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Notifications.Application;
+using Modules.Notifications.Domain;
+using Modules.Notifications.Infrastructure.Persistence;
+
+namespace Modules.Notifications.Infrastructure.Push;
+
+/// <summary>
+/// Spec WMS 2026-11-28 §4.6: one pass of the push. It is <b>not</b> a hosted service: <see cref="Messaging.NotificationsDeliveryWorker"/>
+/// drains it in its own loop, after the bell's consumers, so a row written in this loop is sent in the same one. Like
+/// <see cref="TaskNotices.TaskNoticeEscalationProcessor"/> it claims rows in SQL (<c>FOR UPDATE SKIP LOCKED</c> and a lease of
+/// <see cref="Lease"/>, so two replicas never take the same one), counts the attempt at claim time and re-checks right before sending:
+/// the membership and the module (<see cref="IPushRecipientGate"/>), whether the member has QEP open (a failure to ask counts as «not
+/// connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
+/// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
+/// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
+///
+/// <para>A row that throws is logged, keeps its claim (retried after the lease, up to <see cref="MaxAttempts"/>) and never stops the
+/// others. With <c>Provider = off</c> no row is ever written and this does nothing.</para>
+/// </summary>
+internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, ILogger<PushDeliveryProcessor> logger)
+{
+    internal const int BatchSize = 20;
+
+    internal const int MaxAttempts = 3;
+
+    internal static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    /// <summary>How long a row that FCM could not take waits before the claim can take it again, per attempt already used.</summary>
+    internal static readonly TimeSpan RetryStep = TimeSpan.FromSeconds(30);
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Error, Message = "Push delivery {DeliveryId} failed; it is retried after the lease.")]
+    private static partial void LogRowFailed(ILogger logger, Guid deliveryId, Exception exception);
+
+    [LoggerMessage(EventId = 2, Level = LogLevel.Warning, Message = "Push delivery {DeliveryId} could not read the member presence; it is treated as not connected.")]
+    private static partial void LogPresenceFailed(ILogger logger, Guid deliveryId, Exception exception);
+
+    [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "Push delivery {DeliveryId} deleted {Count} dead devices of member {MemberId}.")]
+    private static partial void LogDevicesDeleted(ILogger logger, Guid deliveryId, int count, Guid memberId);
+
+    /// <summary>Called by the loop of the delivery worker and, directly, by the tests. Virtual so the loop tests can count drains without a
+    /// database. <c>true</c> when the batch came full: there may be more.</summary>
+    internal virtual async Task<bool> DrainAsync(CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
+        return await RunAsync(scope.ServiceProvider, now, cancellationToken) == BatchSize;
+    }
+
+    /// <returns>How many rows this pass claimed. Internal for the tests, which pass their own clock.</returns>
+    internal async Task<int> RunAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await RunAsync(scope.ServiceProvider, now, cancellationToken);
+    }
+
+    private async Task<int> RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (string.Equals(
+            services.GetRequiredService<IOptions<NotificationsOptions>>().Value.Push.Provider,
+            PushOptions.OffProvider,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        var dbContext = services.GetRequiredService<NotificationsDbContext>();
+        // The lease end doubles as this pass's ownership token (see TaskNoticeEscalationProcessor): truncated to the microseconds Postgres stores.
+        var leaseEnd = ToMicroseconds((now + Lease).ToUniversalTime());
+        var claimed = await ClaimAsync(dbContext, now, leaseEnd, cancellationToken);
+        foreach (var id in claimed)
+        {
+            try
+            {
+                await ProcessAsync(services, dbContext, id, now, leaseEnd, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                LogRowFailed(logger, id, exception);
+            }
+            finally
+            {
+                dbContext.ChangeTracker.Clear();
+            }
+        }
+
+        return claimed.Count;
+    }
+
+    private static async Task<IReadOnlyList<Guid>> ClaimAsync(
+        NotificationsDbContext dbContext, DateTimeOffset now, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    {
+        var utcNow = now.ToUniversalTime();
+        return await dbContext.Database
+            .SqlQuery<Guid>(
+                $"""
+                UPDATE notifications.push_deliveries SET claimed_until = {leaseEnd}, attempts = attempts + 1
+                WHERE id IN (SELECT id FROM notifications.push_deliveries
+                             WHERE status = 'Pending' AND (claimed_until IS NULL OR claimed_until < {utcNow})
+                             ORDER BY created_at LIMIT {BatchSize} FOR UPDATE SKIP LOCKED)
+                RETURNING id AS "Value"
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task ProcessAsync(
+        IServiceProvider services,
+        NotificationsDbContext dbContext,
+        Guid id,
+        DateTimeOffset now,
+        DateTimeOffset leaseEnd,
+        CancellationToken cancellationToken)
+    {
+        var delivery = await dbContext.PushDeliveries.SingleAsync(row => row.Id == id, cancellationToken);
+        // By the time this row's turn comes its lease may have expired and another replica may have it (or have finished it).
+        if (delivery.Status != PushDeliveryStatus.Pending || delivery.ClaimedUntil != leaseEnd)
+        {
+            return;
+        }
+
+        if (delivery.Attempts > MaxAttempts)
+        {
+            await FinishAsync(dbContext, () => delivery.Fail(PushSkipReasons.AttemptsExhausted, now));
+            return;
+        }
+
+        var gate = await services.GetRequiredService<IPushRecipientGate>()
+            .SkipReasonAsync(delivery.TenantId, delivery.MemberId, cancellationToken);
+        if (gate is not null)
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(gate, now));
+            return;
+        }
+
+        // Definitive: the bell and the hub already told a connected member.
+        if (await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.Connected, now));
+            return;
+        }
+
+        // An entry the retention already deleted takes its row with it (cascade), so a missing one here is a race: nothing left to say.
+        if (delivery.InAppNotificationId is { } entryId
+            && await dbContext.InAppNotifications.AsNoTracking()
+                .Where(row => row.Id == entryId)
+                .Select(row => (bool?)(row.ReadAt != null))
+                .SingleOrDefaultAsync(cancellationToken) is not false)
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.Read, now));
+            return;
+        }
+
+        // Tenant and member both: a device registered to another membership of the same person is never a destination.
+        var devices = await dbContext.PushDevices.AsNoTracking()
+            .Where(device => device.TenantId == delivery.TenantId && device.MemberId == delivery.MemberId)
+            .Select(device => new { device.Id, device.Token })
+            .ToListAsync(cancellationToken);
+        if (devices.Count == 0)
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.NoDevice, now));
+            return;
+        }
+
+        // The checks above read other modules and can take a while: confirm the row is still this pass's and push the lease forward in the
+        // same statement, right before sending, so a slow pass does not push twice while another replica took the row over.
+        if (!await RenewOwnershipAsync(dbContext, delivery.Id, leaseEnd, cancellationToken))
+        {
+            return;
+        }
+
+        var sender = services.GetRequiredService<IPushSender>();
+        var message = new PushMessage(delivery.Kind, delivery.TenantId, delivery.TaskId, delivery.WarehouseId, delivery.InAppNotificationId);
+        var accepted = 0;
+        var retry = 0;
+        var failed = 0;
+        var dead = 0;
+        foreach (var device in devices)
+        {
+            switch (await sender.SendAsync(message, device.Token, cancellationToken))
+            {
+                case PushTokenResult.Accepted:
+                    accepted++;
+                    break;
+                case PushTokenResult.DeleteDevice:
+                    dead++;
+                    await dbContext.Database.ExecuteSqlAsync(
+                        $"DELETE FROM notifications.push_devices WHERE id = {device.Id} AND token = {device.Token}",
+                        CancellationToken.None);
+                    break;
+                case PushTokenResult.Retry:
+                    retry++;
+                    break;
+                default:
+                    failed++;
+                    break;
+            }
+        }
+
+        if (dead > 0)
+        {
+            LogDevicesDeleted(logger, delivery.Id, dead, delivery.MemberId);
+        }
+
+        // At least one accepted token ends it: retrying would push again to the devices that already got it.
+        if (accepted > 0)
+        {
+            await FinishAsync(dbContext, () => delivery.Sent(now));
+        }
+        else if (retry > 0)
+        {
+            // Stays Pending: the claim takes it again after the wait, and the attempt cap ends a provider that never recovers.
+            await FinishAsync(dbContext, () => delivery.RetryAt(now + (RetryStep * delivery.Attempts)));
+        }
+        else if (failed > 0)
+        {
+            await FinishAsync(dbContext, () => delivery.Fail(PushSkipReasons.ProviderRejected, now));
+        }
+        else
+        {
+            await FinishAsync(dbContext, () => delivery.Skip(PushSkipReasons.AllDevicesDead, now));
+        }
+    }
+
+    // The outcome is saved with a token that ignores the host shutdown: a sent push must not be sent again because the host stopped.
+    private static async Task FinishAsync(NotificationsDbContext dbContext, Action transition)
+    {
+        transition();
+        await dbContext.SaveChangesAsync(CancellationToken.None);
+    }
+
+    private static async Task<bool> RenewOwnershipAsync(
+        NotificationsDbContext dbContext, Guid id, DateTimeOffset leaseEnd, CancellationToken cancellationToken)
+    {
+        var renewed = leaseEnd + Lease;
+        var affected = await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE notifications.push_deliveries SET claimed_until = {renewed}
+            WHERE id = {id} AND status = 'Pending' AND claimed_until = {leaseEnd}
+            """,
+            cancellationToken);
+        return affected == 1;
+    }
+
+    private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
+        new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
+
+    private async Task<bool> IsConnectedAsync(ITaskNoticePresence presence, PushDelivery delivery, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await presence.IsConnectedAsync(delivery.TenantId, delivery.MemberId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogPresenceFailed(logger, delivery.Id, exception);
+            return false;
+        }
+    }
+}

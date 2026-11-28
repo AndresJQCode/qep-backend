@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Modules.Messaging.Api.Realtime;
+using Modules.Wms.Api;
 
 namespace ArchitectureTests;
 
@@ -59,7 +60,7 @@ public sealed class MultiReplicaInventoryTests
     private static readonly string[] ReplayedProgramRegistrations =
     [
         "AddSensitivePathRedaction", "AddProblemDetails", "AddExceptionHandler", "AddOpenApi", "AddQepPlatform", "AddScoped", "AddWebTelemetry",
-        "AddQepHealthChecks", "AddQepForwardedHeaders", "AddQepCors", "AddMessagingRealtime", "AddRateLimiter",
+        "AddQepHealthChecks", "AddQepForwardedHeaders", "AddQepCors", "AddMessagingRealtime", "AddWmsRealtimeAuthorizer", "AddRateLimiter",
     ];
 
     [Fact]
@@ -615,6 +616,7 @@ public sealed class MultiReplicaInventoryTests
         services.AddQepForwardedHeaders(configuration);
         services.AddQepCors(configuration);
         services.AddMessagingRealtime();
+        services.AddWmsRealtimeAuthorizer();
         services.AddRateLimiter(_ => { });
     }
 
