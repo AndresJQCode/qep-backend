@@ -28,6 +28,7 @@ public sealed class ListTasksValidator : AbstractValidator<ListTasksQuery>
 public sealed class ListTasksHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
     IWarehouseTaskRepository tasks,
     WarehouseTaskDtoComposer composer,
     IValidator<ListTasksQuery> validator)
@@ -38,6 +39,7 @@ public sealed class ListTasksHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var page = WmsPaging.NormalizePage(query.Page);

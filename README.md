@@ -7118,9 +7118,9 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
-| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | — |
+| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403 |
 | `GET /tasks/summary?warehouseId` | `wms.document.read` | Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
-| `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo |
+| `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
 | `GET /tasks/{id}` | `wms.document.read` | La única respuesta con `events` |
 | `POST /tasks/{id}/publish`, `/unassign` | `wms.task.manage` | `{ version }` |
 | `POST /tasks/{id}/hold` | `wms.task.manage` | `{ version, reason? }` |
@@ -7132,7 +7132,7 @@ sin `events` y se auditan.
 
 | Ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
-| `GET /tasks/mine?warehouseId` | — | `{ current, assigned }` |
+| `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
 | `POST /tasks/next` | `{ warehouseId, deviceId }` | 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
 | `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
@@ -7176,7 +7176,7 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
 
 | Ruta                                                   | Permiso                                              | Cuerpo                                                                                                                                  | Respuesta                                                                             |
 | ------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `GET /incidents?warehouseId&status&type&page&pageSize` | `wms.document.read`                                  | —                                                                                                                                       | página de novedades (BFF: códigos, nombres y producto ya resueltos)                   |
+| `GET /incidents?warehouseId&status&type&page&pageSize` | `wms.document.read`                                  | `warehouseId` ajeno o inexistente → 403                                                                                                 | página de novedades (BFF: códigos, nombres y producto ya resueltos)                   |
 | `GET /incidents/{id}`                                  | `wms.document.read`                                  | —                                                                                                                                       | la ficha, con `allowedResolutions`, `canBeRejected`, evidencia e historia             |
 | `POST /incidents` (IK)                                 | `wms.document.read` + permiso de algún tipo de tarea | `{ warehouseId, type, locationId?, variantId?, lotId?, quantity?, rawCode?, note, photoFileIds?, sourceTaskId?, occurredAt, deviceId }` | 201 la ficha (200 si se repite la clave). Sólo `UnreadableLabel` y `LocationMismatch` |
 | `POST /incidents/{id}/review`                          | `wms.discrepancy.resolve`                            | `{ version }`                                                                                                                           | la ficha                                                                              |
