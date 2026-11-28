@@ -125,10 +125,36 @@ public sealed class ReceivingReviewFollowUpTests
             }
         }
 
+        // Únicos y consecutivos dentro de cada día: si la prueba cruza la medianoche, la numeración reinicia con otro prefijo (NOV-AAAAMMDD-).
         Assert.Equal(4, numbers.Count);
         Assert.Equal(numbers.Count, numbers.Distinct().Count());
-        var sequence = numbers.Select(number => int.Parse(number[^4..], System.Globalization.CultureInfo.InvariantCulture)).ToList();
-        Assert.Equal(Enumerable.Range(1, 4), sequence);
+        foreach (var day in numbers.GroupBy(number => number[..^4]))
+        {
+            var sequence = day.Select(number => int.Parse(number[^4..], System.Globalization.CultureInfo.InvariantCulture)).Order().ToList();
+            Assert.Equal(Enumerable.Range(1, sequence.Count), sequence);
+        }
+    }
+
+    // Revisión final: sin un lote en el ledger no hay nada recibido, así que la orden no se marca ReceivedByWms (el inventario básico
+    // podría todavía sumarla): un confirmar donde todo es de lote desconocido deja la fila de estado sin tocar.
+    [Fact]
+    public async Task AConfirmWhereEveryCountIsLotUnknownLeavesTheStockStateUntouched()
+    {
+        await using var f = await CreateAsync();
+        var variant = await f.VariantAsync("LU-1");
+        var order = f.ConfirmedOrder(Line(variant, 10));
+        var document = await f.OpenDocumentAsync(order.Id);
+        var receipt = await f.StartReceiptAsync(document.Id);
+        await f.SetTrackingAsync(variant, "Lot");
+        await f.CountAsync(receipt.Id, CountBody(variant, 3, lotUnknown: true));
+
+        await f.ConfirmAsync(receipt.Id, receipt.Version);
+
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(
+                f.Database, "SELECT count(*) FROM wms.document_stock_states WHERE document_type = 'PurchaseOrder' AND document_id = @o", ("o", order.Id)));
+        Assert.Single(await f.IncidentsOfAsync(document.Id, "LotMissing"));
     }
 
     [Fact]

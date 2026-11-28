@@ -224,6 +224,35 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
         Assert.Equal(1, Interlocked.Read(ref failures));
     }
 
+    // Revisión final: un payload que no se puede leer se marca procesado (reintentarlo no lo arregla) pero cuenta en la métrica de fallas,
+    // para que alguien lo vea.
+    [Fact]
+    public async Task AMalformedPayloadIsMarkedProcessedAndCountsInTheFailureMetric()
+    {
+        var messageId = Guid.CreateVersion7();
+        var bad = "{\"tenantId\":\"x\"}";
+        await ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+            VALUES ({messageId}, 'wms.inbound.closed.v1', CAST({bad} AS jsonb), {Guid.CreateVersion7().ToString("D")}, now(), 0)
+            """);
+        var failures = 0L;
+        using var listener = ListenToFailures(value => Interlocked.Add(ref failures, value));
+
+        await DrainAsync();
+
+        Assert.Equal(1, Interlocked.Read(ref failures));
+        Assert.Equal(
+            1,
+            await ScalarAsync<int>(
+                Factory,
+                $"""
+                SELECT count(*)::int AS "Value" FROM purchases.inbox_messages
+                WHERE consumer = 'purchases.wms-inbound-events' AND message_id = {messageId} AND processed_at IS NOT NULL
+                """));
+    }
+
     // Revisión final, I2: el reclamo de un intento venció a mitad de camino y otra réplica terminó el mensaje. El primero no puede marcarlo
     // otra vez: lanza, su transacción se deshace, y el efecto (la orden recibida y su evento) queda una sola vez.
     [Fact]

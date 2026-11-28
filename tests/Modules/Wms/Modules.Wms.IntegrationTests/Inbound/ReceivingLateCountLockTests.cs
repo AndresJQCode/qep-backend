@@ -44,7 +44,7 @@ public sealed class ReceivingLateCountLockTests
         }
 
         var late = Task.Run(() => s.F.CountRawAsync(s.Receipt.Id, CountBody(s.Variant, 2)), Ct);
-        await WaitForAnAdvisoryWaiterAsync(s.F);
+        await WaitForAnAdvisoryWaiterAsync(s.F, s.Document.Id);
         Assert.False(late.IsCompleted);
         Assert.Empty(await s.F.IncidentsOfAsync(s.Document.Id, "LateCount"));
         await hold.RollbackAsync(Ct);
@@ -54,7 +54,9 @@ public sealed class ReceivingLateCountLockTests
         Assert.Single(await s.F.IncidentsOfAsync(s.Document.Id, "LateCount"));
     }
 
-    private static async Task WaitForAnAdvisoryWaiterAsync(ReceivingFixture f)
+    // Sólo cuenta quien espera la clave de este documento (primera clave 7401, segunda hashtext del id): otra sesión de la base esperando
+    // otro candado no sirve de prueba. En pg_locks las dos claves de un advisory lock salen como classid y objid (sin signo).
+    private static async Task WaitForAnAdvisoryWaiterAsync(ReceivingFixture f, Guid documentId)
     {
         var deadline = DateTime.UtcNow.AddSeconds(8);
         while (DateTime.UtcNow < deadline)
@@ -63,9 +65,12 @@ public sealed class ReceivingLateCountLockTests
                 f.Database,
                 """
                 SELECT count(*) FROM pg_locks
-                WHERE locktype = 'advisory' AND NOT granted
+                WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+                  AND classid::bigint = 7401
+                  AND objid::bigint = (hashtext(@d)::bigint & 4294967295)
                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                """);
+                """,
+                ("d", documentId.ToString()));
             if (waiting >= 1)
             {
                 return;
