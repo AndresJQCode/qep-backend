@@ -341,6 +341,12 @@ internal sealed partial class WmsUnitOfWork(
             var receipt = exception.Entries.Select(entry => entry.Entity).OfType<OperationReceipt>().FirstOrDefault();
             throw new OperationReplayedException(receipt?.TenantId ?? Guid.Empty, receipt?.IdempotencyKey ?? string.Empty);
         }
+        // Spec WMS 2026-11-28 §4.7: dos peticiones que crean la fila de ajustes del tenant a la vez (las dos leyeron «sin fila», versión 0):
+        // la perdedora es el mismo 412 de una versión vieja, no un 500.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SettingsPrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The settings were created by another request.", exception);
+        }
         // Dos peticiones que crean el mismo perfil a la vez: las dos miraron, ninguna vio la fila y las dos arman perfil e identificadores.
         // Sólo una gana. Según el orden del guardado la perdedora tropieza con la clave del perfil o con el índice de identificadores, y
         // ambos son lo mismo: «ya existe, recarga» (412), no un 500 ni un «código ya asignado» que culpa al usuario.

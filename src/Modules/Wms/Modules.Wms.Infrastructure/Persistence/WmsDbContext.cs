@@ -34,6 +34,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string StockBalanceNonNegativeCheck = "CK_stock_balances_on_hand_non_negative";
     public const string StockBalanceReservedCheck = "CK_stock_balances_reserved";
     public const string OperationReceiptPrimaryKey = "PK_operation_receipts";
+    public const string SettingsPrimaryKey = "PK_settings";
     public const string LotCodeIndex = "IX_lots_owner_variant_code";
     public const string SerialUnitIndex = "IX_serial_units_variant_serial";
     public const string ReservationOpenIndex = "IX_reservations_open_key";

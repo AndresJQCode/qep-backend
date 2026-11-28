@@ -1291,6 +1291,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateOwnerCommand, Modules.Wms.Application.OwnerDto>,
             Modules.Wms.Application.UpdateOwnerHandler>();
+        // Spec WMS 2026-11-28 §4.7: los ajustes del tenant (lectura y el interruptor del push de la tarea urgente libre).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWmsSettingsQuery, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.GetWmsSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateTaskPushSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateTaskPushSettingHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
