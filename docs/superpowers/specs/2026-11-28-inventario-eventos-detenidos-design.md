@@ -1,6 +1,7 @@
 # Inventario: eventos que no se pueden aplicar
 
-Fecha: 2026-11-28. Estado: **borrador, pendiente de aprobación del owner.** Tarjeta: <https://trello.com/c/BU0KIZxc>.
+Fecha: 2026-11-28. Estado: **aprobado por el owner en conversación (2026-11-28), con las cinco propuestas y el cambio en
+`CompositionRootTests` autorizado.** Tarjeta: <https://trello.com/c/BU0KIZxc>.
 
 ## Por qué
 
