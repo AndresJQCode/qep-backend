@@ -77,6 +77,11 @@ public sealed record QuotationPartyDetails
     // el dominio de Customers; si allá cambia, cambia acá también.
     public const int IdentificationNumberMaxLength = 32;
 
+    /// <summary>Si la parte es de Costa Rica (spec 2026-11-28). A diferencia de <see cref="IsColombian"/>, un país en blanco no lo es.</summary>
+    public bool IsCostaRican =>
+        !string.IsNullOrWhiteSpace(Country)
+        && string.Equals(Country.Trim(), DocumentTypesByCountry.CostaRicaCountryCode, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Colombia por omisión: <c>null</c>, vacío y <c>CO</c> son la misma parte.</summary>
     public bool IsColombian =>
         string.IsNullOrWhiteSpace(Country)
