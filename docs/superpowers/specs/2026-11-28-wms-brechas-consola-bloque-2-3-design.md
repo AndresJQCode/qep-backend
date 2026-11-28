@@ -43,8 +43,8 @@ permiso nuevo. Ninguna migración (ver G-5).
   deja asignar, quitar la asignación y cancelar líneas, y la pantalla no lo ofrece.
 - **Cambio:** `allowedActions` (`string[]`) en `TaskDto`, `TaskSummaryDto` y `AdjustmentDto`. La lista la calcula el dominio
   (`WarehouseTask.AllowedActions()`, `Adjustment.AllowedActions()`), sin mirar permisos; el compositor la cruza con el permiso de
-  quien llama y, sin él, llega **vacía**. Los nombres van en camelCase y en el orden del enum, que es el de los botones. Los
-  mismos métodos son la red de seguridad: ninguna acción cambia de regla.
+  quien llama y, sin él, llega **vacía**. Los nombres van en camelCase y en el orden del enum, que es el de los botones. El
+  dominio no cambia de regla: una prueba amarra cada acción listada con la transición real (la acepta si está en la lista y la rechaza si no).
 - **Tareas** (permiso `wms.task.manage`; orden `publish, hold, assign, unassign, changePriority, cancel, cancelLine`):
 
   | Estado | Acciones |
@@ -108,7 +108,7 @@ permiso nuevo. Ninguna migración (ver G-5).
     y `ownerName`. Los nombres salen de `MovementActorNamer` (los mismos textos de movimientos y novedades: `Guid.Empty` →
     «Sistema», id sin nombre → «Sin nombre»; un campo sin actor viaja `null`) en **una** lectura del directorio por página.
     `ownerName` sale de `IOwnerRepository.ListAsync` (una lectura por página).
-  - Sin membresía activa, aprobar y rechazar responden 403 (hoy sólo lo exige el camino del conteo): `post` ya lo exigía.
+  - Sin membresía activa, proponer, aprobar, rechazar y confirmar la carga inicial responden 403 (hoy sólo lo exige el camino del conteo): `post` ya lo exigía. Los tests de integración que proponían sin sembrar la membresía del que llama la siembran ahora.
 
 ## 403 que falta
 
