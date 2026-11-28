@@ -34,7 +34,8 @@ public sealed class TransitionPurchaseOrderHandler(
     IPurchaseOrderEventPublisher events,
     PurchaseOrderComposer composer,
     IWholesaleOrderIntake wholesaleOrders,
-    PurchaseOrderEmailDelivery emailDelivery)
+    PurchaseOrderEmailDelivery emailDelivery,
+    IReceivingModeReader receivingMode)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -57,6 +58,14 @@ public sealed class TransitionPurchaseOrderHandler(
             ?? throw PurchasesConflicts.NotFound(command.OrderId);
         PurchasesConflicts.EnsureVersion(order, command.ExpectedVersion);
         PurchasesConflicts.EnsureAllowed(order, command.Action);
+
+        // Spec T3a §5.6.1: con el WMS recibiendo, la orden se recibe contando en la bodega (el cierre del documento la marca).
+        if (command.Action == PurchaseOrderAction.Receive
+            && await receivingMode.IsReceivingEnabledAsync(command.TenantId, cancellationToken))
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.ReceiveByWms, "Este tenant recibe con el WMS: la orden se recibe contando en la bodega.");
+        }
 
         PurchasesSupplierRef? supplier = null;
         if (command.Action == PurchaseOrderAction.Send)

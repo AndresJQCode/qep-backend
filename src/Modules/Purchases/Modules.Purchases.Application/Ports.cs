@@ -140,3 +140,12 @@ public interface IPurchasesMemberDirectory
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Si el tenant recibe con el WMS (spec T3a §5.6.1): <c>wms.settings.receiving_enabled</c> y el módulo <c>wms</c> encendido. Adaptador
+/// en Bootstrapper; sin fila, apagado.
+/// </summary>
+public interface IReceivingModeReader
+{
+    Task<bool> IsReceivingEnabledAsync(Guid tenantId, CancellationToken cancellationToken);
+}
