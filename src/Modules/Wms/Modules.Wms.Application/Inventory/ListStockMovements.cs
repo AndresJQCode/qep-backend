@@ -45,6 +45,7 @@ public sealed class ListStockMovementsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IStockReadQueries queries,
+    IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
     MovementActorNamer actorNamer,
@@ -55,6 +56,7 @@ public sealed class ListStockMovementsHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(executionContext, query.TenantId, WmsPermissions.StockRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         MovementCursor? after = null;

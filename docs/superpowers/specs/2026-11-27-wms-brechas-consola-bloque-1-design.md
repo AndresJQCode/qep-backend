@@ -27,7 +27,8 @@ quedan para los bloques 2 y 3 (al final de este documento).
   - En SQL: `lf.warehouse_id = {0} OR lt.warehouse_id = {0}`, sobre los dos joins a `wms.locations` que ya hace
     `StockReadQueries`.
   - Antes de mergear se revisa el plan de la consulta con los índices de `InventoryLedgerSql`.
-- Un `warehouseId` de otro tenant responde 403, como `GET /stock`.
+- Un `warehouseId` que no es una bodega del tenant (de otro tenant o inexistente) responde 403 `authorization.denied`, nunca una
+  página vacía (decisión del owner, 2026-11-28). Lo mismo vale para `GET /stock?warehouseId=`. Sin `warehouseId` nada cambia.
 
 ### G-3 · Departamento en la bodega
 
@@ -70,7 +71,7 @@ Ningún permiso nuevo. Todo es aditivo: un frontend viejo sigue funcionando.
 
 - Unitarias del compositor de ajustes (G-6) y del mapeo de movimientos con nombres (G-5).
 - Integración, filtradas por nombre:
-  - G-8: filtro por bodega con un traslado entre dos bodegas, y 403 con una bodega de otro tenant.
+  - G-8: filtro por bodega con un traslado entre dos bodegas, y 403 con una bodega que no es del tenant (también en `GET /stock`).
   - G-3: el GET de la bodega trae el departamento.
   - G-4: la plantilla trae los encabezados en orden.
 
