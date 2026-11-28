@@ -362,6 +362,9 @@ esta sección.
 - Si el consumidor de Compras falla, la orden queda `Confirmed` con el documento `Closed`: reintento del inbox y métrica
   `qep.purchases.inbound_closed.failures`.
 - Para T4: el movimiento lleva `receipt_id` en su `LedgerDocument` y `source_line_id` en la línea.
+- **Módulo apagado con un documento a medias (decisión del owner, 2026-11-28: «Aceptarlo»).** Si se apaga el módulo `wms` del
+  tenant con una recepción ya confirmada y el documento abierto, un «Recibir» manual posterior de esa orden se aparta entero
+  (la fila está `ReceivedByWms`) y lo que faltaba no entra. Se acepta: se corrige con un ajuste.
 
 **Preguntas de negocio, respondidas con la recomendación de Fable (el owner la aceptó por adelantado)**
 
