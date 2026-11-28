@@ -62,5 +62,5 @@ public static class WmsPermissions
 
     /// <summary>Ver, reintentar y descartar los eventos de inventario que dejaron de aplicarse (spec 2026-11-28). Lo que se ve es un
     /// error interno y descartar un evento deja su inventario sin aplicar: sólo tiene sentido para quien puede arreglarlo.</summary>
-    public const string InventoryEventsManage = "wms.inventory.events.manage";
+    public const string InventoryEventsManage = "wms.inventory_event.manage";
 }

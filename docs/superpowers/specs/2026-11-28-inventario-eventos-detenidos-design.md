@@ -69,7 +69,7 @@ Rutas bajo `/api/v1/tenants/{tenantId}/wms/inventory/stopped-events`:
 | `POST` | `/{stopId}/retry` | Reintenta |
 | `POST` | `/{stopId}/discard` | `{ reason }` obligatorio (hasta 500 caracteres); 422 `validation.failed` sin motivo |
 
-- **Permiso nuevo:** `wms.inventory.events.manage`, sólo en `admin`, con el módulo WMS prendido. Sirve para leer y para
+- **Permiso nuevo:** `wms.inventory_event.manage`, sólo en `admin`, con el módulo WMS prendido. Sirve para leer y para
   actuar: lo que se ve es un error interno y sólo tiene sentido para quien puede arreglarlo.
 - **Errores:**
   - `wms.inventory_event_stop.not_found`, 404;
@@ -79,11 +79,11 @@ Rutas bajo `/api/v1/tenants/{tenantId}/wms/inventory/stopped-events`:
 ## Decisiones pendientes del owner
 
 1. **El tope:** 10 intentos con la curva de §1, unas 16 horas. ¿Más o menos?
-2. **A quién va el aviso:** a la campana de quienes tengan `wms.inventory.events.manage`. ¿Basta, o también correo o
+2. **A quién va el aviso:** a la campana de quienes tengan `wms.inventory_event.manage`. ¿Basta, o también correo o
    WhatsApp?
 3. **Descartar:** ¿deja que los eventos siguientes del documento se apliquen? Propongo que sí, porque si no el documento
    quedaría frenado para siempre.
-4. **El permiso:** `wms.inventory.events.manage`, sólo para `admin`. ¿Otro nombre, o también para otro rol?
+4. **El permiso:** `wms.inventory_event.manage`, sólo para `admin`. ¿Otro nombre, o también para otro rol?
 5. **Cambio de arquitectura:** el permiso nuevo cambia `CompositionRootTests` (el conteo de permisos y la prueba de los
    permisos `wms.*`). Necesita tu autorización.
 

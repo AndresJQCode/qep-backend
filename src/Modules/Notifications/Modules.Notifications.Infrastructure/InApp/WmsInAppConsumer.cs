@@ -8,7 +8,7 @@ namespace Modules.Notifications.Infrastructure.InApp;
 
 /// <summary>
 /// Spec WMS 2026-11-28 §2: <c>wms.inventory.event-stopped.v1</c> becomes <see cref="InAppNotificationKind.WmsInventoryEventStopped"/> for
-/// the member Wms chose. The producer already resolved the recipients (whoever holds <c>wms.inventory.events.manage</c>) and writes one
+/// the member Wms chose. The producer already resolved the recipients (whoever holds <c>wms.inventory_event.manage</c>) and writes one
 /// message per member, so this consumer never looks at roles and Wms never references Notifications. The key is the stop, not the message:
 /// a message Wms republishes finds the entry already written and changes nothing. The stored data keeps only what the screen draws
 /// (the stop, its document type and its document); the error and the event name stay in Wms, behind the permission.

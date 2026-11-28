@@ -4972,7 +4972,7 @@ public static class QepServiceCollectionExtensions
             "high",
             RequiredModules: [ModuleKeys.Wms])
         {
-            Shape = new("wms.inventory.events", "Eventos de inventario detenidos", "manage"),
+            Shape = new("wms.inventory_event", "Eventos de inventario detenidos", "manage"),
         });
     }
 

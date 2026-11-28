@@ -16,7 +16,7 @@ namespace Modules.Wms.IntegrationTests;
 /// <summary>
 /// Spec WMS 2026-11-28 §3 y §4: los eventos de inventario detenidos, de punta a punta. Un evento que falla diez veces queda detenido;
 /// reintentarlo después de arreglar la causa lo aplica y deja avanzar al documento; descartarlo lo marca procesado sin efecto, audita,
-/// dice qué no se aplicó y deja pasar los siguientes. Todo exige <c>wms.inventory.events.manage</c> con el módulo prendido.
+/// dice qué no se aplicó y deja pasar los siguientes. Todo exige <c>wms.inventory_event.manage</c> con el módulo prendido.
 /// </summary>
 public sealed class InventoryEventStopsApiTests
 {

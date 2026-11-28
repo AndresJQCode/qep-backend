@@ -381,7 +381,7 @@ public sealed class CompositionRootTests
         // + los dieciséis de bodegas (wms, spec WMS 2026-10-31 §11.5).
         // + el de supervisar tareas de bodega (wms.task.manage, spec 2026-11-26).
         // + el de las colas de la plataforma (operator.queues.read, spec 2026-11-27).
-        // + el de los eventos de inventario detenidos (wms.inventory.events.manage, spec 2026-11-28, autorizado por el owner).
+        // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
         Assert.Equal(133, PermissionConstants().Length);
     }
 
@@ -979,7 +979,7 @@ public sealed class CompositionRootTests
             (WmsPermissions.CountPerform, "wms.count", "Conteos", "perform"),
             (WmsPermissions.CountApprove, "wms.count", "Conteos", "approve"),
             (WmsPermissions.TaskManage, "wms.task", "Tareas de bodega", "manage"),
-            (WmsPermissions.InventoryEventsManage, "wms.inventory.events", "Eventos de inventario detenidos", "manage"),
+            (WmsPermissions.InventoryEventsManage, "wms.inventory_event", "Eventos de inventario detenidos", "manage"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),

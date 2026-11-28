@@ -7,7 +7,7 @@ using Modules.Wms.Application;
 namespace Modules.Wms.Api;
 
 /// <summary>Los eventos de inventario detenidos (spec 2026-11-28 §4): una bandeja para el administrador. Todo exige
-/// <c>wms.inventory.events.manage</c>, tanto leer como actuar: lo que se ve es un error interno y sólo tiene sentido para quien puede
+/// <c>wms.inventory_event.manage</c>, tanto leer como actuar: lo que se ve es un error interno y sólo tiene sentido para quien puede
 /// arreglarlo. <c>retry</c> y <c>discard</c> no son IK ni SK: la detención sólo se resuelve una vez y la repetición responde 422
 /// <c>not_stopped</c>.</summary>
 internal static class InventoryEventStopEndpoints

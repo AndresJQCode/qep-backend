@@ -6,7 +6,7 @@ public sealed record InventoryEventStopLineDto(Guid LineId, Guid? VariantId, dec
 /// <summary>
 /// Una fila de la bandeja de eventos de inventario detenidos. Los estados viajan con su nombre (<c>Stopped</c>, <c>Retried</c>,
 /// <c>Discarded</c>) porque el diccionario lo tiene el frontend; <c>ErrorMessage</c> es un error interno, por eso todo esto exige
-/// <c>wms.inventory.events.manage</c>.
+/// <c>wms.inventory_event.manage</c>.
 /// </summary>
 public sealed record InventoryEventStopSummaryDto(
     Guid Id,

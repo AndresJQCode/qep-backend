@@ -7,7 +7,7 @@ namespace Modules.Notifications.IntegrationTests;
 
 /// <summary>
 /// Spec WMS 2026-11-28 §2: <c>wms.inventory.event-stopped.v1</c> becomes one bell entry for the member Wms chose (the producer writes one
-/// message per member holding <c>wms.inventory.events.manage</c>). The key is the stop, so a message Wms republishes changes nothing.
+/// message per member holding <c>wms.inventory_event.manage</c>). The key is the stop, so a message Wms republishes changes nothing.
 /// </summary>
 public sealed class InAppWmsTests
 {

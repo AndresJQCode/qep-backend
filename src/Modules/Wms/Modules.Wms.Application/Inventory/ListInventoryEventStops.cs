@@ -20,7 +20,7 @@ public sealed class ListInventoryEventStopsValidator : AbstractValidator<ListInv
 }
 
 /// <summary>La bandeja de eventos de inventario detenidos (spec 2026-11-28 §4): las <c>Stopped</c> primero, filtrable por estado, con
-/// los conteos de los tres estados. Lo que se ve es un error interno: exige <c>wms.inventory.events.manage</c>.</summary>
+/// los conteos de los tres estados. Lo que se ve es un error interno: exige <c>wms.inventory_event.manage</c>.</summary>
 public sealed class ListInventoryEventStopsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,

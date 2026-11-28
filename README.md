@@ -7219,8 +7219,8 @@ los cortes siguientes no repiten este problema.
 reintenta un evento que falla con la curva 5 s, 30 s, 5 min, 15 min, 30 min, 1 h, 2 h, 4 h y 8 h, y **en el intento 10 lo detiene**: deja
 de reclamarlo (su `claimed_until` pasa a `9999-12-31`), sigue sin procesar (por eso la puerta por documento sigue frenando a los eventos
 siguientes de ese documento), deja una fila en `wms.inventory_event_stops` y avisa en la campana (`WmsInventoryEventStopped`, con
-`{ stopId, documentType, documentId }`) a los miembros con `wms.inventory.events.manage`, por el evento `wms.inventory.event-stopped.v1`.
-La métrica `qep.wms.inventory.documents_stopped` cuenta las detenciones. Todo exige `wms.inventory.events.manage` (sólo `admin`).
+`{ stopId, documentType, documentId }`) a los miembros con `wms.inventory_event.manage`, por el evento `wms.inventory.event-stopped.v1`.
+La métrica `qep.wms.inventory.documents_stopped` cuenta las detenciones. Todo exige `wms.inventory_event.manage` (sólo `admin`).
 
 | Ruta                                                   | Cuerpo                | Respuesta                                                                                                          |
 | ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
