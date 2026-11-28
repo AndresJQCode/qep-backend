@@ -1,0 +1,70 @@
+namespace Modules.Wms.Application;
+
+/// <summary>Una línea de lo que el evento llevaba: lo que la persona tiene que ajustar a mano si lo descarta.</summary>
+public sealed record InventoryEventStopLineDto(Guid LineId, Guid? VariantId, decimal Quantity);
+
+/// <summary>
+/// Una fila de la bandeja de eventos de inventario detenidos. Los estados viajan con su nombre (<c>Stopped</c>, <c>Retried</c>,
+/// <c>Discarded</c>) porque el diccionario lo tiene el frontend; <c>ErrorMessage</c> es un error interno, por eso todo esto exige
+/// <c>wms.inventory_event.manage</c>.
+/// </summary>
+public sealed record InventoryEventStopSummaryDto(
+    Guid Id,
+    string DocumentType,
+    Guid DocumentId,
+    string EventName,
+    int Attempts,
+    string ErrorType,
+    string ErrorMessage,
+    DateTimeOffset StoppedAt,
+    string Status,
+    DateTimeOffset? ResolvedAt,
+    Guid? ResolvedByMemberId,
+    string? ResolutionReason);
+
+/// <summary>Cuántas detenciones hay en cada estado. Un objeto de tres campos y no una lista: el que no tiene filas viaja en cero y la
+/// pantalla no necesita conocer el enum del backend para dibujar su pestaña.</summary>
+public sealed record InventoryEventStopCountsDto(int Stopped, int Retried, int Discarded);
+
+/// <summary><c>Counts</c> cuenta todo el tenant, no sólo lo que deja pasar el filtro: las pestañas se dibujan con ellos.</summary>
+public sealed record InventoryEventStopPageDto(
+    IReadOnlyList<InventoryEventStopSummaryDto> Items, int Page, int PageSize, int TotalCount, InventoryEventStopCountsDto Counts);
+
+/// <summary>Una detención del mismo mensaje (la más vieja primero): un reintento que volvió a fallar deja otra.</summary>
+public sealed record InventoryEventStopHistoryDto(
+    Guid Id,
+    DateTimeOffset StoppedAt,
+    int Attempts,
+    string Status,
+    DateTimeOffset? ResolvedAt,
+    Guid? ResolvedByMemberId,
+    string? ResolutionReason);
+
+/// <summary>El detalle: la fila, las líneas que llevaba el evento (vacías si el outbox ya no conserva el mensaje) y la historia de
+/// acciones sobre el mensaje, para decidir entre reintentar y descartar sin ir a la base.</summary>
+public sealed record InventoryEventStopDto(
+    Guid Id,
+    string DocumentType,
+    Guid DocumentId,
+    string EventName,
+    int Attempts,
+    string ErrorType,
+    string ErrorMessage,
+    DateTimeOffset StoppedAt,
+    string Status,
+    DateTimeOffset? ResolvedAt,
+    Guid? ResolvedByMemberId,
+    string? ResolutionReason,
+    IReadOnlyList<InventoryEventStopLineDto> Lines,
+    IReadOnlyList<InventoryEventStopHistoryDto> History);
+
+/// <summary>Lo que quedó sin aplicar al descartar: el documento, el evento y sus líneas. Va aparte del detalle para que la pantalla
+/// pueda mostrarlo tal cual («ajusta esto a mano») sin saber qué campos del detalle sirven para eso.</summary>
+public sealed record InventoryEventNotAppliedDto(
+    string DocumentType, Guid DocumentId, string EventName, IReadOnlyList<InventoryEventStopLineDto> Lines);
+
+/// <summary>La respuesta de descartar: la detención ya <c>Discarded</c> y lo que el inventario no recibió.</summary>
+public sealed record InventoryEventStopDiscardedDto(InventoryEventStopDto Stop, InventoryEventNotAppliedDto NotApplied);
+
+/// <summary>El motivo es obligatorio (hasta 500 caracteres): ausente llega <c>null</c> y lo atrapa el validador.</summary>
+public sealed record DiscardInventoryEventStopRequest(string? Reason);

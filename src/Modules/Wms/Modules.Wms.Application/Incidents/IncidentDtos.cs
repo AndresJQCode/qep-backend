@@ -28,14 +28,22 @@ public sealed record IncidentSummaryDto(
     Guid? AdjustmentId,
     long Version);
 
-public sealed record IncidentEvidenceDto(Guid FileId, string Kind, string? RawValue);
+/// <summary>
+/// Una foto de la novedad. <c>Url</c> es la URL firmada de lectura que la pantalla pone en el <c>img</c>: la firma el servidor (el
+/// cliente no sabe de buckets) y vence a los pocos minutos, así que se pide la ficha de nuevo en vez de guardarla. Es <c>null</c> si
+/// el archivo todavía no terminó de subir (una foto tomada sin conexión) o ya no existe: la pantalla la pinta sin imagen.
+/// </summary>
+public sealed record IncidentEvidenceDto(Guid FileId, string Kind, string? RawValue, string? Url);
 
 public sealed record IncidentEventDto(string Kind, Guid? MemberId, string? MemberName, string? Detail, DateTimeOffset OccurredAt);
 
 /// <summary>
 /// La ficha de una novedad (BFF): la fila de la bandeja más lo que sólo la ficha necesita (<c>RawCode</c>, <c>RawPayload</c>, la
 /// evidencia y la historia). <c>AllowedResolutions</c> y <c>CanBeRejected</c> salen del catálogo <b>y de la novedad</b>: la pantalla
-/// no conoce el catálogo y, sin esto, pintaría botones que responden 422. <c>AcceptIntoStock</c> sólo se ofrece si lo encontrado es
+/// no conoce el catálogo y, sin esto, pintaría botones que responden 422. <c>AdjustmentNumber</c>/<c>AdjustmentStatus</c> y
+/// <c>VerificationTaskNumber</c>/<c>VerificationTaskStatus</c> (nombres de enum) nombran el ajuste y el conteo enlazados, planos como
+/// <c>SourceTaskNumber</c>, para que el enlace diga «ADJ-… · Aprobado» sin un viaje por enlace; son nulos si no hay enlace o el id ya
+/// no se encuentra. <c>AcceptIntoStock</c> sólo se ofrece si lo encontrado es
 /// mayor que cero y la línea de origen tiene destino (un conflicto de un conteo o de un faltante con cero encontrado no tiene nada que
 /// aplicar: sólo se rechaza). Una novedad ya cerrada no ofrece nada. La historia viene en el orden del servidor.
 /// </summary>
@@ -61,6 +69,10 @@ public sealed record IncidentDto(
     Guid? VerificationTaskId,
     Guid? AdjustmentId,
     long Version,
+    string? AdjustmentNumber,
+    string? AdjustmentStatus,
+    string? VerificationTaskNumber,
+    string? VerificationTaskStatus,
     Guid? LotId,
     string? LotCode,
     string? StockStatus,

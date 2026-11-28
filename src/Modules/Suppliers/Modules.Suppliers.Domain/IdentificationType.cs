@@ -3,10 +3,10 @@ namespace Modules.Suppliers.Domain;
 /// <summary>
 /// Los tipos de documento que el producto acepta para un proveedor. Mismo catálogo cerrado que
 /// el de clientes, copiado a propósito: son dos módulos, y compartirlo los acoplaría por un enum.
-/// Viajan al contrato HTTP como NIT, CC, CE, PASAPORTE, NIF, NIE y TAX_ID; la traducción vive en
+/// Viajan al contrato HTTP como NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX y CED_JUR; la traducción vive en
 /// <see cref="IdentificationTypeParser"/>.
-/// Son los siete porque un mayorista puede ser de cualquier país: el proveedor vinculado nace del
-/// documento de su empresa facturadora, y uno de España (NIF) o de otro país (TAX_ID) tiene que poder invitar distribuidores.
+/// Son los diez porque un mayorista puede ser de cualquier país: el proveedor vinculado nace del
+/// documento de su empresa facturadora, y uno de España (NIF), de Costa Rica (CED_JUR) o de otro país (TAX_ID) tiene que poder invitar distribuidores.
 /// Qué país acepta cuáles no se juzga acá: es del formulario de la empresa o del cliente, no del proveedor.
 /// </summary>
 public enum IdentificationType
@@ -17,7 +17,10 @@ public enum IdentificationType
     Pasaporte,
     Nif,
     Nie,
-    TaxId
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur
 }
 
 public static class IdentificationTypeParser
@@ -31,7 +34,10 @@ public static class IdentificationTypeParser
             ["PASAPORTE"] = IdentificationType.Pasaporte,
             ["NIF"] = IdentificationType.Nif,
             ["NIE"] = IdentificationType.Nie,
-            ["TAX_ID"] = IdentificationType.TaxId
+            ["TAX_ID"] = IdentificationType.TaxId,
+            ["CED_FIS"] = IdentificationType.CedFis,
+            ["DIMEX"] = IdentificationType.Dimex,
+            ["CED_JUR"] = IdentificationType.CedJur
         };
 
     /// <summary>La cadena que viaja en el JSON, en mayúsculas.</summary>
@@ -44,6 +50,9 @@ public static class IdentificationTypeParser
         IdentificationType.Nif => "NIF",
         IdentificationType.Nie => "NIE",
         IdentificationType.TaxId => "TAX_ID",
+        IdentificationType.CedFis => "CED_FIS",
+        IdentificationType.Dimex => "DIMEX",
+        IdentificationType.CedJur => "CED_JUR",
         _ => throw InvalidType()
     };
 
@@ -60,5 +69,5 @@ public static class IdentificationTypeParser
 
     private static SuppliersDomainException InvalidType() => new(
         "suppliers.supplier.identification_type_invalid",
-        "The identification type must be one of NIT, CC, CE, PASAPORTE, NIF, NIE or TAX_ID.");
+        "The identification type must be one of NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX or CED_JUR.");
 }

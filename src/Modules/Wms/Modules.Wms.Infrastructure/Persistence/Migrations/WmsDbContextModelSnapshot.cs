@@ -1038,6 +1038,94 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Inventory.InventoryEventStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("ErrorMessage")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error_message");
+
+                    b.Property<string>("ErrorType")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("error_type");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("event_name");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("ResolutionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_reason");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedByMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_member_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "MessageId" }, "IX_inventory_event_stops_message");
+
+                    b.HasIndex(new[] { "TenantId", "Status", "StoppedAt" }, "IX_inventory_event_stops_tenant_status_stopped")
+                        .IsDescending(false, false, true);
+
+                    b.HasIndex(new[] { "MessageId" }, "UX_inventory_event_stops_message_stopped")
+                        .IsUnique()
+                        .HasFilter("status = 'Stopped'");
+
+                    b.ToTable("inventory_event_stops", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_inventory_event_stops_status", "status IN ('Stopped','Retried','Discarded')");
+
+                            t.HasCheckConstraint("CK_inventory_event_stops_type", "document_type IN ('PurchaseOrder','Order','PosSale')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Inventory.Lot", b =>
                 {
                     b.Property<Guid>("Id")

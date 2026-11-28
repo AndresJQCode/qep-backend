@@ -20,6 +20,12 @@ internal static class AdjustmentEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/adjustments/{id:guid}", GetAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<AdjustmentDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/adjustments", ProposeAsync)
             .RequireIdempotencyKey()
             .RequireAuthorization(WmsPermissions.AdjustmentPropose)
@@ -67,13 +73,16 @@ internal static class AdjustmentEndpoints
         Results.Ok(await dispatcher.QueryAsync(
             new ListAdjustmentsQuery(tenantId, status, warehouseId, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize), cancellationToken));
 
+    private static async Task<IResult> GetAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetAdjustmentQuery(tenantId, id), cancellationToken));
+
     private static async Task<IResult> ProposeAsync(
         Guid tenantId, ProposeAdjustmentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var adjustment = await dispatcher.SendAsync(ProposeAdjustmentCommand.From(tenantId, request), cancellationToken);
 
-        // Los ajustes no tienen GET por id: el Location apunta al listado, que es donde se ve.
-        return Results.Created($"/api/v1/tenants/{tenantId}/wms/adjustments", adjustment);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/adjustments/{adjustment.Id}", adjustment);
     }
 
     private static async Task<IResult> ApproveAsync(

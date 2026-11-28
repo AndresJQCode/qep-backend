@@ -626,6 +626,37 @@ public sealed class PosSaleApiTests
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
     }
 
+    // Spec 2026-11-28: la venta guarda el documento del cliente tal cual (columna de 10 caracteres): DIMEX de Costa Rica cabe.
+    [Fact]
+    public async Task ASaleToACostaRicanCustomerKeepsTheDimexOnTheSale()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var customerId = Guid.CreateVersion7();
+        await ExecuteSqlAsync(
+            database,
+            """
+            INSERT INTO customers.customers (id, tenant_id, name, is_active, completeness, identification_type, identification_number, country, with_retention, vat_surplus, version, created_at, updated_at)
+            VALUES (@id, @tenantId, 'Residente de Costa Rica', true, 'Incomplete', 'Dimex', '155812345678', 'CR', false, false, 1, now(), now())
+            """,
+            ("id", customerId),
+            ("tenantId", world.Tenant.TenantId));
+        var session = await world.OpenSessionAsync(world.Admin);
+        var saleId = Guid.CreateVersion7();
+
+        var response = await world.Admin.PostAsJsonAsync(
+            $"{world.Url}/sales", SaleToCustomer(world, session.Id, saleId, customerId), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(
+            1,
+            await CountAsync(
+                database,
+                "SELECT count(*) FROM pos.sales WHERE id = @id AND customer_identification_type = 'DIMEX' AND customer_identification_number = '155812345678'",
+                ("id", saleId)));
+    }
+
     // Review Focus 4: una venta sin número no rompe ni entra al filtro por documento.
     [Fact]
     public async Task FilteringSalesByDocumentIgnoresSalesWithoutOne()

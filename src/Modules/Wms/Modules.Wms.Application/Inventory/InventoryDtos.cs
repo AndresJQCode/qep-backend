@@ -61,9 +61,10 @@ public sealed record StockSummaryDto(
 public sealed record MovementEndpointDto(string LocationCode, string Status);
 
 /// <summary>
-/// Un movimiento del ledger. <c>ActorName</c> y <c>DocumentNumber</c> van <c>null</c> en este corte: el nombre del actor vive en
-/// Tenancy y el número del documento en los módulos de documentos (ajustes, recepciones), que este módulo no resuelve todavía; el
-/// campo existe para que la pantalla no cambie cuando se llenen.
+/// Un movimiento del ledger. <c>ActorName</c> sale del directorio de membresías (<see cref="MovementActorNamer"/>): «Sistema» para el
+/// actor del sistema y «Sin nombre» si la membresía ya no resuelve. <c>DocumentNumber</c> va <c>null</c> en este corte: el número del
+/// documento vive en los módulos de documentos (ajustes, recepciones), que este módulo no resuelve todavía; el campo existe para que
+/// la pantalla no cambie cuando se llene.
 /// </summary>
 public sealed record MovementDto(
     Guid Id,

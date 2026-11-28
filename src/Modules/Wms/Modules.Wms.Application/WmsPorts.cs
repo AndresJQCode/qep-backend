@@ -74,6 +74,7 @@ public static class WmsAuditActions
         public const string Incident = "wms.incident";
         public const string InboundDocument = "wms.inbound_document";
         public const string Receipt = "wms.receipt";
+        public const string InventoryEventStop = "wms.inventory_event_stop";
     }
 
     public const string WarehouseCreated = "wms.warehouse.created";
@@ -116,6 +117,9 @@ public static class WmsAuditActions
     public const string ReceiptConfirmed = "wms.receipt.confirmed";
     public const string ReceiptDiscarded = "wms.receipt.discarded";
     public const string InboundClosed = "wms.inbound.closed";
+    // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
+    public const string InventoryEventRetried = "wms.inventory_event.retried";
+    public const string InventoryEventDiscarded = "wms.inventory_event.discarded";
 }
 
 public interface IWarehouseRepository
@@ -249,7 +253,8 @@ public interface IWmsCatalogReader
     Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
-public sealed record WmsCityRef(Guid CityId, string Name);
+/// <summary>La ciudad de una bodega con su departamento: el formulario necesita los dos para preseleccionar el selector de municipio.</summary>
+public sealed record WmsCityRef(Guid CityId, string Name, Guid DepartmentId, string DepartmentName);
 
 public interface IWmsGeographyReader
 {

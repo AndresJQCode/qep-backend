@@ -272,7 +272,7 @@ public sealed class SupervisorTaskActionsTests
         world.Eligible.Add(TaskWorld.OtherMember);
         world.Names[TaskWorld.OtherMember] = "Álvaro Bodega";
         var handler = new ListTaskAssigneesHandler(
-            world.Context(), world.Authorization, world.Members(), new ListTaskAssigneesValidator());
+            world.Context(), world.Authorization, world.Warehouses(), world.Members(), new ListTaskAssigneesValidator());
 
         var assignees = await handler.HandleAsync(
             new ListTaskAssigneesQuery(TaskWorld.Tenant, world.Warehouse.Id.Value, "Move"), Ct);

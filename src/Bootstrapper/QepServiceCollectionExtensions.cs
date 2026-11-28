@@ -253,6 +253,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
             GetCurrenciesInUseHandler>();
         services.AddScoped<
+            IQueryHandler<GetProductIdentifierAvailabilityQuery, ProductIdentifierAvailabilityDto>,
+            GetProductIdentifierAvailabilityHandler>();
+        services.AddScoped<
             ICommandHandler<CreateProductCommand, ProductDto>,
             CreateProductHandler>();
         services.AddScoped<
@@ -1313,6 +1316,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.ListAdjustmentsQuery, Modules.Wms.Application.AdjustmentPageDto>,
             Modules.Wms.Application.ListAdjustmentsHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetAdjustmentQuery, Modules.Wms.Application.AdjustmentDto>,
+            Modules.Wms.Application.GetAdjustmentHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ProposeAdjustmentCommand, Modules.Wms.Application.AdjustmentDto>,
             Modules.Wms.Application.ProposeAdjustmentHandler>();
         services.AddScoped<
@@ -1333,6 +1339,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CommitInitialBalancesCommand, Modules.Wms.Application.InitialBalanceCommitDto>,
             Modules.Wms.Application.CommitInitialBalancesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInitialBalanceTemplateQuery, Modules.Wms.Application.InitialBalanceTemplateFile>,
+            Modules.Wms.Application.GetInitialBalanceTemplateHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ExportStockCommand, Modules.Wms.Application.StockExportAcceptedDto>,
             Modules.Wms.Application.ExportStockHandler>();
@@ -1397,6 +1406,19 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CountTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CountTaskLineHandler>();
+        // Eventos de inventario detenidos (spec 2026-11-28 §4).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInventoryEventStopsQuery, Modules.Wms.Application.InventoryEventStopPageDto>,
+            Modules.Wms.Application.ListInventoryEventStopsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInventoryEventStopQuery, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.GetInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RetryInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.RetryInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDiscardedDto>,
+            Modules.Wms.Application.DiscardInventoryEventStopHandler>();
         // Novedades (spec 2026-11-26 §8.5).
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListIncidentsQuery, Modules.Wms.Application.IncidentPageDto>,
@@ -3431,7 +3453,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.CountPerform,
                 WmsPermissions.CountApprove,
-                WmsPermissions.TaskManage
+                WmsPermissions.TaskManage,
+                WmsPermissions.InventoryEventsManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Los cinco de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -4983,6 +5006,16 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.task", "Tareas de bodega", "manage"),
         });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.InventoryEventsManage,
+            "Gestionar eventos de inventario detenidos",
+            "Permite ver los eventos de inventario que dejaron de aplicarse, reintentarlos o descartarlos (descartar deja su inventario sin aplicar).",
+            "Bodegas",
+            "high",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.inventory_event", "Eventos de inventario detenidos", "manage"),
+        });
     }
 
     private static void AddAuthentication(
@@ -5603,7 +5636,10 @@ public static class QepServiceCollectionExtensions
                 policy => AddPermissionRequirement(policy, WmsPermissions.CountApprove))
             .AddPolicy(
                 WmsPermissions.TaskManage,
-                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage));
+                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
+            .AddPolicy(
+                WmsPermissions.InventoryEventsManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage));
     }
 
     private static void AddPermissionRequirement(

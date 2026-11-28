@@ -86,12 +86,15 @@ internal sealed partial class TaskWorld
         public void Add(Lot lot) => world.Lots.Add(lot);
     }
 
-    private sealed class FakeProfiles : IVariantProfileRepository
+    private sealed class FakeProfiles(TaskWorld world) : IVariantProfileRepository
     {
         public Task<IReadOnlyList<VariantLogisticsProfile>> ListAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
+            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct)
+        {
+            world.ProfileReads++;
+            return Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
                 variantIds.Contains(Variant) ? [VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start)] : []);
+        }
 
         public void Add(VariantLogisticsProfile profile) => throw new NotSupportedException();
 

@@ -5,14 +5,17 @@ namespace Modules.Companies.UnitTests;
 public sealed class DocumentNumberFormatTests
 {
     [Fact]
-    public void NumericTypesAreNitCcCe() =>
-        Assert.Equal(["NIT", "CC", "CE"], DocumentNumberFormat.NumericTypes);
+    public void NumericTypesAreTheColombianAndCostaRicanOnes() =>
+        Assert.Equal(["NIT", "CC", "CE", "CED_FIS", "DIMEX", "CED_JUR"], DocumentNumberFormat.NumericTypes);
 
     [Theory]
     [InlineData("NIT", true)]
     [InlineData(" nit ", true)]
     [InlineData("cc", true)]
     [InlineData("CE", true)]
+    [InlineData("CED_FIS", true)]
+    [InlineData(" dimex ", true)]
+    [InlineData("CED_JUR", true)]
     [InlineData("PASAPORTE", false)]
     [InlineData("NIF", false)]
     [InlineData("NIE", false)]
@@ -53,6 +56,12 @@ public sealed class DocumentNumberFormatTests
     [InlineData("PASAPORTE", "AB123456", true)]
     [InlineData("NIE", "X1234567L", true)]
     [InlineData("CC", "1.020.304", true)]
+    [InlineData("CED_FIS", "1-0234-0567", true)]
+    [InlineData("CED_FIS", "A12345678", false)]
+    [InlineData("DIMEX", "155812345678", true)]
+    [InlineData("DIMEX", "1558-ABC", false)]
+    [InlineData("CED_JUR", "3-101-123456", true)]
+    [InlineData("CED_JUR", "ACME SA", false)]
     public void IsValidForAppliesTheRuleOnlyToNumericTypes(string type, string number, bool expected) =>
         Assert.Equal(expected, DocumentNumberFormat.IsValidFor(type, number));
 }

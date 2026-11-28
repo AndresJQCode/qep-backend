@@ -49,6 +49,9 @@ internal sealed partial class TaskWorld
     /// <summary>Qué se pidió y en qué orden: bloqueos, ledger, recibo y guardado.</summary>
     public List<string> Log { get; } = [];
 
+    /// <summary>Lecturas de perfiles logísticos: van aparte de <see cref="Log"/>, que fija el orden de bloqueos y escrituras.</summary>
+    public int ProfileReads { get; set; }
+
     /// <summary>Las ubicaciones que se pidieron por código, una lista por llamada.</summary>
     public List<IReadOnlyCollection<LocationId>> LocationReads { get; } = [];
 
@@ -69,5 +72,5 @@ internal sealed partial class TaskWorld
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);
 
     public WarehouseTaskDtoComposer Composer() =>
-        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(), new FakeMembers(this), new FakeClock(this));
+        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this));
 }

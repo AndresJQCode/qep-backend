@@ -11,6 +11,8 @@ public sealed record WarehouseDto(
     string Name,
     Guid? CityId,
     string? CityName,
+    Guid? DepartmentId,
+    string? DepartmentName,
     bool IsActive,
     long Version,
     int LocationCount,

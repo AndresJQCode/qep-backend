@@ -1,4 +1,5 @@
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inventory;
 
 namespace Modules.Wms.Application;
 
@@ -33,6 +34,10 @@ public interface IWmsEventPublisher
         int rowCount,
         DateTimeOffset expiresAt,
         DateTimeOffset occurredAt);
+
+    /// <summary>Spec 2026-11-28 §2: avisa a <paramref name="memberId"/> que un evento de inventario se detuvo
+    /// (<c>wms.inventory.event-stopped.v1</c>). Un mensaje por miembro: Notifications no mira roles.</summary>
+    void PublishInventoryEventStopped(Guid memberId, InventoryEventStop inventoryStop, DateTimeOffset occurredAt);
 }
 
 /// <summary><c>WmsMetrics</c> es interno de Infrastructure: los handlers que confirman un documento contra el ledger miden por este

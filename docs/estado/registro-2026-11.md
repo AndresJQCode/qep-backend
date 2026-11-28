@@ -3,6 +3,16 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, la **disponibilidad de código y código de barras** del catálogo, para el aviso en vivo del formulario de producto (merge `430a9b236`, tarjeta `JOCs7vNS`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el **bloque 1 de brechas de la consola WMS** (G-3, G-4, G-5, G-6, G-8) y el 403 para bodegas ajenas en los filtros (merge `1ad0190c6`, tarjeta `ck9h9QAI`).
+- 2026-11-28 — Mergeado a `develop`, sin push, los **eventos de inventario detenidos** del WMS (tope de 10 intentos, aviso y acciones del admin); también arregla la prueba de Notifications que `develop` tenía roja (merge `879ddfdcf`, tarjeta `BU0KIZxc`).
+- 2026-11-28 — Mergeado a `develop`, sin push, los **tipos de documento de Costa Rica** (`CED_FIS`, `DIMEX`, `CED_JUR`) en todos los módulos (merge `795a8771b`, tarjeta `I2t3vqCz`).
+- 2026-11-28 — Mergeado a `develop`, sin push, la **purga de los PDF de RR. HH. que se sueltan**, con barrido diario de huérfanos (merge `375641d17`, tarjeta `HguYDih9`).
+- 2026-11-28 — Mergeado a `develop`, sin push, la **ficha de novedad WMS con referencias** (evidencia con URL, ajuste y conteo con número y estado, ficha del ajuste) para el frontend W2 (merge `d2176c71d`, tarjeta `TUn0ncxt`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el **bloqueo de salario y altas contra la nómina congelada** (merge
+  `b413c38ef`, tarjeta `N8gsCU6N`): 422 `hr.salary.used_by_payroll` y `canEdit` en el salario.
+- 2026-11-28 — Mergeada a `develop`, sin push, el **alta de cliente con perfiles de facturación** (merge `0b43bf5a6`,
+  tarjeta `gPRWKkXq`): `POST /customers` con `billingProfiles[]` en el mismo guardado.
 - 2026-11-28 — Mergeado a `develop`, sin push, el **inventario básico del WMS** completo (merge `8f80fc42d`, tarjeta `CW22v9pI`):
   eventos con líneas, consumidor por documento, bodega principal y reservas; incluye la corrección del doble conteo entre réplicas.
 - 2026-11-27 — Mergeada a `develop`, sin push, la **brecha G-11 del WMS** (merge `49ab0290b`, tarjeta `ck9h9QAI`): la zona

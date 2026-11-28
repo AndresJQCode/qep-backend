@@ -671,7 +671,7 @@ public sealed class OperatorTaskHandlersTests
         var assigned = world.AddTask(assignTo: TaskWorld.Member);
         world.AddTask(assignTo: TaskWorld.OtherMember);
         var handler = new GetMyTasksHandler(
-            world.Context(), world.Authorization, world.Caller(), world.Repository(), world.Composer());
+            world.Context(), world.Authorization, world.Caller(), world.Warehouses(), world.Repository(), world.Composer());
 
         var mine = await handler.HandleAsync(new GetMyTasksQuery(TaskWorld.Tenant, world.Warehouse.Id.Value), Ct);
 

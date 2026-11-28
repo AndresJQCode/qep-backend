@@ -166,4 +166,8 @@ public static class WmsErrorCodes
 
     /// <summary>422: el lote ya existe con otro vencimiento (spec §12, menores).</summary>
     public const string LotExpiryMismatch = "wms.lot.expiry_mismatch";
+    // Eventos de inventario detenidos (spec 2026-11-28 §4). El 404 sale por ResourceNotFoundException en Application.
+    public const string InventoryEventStopNotFound = "wms.inventory_event_stop.not_found";
+    public const string InventoryEventStopNotStopped = "wms.inventory_event_stop.not_stopped";
+    public const string InventoryEventStopReasonInvalid = "wms.inventory_event_stop.reason_invalid";
 }

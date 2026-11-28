@@ -47,6 +47,7 @@ public sealed class ReverseMovementHandler(
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
     ILotRepository lots,
+    MovementActorNamer actorNamer,
     IValidator<ReverseMovementCommand> validator)
     : ICommandHandler<ReverseMovementCommand, MovementDto>
 {
@@ -150,6 +151,7 @@ public sealed class ReverseMovementHandler(
         var variants = await catalog.GetVariantsAsync(tenantId, [entry.From.VariantId], cancellationToken);
         var variant = variants.Count > 0 ? variants[0] : null;
         var profile = await profiles.FindAsync(tenantId, entry.From.VariantId, cancellationToken);
+        var actors = await actorNamer.LoadAsync(tenantId, [actorId], cancellationToken);
         string? lotCode = null;
         if (entry.From.LotId is { } lotId)
         {
@@ -179,7 +181,7 @@ public sealed class ReverseMovementHandler(
             batchId,
             entry.ReversesMovementId,
             actorId,
-            ActorName: null,
+            actors.NameOf(actorId),
             LedgerActorType.Human.ToString(),
             DeviceId: null);
     }

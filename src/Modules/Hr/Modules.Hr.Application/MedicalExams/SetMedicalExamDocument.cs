@@ -15,7 +15,8 @@ public sealed record SetMedicalExamDocumentCommand(Guid TenantId, Guid EmployeeI
 /// and writes nothing, like every other Hr document. There is no <c>If-Match</c> on this route (spec §7), but the exam's version
 /// still goes up.
 /// </summary>
-public sealed class SetMedicalExamDocumentHandler(MedicalExamWrites writes, IHrDocumentStore documents)
+public sealed class SetMedicalExamDocumentHandler(
+    MedicalExamWrites writes, IHrDocumentStore documents, IHrDocumentReleases documentReleases)
     : ICommandHandler<SetMedicalExamDocumentCommand, EmployeeMedicalExamsDto>
 {
     public async Task<EmployeeMedicalExamsDto> HandleAsync(SetMedicalExamDocumentCommand command, CancellationToken cancellationToken)
@@ -26,7 +27,12 @@ public sealed class SetMedicalExamDocumentHandler(MedicalExamWrites writes, IHrD
         var exam = MedicalExamWrites.Find(context, command.ExamId);
         var document = await HrDocumentAttachment.ResolveAsync(documents, command.TenantId, command.FileId, cancellationToken);
         var hadDocument = exam.DocumentFileId is not null;
+        var beforeFileId = exam.DocumentFileId;
         exam.SetDocument(document?.FileId, context.Calendar.UtcNow);
+
+        // El certificado anterior se avisa a Storage en el mismo SaveChanges; él decide si algún otro registro lo nombra.
+        documentReleases.PublishIfAny(
+            command.TenantId, HrReleasedFiles.Replaced(beforeFileId, document?.FileId), context.Calendar.UtcNow);
 
         return await writes.CommitAsync(
             command.TenantId,

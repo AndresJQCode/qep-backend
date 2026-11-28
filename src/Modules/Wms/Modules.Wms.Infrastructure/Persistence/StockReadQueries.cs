@@ -204,6 +204,9 @@ internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueri
 
         var where = new SqlWhere();
         where.Add("m.tenant_id = {0}", filter.TenantId);
+        // G-8: un traslado entre bodegas sale en el historial de las dos, por eso origen o destino. La bodega se lee de los dos joins a
+        // wms.locations de abajo: el ledger no guarda la bodega en la fila.
+        where.AddIf(filter.WarehouseId, "(lf.warehouse_id = {0} OR lt.warehouse_id = {0})");
         where.AddIf(filter.VariantId, "m.variant_id = {0}");
         where.AddIf(filter.LocationId, "(m.from_location_id = {0} OR m.to_location_id = {0})");
         where.AddIf(filter.LotId, "m.lot_id = {0}");

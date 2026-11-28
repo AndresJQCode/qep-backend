@@ -12,7 +12,8 @@ public sealed class GetStockSummaryHandler(
     WmsAuthorization authorization,
     IStockReadQueries queries,
     IInboundDocumentRepository inboundDocuments,
-    ReceivingGate receivingGate)
+    ReceivingGate receivingGate,
+    IWarehouseRepository warehouses)
     : IQueryHandler<GetStockSummaryQuery, StockSummaryDto>
 {
     public async Task<StockSummaryDto> HandleAsync(GetStockSummaryQuery query, CancellationToken cancellationToken)
@@ -20,6 +21,7 @@ public sealed class GetStockSummaryHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.StockRead, query.OwnerId, query.WarehouseId, cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var row = await queries.SummarizeAsync(query.TenantId, query.WarehouseId, query.OwnerId, query.VariantId, cancellationToken);
 

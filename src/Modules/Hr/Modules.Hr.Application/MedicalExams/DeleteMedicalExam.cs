@@ -10,7 +10,7 @@ public sealed record DeleteMedicalExamCommand(Guid TenantId, Guid EmployeeId, Gu
 /// Deletes an exam and answers the employee's exams as they are left, so the screen repaints from the response. If it was the exit
 /// exam that closed a requirement, the requirement reopens.
 /// </summary>
-public sealed class DeleteMedicalExamHandler(MedicalExamWrites writes)
+public sealed class DeleteMedicalExamHandler(MedicalExamWrites writes, IHrDocumentReleases documentReleases)
     : ICommandHandler<DeleteMedicalExamCommand, EmployeeMedicalExamsDto>
 {
     public async Task<EmployeeMedicalExamsDto> HandleAsync(DeleteMedicalExamCommand command, CancellationToken cancellationToken)
@@ -22,6 +22,9 @@ public sealed class DeleteMedicalExamHandler(MedicalExamWrites writes)
         var exam = MedicalExamWrites.Find(context, command.ExamId);
         HrSettingsSupport.EnsureVersion(exam.Version, expectedVersion);
         writes.Remove(context, exam);
+
+        // El certificado del examen borrado se avisa a Storage en el mismo SaveChanges; él decide si algún otro registro lo nombra.
+        documentReleases.PublishIfAny(command.TenantId, HrReleasedFiles.OfExam(exam), context.Calendar.UtcNow);
 
         return await writes.CommitAsync(
             command.TenantId,

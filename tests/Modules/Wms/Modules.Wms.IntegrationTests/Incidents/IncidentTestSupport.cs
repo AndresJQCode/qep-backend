@@ -149,15 +149,22 @@ internal static class IncidentTestSupport
 
     /// <summary>Un archivo de evidencia sembrado como lo deja <c>CreateUploadSession</c>: queda <c>PendingUpload</c>, que es el estado
     /// en que llega una foto tomada sin conexión (DA-49). Un <paramref name="ownerType"/> distinto de <c>WmsEvidence</c> siembra el
-    /// archivo que no es evidencia.</summary>
+    /// archivo que no es evidencia. Con <paramref name="available"/> el archivo ya terminó de subir y está limpio (<c>Available</c>): el único que
+    /// firma URL de lectura.</summary>
     public static async Task<Guid> SeedEvidenceFileAsync(
-        QepApiFactory factory, Guid tenantId, FileOwnerType ownerType = FileOwnerType.WmsEvidence)
+        QepApiFactory factory, Guid tenantId, FileOwnerType ownerType = FileOwnerType.WmsEvidence, bool available = false)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var files = scope.ServiceProvider.GetRequiredService<IFileResourceRepository>();
         var resource = FileResource.CreatePendingUpload(
             FileResourceId.New(), tenantId, tenantId, ownerType, "foto.jpg", "image/jpeg", 1024,
             $"staging/{Guid.CreateVersion7():N}", DateTimeOffset.UtcNow);
+        if (available)
+        {
+            resource.CompleteUpload(new string('a', 64), 1024, DateTimeOffset.UtcNow);
+            resource.MarkClean(DateTimeOffset.UtcNow);
+        }
+
         files.Add(resource);
         await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         return resource.Id.Value;

@@ -87,6 +87,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
 
     public DbSet<DocumentStockState> DocumentStockStates => Set<DocumentStockState>();
 
+    public DbSet<InventoryEventStop> InventoryEventStops => Set<InventoryEventStop>();
+
     // Inventario básico: el inbox del consumidor de eventos de inventario (copia del de Purchases).
     internal DbSet<WmsInboxMessage> Inbox => Set<WmsInboxMessage>();
 
@@ -110,6 +112,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         ConfigureMemberScope(modelBuilder);
         ConfigureDocumentStockState(modelBuilder);
         ConfigureInbox(modelBuilder);
+        ConfigureInventoryEventStop(modelBuilder);
         InventoryLedgerModel.Configure(modelBuilder);
         WarehouseTaskModel.Configure(modelBuilder);
         IncidentModel.Configure(modelBuilder);
@@ -390,6 +393,41 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         state.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         // El panel del WMS y T3 buscan el documento de una orden por su estado.
         state.HasIndex(value => new { value.TenantId, value.Status }, "IX_document_stock_states_tenant_status");
+    }
+
+    // Spec 2026-11-28 §1: un evento de inventario que falló diez veces. Los nombres de columna van a mano porque el consumidor y el
+    // reintento tocan el inbox en SQL crudo junto a esta fila. Una sola detención Stopped por mensaje (índice único parcial): dos
+    // réplicas que detienen el mismo mensaje no duplican el aviso.
+    private static void ConfigureInventoryEventStop(ModelBuilder modelBuilder)
+    {
+        var stop = modelBuilder.Entity<InventoryEventStop>();
+        stop.ToTable("inventory_event_stops", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_inventory_event_stops_type", "document_type IN ('PurchaseOrder','Order','PosSale')");
+            table.HasCheckConstraint("CK_inventory_event_stops_status", "status IN ('Stopped','Retried','Discarded')");
+        });
+        stop.HasKey(value => value.Id);
+        stop.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        stop.Property(value => value.TenantId).HasColumnName("tenant_id");
+        stop.Property(value => value.DocumentType).HasColumnName("document_type").HasMaxLength(32);
+        stop.Property(value => value.DocumentId).HasColumnName("document_id");
+        stop.Property(value => value.MessageId).HasColumnName("message_id");
+        stop.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        stop.Property(value => value.Attempts).HasColumnName("attempts");
+        stop.Property(value => value.ErrorType).HasColumnName("error_type").HasMaxLength(InventoryEventStop.ErrorTypeMaxLength);
+        stop.Property(value => value.ErrorMessage).HasColumnName("error_message").HasMaxLength(InventoryEventStop.ErrorMessageMaxLength);
+        stop.Property(value => value.StoppedAt).HasColumnName("stopped_at");
+        stop.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        stop.Property(value => value.ResolvedAt).HasColumnName("resolved_at");
+        stop.Property(value => value.ResolvedByMemberId).HasColumnName("resolved_by_member_id");
+        stop.Property(value => value.ResolutionReason).HasColumnName("resolution_reason").HasMaxLength(InventoryEventStop.ReasonMaxLength);
+        // La bandeja: por tenant y estado, lo más reciente primero. La historia de un mensaje busca por message_id.
+        stop.HasIndex(value => new { value.TenantId, value.Status, value.StoppedAt }, "IX_inventory_event_stops_tenant_status_stopped")
+            .IsDescending(false, false, true);
+        stop.HasIndex(value => value.MessageId, "IX_inventory_event_stops_message");
+        stop.HasIndex(value => value.MessageId, "UX_inventory_event_stops_message_stopped")
+            .IsUnique()
+            .HasFilter("status = 'Stopped'");
     }
 
     // Copia del inbox de Purchases: una fila con processed_at nulo es un mensaje reclamado y sin terminar. Los nombres van a mano
