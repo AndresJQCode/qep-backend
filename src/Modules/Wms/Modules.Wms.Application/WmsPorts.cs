@@ -67,6 +67,8 @@ public static class WmsAuditActions
         public const string Export = "wms.export";
         public const string Task = "wms.task";
         public const string Incident = "wms.incident";
+        public const string InboundDocument = "wms.inbound_document";
+        public const string Receipt = "wms.receipt";
     }
 
     public const string WarehouseCreated = "wms.warehouse.created";
@@ -103,6 +105,12 @@ public static class WmsAuditActions
     public const string IncidentReviewed = "wms.incident.reviewed";
     public const string IncidentResolved = "wms.incident.resolved";
     public const string IncidentRejected = "wms.incident.rejected";
+
+    // Recepción contra la orden de compra (spec T3a §8): abrir, confirmar, descartar y cerrar. Contar no se audita: vive en receipt_counts.
+    public const string InboundOpened = "wms.inbound.opened";
+    public const string ReceiptConfirmed = "wms.receipt.confirmed";
+    public const string ReceiptDiscarded = "wms.receipt.discarded";
+    public const string InboundClosed = "wms.inbound.closed";
 }
 
 public interface IWarehouseRepository

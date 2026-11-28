@@ -1,0 +1,76 @@
+using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Modules.Wms.Application;
+
+namespace Modules.Wms.Api;
+
+/// <summary>La recepción contra la orden de compra (spec T3a §7). Contar, confirmar y abrir usan <c>wms.receipt.perform</c>; leer,
+/// <c>wms.document.read</c>; cerrar el documento, <c>wms.discrepancy.resolve</c>. Cada handler revalida tenant y permiso, y todo
+/// responde 422 <c>wms.inbound.receiving_disabled</c> o vacío mientras la recepción esté apagada.</summary>
+internal static class InboundEndpoints
+{
+    public static void Map(RouteGroupBuilder group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+
+        group.MapGet("/inbound/receivable-orders", ListReceivableAsync)
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Produces<ReceivableOrderPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPost("/inbound-documents", OpenAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<OpenInboundDocumentRequest>("application/json")
+            .Produces<InboundDocumentDto>(StatusCodes.Status201Created)
+            .Produces<InboundDocumentDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/inbound-documents", ListAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<InboundDocumentPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/inbound-documents/{id:guid}", GetAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<InboundDocumentDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static async Task<IResult> ListReceivableAsync(
+        Guid tenantId, string? search, int? page, int? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListReceivableOrdersQuery(tenantId, search, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize), cancellationToken));
+
+    private static async Task<IResult> OpenAsync(
+        Guid tenantId, OpenInboundDocumentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var opened = await dispatcher.SendAsync(OpenInboundDocumentCommand.From(tenantId, request), cancellationToken);
+        return opened.Created
+            ? Results.Created($"/api/v1/tenants/{tenantId}/wms/inbound-documents/{opened.Document.Id}", opened.Document)
+            : Results.Ok(opened.Document);
+    }
+
+    private static async Task<IResult> ListAsync(
+        Guid tenantId,
+        string? status,
+        Guid? warehouseId,
+        int? page,
+        int? pageSize,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListInboundDocumentsQuery(tenantId, status, warehouseId, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize), cancellationToken));
+
+    private static async Task<IResult> GetAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetInboundDocumentQuery(tenantId, id), cancellationToken));
+}

@@ -1415,6 +1415,19 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.RejectIncidentCommand, Modules.Wms.Application.IncidentDto>,
             Modules.Wms.Application.RejectIncidentHandler>();
+        // Recepción contra la orden de compra (spec T3a §7).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReceivableOrdersQuery, Modules.Wms.Application.ReceivableOrderPageDto>,
+            Modules.Wms.Application.ListReceivableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenInboundDocumentCommand, Modules.Wms.Application.OpenedInboundDocument>,
+            Modules.Wms.Application.OpenInboundDocumentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInboundDocumentsQuery, Modules.Wms.Application.InboundDocumentPageDto>,
+            Modules.Wms.Application.ListInboundDocumentsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInboundDocumentQuery, Modules.Wms.Application.InboundDocumentDto>,
+            Modules.Wms.Application.GetInboundDocumentHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<

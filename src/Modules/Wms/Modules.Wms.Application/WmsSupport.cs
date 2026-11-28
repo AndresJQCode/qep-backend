@@ -87,6 +87,12 @@ internal static class WmsNotFound
 
     public static ResourceNotFoundException TaskLine(Guid id) =>
         new(WmsErrorCodes.TaskNotFound, $"Task line '{id}' was not found.");
+
+    public static ResourceNotFoundException InboundDocument(Guid id) =>
+        new(WmsErrorCodes.InboundNotFound, $"Inbound document '{id}' was not found.");
+
+    public static ResourceNotFoundException Receipt(Guid id) =>
+        new(WmsErrorCodes.ReceiptNotFound, $"Receipt '{id}' was not found.");
 }
 
 internal static class WmsVersions

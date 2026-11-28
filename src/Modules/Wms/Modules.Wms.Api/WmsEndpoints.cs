@@ -26,6 +26,7 @@ public static class WmsEndpoints
         ImportEndpoints.Map(group);
         TaskEndpoints.Map(group);
         IncidentEndpoints.Map(group);
+        InboundEndpoints.Map(group);
 
         return endpoints;
     }
