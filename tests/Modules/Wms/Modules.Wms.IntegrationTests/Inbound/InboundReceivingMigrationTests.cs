@@ -335,7 +335,8 @@ public sealed class InboundReceivingMigrationTests
             Assert.Equal(receipt.Id, Assert.Single(await receipts.ListByDocumentAsync(tenant, document.Id, Ct)).Id);
 
             var counts = await receipts.ListCountsAsync(tenant, receipt.Id, Ct);
-            Assert.Equal([good.Id, damaged.Id, unknownLot.Id], counts.Select(c => c.Id));
+            // Ordenados por id; UUID v7 de un mismo milisegundo no crece solo, así que se compara el conjunto y el orden por id.
+            Assert.Equal(new[] { good.Id, damaged.Id, unknownLot.Id }.Order(), counts.Select(c => c.Id));
             var storedDamaged = counts.Single(c => c.Id == damaged.Id);
             Assert.Equal([photo], storedDamaged.PhotoFileIds);
             Assert.Equal((ReceiptCondition.Damaged, 2m, "k-damaged"), (storedDamaged.Condition, storedDamaged.Delta, storedDamaged.OperationKey));
