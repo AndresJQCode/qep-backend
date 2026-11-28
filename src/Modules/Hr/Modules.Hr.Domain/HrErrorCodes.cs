@@ -54,6 +54,9 @@ public static class HrErrorCodes
     public const string AssignmentEffectiveDateOutOfOrder = "hr.assignment.effective_date_out_of_order";
     public const string AssignmentUsedByPayroll = "hr.assignment.used_by_payroll";
 
+    // Salario ya usado por una nómina congelada (spec 2026-11-28). 422, gemelo del anterior.
+    public const string SalaryUsedByPayroll = "hr.salary.used_by_payroll";
+
     public const string SetupIncomplete = "hr.settings.setup_incomplete";
     public const string SiteArchived = "hr.settings.site_archived";
     public const string SiteHasActiveWorkplaces = "hr.settings.site_has_active_workplaces";
