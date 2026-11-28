@@ -86,6 +86,15 @@ public sealed class Incident
 
     public Guid? ParentIncidentId { get; private set; }
 
+    /// <summary>El documento de entrada de una novedad de recepción (sin FK: <c>Control</c> no conoce <c>Inbound</c>).</summary>
+    public Guid? InboundDocumentId { get; private set; }
+
+    /// <summary>La recepción de donde nace.</summary>
+    public Guid? ReceiptId { get; private set; }
+
+    /// <summary>La línea de la orden a la que <c>AcceptIntoStock</c> suma lo recibido.</summary>
+    public Guid? InboundSourceLineId { get; private set; }
+
     public long Version { get; private set; }
 
     public IReadOnlyList<IncidentEvidence> Evidence => _evidence;
@@ -148,6 +157,9 @@ public sealed class Incident
             StockStatus = subject.StockStatus,
             ExpectedQty = subject.ExpectedQty,
             ActualQty = subject.ActualQty,
+            InboundDocumentId = subject.InboundDocumentId,
+            ReceiptId = subject.ReceiptId,
+            InboundSourceLineId = subject.InboundSourceLineId,
             RawCode = trimmedCode,
             RawPayload = string.IsNullOrWhiteSpace(rawPayload) ? null : rawPayload,
             Note = trimmedNote,
@@ -300,6 +312,11 @@ public sealed class Incident
     {
         EnsureCanResolve(resolution);
         var trimmed = Trimmed(note, NoteMaxLength, "La nota de la resolución");
+        if (resolution is IncidentResolution.ReturnToSupplier or IncidentResolution.WriteOff && trimmed is null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.IncidentInvalid, "La nota es obligatoria para devolver o dar de baja.");
+        }
+
         Status = IncidentStatus.Resolved;
         Resolution = resolution;
         ResolvedBy = by;
@@ -342,11 +359,11 @@ public sealed class Incident
         _events.Add(IncidentEvent.Record(TenantId, Id, IncidentEventKind.Rejected, by, null, now, now));
     }
 
-    /// <summary>Separación de funciones (DA-17, DA-47): quien reportó no acepta en el stock su propia novedad, porque eso mueve stock.
-    /// Se comparan membresías, nunca <c>SubjectId</c>.</summary>
+    /// <summary>Separación de funciones (DA-17, DA-47): quien reportó no acepta en el stock su propia novedad, porque eso mueve stock;
+    /// tampoco completa el lote de su propia <c>LotMissing</c> (spec T3a §12 Q2). Se comparan membresías, nunca <c>SubjectId</c>.</summary>
     public void EnsureNotSelfResolution(IncidentResolution resolution, Guid by)
     {
-        if (resolution == IncidentResolution.AcceptIntoStock && ReportedBy != Guid.Empty && ReportedBy == by)
+        if (resolution is IncidentResolution.AcceptIntoStock or IncidentResolution.CompleteLot && ReportedBy != Guid.Empty && ReportedBy == by)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.IncidentSelfResolution, "Quien reportó la novedad no puede aceptarla en el stock.");
