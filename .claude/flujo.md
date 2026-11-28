@@ -1,0 +1,61 @@
+# Perfil del proyecto para `qcode-dev-ai`
+
+Lo leen las skills del plugin `qcode-dev-ai`. Las reglas del repo siguen en `CLAUDE.md` y `.claude/rules/`, y mandan
+sobre este perfil si se contradicen.
+
+## Tablero
+
+| Clave | Valor |
+|---|---|
+| Tablero de Trello | `https://trello.com/b/hhjA716M/lulo-crm` |
+| Prefijo de este repo | `[backend]` (etiqueta morada) |
+| Prefijos de los otros repos | `[frontend]` (etiqueta azul) → `qep-frontend` |
+| Columna para tomar | `Por hacer` |
+| Columna en curso | `En progreso` |
+| Columna de revisión | `Code Review` |
+| Columna de decisiones del owner | `Bloqueadas` |
+| Owner que aprueba | Andrés Jaramillo |
+
+## Git
+
+| Clave | Valor |
+|---|---|
+| Rama de integración (aquí mergea el agente) | `develop` |
+| Rama protegida (nunca la toca el agente) | `main` |
+| Carpeta de worktrees | `../qep-backend-worktrees/<nombre>` |
+| Trailers de commit | `Session: <título de la sesión>` y `Co-Authored-By: Claude <modelo> <noreply@anthropic.com>` (ver `CLAUDE.md`) |
+| Push | `no` |
+
+## Pruebas y gate
+
+| Clave | Valor |
+|---|---|
+| Build | `dotnet build src/Api/Api.csproj` (falla si `Api.exe` está corriendo) |
+| Pruebas filtradas (TDD del implementador) | `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"` |
+| Gate antes del merge (lo corre la sesión, nunca el implementador) | `.\scripts\test-feature.ps1`, con `dotnet restore` antes en un worktree nuevo |
+| Corridas que no pueden ir en paralelo | integración con Testcontainers (salvo que el owner lo autorice) |
+| Avisos del gate que exigen al owner | `Requiere autorización del owner` |
+
+## Estado
+
+| Clave | Valor |
+|---|---|
+| Archivo de estado (qué existe) | `docs/estado.md`, sólo en `develop` |
+| Registro de cambios | `docs/estado/registro-<AAAA-MM>.md`, la entrada nueva arriba, dos líneas como máximo |
+| Specs y planes | `docs/superpowers/specs/` y `docs/superpowers/plans/` |
+
+## Revisión
+
+| Clave | Valor |
+|---|---|
+| Revisión por rama | `/code-review` nivel `medium` |
+| Puntos sensibles (añaden `/security-review`) | auth, permisos, secretos, aislamiento de tenant (403, nunca 404), datos guardados y migraciones, contratos HTTP |
+
+## Idioma y entorno
+
+| Clave | Valor |
+|---|---|
+| Idioma con el owner y en textos del producto | español colombiano, tuteo |
+| Idioma de commits y código | inglés |
+| Shell de los comandos que se le dan al owner | PowerShell |
+| Stack (para `entorno-agentes`) | `dotnet` |
