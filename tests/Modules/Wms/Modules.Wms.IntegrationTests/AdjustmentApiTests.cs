@@ -219,7 +219,7 @@ public sealed class AdjustmentApiTests
     }
 
     [Fact]
-    public async Task ListingFiltersByStatusAndWarehouse()
+    public async Task ListingFiltersByStatusAndAForeignWarehouseIs403()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -230,7 +230,7 @@ public sealed class AdjustmentApiTests
 
         var all = await s.Manager.GetFromJsonAsync<AdjustmentPageDto>($"{WmsUrl()}/adjustments", Ct);
         var onlyApproved = await s.Manager.GetFromJsonAsync<AdjustmentPageDto>($"{WmsUrl()}/adjustments?status=Approved", Ct);
-        var otherWarehouse = await s.Manager.GetFromJsonAsync<AdjustmentPageDto>($"{WmsUrl()}/adjustments?warehouseId={Guid.NewGuid()}", Ct);
+        var otherWarehouse = await s.Manager.GetAsync($"{WmsUrl()}/adjustments?warehouseId={Guid.NewGuid()}", Ct);
         var invalid = await s.Manager.GetAsync($"{WmsUrl()}/adjustments?status=Done", Ct);
 
         Assert.Equal(2, all!.TotalCount);
@@ -238,7 +238,8 @@ public sealed class AdjustmentApiTests
         Assert.Equal(proposed.Id, all.Items[1].Id);
         Assert.Equal("BOG", all.Items[0].WarehouseCode);
         Assert.Equal([approved.Id], onlyApproved!.Items.Select(item => item.Id));
-        Assert.Empty(otherWarehouse!.Items);
+        Assert.Equal(HttpStatusCode.Forbidden, otherWarehouse.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(otherWarehouse));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
     }
 

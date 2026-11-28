@@ -53,6 +53,7 @@ public sealed record StockSummaryRow(
 
 public sealed record MovementFilter(
     Guid TenantId,
+    Guid? WarehouseId,
     Guid? VariantId,
     Guid? LocationId,
     Guid? LotId,

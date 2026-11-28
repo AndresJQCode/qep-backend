@@ -11,6 +11,7 @@ public sealed class GetMyTasksHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     WmsCaller caller,
+    IWarehouseRepository warehouses,
     IWarehouseTaskRepository tasks,
     WarehouseTaskDtoComposer composer)
     : IQueryHandler<GetMyTasksQuery, MyTasksDto>
@@ -20,6 +21,7 @@ public sealed class GetMyTasksHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         var types = TaskTypePermissions.AllowedFor(executionContext);
         if (types.Count == 0)
         {

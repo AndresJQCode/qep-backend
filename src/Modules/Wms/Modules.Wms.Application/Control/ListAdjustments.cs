@@ -23,6 +23,7 @@ public sealed class ListAdjustmentsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IAdjustmentRepository adjustments,
+    IWarehouseRepository warehouses,
     AdjustmentDtoComposer composer,
     IValidator<ListAdjustmentsQuery> validator)
     : IQueryHandler<ListAdjustmentsQuery, AdjustmentPageDto>
@@ -32,6 +33,7 @@ public sealed class ListAdjustmentsHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var page = WmsPaging.NormalizePage(query.Page);

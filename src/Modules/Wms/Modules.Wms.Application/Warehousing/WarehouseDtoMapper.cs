@@ -4,7 +4,7 @@ namespace Modules.Wms.Application;
 
 internal static class WarehouseDtoMapper
 {
-    public static WarehouseDto ToDto(Warehouse warehouse, string? cityName)
+    public static WarehouseDto ToDto(Warehouse warehouse, WmsCityRef? city)
     {
         ArgumentNullException.ThrowIfNull(warehouse);
 
@@ -13,7 +13,9 @@ internal static class WarehouseDtoMapper
             warehouse.Code,
             warehouse.Name,
             warehouse.CityId,
-            cityName,
+            city?.Name,
+            city?.DepartmentId,
+            city?.DepartmentName,
             warehouse.IsActive,
             warehouse.Version,
             warehouse.Locations.Count(location => !location.IsVirtual),
@@ -21,19 +23,19 @@ internal static class WarehouseDtoMapper
             warehouse.GeneralLocationId?.Value);
     }
 
-    /// <summary>Resuelve el nombre de la ciudad y arma el DTO: lo que devuelven el alta y la edición.</summary>
+    /// <summary>Resuelve la ciudad (con su departamento) y arma el DTO: lo que devuelven el alta y la edición.</summary>
     public static async Task<WarehouseDto> ToDtoAsync(Warehouse warehouse, IWmsGeographyReader geography, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(warehouse);
         ArgumentNullException.ThrowIfNull(geography);
 
-        string? cityName = null;
+        WmsCityRef? city = null;
         if (warehouse.CityId is { } cityId)
         {
             var cities = await geography.FindCitiesAsync([cityId], cancellationToken);
-            cityName = cities.TryGetValue(cityId, out var city) ? city.Name : null;
+            city = cities.GetValueOrDefault(cityId);
         }
 
-        return ToDto(warehouse, cityName);
+        return ToDto(warehouse, city);
     }
 }

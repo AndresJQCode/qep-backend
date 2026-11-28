@@ -45,6 +45,19 @@ public sealed class StockExportApiTests
             : client.PostAsJsonAsync($"{WmsUrl()}/stock/export", filters, Ct);
 
     [Fact]
+    public async Task ExportingAWarehouseThatIsNotTheTenantsGetsForbidden()
+    {
+        var (database, factory, _) = await OpenWithStorageAsync();
+        await using var __ = database;
+        using var ___ = factory;
+        var s = await ArrangeAsync(database, factory);
+
+        var response = await ExportAsync(s.Manager, new { warehouseId = Guid.NewGuid() });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(response));
+    }
+    [Fact]
     public async Task ExportingAcceptsUploadsAndQueuesTheEmail()
     {
         var (database, factory, storage) = await OpenWithStorageAsync();

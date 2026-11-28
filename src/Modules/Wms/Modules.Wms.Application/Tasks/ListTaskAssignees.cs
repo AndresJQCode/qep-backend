@@ -20,6 +20,7 @@ public sealed class ListTaskAssigneesValidator : AbstractValidator<ListTaskAssig
 public sealed class ListTaskAssigneesHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
     IWmsMemberDirectory members,
     IValidator<ListTaskAssigneesQuery> validator)
     : IQueryHandler<ListTaskAssigneesQuery, TaskAssigneesDto>
@@ -29,6 +30,7 @@ public sealed class ListTaskAssigneesHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.TaskManage, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var permission = TaskTypePermissions.For(Enum.Parse<WarehouseTaskType>(query.Type!));
