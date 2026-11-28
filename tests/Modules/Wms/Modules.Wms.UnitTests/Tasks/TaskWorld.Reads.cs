@@ -91,7 +91,7 @@ internal sealed partial class TaskWorld
         public Task<IReadOnlyList<VariantLogisticsProfile>> ListAsync(
             Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct)
         {
-            world.Log.Add("profiles-read");
+            world.ProfileReads++;
             return Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
                 variantIds.Contains(Variant) ? [VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start)] : []);
         }

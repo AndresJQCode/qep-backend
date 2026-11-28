@@ -49,6 +49,9 @@ internal sealed partial class TaskWorld
     /// <summary>Qué se pidió y en qué orden: bloqueos, ledger, recibo y guardado.</summary>
     public List<string> Log { get; } = [];
 
+    /// <summary>Lecturas de perfiles logísticos: van aparte de <see cref="Log"/>, que fija el orden de bloqueos y escrituras.</summary>
+    public int ProfileReads { get; set; }
+
     /// <summary>Las ubicaciones que se pidieron por código, una lista por llamada.</summary>
     public List<IReadOnlyCollection<LocationId>> LocationReads { get; } = [];
 

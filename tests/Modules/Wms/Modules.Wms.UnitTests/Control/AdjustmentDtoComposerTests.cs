@@ -50,6 +50,6 @@ public sealed class AdjustmentDtoComposerTests
         var dtos = await world.AdjustmentComposer().ComposeManyAsync(TaskWorld.Tenant, [first, second], Ct);
 
         Assert.Equal(2, dtos.Count);
-        Assert.Equal(1, world.Log.Count(entry => entry == "profiles-read"));
+        Assert.Equal(1, world.ProfileReads);
     }
 }
