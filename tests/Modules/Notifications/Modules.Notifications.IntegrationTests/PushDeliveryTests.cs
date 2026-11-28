@@ -335,6 +335,23 @@ public sealed class PushDeliveryTests
         Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
     }
 
+    // Decisión del owner (2026-11-28, tarjeta B2w1bi9b): la urgente libre no tiene campana ni wmsTaskChanged que la reemplacen,
+    // así que la presencia no la descarta; un aviso con campana sí se salta por «conectado» (ConnectedMemberGetsNoPush).
+    [Fact]
+    public async Task APushOnlyUrgentMessageIsPushedEvenToAConnectedMember()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.UrgentFreeAsync(member);
+
+        await rig.RunAsync();
+
+        Assert.Single(rig.Sender.Sent);
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
     [Fact]
     public async Task APushOnlyUrgentMessageIsPushedOnlyToTheMemberItNames()
     {
