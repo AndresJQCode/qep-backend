@@ -57,6 +57,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IAdjustmentRepository, AdjustmentRepository>();
         services.AddScoped<IWarehouseTaskRepository, WarehouseTaskRepository>();
         services.AddScoped<IIncidentRepository, IncidentRepository>();
+        services.AddScoped<IWmsSettingsRepository, WmsSettingsRepository>();
+        services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
+        services.AddScoped<IReceiptRepository, ReceiptRepository>();
         services.AddScoped<IInventoryEventStops, InventoryEventStops>();
         services.AddScoped<InventoryEventStopComposer>();
         services.AddScoped<IWmsEventPublisher, WmsEventPublisher>();
@@ -74,6 +77,12 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<CountVarianceFreshness>();
         services.AddScoped<IncidentReferenceReader>();
         services.AddScoped<IncidentDtoComposer>();
+        services.AddScoped<InboundDocumentComposer>();
+        services.AddScoped<ReceiptComposer>();
+        services.AddScoped<ReceivingIncidents>();
+        services.AddScoped<ReceivingStockPoster>();
+        services.AddScoped<ReceivingCountRules>();
+        services.AddScoped<ReceivingIncidentResolver>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();
         services.AddSingleton<IInitialBalanceTemplateBuilder, ClosedXmlInitialBalanceTemplateBuilder>();

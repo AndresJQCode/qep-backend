@@ -105,6 +105,20 @@ internal static class WmsNotFound
 
     public static ResourceNotFoundException TaskLine(Guid id) =>
         new(WmsErrorCodes.TaskNotFound, $"Task line '{id}' was not found.");
+
+    public static ResourceNotFoundException InboundDocument(Guid id) =>
+        new(WmsErrorCodes.InboundNotFound, $"Inbound document '{id}' was not found.");
+
+    public static ResourceNotFoundException Receipt(Guid id) =>
+        new(WmsErrorCodes.ReceiptNotFound, $"Receipt '{id}' was not found.");
+}
+
+/// <summary>El nombre que una acción permitida lleva en el contrato (<c>allowedActions</c>): el del enum en camelCase.</summary>
+internal static class WmsActionNames
+{
+    public static IReadOnlyList<string> Of<TAction>(IEnumerable<TAction> actions)
+        where TAction : struct, Enum =>
+        [.. actions.Select(action => char.ToLowerInvariant(action.ToString()[0]) + action.ToString()[1..])];
 }
 
 internal static class WmsVersions

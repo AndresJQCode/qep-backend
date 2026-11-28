@@ -1,4 +1,5 @@
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
 
@@ -68,13 +69,18 @@ internal static class IncidentResolutionRules
         }
     }
 
-    public static IReadOnlyList<string> Allowed(Incident incident, AcceptIntoStockFacts facts)
+    /// <summary>Una novedad de recepción ofrece lo que dice el catálogo, salvo <c>AcceptIntoStock</c> y <c>CompleteLot</c> cuando su
+    /// documento ya está cerrado (spec T3a §6.5); el resto de los tipos sigue la regla de T2.</summary>
+    public static IReadOnlyList<string> Allowed(Incident incident, AcceptIntoStockFacts facts, bool inboundClosed = false)
     {
         ArgumentNullException.ThrowIfNull(incident);
+        var receiving = IncidentCatalog.IsReceiving(incident.Type);
         return IsClosed(incident)
             ? []
             : [.. IncidentCatalog.ResolutionsOf(incident.Type)
-                .Where(resolution => resolution != IncidentResolution.AcceptIntoStock || CanAcceptIntoStock(incident, facts))
+                .Where(resolution => receiving
+                    ? !(inboundClosed && resolution is IncidentResolution.AcceptIntoStock or IncidentResolution.CompleteLot)
+                    : resolution != IncidentResolution.AcceptIntoStock || CanAcceptIntoStock(incident, facts))
                 .Select(resolution => resolution.ToString())
                 .Order(StringComparer.Ordinal)];
     }
@@ -93,6 +99,7 @@ public sealed class IncidentDtoComposer(
     IWmsMemberDirectory members,
     IWarehouseTaskRepository tasks,
     IVariantProfileRepository profiles,
+    IInboundDocumentRepository inboundDocuments,
     IncidentReferenceReader references)
 {
     private const string UnknownName = "Sin nombre";
@@ -127,6 +134,11 @@ public sealed class IncidentDtoComposer(
         {
             facts = await ReadFactsAsync(tasks, profiles, incident, lineId, cancellationToken);
         }
+
+        // Una novedad de recepción ofrece AcceptIntoStock y CompleteLot sólo con su documento todavía abierto (spec T3a §6.5).
+        var inboundClosed = incident.InboundDocumentId is { } documentId
+            && IncidentCatalog.IsReceiving(incident.Type)
+            && await inboundDocuments.FindStatusAsync(incident.TenantId, documentId, cancellationToken) == InboundDocumentStatus.Closed;
 
         return new IncidentDto(
             summary.Id,
@@ -168,7 +180,7 @@ public sealed class IncidentDtoComposer(
             incident.ResolutionNote,
             incident.BatchId,
             incident.ParentIncidentId,
-            IncidentResolutionRules.Allowed(incident, facts),
+            IncidentResolutionRules.Allowed(incident, facts, inboundClosed),
             IncidentResolutionRules.CanBeRejected(incident),
             [.. incident.Evidence.OrderBy(value => value.Position)
                 .Select(value => new IncidentEvidenceDto(
@@ -178,7 +190,10 @@ public sealed class IncidentDtoComposer(
                 value.MemberId,
                 value.MemberId is { } member ? NameOf(lookups.Names, member) : null,
                 value.Detail,
-                value.OccurredAt))]);
+                value.OccurredAt))],
+            incident.InboundDocumentId,
+            incident.ReceiptId,
+            incident.Evidence.Count > 0);
     }
 
     /// <summary>Lo que <c>AcceptIntoStock</c> mira de la línea y de la variante: la misma lectura estrecha que usa <c>resolve</c>, sin

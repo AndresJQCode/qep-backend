@@ -25,6 +25,7 @@ public sealed class NextTaskValidator : AbstractValidator<NextTaskCommand>
 public sealed class NextTaskHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
     WmsCaller caller,
     IWmsUnitOfWork unitOfWork,
     IWarehouseTaskRepository tasks,
@@ -38,6 +39,9 @@ public sealed class NextTaskHandler(
         ArgumentNullException.ThrowIfNull(command);
         await authorization.EnsureAsync(
             executionContext, command.TenantId, WmsPermissions.DocumentRead, warehouseId: command.WarehouseId, ct: cancellationToken);
+        // Una bodega que no es del tenant (o no existe) es 403 antes que cualquier otra cosa: sin esto, un operario con una tarea en curso
+        // en otra bodega recibía TaskMemberBusy con el id de su tarea aunque el warehouseId no existiera.
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, command.TenantId, command.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var types = TaskTypePermissions.AllowedFor(executionContext);
         if (types.Count == 0)

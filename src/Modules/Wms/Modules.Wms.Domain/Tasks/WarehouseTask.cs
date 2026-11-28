@@ -217,6 +217,47 @@ public sealed class WarehouseTask
 
     public WarehouseTaskLine? FindLine(Guid lineId) => _lines.Find(line => line.Id == lineId);
 
+    /// <summary>
+    /// Lo que el estado permite al supervisor, en el orden del contrato (G-7). No mira permisos: sin <c>wms.task.manage</c> la respuesta
+    /// HTTP lo vacía. <c>WarehouseTaskAllowedActionsTests</c> amarra cada acción con la transición real, así que esta lista no se
+    /// desalinea de <see cref="EnsureStatus"/>.
+    /// </summary>
+    public IReadOnlyList<TaskAction> AllowedActions()
+    {
+        if (Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+        {
+            return [];
+        }
+
+        var actions = new List<TaskAction>(7);
+        if (Status == WarehouseTaskStatus.Planned)
+        {
+            actions.Add(TaskAction.Publish);
+        }
+
+        if (Status is WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned)
+        {
+            actions.Add(TaskAction.Hold);
+        }
+
+        actions.Add(TaskAction.Assign);
+
+        // Una planeada sin asignado no tiene qué quitar; en curso no se desasigna, se reasigna.
+        if (Status is WarehouseTaskStatus.Planned or WarehouseTaskStatus.Assigned && AssignedMemberId is not null)
+        {
+            actions.Add(TaskAction.Unassign);
+        }
+
+        actions.Add(TaskAction.ChangePriority);
+        actions.Add(TaskAction.Cancel);
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        {
+            actions.Add(TaskAction.CancelLine);
+        }
+
+        return actions;
+    }
+
     public void Publish(Guid by, DateTimeOffset now)
     {
         EnsureStatus("publish", WarehouseTaskStatus.Planned);

@@ -50,6 +50,8 @@ public sealed class ListTasksHandler(
         var result = await tasks.ListAsync(
             query.TenantId, query.WarehouseId, status, type, query.AssignedMemberId, page, pageSize, cancellationToken);
         var items = await composer.ComposeSummariesAsync(query.TenantId, result.Items, cancellationToken);
-        return new TaskPageDto(items, page, pageSize, result.TotalCount);
+        var counts = await tasks.CountListByStatusAsync(
+            query.TenantId, query.WarehouseId, type, query.AssignedMemberId, cancellationToken);
+        return new TaskPageDto(items, page, pageSize, result.TotalCount, TaskStatusCountsDto.From(counts));
     }
 }

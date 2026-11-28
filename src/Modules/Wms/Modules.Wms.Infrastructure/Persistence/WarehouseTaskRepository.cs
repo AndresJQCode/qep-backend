@@ -89,6 +89,38 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return [.. counts.Select(value => new TaskStatusCount(value.Status, value.Count))];
     }
 
+    // Mismo filtro de valores conocidos que el tablero: una fila con un estado que este build no sabe leer no se cuenta.
+    public async Task<IReadOnlyList<TaskStatusCount>> CountListByStatusAsync(
+        Guid tenantId,
+        Guid? warehouseId,
+        WarehouseTaskType? type,
+        Guid? assignedMemberId,
+        CancellationToken cancellationToken)
+    {
+        var query = OfTenantKnown(tenantId);
+        if (warehouseId is { } warehouse)
+        {
+            var id = new WarehouseId(warehouse);
+            query = query.Where(task => task.WarehouseId == id);
+        }
+
+        if (type is { } wantedType)
+        {
+            query = query.Where(task => task.Type == wantedType);
+        }
+
+        if (assignedMemberId is { } member)
+        {
+            query = query.Where(task => task.AssignedMemberId == member);
+        }
+
+        var counts = await query
+            .GroupBy(task => task.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        return [.. counts.Select(value => new TaskStatusCount(value.Status, value.Count))];
+    }
+
     // «Abierta» es todo estado que no sea Done ni Cancelled: T2 (el tipo Count) no agrega ningún estado de tarea, así que esta lista y
     // la de CatalogVariantUsageChecker no cambian. Un estado nuevo en el futuro obliga a revisar las dos.
     public async Task<IReadOnlyList<TaskTypeCount>> CountOpenByTypeAsync(

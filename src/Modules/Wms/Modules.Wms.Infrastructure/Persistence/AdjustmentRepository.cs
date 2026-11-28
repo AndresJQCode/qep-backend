@@ -51,6 +51,23 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
         return new AdjustmentPage(items, total);
     }
 
+    public async Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(
+        Guid tenantId, Guid? warehouseId, CancellationToken cancellationToken)
+    {
+        var query = dbContext.Set<Adjustment>().AsNoTracking().Where(adjustment => adjustment.TenantId == tenantId);
+        if (warehouseId is { } warehouse)
+        {
+            var id = new WarehouseId(warehouse);
+            query = query.Where(adjustment => adjustment.WarehouseId == id);
+        }
+
+        var counts = await query
+            .GroupBy(adjustment => adjustment.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        return counts.ToDictionary(value => value.Status, value => value.Count);
+    }
+
     // S26: el lock bloqueante va antes del conteo y vive hasta que la transacción del Propose confirme: dos propuestas simultáneas
     // numeran en serie, la segunda ve a la primera y toma el siguiente. Un try-lock devolvería 409 al segundo cliente por algo que no
     // es un conflicto. El índice único del número queda como último recurso.

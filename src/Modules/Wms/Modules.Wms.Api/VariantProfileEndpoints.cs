@@ -20,6 +20,20 @@ internal static class VariantProfileEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // G-1: el listado paginado. Ruta propia: la del lote responde 422 sin ids y ese contrato no cambia.
+        group.MapGet("/variant-profiles/list", ListAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<VariantProfilePageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // G-2: el selector de variantes del WMS, sin catalog.product.read.
+        group.MapGet("/variants", SearchAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<WmsVariantPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPut("/variant-profiles/{variantId:guid}", UpdateAsync)
             .RequireAuthorization(WmsPermissions.ProfileManage)
             .Accepts<UpdateVariantProfileRequest>("application/json")
@@ -41,6 +55,16 @@ internal static class VariantProfileEndpoints
 
         return Results.Ok(await dispatcher.QueryAsync(new GetVariantProfilesQuery(tenantId, ids), cancellationToken));
     }
+
+    private static async Task<IResult> ListAsync(
+        Guid tenantId, string? search, int? page, int? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListVariantProfilesQuery(tenantId, search, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize), cancellationToken));
+
+    private static async Task<IResult> SearchAsync(
+        Guid tenantId, string? search, int? page, int? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new SearchWmsVariantsQuery(tenantId, search, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize), cancellationToken));
 
     private static async Task<IResult> UpdateAsync(
         Guid tenantId, Guid variantId, UpdateVariantProfileRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

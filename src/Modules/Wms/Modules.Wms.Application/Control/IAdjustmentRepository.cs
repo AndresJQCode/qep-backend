@@ -17,6 +17,11 @@ public interface IAdjustmentRepository
 
     void Add(Adjustment adjustment);
 
+    /// <summary>Cuántos ajustes hay en cada estado de la bodega (todas si es <c>null</c>); sólo los estados que tienen alguno: quien arma
+    /// la respuesta completa los ceros. Sin rastreo.</summary>
+    Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(
+        Guid tenantId, Guid? warehouseId, CancellationToken cancellationToken);
+
     /// <summary>Con sus líneas, sin rastreo, los más recientes primero.</summary>
     Task<AdjustmentPage> ListAsync(
         Guid tenantId, AdjustmentStatus? status, Guid? warehouseId, int page, int pageSize, CancellationToken cancellationToken);

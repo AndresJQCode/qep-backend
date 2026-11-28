@@ -98,7 +98,7 @@ public sealed class CountVerificationHook(
             task.Number,
             closed.OccurredAt,
             [AdjustmentLine.Create(line.FromLocationId, line.VariantId, line.LotId, line.StockStatus, delta, null, null)],
-            executionContext.SubjectId,
+            closed.ActorMemberId,
             closed.Now);
         adjustments.Add(adjustment);
         auditRecorder.Record(

@@ -203,6 +203,8 @@ public sealed class AdjustmentApiTests
         await using var _ = database;
         using var __ = factory;
         using var manager = CreateManager(factory);
+        // G-5: el ajuste guarda la membresía de quien propone, así que quien llama la necesita (sin ella, 403).
+        await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         var bin = await CreateBinAsync(manager, warehouse.Id, "A", "A-01-02");
         var variantId = await CreateVariantAsync(factory, "V1", null, [12]);

@@ -248,6 +248,50 @@ public sealed class BasicInventoryEndToEndTests
         }
     }
 
+    // Spec T3a 5.6.2 y 12 B4: sólo un ReceivedByWms aparta el recibo manual. Un documento de entrada abierto, sin ninguna recepción
+    // confirmada (no hay fila de estado), no lo aparta: el recibo manual todavía suma. Caracteriza lo que ya hace
+    // DocumentStockMachine; la otra mitad la fija AManualOriginReceiptIsSkippedWhenTheOrderHasAWmsReceipt.
+    [Fact]
+    public async Task AManualReceiptWithAnOpenUnconfirmedInboundDocumentStillAdds()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "REC3");
+            var order = Guid.CreateVersion7();
+            await using (var scope = world.Factory.Services.CreateAsyncScope())
+            {
+                await scope.ServiceProvider.GetRequiredService<IWmsProvisioner>().EnsureAsync(Tenant, Ct);
+            }
+
+            await ExecuteAsync(
+                world.Database,
+                """
+                INSERT INTO wms.inbound_documents
+                    (id, tenant_id, owner_id, warehouse_id, source_type, source_id, source_number, supplier_name, status, opened_by, opened_at, version)
+                SELECT @id, w.tenant_id, o.id, w.id, 'PurchaseOrder', @order, 'OC-0003', 'Proveedor SA', 'Open', @by, now(), 1
+                FROM wms.warehouses w JOIN wms.owners o ON o.tenant_id = w.tenant_id
+                WHERE w.tenant_id = @t AND w.is_principal
+                LIMIT 1
+                """,
+                ("id", Guid.CreateVersion7()),
+                ("order", order),
+                ("by", Guid.CreateVersion7()),
+                ("t", Tenant));
+            await PurchaseReceivedAsync(world, order, [Line(variant, 4)]);
+
+            await DrainAsync(world);
+
+            Assert.Equal(4m, await OnHandAsync(world, variant));
+            Assert.Equal("Received", await StateAsync(world, "PurchaseOrder", order));
+            Assert.Equal(1L, await MovementsAsync(world, "Receipt", "PurchaseOrder"));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
     [Fact]
     public async Task ACreatedOrderReservesAndPreparedTakesOut()
     {

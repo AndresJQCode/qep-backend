@@ -7,6 +7,7 @@ public sealed class PurchaseOrderComposerTests
 {
     private readonly FakeSupplierLookup _suppliers = new();
     private readonly FakeMemberDirectory _members = new();
+    private readonly FakeReceivingModeReader _receivingMode = new();
 
     [Fact]
     public async Task DetailCarriesSupplierCreatorHistoryNamesAndTotals()
@@ -273,6 +274,30 @@ public sealed class PurchaseOrderComposerTests
             detail.History.Select(entry => (entry.Status, entry.ActorName)));
     }
 
+    // Spec T3a §12 I10: con el WMS recibiendo, la orden se recibe contando en la bodega; la consola no ofrece «receive».
+    [Fact]
+    public async Task ReceiveIsNotOfferedWhenTheTenantReceivesWithTheWms()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Textiles del Valle");
+        _receivingMode.Enabled = true;
+        var composer = Composer(PurchasesPermissions.OrderRead, PurchasesPermissions.OrderManage);
+
+        var confirmed = await composer.DetailAsync(PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed), CancellationToken.None);
+
+        Assert.Equal(["cancel", "resend_email"], confirmed.AllowedActions);
+    }
+
+    [Fact]
+    public async Task ReceiveIsOfferedWhenTheSwitchIsOff()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Textiles del Valle");
+        var composer = Composer(PurchasesPermissions.OrderRead, PurchasesPermissions.OrderManage);
+
+        var confirmed = await composer.DetailAsync(PurchaseOrderTestData.OrderIn(PurchaseOrderStatus.Confirmed), CancellationToken.None);
+
+        Assert.Equal(["receive", "cancel", "resend_email"], confirmed.AllowedActions);
+    }
+
     private PurchaseOrderComposer Composer(params string[] permissions) =>
-        new(new FakeExecutionContext(PurchaseOrderTestData.TenantId, permissions), _suppliers, _members);
+        new(new FakeExecutionContext(PurchaseOrderTestData.TenantId, permissions), _suppliers, _members, _receivingMode);
 }

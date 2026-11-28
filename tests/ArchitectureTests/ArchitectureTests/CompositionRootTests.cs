@@ -971,10 +971,11 @@ public sealed class CompositionRootTests
         }
     }
 
-    /// <summary>Spec WMS 2026-10-31 §11.5, spec 2026-11-26 §6.11 y spec 2026-11-28 §4: dieciocho permisos con [wms] (la máscara los quita con el módulo
-    /// apagado), categoría Bodegas, todos en admin y en ninguna plantilla de rol: el resto es rol custom del tenant.</summary>
+    /// <summary>Spec WMS 2026-10-31 §11.5, spec 2026-11-26 §6.11 y spec 2026-11-28 §4 y §6.3: dieciocho permisos con [wms] (la máscara los quita
+    /// con el módulo apagado), categoría Bodegas, todos en admin; sólo las dos plantillas de bodega pueden llevar alguno, y los diez que
+    /// ninguna lleva siguen sin aparecer en ninguna plantilla: el resto es rol custom del tenant.</summary>
     [Fact]
-    public void TheWmsPermissionsRequireTheWmsModuleAndGoOnlyToAdmin()
+    public void TheWmsPermissionsRequireTheWmsModuleAndGoToAdminAndOnlyTheWarehouseTemplates()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var definitions = RegisteredPermissionDefinitions().ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
@@ -1012,8 +1013,83 @@ public sealed class CompositionRootTests
             Assert.Equal([ModuleKeys.Wms], definition.RequiredModules!.ToArray());
             Assert.Equal((entity, entityLabel, action), (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
             Assert.Contains(permission, FactoryPermissions(provider, "admin"));
+        }
+
+        string[] warehouseKeys = [RoleTemplateKeys.WarehouseSupervisor, RoleTemplateKeys.WarehouseOperator];
+        string[] carriedByAWarehouseTemplate =
+        [
+            WmsPermissions.DocumentRead,
+            WmsPermissions.StockRead,
+            WmsPermissions.TaskManage,
+            WmsPermissions.DiscrepancyResolve,
+            WmsPermissions.AdjustmentApprove,
+            WmsPermissions.CountApprove,
+            WmsPermissions.PutawayPerform,
+            WmsPermissions.CountPerform,
+        ];
+        var wmsPermissions = expected.Select(row => row.Permission).ToHashSet(StringComparer.Ordinal);
+        // Una plantilla que no es de bodega no lleva ningún permiso del WMS.
+        Assert.All(
+            templates.Where(template => !warehouseKeys.Contains(template.Key)),
+            template => Assert.DoesNotContain(template.Permissions, wmsPermissions.Contains));
+        // Los diez que ninguna plantilla lleva (administración, maestros, exportar, proponer ajustes, eventos detenidos y lo
+        // reservado): sólo `admin`.
+        foreach (var permission in wmsPermissions.Except(carriedByAWarehouseTemplate))
+        {
             Assert.All(templates, template => Assert.DoesNotContain(permission, template.Permissions));
         }
+    }
+
+    /// <summary>Spec 2026-11-28 §6.1 y §6.3: los conjuntos exactos de las dos plantillas de bodega, y que se siembran sólo al prender
+    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo.</summary>
+    [Fact]
+    public void TheWarehouseTemplatesCarryExactlyTheAgreedPermissionsAndRequireTheWmsModule()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var templates = provider.GetServices<RoleTemplate>().ToDictionary(template => template.Key, StringComparer.Ordinal);
+
+        var supervisor = templates[RoleTemplateKeys.WarehouseSupervisor];
+        var operatorTemplate = templates[RoleTemplateKeys.WarehouseOperator];
+
+        Assert.Equal(
+            new[]
+            {
+                WmsPermissions.DocumentRead,
+                WmsPermissions.StockRead,
+                WmsPermissions.TaskManage,
+                WmsPermissions.DiscrepancyResolve,
+                WmsPermissions.AdjustmentApprove,
+                WmsPermissions.CountApprove,
+            }.Order(StringComparer.Ordinal),
+            supervisor.Permissions.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            new[] { WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform, WmsPermissions.CountPerform }
+                .Order(StringComparer.Ordinal),
+            operatorTemplate.Permissions.Order(StringComparer.Ordinal));
+        Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
+        Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);
+        Assert.All(
+            templates.Values.Where(template => template.Key is not (RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator)),
+            template => Assert.Null(template.RequiredModule));
+    }
+
+    /// <summary>Guarda de la ceguera del conteo (spec 2026-11-28 §6.1): el operario no lleva existencias, ni proponer ajustes,
+    /// ni ningún <c>*.manage</c>, <c>*.approve</c> ni <c>*.resolve</c>; sin eso vería lo esperado de un <c>Count</c> por otro camino.</summary>
+    [Fact]
+    public void WarehouseOperatorTemplateHasNoStockReadAndNoManagePermission()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var permissions = provider.GetServices<RoleTemplate>()
+            .Single(template => template.Key == RoleTemplateKeys.WarehouseOperator).Permissions;
+
+        Assert.DoesNotContain(WmsPermissions.StockRead, permissions);
+        Assert.DoesNotContain(WmsPermissions.StockExport, permissions);
+        Assert.DoesNotContain(WmsPermissions.AdjustmentPropose, permissions);
+        Assert.DoesNotContain(permissions, permission =>
+            permission.EndsWith(".manage", StringComparison.Ordinal)
+            || permission.EndsWith(".approve", StringComparison.Ordinal)
+            || permission.EndsWith(".resolve", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -2018,9 +2094,10 @@ public sealed class CompositionRootTests
         Assert.Equal("admin", Assert.Single(catalog.ListRoles()).Role);
     }
 
-    /// <summary>Las cinco plantillas con las que se siembra cada tenant, con los mismos nombres de siempre.</summary>
+    /// <summary>Las siete plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
+    /// <c>wms</c>), con los mismos nombres de siempre y los nuevos.</summary>
     [Fact]
-    public void TheFiveTemplatesAreRegisteredWithTodaysNames()
+    public void TheSevenTemplatesAreRegisteredWithTheirNames()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
 
@@ -2034,6 +2111,8 @@ public sealed class CompositionRootTests
                 (RoleTemplateKeys.Cashier, "Cajero"),
                 (RoleTemplateKeys.SchedulingManager, "Gestor de agenda"),
                 (RoleTemplateKeys.SchedulingProvider, "Profesional de agenda"),
+                (RoleTemplateKeys.WarehouseOperator, "Operario de bodega"),
+                (RoleTemplateKeys.WarehouseSupervisor, "Supervisor de bodega"),
             },
             templates
                 .Select(template => (template.Key, template.DisplayName))

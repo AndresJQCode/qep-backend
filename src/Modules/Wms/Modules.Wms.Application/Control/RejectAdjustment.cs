@@ -51,13 +51,15 @@ public sealed class RejectAdjustmentHandler(
             executionContext, command.TenantId, WmsPermissions.AdjustmentApprove, adjustment.OwnerId.Value, adjustment.WarehouseId.Value, cancellationToken);
         WmsVersions.Ensure(adjustment.Version, command.Version);
 
+        // G-5: el ajuste guarda la membresía de quien rechaza (sin membresía activa, 403).
+        var member = await caller.RequireAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
-        adjustment.Reject(executionContext.SubjectId, command.Note, now);
+        adjustment.Reject(member, command.Note, now);
 
-        // La CountVariance que este ajuste seguía se rechaza con él; sin novedad detrás, no se pide membresía.
+        // La CountVariance que este ajuste seguía se rechaza con él.
         if (await incidents.FindByAdjustmentAsync(command.TenantId, adjustment.Id, cancellationToken) is { } variance)
         {
-            variance.RejectByAdjustment(await caller.RequireAsync(command.TenantId, cancellationToken), command.Note, now);
+            variance.RejectByAdjustment(member, command.Note, now);
         }
 
         auditRecorder.Record(

@@ -3105,6 +3105,23 @@ de arranque (si falla, el arranque falla). Un permiso nuevo en una plantilla só
 llega a los tenants nuevos. Un rol no se puede borrar mientras lo tenga una membresía
 `Invited`, `Active` o `Suspended` (`422 authorization.role.in_use`).
 
+Dos plantillas más llevan módulo (`RoleTemplate.RequiredModule = wms`): `warehouse_supervisor`
+(«Supervisor de bodega») y `warehouse_operator` («Operario de bodega»). No se siembran en el
+alta ni con la marca por tenant, sino cuando `wms` se prende en un tenant ya creado: la consola
+del operador (`ChangeTenantModulesHandler`) y el vínculo de distribuidor
+(`TenantModuleGrantService`) llaman, después del commit, a `ITenantModulesActivated`, y el
+adaptador de Bootstrapper `TenantRolesModuleActivation` llama a
+`ITenantRoleSeeder.SeedModuleTemplatesAsync` (si falla, log `Error` y el cambio de módulos
+sigue). Cada plantilla con módulo tiene su marca en `authorization.role_template_seeds`
+`(tenant_id, template_key)`: con marca no se vuelve a sembrar (ni duplica al apagar y prender, ni
+revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se pisa (sólo se
+escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
+marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
+asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve` y `wms.count.approve`. Operario:
+`wms.document.read`, `wms.putaway.perform` y `wms.count.perform`, sin `wms.stock.read` a
+propósito (un conteo es a ciegas).
+
 ### Acceso cruzado entre módulos, controlado
 
 `TenancyDbContext` mapea `AuditEntry` (que pertenece al módulo Audit) como
@@ -7015,6 +7032,7 @@ posteriores.
   unidades `UND, KG, G, L, ML, M`. Lo escribe `IWmsProvisioner` con `INSERT … ON CONFLICT DO NOTHING`; una consulta directa a
   `wms.owners` de un tenant que nunca entró devuelve cero filas, y no es un error.
 - **Perfil sin fila:** el `GET /variant-profiles` lo calcula en memoria con `version: 0`; el `PUT` con `version: 0` lo crea.
+- **Selector y listado de variantes (spec 2026-11-28, G-2 y G-1).** `GET /wms/variants?search&page&pageSize` (`wms.document.read`, sin `catalog.product.read`) busca por nombre de producto, código y código de barras **exacto**, sólo variantes activas de productos activos, paginado por variante (`{ items: [{ variantId, productId, productName, variantName, code, barcode, baseUom }], page, pageSize, totalCount }`). `GET /variant-profiles/list?search&page&pageSize` (`wms.document.read`) pagina **todas** las variantes del catálogo con su perfil guardado o el default en memoria (`version: 0`); la ruta del lote `GET /variant-profiles?variantIds=` no cambia (sin ids sigue en 422). Los dos usan `IWmsCatalogReader.SearchVariantsAsync` (SQL de `WmsCatalogReader` en Bootstrapper).
 
 **`scannable` y el `ETag`.** `GET …/locations/scannable` devuelve `{ id, code, path, role }` de las ubicaciones no virtuales de la bodega y
 un `etag` que cambia cuando cambia cualquiera. La app lo guarda y manda `If-None-Match`: igual → 304 sin cuerpo. Es la cache con la que
@@ -7057,12 +7075,12 @@ un reverso: el agregado `HandlingUnit`, su tabla y sus rutas llegan con el corte
 | `GET /stock/movements`                   | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                 |
 | `POST /stock/export`                     | `wms.stock.export`       | `warehouseId` del cuerpo ajeno o inexistente → 403; entrega por correo |
 | `POST /stock/movements/{id}/reverse`     | `wms.adjustment.approve` | IK                                                        |
-| `GET /adjustments`                       | `wms.document.read`      | `warehouseId` ajeno o inexistente → 403                   |
+| `GET /adjustments`                       | `wms.document.read`      | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Proposed`, `Approved`, `Posted`, `Rejected`, `all`) |
 | `POST /adjustments`                      | `wms.adjustment.propose` | IK                                                        |
 | `POST /adjustments/{id}/approve`         | `wms.adjustment.approve` | — (versión)                                               |
 | `POST /adjustments/{id}/reject`          | `wms.adjustment.approve` | — (versión)                                               |
 | `POST /adjustments/{id}/post`            | `wms.adjustment.approve` | SK: `adjustment:{id}:post:{version}`; el header se ignora |
-| `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos)                                     |
+| `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos); `warehouseId` ajeno o inexistente → 403 |
 | `POST /imports/initial-balances/commit`  | `wms.adjustment.propose` | IK                                                        |
 
 **`Idempotency-Key`.** Sin header en una ruta IK: 428 `wms.idempotency_key_required`. Misma clave y mismo cuerpo: la respuesta guardada
@@ -7124,6 +7142,10 @@ Spec [`docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md`](do
 cancelar nunca mueve stock: sólo la confirmación de una línea, que escribe un movimiento `InternalMove` con documento
 `("Task", taskId, lineId)`. En este corte hay un solo tipo, `Move` (movimiento interno), y ejecutarlo exige `wms.putaway.perform`.
 
+**`allowedActions` (G-7).** `TaskDto`, `TaskSummaryDto` y `AdjustmentDto` traen la lista de lo que el estado deja hacer, calculada por el dominio y cruzada con el permiso de quien llama (`wms.task.manage`, `wms.adjustment.approve`; sin él, vacía), en camelCase y en el orden de los botones. Tareas: `publish`, `hold`, `assign`, `unassign`, `changePriority`, `cancel`, `cancelLine` (en `Planned` también se asigna, se quita la asignación y se cancelan líneas). Ajustes: `approve`, `post`, `reject`. No refleja la separación de funciones del ajuste de conteo ni su vencimiento (422 al actuar).
+
+**Quién hizo qué en un ajuste (G-5).** `proposedBy`, `approvedBy` y `rejectedBy` son **membresías** (`Guid.Empty` es el sistema) y `AdjustmentDto` trae `proposedByName`, `approvedByName`, `rejectedByName` y `ownerName`; las filas anteriores guardan un id de usuario y se muestran «Sin nombre». Proponer, aprobar y rechazar exigen membresía activa (403 sin ella).
+
 **Estados.** `Planned` (creada sin publicar o retenida), `Ready` (en el pool), `Assigned` (preasignada), `InProgress` (reclamada con lease),
 `Done` y `Cancelled` (terminales). Cada transición sube `version` y deja un evento; el latido no.
 
@@ -7133,8 +7155,8 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
-| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403 |
-| `GET /tasks/summary?warehouseId` | `wms.document.read` | Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
+| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Planned`…`Cancelled` y `all`) con los filtros salvo `status`; cada tarea trae `allowedActions` |
+| `GET /tasks/summary?warehouseId` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403. Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
 | `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
 | `GET /tasks/{id}` | `wms.document.read` | La única respuesta con `events` |
 | `POST /tasks/{id}/publish`, `/unassign` | `wms.task.manage` | `{ version }` |
@@ -7148,7 +7170,7 @@ sin `events` y se auditan.
 | Ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
 | `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
-| `POST /tasks/next` | `{ warehouseId, deviceId }` | 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
+| `POST /tasks/next` | `{ warehouseId, deviceId }` | `warehouseId` ajeno o inexistente → 403 (antes que `TaskMemberBusy`). 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
 | `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |

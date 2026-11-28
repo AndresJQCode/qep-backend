@@ -158,6 +158,8 @@ internal sealed partial class TaskWorld
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         private sealed class Transaction : IAsyncDisposable
         {
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -183,6 +185,14 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<int> CountOpenByInboundAsync(
+            Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Incidents.Count(incident =>
+                incident.TenantId == tenantId
+                && incident.InboundDocumentId == inboundDocumentId
+                && types.Contains(incident.Type)
+                && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
 
         public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Count(incident =>
@@ -356,6 +366,23 @@ internal sealed partial class TaskWorld
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<TaskStatusCount>>(
                 [.. world.Tasks.GroupBy(task => task.Status).Select(group => new TaskStatusCount(group.Key, group.Count()))]);
+
+        public Task<IReadOnlyList<TaskStatusCount>> CountListByStatusAsync(
+            Guid tenantId,
+            Guid? warehouseId,
+            WarehouseTaskType? type,
+            Guid? assignedMemberId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskStatusCount>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && (warehouseId is null || task.WarehouseId.Value == warehouseId)
+                        && (type is null || task.Type == type)
+                        && (assignedMemberId is null || task.AssignedMemberId == assignedMemberId))
+                    .GroupBy(task => task.Status)
+                    .Select(group => new TaskStatusCount(group.Key, group.Count())),
+            ]);
 
         public Task<IReadOnlyList<TaskTypeCount>> CountOpenByTypeAsync(
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>

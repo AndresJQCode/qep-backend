@@ -9,4 +9,13 @@ public enum IncidentResolution
 
     /// <summary>Se acepta la acción que llegó sin lease y se aplica al ledger.</summary>
     AcceptIntoStock,
+
+    /// <summary>Lo que está en cuarentena o dañado vuelve al proveedor (<c>→ SUPPLIER</c>); exige nota.</summary>
+    ReturnToSupplier,
+
+    /// <summary>Lo dañado se da de baja (<c>→ ADJUSTMENT</c>, motivo <c>WriteOff</c>); exige nota.</summary>
+    WriteOff,
+
+    /// <summary>Se completa el lote de una <c>LotMissing</c> y la cantidad se asienta.</summary>
+    CompleteLot,
 }
