@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
+using Npgsql;
 
 namespace Modules.Notifications.Infrastructure.Push;
 
@@ -18,7 +19,40 @@ internal sealed partial class PushDeviceRepository(NotificationsDbContext dbCont
     [LoggerMessage(Level = LogLevel.Information, Message = "Push device {InstallationId} of member {MemberId} unregistered.")]
     private static partial void LogUnregistered(ILogger logger, Guid installationId, Guid memberId);
 
+    internal const string TokenIndex = "UX_push_devices_token";
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push device {InstallationId} lost a token race against another registration; the other one stays.")]
+    private static partial void LogTokenRaceLost(ILogger logger, Guid installationId);
+
+    /// <summary>Two registrations of the same token on different installations can both pass the <c>DELETE</c> and then collide on the
+    /// token index. By index name, not by the bare 23505: the installation index is handled by the upsert itself.</summary>
+    internal static bool IsTokenCollision(Exception exception) =>
+        (exception as PostgresException ?? exception.InnerException as PostgresException) is
+        { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: TokenIndex };
+
     public async Task UpsertAsync(
+        Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, now, cancellationToken);
+        }
+        catch (Exception exception) when (IsTokenCollision(exception))
+        {
+            // The other registration committed first: its DELETE now sees it, so one retry settles it.
+            try
+            {
+                await UpsertOnceAsync(tenantId, memberId, installationId, platform, token, now, cancellationToken);
+            }
+            catch (Exception second) when (IsTokenCollision(second))
+            {
+                // Still colliding: whoever holds the token keeps it (the last to commit wins) and this call is not an error.
+                LogTokenRaceLost(logger, installationId);
+            }
+        }
+    }
+
+    private async Task UpsertOnceAsync(
         Guid tenantId, Guid memberId, Guid installationId, string platform, string token, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var universalNow = now.ToUniversalTime();
