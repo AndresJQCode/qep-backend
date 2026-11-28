@@ -60,8 +60,15 @@ internal sealed partial class TaskWorld
             throw new NotSupportedException();
     }
 
-    private sealed class FakeCatalog : IWmsCatalogReader
+    private sealed class FakeCatalog(TaskWorld world) : IWmsCatalogReader
     {
+        public Task<WmsVariantPage> SearchVariantsAsync(
+            Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct)
+        {
+            world.CatalogSearches.Add((search, activeOnly, page, pageSize));
+            return Task.FromResult(new WmsVariantPage([.. world.CatalogHits], world.CatalogHits.Count));
+        }
+
         public Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>(

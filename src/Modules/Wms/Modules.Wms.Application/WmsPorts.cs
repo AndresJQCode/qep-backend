@@ -232,8 +232,20 @@ public sealed record WmsVariantSnapshot(
     ProductKind Kind = ProductKind.Physical,
     SalesUnit SalesUnit = SalesUnit.Unit);
 
+/// <summary>Una página de la búsqueda de variantes: los snapshots de la página y cuántas variantes coinciden en total.</summary>
+public sealed record WmsVariantPage(IReadOnlyList<WmsVariantSnapshot> Items, int TotalCount);
+
 public interface IWmsCatalogReader
 {
+    /// <summary>
+    /// Una página de variantes del tenant, paginada <b>por variante</b> y ordenada por nombre de producto, posición e id. <paramref name="search"/>
+    /// (ya recortado, <c>null</c> es todo) busca por contenido, sin distinguir mayúsculas, en el nombre del producto y en el código de la
+    /// variante, y por código de barras <b>exacto</b>. Con <paramref name="activeOnly"/> salen sólo las variantes activas de productos
+    /// activos; sin él, todas (G-2 y G-1).
+    /// </summary>
+    Task<WmsVariantPage> SearchVariantsAsync(
+        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct);
+
     Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct);
 
     /// <summary>Todas las variantes cuyo código, sin distinguir mayúsculas, está entre <paramref name="codes"/>. La igualdad exacta de
