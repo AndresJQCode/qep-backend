@@ -14,6 +14,7 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
     private const string BalanceChangedEvent = "wms.balance.changed.v1";
     private const string ExportReadyEvent = "wms.export-ready.v1";
     private const string InventoryEventStoppedEvent = "wms.inventory.event-stopped.v1";
+    internal const string TaskNoticeEvent = "wms.task.notice.v1";
 
     public void PublishAdjustmentPosted(Adjustment adjustment, DateTimeOffset occurredAt)
     {
@@ -75,6 +76,18 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
             occurredAt);
     }
 
+    // Nombres en minúscula como el resto. `kind` viaja por nombre; el número de la tarea es inmutable y ya lo ve quien tiene el permiso por HTTP.
+    public void PublishTaskNotice(
+        Guid tenantId,
+        Guid memberId,
+        Guid taskId,
+        string taskNumber,
+        Guid warehouseId,
+        WmsTaskNoticeKind kind,
+        Guid eventId,
+        DateTimeOffset occurredAt) =>
+        Add(TaskNoticeEvent, new TaskNoticePayload(tenantId, memberId, taskId, taskNumber, warehouseId, kind.ToString(), eventId), occurredAt);
+
     private void Add<TPayload>(string eventName, TPayload payload, DateTimeOffset occurredAt) =>
         dbContext.Outbox.Add(new WmsOutboxMessage
         {
@@ -113,6 +126,15 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         string documentType,
         Guid documentId,
         DateTimeOffset stoppedAt);
+
+    private sealed record TaskNoticePayload(
+        Guid tenantId,
+        Guid memberId,
+        Guid taskId,
+        string taskNumber,
+        Guid warehouseId,
+        string kind,
+        Guid eventId);
 
     private sealed record ExportReadyPayload(
         Guid tenantId,

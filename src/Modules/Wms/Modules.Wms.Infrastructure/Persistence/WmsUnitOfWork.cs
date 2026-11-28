@@ -19,12 +19,16 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// (<see cref="WmsTaskNoticePlanner"/>) y publica en vivo <b>después</b> del commit: <c>wmsTaskChanged</c> al miembro afectado y
 /// <c>wmsWarehouseTasksChanged</c> a la bodega, por el coalescedor. Si la transacción se deshace o se dispone sin guardar, lo pendiente
 /// se descarta. Publicar nunca rompe la escritura: cada publicación va en su <c>try</c> y deja log sólo con ids.
+/// <para>Spec §4.4: la campana va por el outbox, <b>en la misma transacción</b>: antes de guardar escribe un <c>wms.task.notice.v1</c> por
+/// miembro (<see cref="IWmsEventPublisher.PublishTaskNotice"/>) con el id del hecho de la historia que lo causó.</para>
 /// </summary>
 internal sealed partial class WmsUnitOfWork(
     WmsDbContext dbContext,
     ILogger<WmsUnitOfWork> logger,
     IRealtimeMemberPublisher memberPublisher,
-    WmsWarehouseNoticeCoalescer warehouseNotices) : IWmsUnitOfWork
+    WmsWarehouseNoticeCoalescer warehouseNotices,
+    IWmsEventPublisher events,
+    IClock clock) : IWmsUnitOfWork
 {
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
@@ -78,10 +82,24 @@ internal sealed partial class WmsUnitOfWork(
         ObserveTasks();
         var plan = _taskNotices.Plan(FinalSnapshotsOf());
 
-        var written = await PersistAsync(cancellationToken);
-        if (dbContext.Database.CurrentTransaction is { } transaction)
+        // La campana (spec §4.4) sí es parte de la transacción: un mensaje de outbox por miembro, atómico con el cambio. Si no se puede
+        // escribir, la acción falla (como el resto del outbox de Wms).
+        WriteBellNotices(plan);
+
+        int written;
+        try
         {
-            await transaction.CommitAsync(cancellationToken);
+            written = await PersistAsync(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } transaction)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch
+        {
+            // Un guardado que falla no deja los avisos rastreados: quien reintente en este mismo contexto no los escribiría dos veces.
+            DiscardUnsavedBellNotices();
+            throw;
         }
 
         // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
@@ -91,6 +109,31 @@ internal sealed partial class WmsUnitOfWork(
     }
 
     public Task FlushAsync(CancellationToken cancellationToken) => PersistAsync(cancellationToken);
+
+    private void WriteBellNotices(TaskNoticePlan plan)
+    {
+        if (plan.Bell.Count == 0)
+        {
+            return;
+        }
+
+        var now = clock.UtcNow;
+        foreach (var notice in plan.Bell)
+        {
+            events.PublishTaskNotice(
+                notice.TenantId, notice.MemberId, notice.TaskId, notice.Number, notice.WarehouseId, notice.Kind, notice.EventId, now);
+        }
+    }
+
+    private void DiscardUnsavedBellNotices()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<WmsOutboxMessage>()
+                     .Where(entry => entry.State == EntityState.Added && entry.Entity.EventName == WmsEventPublisher.TaskNoticeEvent)
+                     .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
 
     // Guarda sin commitear (CreateMoveTask, ReportIncident llaman FlushAsync): tras este SaveChanges EF reinicia los valores originales,
     // así que lo que la unidad ve en cada guardado se anota antes y la instantánea inicial sobrevive hasta el commit.
