@@ -7385,8 +7385,9 @@ Salida, en `TestResults/` (ignorada por git y borrada en cada corrida):
 - `<proyecto>/<proyecto>.trx`: el detalle completo. Ábrelo con `Get-Content -LiteralPath` (los nombres llevan corchetes).
 - `<proyecto>/output.log` y `error.log`: lo que imprimió `dotnet test`.
 
-El estado de un proyecto es `verde`, `ROJO` (hay fallas), `abortado` (el host murió antes de terminar), `sin pruebas` o
-`sin trx`. El script sale con `1` si algún proyecto no quedó en `verde`.
+El estado de un proyecto es `verde`, `ROJO` (hay fallas), `abortado` (el host murió antes de terminar), `ROJO, abortado`
+(las dos cosas), `sin pruebas` o `sin trx`. El script sale con `1` si algún proyecto no quedó en `verde`, y falla sin
+correr nada si `-Filter` no coincide con ningún proyecto.
 
 **Un proyecto colgado se corta solo.** Si pasan 15 minutos sin que empiece ni termine ninguna prueba
 (`-HangMinutes`, `0` lo apaga), `--blame-hang-timeout` mata el host, el proyecto queda `abortado`, el reporte nombra las
