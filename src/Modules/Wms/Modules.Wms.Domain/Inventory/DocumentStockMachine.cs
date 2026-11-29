@@ -47,8 +47,12 @@ public static class DocumentStockMachine
             (DocumentStockStatus.TakenOutByArchive, InventoryEventKind.OrderCancelled) when evt.FromPlatform =>
                 new(StockAction.None, DocumentStockStatus.Released),
 
+            // Spec T5 §5.8: lo demás (preparado, archivado…) no hace nada con un pedido ya liberado a la bodega; la anulación lo cancela
+            // todo y un cambio sólo avisa al supervisor (D-9).
             (DocumentStockStatus.HandedToOutbound, InventoryEventKind.OrderCancelled) =>
-                new(StockAction.Release, DocumentStockStatus.Released),
+                new(StockAction.CancelOutbound, DocumentStockStatus.Released),
+            (DocumentStockStatus.HandedToOutbound, InventoryEventKind.OrderEdited) =>
+                new(StockAction.MarkSourceChanged, DocumentStockStatus.HandedToOutbound),
 
             (DocumentStockStatus.None, InventoryEventKind.PurchaseReceived) when IsManual(evt) =>
                 new(StockAction.Receive, DocumentStockStatus.Received),

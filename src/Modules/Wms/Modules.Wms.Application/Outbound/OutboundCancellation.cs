@@ -9,14 +9,46 @@ namespace Modules.Wms.Application;
 /// (T5c) después. Pasa el pedido a <c>Cancelled</c>, libera <b>todas</b> sus asignaciones por ubicación (<c>reserved</c> baja por el ledger, en un
 /// solo <see cref="LedgerBatch"/>) y su demanda restante, y deja la fila del inventario básico en <c>Released</c>. Corre bajo el candado
 /// <c>inventory-document:Order:{id}</c> y dentro de la transacción del llamador. Orden de bloqueos: documento → saldos (ledger) → cola.
+/// <para>La anulación del pedido en Quotations entra por <see cref="CancelBySourceAsync"/> (D-15), la misma ruta con el sistema de actor.</para>
 /// </summary>
 public sealed class OutboundCancellation(
+    IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
     IDocumentStockStates stockStates,
     IInventoryLedger ledger,
-    IClock clock)
+    IWmsAuditRecorder auditRecorder,
+    IClock clock) : IOutboundCancellation
 {
+    private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
+
+    public async Task CancelBySourceAsync(Guid tenantId, Guid orderId, string reason, CancellationToken cancellationToken)
+    {
+        var order = await outboundOrders.FindActiveByOrderAsync(tenantId, orderId, cancellationToken);
+        if (order is null)
+        {
+            // La fila decía «liberado» pero no hay pedido de salida vivo: sólo queda la demanda, y no puede seguir contando.
+            await demandReservations.CloseAllAsync(tenantId, InventoryDocumentTypes.Order, orderId, cancellationToken);
+            return;
+        }
+
+        await CancelAsync(order, reason, SystemActor, cancellationToken);
+        auditRecorder.Record(
+            tenantId,
+            Guid.Empty,
+            WmsActorType.System,
+            WmsAuditActions.OutboundCancelled,
+            WmsAuditActions.Resources.OutboundOrder,
+            order.Id.ToString(),
+            new Dictionary<string, string?>
+            {
+                ["orderNumber"] = order.OrderNumber,
+                ["reason"] = reason,
+                ["cancelledVia"] = "SourceEvent",
+            },
+            clock.UtcNow);
+    }
+
     public async Task CancelAsync(OutboundOrder order, string reason, LedgerActor actor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(order);

@@ -160,6 +160,42 @@ internal sealed class OutboundFixture : IAsyncDisposable
         await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Lo que hace el procesador del inventario básico por mensaje, sin el reclamo del outbox: una transacción, el aplicador y el guardado.
+    /// El payload lleva el tenant, el id del pedido, la versión y la hora, más lo que pida <paramref name="extra"/>.</summary>
+    public async Task ApplyEventAsync(string eventName, Guid orderId, long version, Dictionary<string, object?>? extra = null)
+    {
+        var at = DateTimeOffset.UtcNow;
+        var payload = new Dictionary<string, object?>
+        {
+            ["tenantId"] = Tenant,
+            ["orderId"] = orderId,
+            ["version"] = version,
+            ["occurredAt"] = at,
+        };
+        foreach (var (key, value) in extra ?? [])
+        {
+            payload[key] = value;
+        }
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await scope.ServiceProvider.GetRequiredService<IInventoryEventApplier>().ApplyAsync(
+            new InventoryMessage(Guid.CreateVersion7(), eventName, System.Text.Json.JsonSerializer.Serialize(payload), at, 1),
+            TestContext.Current.CancellationToken);
+        await unitOfWork.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Las líneas de un evento <c>created</c> o <c>edited</c> de Quotations (camelCase, como las publica el outbox).</summary>
+    public static object[] EventLines(WmsSourceOrder order) =>
+        [.. order.Lines.Select(line => new
+        {
+            lineId = line.LineId,
+            variantId = line.VariantId,
+            quantity = line.Quantity,
+            productKind = line.IsPhysical ? "Physical" : "Service",
+        })];
+
     private async Task SeedDemandAsync(WmsSourceOrder order, IReadOnlySet<Guid> skip)
     {
         await using var scope = Factory.Services.CreateAsyncScope();

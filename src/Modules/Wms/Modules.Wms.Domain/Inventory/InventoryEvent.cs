@@ -37,6 +37,12 @@ public enum StockAction
     Receive,
     Ship,
     Compensate,
+
+    /// <summary>La anulación llegó con el pedido ya en el pedido de salida (spec T5 §5.8): se cancela, con sus asignaciones y su demanda.</summary>
+    CancelOutbound,
+
+    /// <summary>Un cambio del pedido llegó con el pedido ya en el pedido de salida (D-9): sólo prende la bandera, no cambia lo apartado.</summary>
+    MarkSourceChanged,
 }
 
 public sealed record StockDecision(StockAction Action, DocumentStockStatus Next);

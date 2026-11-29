@@ -61,6 +61,15 @@ public interface IOutboundReservations
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
+/// <summary>La anulación del pedido que llega de Quotations (spec T5 §5.8, D-15). El aplicador del inventario básico la llama cuando el pedido ya
+/// está en el pedido de salida, bajo el candado <c>inventory-document:Order:{id}</c> y dentro de su transacción.</summary>
+public interface IOutboundCancellation
+{
+    /// <summary>Cancela el pedido de salida no cancelado de ese pedido de Quotations, con el sistema como actor: libera todo lo apartado y la
+    /// demanda restante y deja la fila del inventario básico en <c>Released</c>. Si no hay pedido de salida, sólo cierra la demanda.</summary>
+    Task CancelBySourceAsync(Guid tenantId, Guid orderId, string reason, CancellationToken cancellationToken);
+}
+
 /// <summary>Los saldos que la estrategia puede apartar para una variante: <b>sin bloquear</b>. Sólo stock <c>Available</c> suelto del
 /// dueño, en ubicaciones físicas <c>Active</c> con <c>allows_picking</c> de la bodega, con <c>on_hand - reserved &gt; 0</c>.</summary>
 public interface IPickCandidateReader
