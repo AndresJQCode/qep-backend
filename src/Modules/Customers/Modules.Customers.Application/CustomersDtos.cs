@@ -129,7 +129,6 @@ public sealed record CustomerDto(
     /// <c>null</c> se lee como vacío; el listado y el Excel no los traen.</summary>
     IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
     /// <summary>La region (provincia) escrita a mano del domicilio de un pais sin catalogo de regiones; <c>null</c> si no hay.
-    /// <summary>La region (provincia) escrita a mano del domicilio de un pais sin catalogo de regiones; <c>null</c> si no hay.
     /// Excluyente con <c>Region</c> (BFF: la ficha pinta <c>Region?.Name ?? RegionName</c>). Sale del agregado, sin Geography.</summary>
     string? RegionName = null)
 {
