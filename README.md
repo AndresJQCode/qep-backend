@@ -175,6 +175,13 @@ variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT` (leída directamente por el
 exportador OTLP), junto con `OTEL_SERVICE_NAME` y, opcionalmente,
 `OTEL_RESOURCE_ATTRIBUTES` para `service.namespace`/`service.instance.id`.
 
+**Sin ningún endpoint no se exporta nada.** Los exportadores OTLP sólo se registran si hay
+`OpenTelemetry:Endpoint`, `OTEL_EXPORTER_OTLP_ENDPOINT` o la variable de la señal
+(`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`). Antes caían a
+`localhost:4317` aunque nadie escuchara, y cada host gastaba ~8 s al apagarse intentando enviar: en las
+pruebas de integración era un tercio de cada prueba. En local, si levantas un Collector, define
+`OpenTelemetry__Endpoint` como en el ejemplo de arriba.
+
 ### R2: regla de ciclo de vida de las respuestas HTTP de chatbots
 
 **Configuración obligatoria fuera del código, antes de desplegar RC-B1b** (captura de respuestas del bloque HTTP,
