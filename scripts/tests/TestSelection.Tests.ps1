@@ -170,5 +170,20 @@ Assert-Equal "Bootstrapper compone modulos: sin aviso" "" (Approvals $p)
 $p = DiffPlan $unit @((Ref "+" "Customers" "Application"))
 Assert-Equal "proyecto de pruebas: sin aviso" "" (Approvals $p)
 
+# Sólo bloquea la compilación la API que corre desde los bin de este checkout, no la de otro worktree.
+$here = "C:\repos\qep-backend"
+function Proc([string]$name, [string]$exe, [string]$cmd) { [pscustomobject]@{ Name = $name; ProcessId = 1; ExecutablePath = $exe; CommandLine = $cmd } }
+function Blocking($procs) { (@(Get-BlockingApiProcess -Processes $procs -Root $here) | ForEach-Object { $_.Name }) -join "," }
+
+Assert-Equal "Api.exe de este checkout: bloquea" "Api.exe" (Blocking @(Proc "Api.exe" "$here\src\Api\bin\Debug\net10.0\Api.exe" "`"$here\src\Api\bin\Debug\net10.0\Api.exe`""))
+Assert-Equal "Api.exe de otro worktree: no bloquea" "" (Blocking @(Proc "Api.exe" "C:\repos\qep-backend-worktrees\otra\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe de un checkout con nombre que empieza igual: no bloquea" "" (Blocking @(Proc "Api.exe" "C:\repos\qep-backend2\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe con ruta en otra capitalizacion: bloquea" "Api.exe" (Blocking @(Proc "Api.exe" "c:\REPOS\qep-backend\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe sin ruta legible: bloquea por si acaso" "Api.exe" (Blocking @(Proc "Api.exe" $null $null))
+Assert-Equal "debugger con Api.dll de este checkout: bloquea" "dotnet.exe" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "`"C:\Program Files\dotnet\dotnet.exe`" $here\src\Api\bin\Debug\net10.0\Api.dll"))
+Assert-Equal "debugger con Api.dll de otro worktree: no bloquea" "" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "dotnet C:\repos\qep-backend-worktrees\otra\src\Api\bin\Debug\net10.0\Api.dll"))
+Assert-Equal "dotnet build de este checkout: no bloquea" "" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "dotnet build $here\src\Api\Api.csproj"))
+Assert-Equal "sin procesos: no bloquea" "" (Blocking @())
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green
