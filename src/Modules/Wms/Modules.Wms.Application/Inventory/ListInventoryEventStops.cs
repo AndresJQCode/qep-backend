@@ -25,6 +25,7 @@ public sealed class ListInventoryEventStopsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IInventoryEventStops stops,
+    InventoryEventStopComposer composer,
     IValidator<ListInventoryEventStopsQuery> validator)
     : IQueryHandler<ListInventoryEventStopsQuery, InventoryEventStopPageDto>
 {
@@ -41,7 +42,7 @@ public sealed class ListInventoryEventStopsHandler(
         var result = await stops.ListAsync(query.TenantId, status, page, pageSize, cancellationToken);
         var counts = await stops.CountAsync(query.TenantId, cancellationToken);
         return new InventoryEventStopPageDto(
-            [.. result.Items.Select(InventoryEventStopComposer.Summary)],
+            await composer.SummariesAsync(result.Items, cancellationToken),
             page,
             pageSize,
             result.TotalCount,
