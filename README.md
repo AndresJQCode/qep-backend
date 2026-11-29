@@ -175,6 +175,13 @@ variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT` (leída directamente por el
 exportador OTLP), junto con `OTEL_SERVICE_NAME` y, opcionalmente,
 `OTEL_RESOURCE_ATTRIBUTES` para `service.namespace`/`service.instance.id`.
 
+**Sin ningún endpoint no se exporta nada.** Los exportadores OTLP sólo se registran si hay
+`OpenTelemetry:Endpoint`, `OTEL_EXPORTER_OTLP_ENDPOINT` o la variable de la señal
+(`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`). Antes caían a
+`localhost:4317` aunque nadie escuchara, y cada host gastaba ~8 s al apagarse intentando enviar: en las
+pruebas de integración era un tercio de cada prueba. En local, si levantas un Collector, define
+`OpenTelemetry__Endpoint` como en el ejemplo de arriba.
+
 ### R2: regla de ciclo de vida de las respuestas HTTP de chatbots
 
 **Configuración obligatoria fuera del código, antes de desplegar RC-B1b** (captura de respuestas del bloque HTTP,
@@ -7369,6 +7376,16 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
 con ese número; los demás, con 4. `-MaxThreads` pisa los dos casos: úsalo si una corrida agota puertos o conexiones.
+
+**Postgres ya migrado.** Los harness que usan `MigratedPostgres` (`tests/Shared/`, enlazado en cada proyecto de integración)
+arrancan cada contenedor desde una imagen local, `qep-postgres-migrada:<hash>`, con las migraciones ya aplicadas: la primera
+prueba que la necesita la construye (lo que tarda un arranque con migraciones) y las demás arrancan en ~1 s en vez de migrar
+los 33 módulos. El hash sale de los assemblies de producción, así que un cambio de código da una imagen nueva; las de más de 3
+días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas:
+
+```powershell
+docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach-Object { docker image rm $_ }
+```
 
 Antes de correrlo:
 

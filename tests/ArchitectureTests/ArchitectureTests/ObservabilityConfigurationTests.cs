@@ -59,6 +59,62 @@ public sealed class ObservabilityConfigurationTests
         Assert.All(exporters, options => Assert.Equal(new Uri(CollectorEndpoint), options.Endpoint));
     }
 
+    // Decisión del owner (docs/estado.md, defectos conocidos): OTLP sólo con endpoint configurado. Sin ninguno, el exportador
+    // caía a localhost:4317 y cada host gastaba ~8 s de su Dispose intentando enviarle a nadie: en las pruebas de integración era
+    // un tercio de cada prueba (spec 2026-11-29, arranque rápido de las pruebas).
+    [Fact]
+    public void WithoutAnEndpointNoOtlpExporterIsRegistered()
+    {
+        Assert.Empty(ExporterOptionsWith(new Dictionary<string, string?> { ["OpenTelemetry:Endpoint"] = "" }));
+    }
+
+    [Theory]
+    [InlineData("OpenTelemetry:Endpoint")]
+    [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
+    public void AnyEndpointRegistersBothExporters(string key)
+    {
+        var exporters = ExporterOptionsWith(new Dictionary<string, string?> { [key] = CollectorEndpoint });
+
+        Assert.Equal(2, exporters.Count);
+        Assert.All(exporters, options => Assert.Equal(new Uri(CollectorEndpoint), options.Endpoint));
+    }
+
+    // La variable de un solo tipo de señal también es un endpoint configurado: registra ese exportador y no el otro.
+    [Theory]
+    [InlineData("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", typeof(TracerProvider))]
+    [InlineData("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", typeof(MeterProvider))]
+    public void ASignalEndpointRegistersOnlyThatExporter(string key, Type provider)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [key] = CollectorEndpoint })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddQepObservability(configuration, new ProductionEnvironment());
+        var exporters = RecordExporterOptions(services);
+        using var built = services.BuildServiceProvider();
+        _ = built.GetRequiredService<TracerProvider>();
+        _ = built.GetRequiredService<MeterProvider>();
+        var other = provider == typeof(TracerProvider) ? typeof(MeterProvider) : typeof(TracerProvider);
+
+        Assert.Single(exporters);
+        Assert.NotNull(built.GetRequiredService(provider));
+        Assert.NotNull(built.GetRequiredService(other));
+    }
+
+    private static List<OtlpExporterOptions> ExporterOptionsWith(Dictionary<string, string?> values)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddQepObservability(configuration, new ProductionEnvironment());
+        var exporters = RecordExporterOptions(services);
+        using var provider = services.BuildServiceProvider();
+        _ = provider.GetRequiredService<TracerProvider>();
+        _ = provider.GetRequiredService<MeterProvider>();
+        return exporters;
+    }
+
     // El build desplegado va al recurso como service.version (spec 2026-10-14, decisión 10): es lo
     // que permite filtrar trazas por despliegue en Tempo y Grafana. Sin él sigue la versión del
     // assembly, que con Deterministic y sin SourceLink es siempre la misma.
@@ -158,11 +214,17 @@ public sealed class ObservabilityConfigurationTests
     // guarda son las mismas que reciben los exportadores, ya con el delegate aplicado.
     private static List<OtlpExporterOptions> RecordExporterOptions(ServiceCollection services)
     {
-        var registration = services.Last(
+        var recorded = new List<OtlpExporterOptions>();
+        // Sin ningún AddOtlpExporter la fábrica ni se registra: no hay exportador que mirar.
+        var registration = services.LastOrDefault(
             descriptor => descriptor.ServiceType == typeof(IOptionsFactory<OtlpExporterOptions>));
+        if (registration is null)
+        {
+            return recorded;
+        }
+
         services.Remove(registration);
 
-        var recorded = new List<OtlpExporterOptions>();
         services.AddSingleton<IOptionsFactory<OtlpExporterOptions>>(serviceProvider =>
             new RecordingOptionsFactory(Resolve(registration, serviceProvider), recorded));
 
