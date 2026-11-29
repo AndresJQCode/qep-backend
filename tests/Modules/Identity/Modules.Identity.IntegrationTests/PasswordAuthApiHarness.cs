@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
@@ -30,13 +31,13 @@ internal static class PasswordAuthApiHarness
 {
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new PasswordAuthApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
     }
 
     // Mismas opciones que IdentityDbContextFactory: el historial de migraciones vive en el
