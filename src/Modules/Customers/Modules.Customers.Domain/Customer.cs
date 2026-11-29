@@ -272,6 +272,12 @@ public sealed class Customer
     public Guid? RegionId { get; private set; }
 
     /// <summary>
+    /// La region (provincia) escrita a mano de un pais sin catalogo de regiones. Excluyente con <see cref="RegionId"/>; nula en
+    /// Colombia. Ver <see cref="CustomerContactInfo.RegionName"/>.
+    /// </summary>
+    public string? RegionName { get; private set; }
+
+    /// <summary>
     /// La clasificacion del cliente, FK a <see cref="ClientClassification"/> — que vive en este
     /// mismo modulo, asi que va tipada de forma fuerte igual que el resto del agregado. Reemplaza al
     /// viejo enum fijo <c>CustomerClassification</c>, que no tenia relacion con este catalogo y ya
@@ -1182,6 +1188,7 @@ public sealed class Customer
         CityId = location.CityId;
         CityName = location.CityName;
         RegionId = location.RegionId;
+        RegionName = normalized.RegionName;
     }
 
     private void Assign(CustomerCommercialInfo commercial)
