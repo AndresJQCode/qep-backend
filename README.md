@@ -7377,6 +7377,16 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
 con ese número; los demás, con 4. `-MaxThreads` pisa los dos casos: úsalo si una corrida agota puertos o conexiones.
 
+**Postgres ya migrado.** Los harness que usan `MigratedPostgres` (`tests/Shared/`, enlazado en cada proyecto de integración)
+arrancan cada contenedor desde una imagen local, `qep-postgres-migrada:<hash>`, con las migraciones ya aplicadas: la primera
+prueba que la necesita la construye (lo que tarda un arranque con migraciones) y las demás arrancan en ~1 s en vez de migrar
+los 33 módulos. El hash sale de los assemblies de producción, así que un cambio de código da una imagen nueva; las de más de 3
+días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas:
+
+```powershell
+docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach-Object { docker image rm $_ }
+```
+
 Antes de correrlo:
 
 - **Docker Desktop debe estar corriendo** (`docker info` responde). Sin daemon, todas las pruebas de integración

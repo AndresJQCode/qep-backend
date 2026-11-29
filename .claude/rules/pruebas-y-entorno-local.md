@@ -67,6 +67,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`StartDatabaseAsync` + `new QepApiFactory`); las de migración usan `StartEmptyDatabaseAsync`. Una prueba compartida que rompe
   la regla falla según el orden de las demás de su clase, y el síntoma no se parece a la causa. `OutboxMessagesAsync` ya
   descarta los eventos de las pruebas anteriores (`OutboxBaseline`).
+- **El `StartDatabaseAsync` de un harness que adoptó `MigratedPostgres` no da una base vacía** (spec 2026-11-29, arranque
+  rápido): da la que deja un primer arranque del host (migraciones y semillas de arranque de `Development`), desde la imagen
+  local `qep-postgres-migrada:<hash>`. Una prueba que necesita la base recién creada (migración, semilla, réplica a mano) usa
+  `StartEmptyDatabaseAsync` o `postgres:18-alpine` directo. `QEP_TEST_POSTGRES_MIGRATED=0` vuelve al camino viejo para
+  descartar la imagen ante una falla rara. Tres trampas de la receta (`tests/Shared/MigratedPostgres.cs`), medidas: `PGDATA`
+  va fuera del `VOLUME` de la imagen base o `docker commit` no guarda los datos; Postgres se apaga con `pg_ctl stop -m fast`
+  (con `docker stop` cada contenedor hace recuperación: 22 s en vez de 0,6 s), y ese `exec` sale con 137 porque se lleva el
+  contenedor; y `docker commit` copia las etiquetas de Testcontainers, así que sin pisarlas Ryuk borra la imagen al terminar la
+  corrida que la construyó.
+- **Un exportador OTLP sin endpoint cuesta 8 s por host de prueba.** Al apagarse, el SDK intenta enviar a `localhost:4317` y
+  espera; eran 8,2 de los ~25 s de cada prueba de integración (2026-11-29). Desde `bad5c3a05`, `QepObservability` sólo registra
+  los exportadores con `OpenTelemetry:Endpoint` u `OTEL_EXPORTER_OTLP_*`, y los harness lo fijan vacío. Si un host de prueba
+  vuelve a tardar segundos en el `Dispose`, mira primero si algo registró un exportador.
 - **Una prueba de migración que baja a una versión vieja tiene que volver a la última antes de llamar a la
   API.** El modelo de hoy pide las columnas de las migraciones posteriores (`AddFreight`); sin
   `MigrateAsync(null)` al final, el `POST` de la prueba da 500 (`QuotationSettingsMigrationTests`).
