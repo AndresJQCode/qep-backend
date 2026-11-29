@@ -211,6 +211,8 @@ public sealed class OutboundReplenishApiTests
         Assert.Equal("Released:5,Released:3", await f.ReservationsAsync(order.Id, located: false));
         Assert.Equal("Open:2,Open:3,Released:3", await SortedReservationsAsync(f, order.Id));
         Assert.Equal(5m, await f.TotalReservedAsync());
+        // La re-asignación que dispara el cierre también se audita, con la misma acción que la asignación a mano: dos en total.
+        Assert.Equal(2, await CountAuditEntriesAsync(f.Factory, "wms.outbound.allocated", released.Id.ToString()));
     }
 
     [Fact]
@@ -235,6 +237,8 @@ public sealed class OutboundReplenishApiTests
         Assert.Equal("Released:5,Open:5", await f.ReservationsAsync(order.Id, located: false));
         Assert.Equal("Released:5", await f.ReservationsAsync(order.Id, located: true));
         Assert.Equal(1L, await ReplenishCountAsync(f, released.Id));
+        // La re-asignación no apartó nada: igual que el handler, no deja auditoría de asignación (sólo la de la primera vez).
+        Assert.Equal(1, await CountAuditEntriesAsync(f.Factory, "wms.outbound.allocated", released.Id.ToString()));
     }
 
     [Fact]

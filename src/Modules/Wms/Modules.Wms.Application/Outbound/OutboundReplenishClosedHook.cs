@@ -1,6 +1,8 @@
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
+using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
@@ -12,13 +14,17 @@ namespace Modules.Wms.Application;
 /// <c>Replenish</c> desde otra reserva, o <c>Short</c>). Lo que se soltó viaja en el mismo lote del ledger que la nueva asignación: una transacción
 /// llama al ledger una sola vez. El estado del pedido sale de <see cref="OutboundOrder.Recompute"/>. Un pedido cancelado no se toca: su
 /// cancelación ya soltó todo (y cancela estas tareas por este mismo notificador).
+/// <para>Lo que la re-asignación aparta se audita como la asignación a mano (<c>wms.outbound.allocated</c>, sólo si apartó algo): con el
+/// actor humano de la petición que cerró la tarea o, sin él (un cierre del sistema, <c>ActorMemberId</c> vacío), con el de sistema.</para>
 /// <para>Corre bajo el candado <c>inventory-document:Order:{id}</c> que tomó quien cierra la tarea (<see cref="TaskDocumentLock"/>).</para>
 /// </summary>
 public sealed class OutboundReplenishClosedHook(
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
-    OutboundAllocator allocator) : ITaskClosedHook
+    OutboundAllocator allocator,
+    IWmsAuditRecorder auditRecorder,
+    IExecutionContext executionContext) : ITaskClosedHook
 {
     public async Task OnClosedAsync(TaskClosed closed, CancellationToken cancellationToken)
     {
@@ -80,7 +86,25 @@ public sealed class OutboundReplenishClosedHook(
             var actor = closed.ActorMemberId == Guid.Empty
                 ? new LedgerActor(Guid.Empty, LedgerActorType.System, null)
                 : new LedgerActor(closed.ActorMemberId, LedgerActorType.Human, null);
-            await allocator.AllocateAsync(order, actor, cancellationToken, releases);
+            var allocated = await allocator.AllocateAsync(order, actor, cancellationToken, releases);
+            if (allocated > 0m)
+            {
+                var system = closed.ActorMemberId == Guid.Empty;
+                auditRecorder.Record(
+                    task.TenantId,
+                    system ? Guid.Empty : executionContext.SubjectId,
+                    system ? WmsActorType.System : WmsActorType.Human,
+                    OutboundAllocated,
+                    Resources.OutboundOrder,
+                    order.Id.ToString(),
+                    new Dictionary<string, string?>
+                    {
+                        ["orderNumber"] = order.OrderNumber,
+                        ["quantityAllocated"] = allocated.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["status"] = order.Status.ToString(),
+                    },
+                    closed.Now);
+            }
         }
     }
 }
