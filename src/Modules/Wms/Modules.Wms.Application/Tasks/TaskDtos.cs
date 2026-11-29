@@ -62,7 +62,8 @@ public sealed record TaskSummaryDto(
     string FirstFromLocationCode,
     DateTimeOffset? LastActivityAt,
     long Version,
-    IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> AllowedActions,
+    string? BlockedReason = null);
 
 /// <summary>Una ubicación que el servidor sugiere para un <c>Putaway</c>. <c>Reason</c> viaja por nombre
 /// (<c>HoldsSameProduct</c>, <c>MatchesStorageClass</c>, <c>Default</c>): dice por qué se sugirió, para que la pantalla no derive nada.</summary>
@@ -137,11 +138,12 @@ public sealed record TaskDto(
     DateTimeOffset? LeaseExpiresAt,
     IReadOnlyList<TaskLineDto> Lines,
     IReadOnlyList<TaskEventDto> Events,
-    IReadOnlyList<string> AllowedActions);
+    IReadOnlyList<string> AllowedActions,
+    string? BlockedReason = null);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que
-/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las siete.
+/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las ocho (con <c>Blocked</c>, T5d).
 /// </summary>
 public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("Planned")] int Planned,
@@ -150,6 +152,7 @@ public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("InProgress")] int InProgress,
     [property: JsonPropertyName("Done")] int Done,
     [property: JsonPropertyName("Cancelled")] int Cancelled,
+    [property: JsonPropertyName("Blocked")] int Blocked,
     [property: JsonPropertyName("all")] int All)
 {
     public static TaskStatusCountsDto From(IReadOnlyList<TaskStatusCount> counts)
@@ -164,7 +167,9 @@ public sealed record TaskStatusCountsDto(
         var inProgress = Of(WarehouseTaskStatus.InProgress);
         var done = Of(WarehouseTaskStatus.Done);
         var cancelled = Of(WarehouseTaskStatus.Cancelled);
-        return new(planned, ready, assigned, inProgress, done, cancelled, planned + ready + assigned + inProgress + done + cancelled);
+        var blocked = Of(WarehouseTaskStatus.Blocked);
+        return new(
+            planned, ready, assigned, inProgress, done, cancelled, blocked, planned + ready + assigned + inProgress + done + cancelled + blocked);
     }
 }
 

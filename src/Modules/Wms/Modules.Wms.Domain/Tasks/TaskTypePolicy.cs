@@ -12,6 +12,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => 3,
         WarehouseTaskType.Putaway => 5,
+        WarehouseTaskType.Replenish => 8,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -19,7 +20,7 @@ public static class TaskTypePolicy
     /// ubicación.</summary>
     public static TimeSpan LeaseDuration(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway => TimeSpan.FromMinutes(15),
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => TimeSpan.FromMinutes(15),
         WarehouseTaskType.Count => TimeSpan.FromMinutes(30),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -28,7 +29,7 @@ public static class TaskTypePolicy
     public static bool AllowsDestinationOverride(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway => true,
-        WarehouseTaskType.Count => false,
+        WarehouseTaskType.Count or WarehouseTaskType.Replenish => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -38,6 +39,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move => MovementReason.InternalMove,
         WarehouseTaskType.Putaway => MovementReason.Putaway,
+        WarehouseTaskType.Replenish => MovementReason.Replenish,
         WarehouseTaskType.Count => throw new ArgumentOutOfRangeException(nameof(type), "A count never moves stock."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -46,7 +48,7 @@ public static class TaskTypePolicy
     /// Un tipo nuevo decide aquí con cuál de las dos acciones cierra sus líneas.</summary>
     public static bool ConfirmsByCount(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway => false,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => false,
         WarehouseTaskType.Count => true,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -58,7 +60,16 @@ public static class TaskTypePolicy
     public static StockStatus DestinationStatus(WarehouseTaskType type, StockStatus lineStatus) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => lineStatus,
-        WarehouseTaskType.Putaway => StockStatus.Available,
+        WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => StockStatus.Available,
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
+    /// <summary>Si otras tareas pueden esperar a una de este tipo (spec T5 §5.7): sólo entonces quien la cierra bloquea antes a sus
+    /// dependientes, y los demás tipos no pagan la consulta. <c>Replenish</c> hoy; <c>Pick</c> con T6. Un tipo nuevo decide aquí.</summary>
+    public static bool CanHaveDependents(WarehouseTaskType type) => type switch
+    {
+        WarehouseTaskType.Replenish => true,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Count => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

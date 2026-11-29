@@ -35,7 +35,7 @@ public sealed class StatusCountsApiTests
         var onlyReady = await ReadAsync<TaskPageDto>(
             await s.Manager.GetAsync($"{TasksUrl()}?warehouseId={s.WarehouseId}&status=Ready&pageSize=1", Ct));
 
-        var expected = new TaskStatusCountsDto(Planned: 1, Ready: 2, Assigned: 0, InProgress: 0, Done: 0, Cancelled: 1, All: 4);
+        var expected = new TaskStatusCountsDto(Planned: 1, Ready: 2, Assigned: 0, InProgress: 0, Done: 0, Cancelled: 1, Blocked: 0, All: 4);
         Assert.Equal(expected, all.Counts);
         Assert.Equal(expected, onlyReady.Counts);
         Assert.Equal(2, onlyReady.TotalCount);
@@ -58,7 +58,7 @@ public sealed class StatusCountsApiTests
             await s.Manager.GetAsync($"{TasksUrl()}?assignedMemberId={operatorId}&type=Move", Ct));
         var counts = mine.Counts;
 
-        Assert.Equal(new TaskStatusCountsDto(0, 0, 1, 0, 0, 0, 1), counts);
+        Assert.Equal(new TaskStatusCountsDto(0, 0, 1, 0, 0, 0, 0, 1), counts);
     }
 
     [Fact]

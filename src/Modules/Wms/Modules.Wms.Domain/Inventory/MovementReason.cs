@@ -16,4 +16,7 @@ public enum MovementReason
     StatusChange,
     ReturnToSupplier,
     WriteOff,
+
+    /// <summary>Reabastecimiento de picking desde reserva por un pedido de salida (spec T5 §5.5). Se guarda por nombre, sin <c>CHECK</c>.</summary>
+    Replenish,
 }

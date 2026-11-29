@@ -108,6 +108,19 @@ public sealed class WarehouseTaskLine
 
     internal void Place(int position) => Position = position;
 
+    /// <summary>Una confirmación parcial de un reabastecimiento: la fila de la asignación viajó con lo confirmado y lo que falta quedó en
+    /// el origen como otra fila (<c>Reservation.Split</c>). La línea sigue a la que se queda en el origen, que es la que su próxima
+    /// confirmación va a llevar. La llama la tarea; quien confirma le pasa el id que le devolvió el ledger.</summary>
+    internal void FollowReservationRest(Guid restReservationId)
+    {
+        if (ReservationId is null)
+        {
+            throw new InvalidOperationException("Only a line that carries a reservation can follow its rest.");
+        }
+
+        ReservationId = restReservationId;
+    }
+
     /// <summary>Con sugerencias, el destino planeado es la primera; sin ellas, ninguno.</summary>
     internal void Suggest(IReadOnlyList<LocationId> locations)
     {

@@ -43,7 +43,7 @@ namespace Bootstrapper;
 ///
 /// Por lo mismo cuentan las líneas abiertas de las tareas de bodega sin terminar (spec 2026-11-26, DA-37):
 /// <c>wms.task_lines.variant_id</c> con <c>line_status = 'Open'</c>, unida a <c>wms.tasks</c> por el tenant, con estado
-/// <c>Planned</c>, <c>Ready</c>, <c>Assigned</c> o <c>InProgress</c> (como texto). Un estado de tarea nuevo que todavía pueda
+/// <c>Planned</c>, <c>Ready</c>, <c>Assigned</c>, <c>InProgress</c> o <c>Blocked</c> (como texto; T5d suma <c>Blocked</c>: una tarea que espera a otra sigue teniendo la línea abierta). Un estado de tarea nuevo que todavía pueda
 /// confirmar entra aquí. Amarra el esquema migrado <c>StockProbeTests.TheRealCheckerSeesAnOpenTaskLineAgainstTheMigratedSchema</c>.
 /// El corte T2 (el tipo <c>Count</c>) no agrega ningún estado de tarea, así que esa lista no cambia; la línea abierta de un
 /// <c>Count</c> cuenta como cualquier otra (<c>StockProbeTests.TheRealCheckerSeesAnOpenCountLineAgainstTheMigratedSchema</c>).
@@ -107,7 +107,7 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
             SELECT tl.variant_id
             FROM wms.task_lines tl
             JOIN wms.tasks t ON t.id = tl.task_id
-            WHERE t.tenant_id = {tenantId} AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress')
+            WHERE t.tenant_id = {tenantId} AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress', 'Blocked')
               AND tl.line_status = 'Open' AND tl.variant_id = ANY({ids})
             UNION
             SELECT i.variant_id

@@ -1823,6 +1823,30 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskDependency", b =>
+                {
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<Guid>("DependsOnTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("depends_on_task_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("TaskId", "DependsOnTaskId");
+
+                    b.HasIndex(new[] { "DependsOnTaskId" }, "IX_task_dependencies_depends_on");
+
+                    b.ToTable("task_dependencies", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_task_dependencies_distinct", "task_id <> depends_on_task_id");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.WarehouseTask", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1832,6 +1856,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AssignedMemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("assigned_member_id");
+
+                    b.Property<string>("BlockedReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("blocked_reason");
 
                     b.Property<string>("CancelReason")
                         .HasMaxLength(500)
@@ -1972,15 +2001,17 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_tasks_assigned", "status <> 'Assigned' OR assigned_member_id IS NOT NULL");
 
+                            t.HasCheckConstraint("CK_tasks_blocked", "status <> 'Blocked' OR blocked_reason IS NOT NULL");
+
                             t.HasCheckConstraint("CK_tasks_claim", "status <> 'InProgress' OR (claimed_by_member_id IS NOT NULL AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_tasks_priority", "priority BETWEEN 1 AND 9");
 
                             t.HasCheckConstraint("CK_tasks_released", "status NOT IN ('Ready','Assigned','InProgress') OR released_at IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled')");
+                            t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish')");
                         });
                 });
 
@@ -2828,6 +2859,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_outbound_order_lines_order");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskDependency", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Tasks.WarehouseTask", null)
+                        .WithMany()
+                        .HasForeignKey("DependsOnTaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_task_dependencies_depends_on");
+
+                    b.HasOne("Modules.Wms.Domain.Tasks.WarehouseTask", null)
+                        .WithMany()
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_task_dependencies_task");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.WarehouseTask", b =>

@@ -19,6 +19,7 @@ internal static class WarehouseTaskModel
         ConfigureTask(modelBuilder);
         ConfigureLine(modelBuilder);
         ConfigureEvent(modelBuilder);
+        ConfigureDependency(modelBuilder);
     }
 
     // Los CHECK repiten lo que el dominio ya garantiza, para que la base no dependa de quien escribe. Un tipo o un estado nuevo
@@ -28,9 +29,11 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish')");
             table.HasCheckConstraint(
-                "CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled')");
+                "CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked')");
+            // Una bloqueada dice por qué espera (spec T5 §5.7); el motivo sólo vale mientras espera.
+            table.HasCheckConstraint("CK_tasks_blocked", "status <> 'Blocked' OR blocked_reason IS NOT NULL");
             table.HasCheckConstraint("CK_tasks_priority", "priority BETWEEN 1 AND 9");
             table.HasCheckConstraint(
                 "CK_tasks_claim",
@@ -69,6 +72,7 @@ internal static class WarehouseTaskModel
         task.Property(value => value.CompletedAt).HasColumnName("completed_at");
         task.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
         task.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(WarehouseTask.ReasonMaxLength);
+        task.Property(value => value.BlockedReason).HasColumnName("blocked_reason").HasConversion<string>().HasMaxLength(32);
         task.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
 
         // Con nombre en el HasIndex: dos índices sobre las mismas propiedades se fusionan si sólo se distinguen por HasDatabaseName.
@@ -183,6 +187,30 @@ internal static class WarehouseTaskModel
             .HasForeignKey(value => value.ReservationId)
             .HasConstraintName("FK_task_lines_reservation")
             .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    // Una tarea que espera a otra (spec T5 §5.7): plana, una tarea espera a N. Las dos FK borran en cascada: una tarea no deja filas huérfanas.
+    private static void ConfigureDependency(ModelBuilder modelBuilder)
+    {
+        var dependency = modelBuilder.Entity<TaskDependency>();
+        dependency.ToTable("task_dependencies", Schema, table =>
+            table.HasCheckConstraint("CK_task_dependencies_distinct", "task_id <> depends_on_task_id"));
+        dependency.HasKey(value => new { value.TaskId, value.DependsOnTaskId });
+        dependency.Property(value => value.TenantId).HasColumnName("tenant_id");
+        dependency.Property(value => value.TaskId).HasColumnName("task_id");
+        dependency.Property(value => value.DependsOnTaskId).HasColumnName("depends_on_task_id");
+        // Quien cierra una tarea busca a sus dependientes por esta columna.
+        dependency.HasIndex(value => value.DependsOnTaskId, "IX_task_dependencies_depends_on");
+        dependency.HasOne<WarehouseTask>()
+            .WithMany()
+            .HasForeignKey(value => value.TaskId)
+            .HasConstraintName("FK_task_dependencies_task")
+            .OnDelete(DeleteBehavior.Cascade);
+        dependency.HasOne<WarehouseTask>()
+            .WithMany()
+            .HasForeignKey(value => value.DependsOnTaskId)
+            .HasConstraintName("FK_task_dependencies_depends_on")
+            .OnDelete(DeleteBehavior.Cascade);
     }
 
     // Sólo se insertan: es la historia de la tarea.
