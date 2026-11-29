@@ -27,7 +27,7 @@ public sealed record OperatorLineContext(
 
 /// <summary>
 /// El molde de toda acción del operario sobre una línea (confirmar, faltante, conteo): clave IK → membresía → transacción → lock del
-/// operario → lock de la tarea (404) → carga → permiso del tipo → lease → línea (404) → DA-32 → la acción → cierre → componer →
+/// operario → candado del documento (sólo un <c>Replenish</c>) → lock de la tarea (404) → carga → lock de sus dependientes → permiso del tipo → lease → línea (404) → DA-32 → la acción → cierre → componer →
 /// recibo → guardar. Una sola llamada al ledger por transacción, dentro de la acción.
 /// </summary>
 public sealed class OperatorLineRunner(
@@ -43,7 +43,8 @@ public sealed class OperatorLineRunner(
     IClock clock,
     WarehouseTaskDtoComposer composer,
     TaskClosedNotifier closed,
-    TaskIncidentRecorder recorder)
+    TaskIncidentRecorder recorder,
+    TaskDocumentLock documentLock)
 {
     /// <summary>La ruta exige <c>wms.document.read</c>; se comprueba antes del validador.</summary>
     public Task AuthorizeAsync(Guid tenantId, CancellationToken cancellationToken) =>
@@ -63,6 +64,8 @@ public sealed class OperatorLineRunner(
         var started = Stopwatch.GetTimestamp();
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync(TaskMemberLocks.For(member), cancellationToken);
+        // Spec T5 §6.6: el documento de un pedido de salida va antes que la fila de la tarea.
+        await documentLock.TakeAsync(request.TenantId, request.TaskId, cancellationToken);
         if (!await tasks.LockAsync(request.TenantId, request.TaskId, cancellationToken))
         {
             throw WmsNotFound.Task(request.TaskId);
@@ -70,6 +73,12 @@ public sealed class OperatorLineRunner(
 
         var task = await tasks.GetAsync(request.TenantId, request.TaskId, cancellationToken)
             ?? throw WmsNotFound.Task(request.TaskId);
+        // Spec T5 §5.7: la tarea, luego sus dependientes (por id), luego los saldos. Sólo un tipo que puede tener dependientes paga la consulta.
+        if (TaskTypePolicy.CanHaveDependents(task.Type))
+        {
+            await tasks.LockDependentsAsync(request.TenantId, request.TaskId, cancellationToken);
+        }
+
         await guard.EnsureCanPerformAsync(request.TenantId, task, cancellationToken);
         var now = clock.UtcNow;
 

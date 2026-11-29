@@ -122,8 +122,10 @@ public sealed class ConfirmTaskLineHandler(
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
-            overrideReason: overrideReason);
-        await ledger.PostAsync(
+            overrideReason: overrideReason,
+            // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5).
+            carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+        var posting = await ledger.PostAsync(
             new LedgerBatch(
                 command.TenantId,
                 Guid.CreateVersion7(),
@@ -131,6 +133,7 @@ public sealed class ConfirmTaskLineHandler(
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 [entry]),
             cancellationToken);
+        ReplenishReservations.FollowTheRest(task, line, posting);
 
         // «El resto sigue con nueva sugerencia» (spec T4 §5.3 y diseño general §7.2): tras una confirmación parcial de un almacenamiento
         // dirigido, la ocupación cambió. Va después de la llamada al ledger, que es lo último que bloquea; leer no bloquea.

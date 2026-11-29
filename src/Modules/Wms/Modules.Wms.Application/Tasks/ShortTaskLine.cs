@@ -180,8 +180,9 @@ public sealed class ShortTaskLineHandler(
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
-            occurredAt);
-        await ledger.PostAsync(
+            occurredAt,
+            carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+        var posting = await ledger.PostAsync(
             new LedgerBatch(
                 command.TenantId,
                 Guid.CreateVersion7(),
@@ -189,5 +190,6 @@ public sealed class ShortTaskLineHandler(
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 [entry]),
             cancellationToken);
+        ReplenishReservations.FollowTheRest(task, line, posting);
     }
 }

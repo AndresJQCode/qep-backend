@@ -77,7 +77,7 @@ internal sealed class InventoryLedger(
                 tenantId, key, delta, reservedDelta, locations[key.LocationId], lotsById, saleDebitKeys.Contains(key), cancellationToken);
         }
 
-        MoveCarriedReservations(batch, carried, locations);
+        var rests = MoveCarriedReservations(batch, carried, locations);
 
         var movements = batch.Entries.Select(entry => ToMovement(batch, entry, now)).ToArray();
         dbContext.Set<StockMovement>().AddRange(movements);
@@ -99,7 +99,7 @@ internal sealed class InventoryLedger(
             metrics.RecordMovements(reason.Key, reason.Count());
         }
 
-        return new LedgerPosting(batch.BatchId, movements.Select(movement => movement.Id).ToArray());
+        return new LedgerPosting(batch.BatchId, movements.Select(movement => movement.Id).ToArray(), rests);
     }
 
     // Inventario básico §5.5: el saldo negativo se da por motivo y no por ubicación. Sólo una salida por venta (Ship con documento Order o
@@ -521,19 +521,24 @@ internal sealed class InventoryLedger(
 
     // La fila viaja en la misma transacción que sus saldos (el llamador confirma con SaveChangesAsync): un viaje completo conserva el id; uno
     // parcial deja el resto como otra asignación abierta en el origen.
-    private void MoveCarriedReservations(
+    private Dictionary<Guid, Guid> MoveCarriedReservations(
         LedgerBatch batch, Dictionary<Guid, Reservation> carried, Dictionary<Guid, LedgerLocationInfo> locations)
     {
+        var rests = new Dictionary<Guid, Guid>();
         foreach (var entry in batch.Entries.Where(entry => entry.CarriesReservation is not null))
         {
             var reservation = carried[entry.CarriesReservation!.Value];
             if (reservation.Quantity > entry.Quantity)
             {
-                dbContext.Set<Reservation>().Add(reservation.Split(entry.Quantity));
+                var rest = reservation.Split(entry.Quantity);
+                dbContext.Set<Reservation>().Add(rest);
+                rests[reservation.Id] = rest.Id;
             }
 
             reservation.TravelTo(locations[entry.To.LocationId].Id);
         }
+
+        return rests;
     }
 
     private async Task UpsertAsync(Guid tenantId, StockKey key, decimal delta, LedgerLocationInfo location, CancellationToken ct) =>
