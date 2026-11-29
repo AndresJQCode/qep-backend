@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-29 — Mergeado a `develop`, sin push: **las dos rojas de orden de `MessageTemplateKind` en Messaging** se corrigieron; contaban
+  la posición desde el final y cada plantilla nueva las rompía (merge `f1cbf182e`, tarjeta `QYSD4euv`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **el gate sólo aborta por la API de su propio checkout** (`Api.exe` o el `Api.dll` del
   debugger), no por la de otro worktree (rama `feature/gate-api-mismo-checkout`, tarjeta `a9o2ZwH7`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **OTLP sólo con endpoint** (cada host de prueba gastaba 8 s al apagarse) y la imagen de

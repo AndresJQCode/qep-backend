@@ -526,11 +526,8 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 
 - El Valkey de prueba a veces no arranca (`TimeoutException` en `ValkeyTestServer.StartAsync`): dos de dos corridas de
   `Bootstrapper.UnitTests` el 2026-11-26 y, en la suite del 2026-11-28, ese proyecto y `CachedSessionTests` de Identity.
-  Desde `4489264da` la espera tiene tope de 5 min y ya no cuesta una hora. Causa sin identificar: el 2026-11-29 no se
-  reprodujo (Bootstrapper 1389 de 1389).
-- `AppointmentReminderTemplateDefinitionTests.TheKindIsStoredByNameAtTheEnd` y la misma prueba de
-  `WholesaleInvitationNoticeTemplateDefinitionTests` (Messaging.UnitTests) están en rojo en `develop` (suite del
-  2026-11-28 y gate del 2026-11-29): `Assert.Equal() Failure`. Sin diagnosticar.
+  Desde `4489264da` la espera tiene tope de 5 min y ya no cuesta una hora. Causa sin identificar: el 2026-11-29 falló
+  sólo `SharedRateLimitPartitionsTests` en una corrida y en la siguiente no se reprodujo (tarjeta `pLjRY8jU`).
 - `ConfigurationExampleTests.EveryBoundConfigurationKeyIsDocumentedInTheExample` sigue en rojo (reporte del
   2026-11-25). **Por confirmar:** `SupportReplyParityTests.TheRejectionReasonsMatchMessaging` (rojo desde `ea9cbba0`) ya
   no aparece entre las fallas de ese reporte.
