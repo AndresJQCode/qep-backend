@@ -6,7 +6,8 @@ using Modules.Wms.Domain.Control;
 namespace Modules.Wms.Application;
 
 public sealed record ListIncidentsQuery(
-    Guid TenantId, Guid? WarehouseId, string? Status, string? Type, int Page, int PageSize) : IQuery<IncidentPageDto>;
+    Guid TenantId, Guid? WarehouseId, string? Status, string? Type, int Page, int PageSize, Guid? InboundDocumentId = null)
+    : IQuery<IncidentPageDto>;
 
 /// <summary>Un estado o un tipo que no es un nombre exacto del enum es un 422 <c>validation.failed</c> con la clave del campo.</summary>
 public sealed class ListIncidentsValidator : AbstractValidator<ListIncidentsQuery>
@@ -25,11 +26,14 @@ public sealed class ListIncidentsValidator : AbstractValidator<ListIncidentsQuer
 }
 
 /// <summary>La bandeja de novedades, las más recientes primero. La lee quien ve documentos (los operarios también: ven lo que
-/// reportaron y lo que quedó pendiente, DA-49).</summary>
+/// reportaron y lo que quedó pendiente, DA-49). <c>InboundDocumentId</c> acota la bandeja a un documento de entrada (la pantalla de
+/// recepción lista sólo las novedades de su documento); se combina con los demás filtros y, como el de bodega, un documento que no es del
+/// tenant o no existe es 403 <c>authorization.denied</c>, nunca una página vacía ni 404.</summary>
 public sealed class ListIncidentsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IWarehouseRepository warehouses,
+    IInboundDocumentRepository inboundDocuments,
     IIncidentRepository incidents,
     IncidentDtoComposer composer,
     IValidator<ListIncidentsQuery> validator)
@@ -41,6 +45,12 @@ public sealed class ListIncidentsHandler(
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
+        if (query.InboundDocumentId is { } documentId
+            && await inboundDocuments.FindStatusAsync(query.TenantId, documentId, cancellationToken) is null)
+        {
+            throw WmsAuthorization.Denied();
+        }
+
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var page = WmsPaging.NormalizePage(query.Page);
@@ -48,7 +58,7 @@ public sealed class ListIncidentsHandler(
         IncidentStatus? status = string.IsNullOrWhiteSpace(query.Status) ? null : Enum.Parse<IncidentStatus>(query.Status);
         IncidentType? type = string.IsNullOrWhiteSpace(query.Type) ? null : Enum.Parse<IncidentType>(query.Type);
 
-        var result = await incidents.ListAsync(query.TenantId, query.WarehouseId, status, type, page, pageSize, cancellationToken);
+        var result = await incidents.ListAsync(query.TenantId, query.WarehouseId, status, type, query.InboundDocumentId, page, pageSize, cancellationToken);
         var items = await composer.ComposeSummariesAsync(query.TenantId, result.Items, cancellationToken);
         return new IncidentPageDto(items, page, pageSize, result.TotalCount);
     }

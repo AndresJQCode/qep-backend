@@ -4,6 +4,8 @@ namespace Modules.Wms.Application;
 /// La fila de la bandeja de novedades (BFF, spec 2026-11-26 §8.5). Los códigos de ubicación y de variante, el producto, el número
 /// de la tarea y los nombres de las personas se resuelven en el servidor: la pantalla no hace un viaje por fila.
 /// <c>ReportedByName</c> de una novedad del sistema (<c>ReportedBy = Guid.Empty</c>) es «Sistema». Los enums viajan con su nombre.
+/// <c>InboundDocumentId</c> (nulo si la novedad no es de recepción) viaja en la fila para que la pantalla de recepción, que filtra la
+/// bandeja por documento, enlace cada novedad con su documento sin pedir la ficha de cada una.
 /// </summary>
 public sealed record IncidentSummaryDto(
     Guid Id,
@@ -26,7 +28,8 @@ public sealed record IncidentSummaryDto(
     string? SourceTaskNumber,
     Guid? VerificationTaskId,
     Guid? AdjustmentId,
-    long Version);
+    long Version,
+    Guid? InboundDocumentId);
 
 /// <summary>
 /// Una foto de la novedad. <c>Url</c> es la URL firmada de lectura que la pantalla pone en el <c>img</c>: la firma el servidor (el

@@ -28,11 +28,17 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
         Guid? warehouseId,
         IncidentStatus? status,
         IncidentType? type,
+        Guid? inboundDocumentId,
         int page,
         int pageSize,
         CancellationToken cancellationToken)
     {
         var query = Known(dbContext.Set<Incident>().AsNoTracking()).Where(incident => incident.TenantId == tenantId);
+        if (inboundDocumentId is { } document)
+        {
+            query = query.Where(incident => incident.InboundDocumentId == document);
+        }
+
         if (warehouseId is { } warehouse)
         {
             var id = new WarehouseId(warehouse);
