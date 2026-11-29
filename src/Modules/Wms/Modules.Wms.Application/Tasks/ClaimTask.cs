@@ -31,6 +31,7 @@ public sealed class ClaimTaskHandler(
     IClock clock,
     WarehouseTaskDtoComposer composer,
     IIncidentRepository incidents,
+    TaskClaimedNotifier claimedNotifier,
     IValidator<ClaimTaskCommand> validator)
     : ICommandHandler<ClaimTaskCommand, TaskDto>
 {
@@ -77,7 +78,9 @@ public sealed class ClaimTaskHandler(
             throw new WmsDomainException(WmsErrorCodes.TaskNotOffered, "Esta tarea no se te ha ofrecido: pide la siguiente tarea.");
         }
 
-        task.Claim(member, command.DeviceId, clock.UtcNow);
+        var now = clock.UtcNow;
+        task.Claim(member, command.DeviceId, now);
+        await claimedNotifier.NotifyAsync(new TaskClaimed(task, member, now), cancellationToken);
         var dto = await composer.ComposeAsync(task, member, withEvents: false, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;

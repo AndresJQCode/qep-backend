@@ -1,13 +1,16 @@
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
 /// <summary>Lo que se mira, fuera de la novedad, para decidir si <c>AcceptIntoStock</c> tiene algo seguro que aplicar: el destino de la
-/// línea de origen, lo que le falta por confirmar (nulo si la línea ya no se encuentra) y si la variante se controla por lote.</summary>
-internal sealed record AcceptIntoStockFacts(Guid? LineDestination, decimal? LineRemaining, bool VariantIsLotTracked)
+/// línea de origen, lo que le falta por confirmar (nulo si la línea ya no se encuentra), si la variante se controla por lote y el tipo
+/// de la tarea de la línea (un <c>Putaway</c> deja el stock <c>Available</c> en el destino).</summary>
+internal sealed record AcceptIntoStockFacts(
+    Guid? LineDestination, decimal? LineRemaining, bool VariantIsLotTracked, WarehouseTaskType LineTaskType = WarehouseTaskType.Move)
 {
     public static AcceptIntoStockFacts None { get; } = new(null, null, false);
 }
@@ -210,7 +213,7 @@ public sealed class IncidentDtoComposer(
         lines.TryGetValue(lineId, out var line);
         var lotTracked = incident.VariantId is { } variant
             && (await profiles.FindAsync(incident.TenantId, variant, cancellationToken))?.Tracking == TrackingPolicy.Lot;
-        return new AcceptIntoStockFacts(line?.ToLocationId, line?.Remaining, lotTracked);
+        return new AcceptIntoStockFacts(line?.ToLocationId, line?.Remaining, lotTracked, line?.TaskType ?? WarehouseTaskType.Move);
     }
 
     public async Task<IReadOnlyList<IncidentSummaryDto>> ComposeSummariesAsync(

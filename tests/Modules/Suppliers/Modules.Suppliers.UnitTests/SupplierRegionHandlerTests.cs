@@ -20,7 +20,7 @@ public sealed class SupplierRegionHandlerTests
         TenantId,
         "Iberia Suministros S.L.",
         null,
-        "NIT",
+        "PASAPORTE",
         "123456789",
         country,
         null,

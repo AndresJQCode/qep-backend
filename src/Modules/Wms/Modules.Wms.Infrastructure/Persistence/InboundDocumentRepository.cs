@@ -24,6 +24,11 @@ internal sealed class InboundDocumentRepository(WmsDbContext dbContext) : IInbou
                     && document.Status == InboundDocumentStatus.Open,
                 cancellationToken);
 
+    public Task<int> CountOpenAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        dbContext.Set<InboundDocument>()
+            .AsNoTracking()
+            .CountAsync(document => document.TenantId == tenantId && document.Status == InboundDocumentStatus.Open, cancellationToken);
+
     public Task<bool> HasClosedForSourceAsync(Guid tenantId, string sourceType, Guid sourceId, CancellationToken cancellationToken) =>
         dbContext.Set<InboundDocument>()
             .AnyAsync(

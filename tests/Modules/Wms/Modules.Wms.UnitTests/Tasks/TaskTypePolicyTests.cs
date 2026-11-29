@@ -38,10 +38,49 @@ public sealed class TaskTypePolicyTests
         _ = TaskTypePolicy.LeaseDuration(type);
         _ = TaskTypePolicy.AllowsDestinationOverride(type);
         _ = TaskTypePolicy.ConfirmsByCount(type);
+        _ = TaskTypePolicy.DestinationStatus(type, StockStatus.Received);
         _ = TaskTypePermissions.For(type);
         if (!TaskTypePolicy.ConfirmsByCount(type))
         {
             Assert.IsType<MovementReason>(TaskTypePolicy.MovementReasonOf(type));
+        }
+    }
+
+    [Fact]
+    public void PutawayDefaultsAreSpecified()
+    {
+        Assert.Equal(5, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Putaway));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Putaway));
+        Assert.True(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Putaway));
+        Assert.Equal(MovementReason.Putaway, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Putaway));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Putaway));
+        Assert.Equal(WmsPermissions.PutawayPerform, TaskTypePermissions.For(WarehouseTaskType.Putaway));
+    }
+
+    [Fact]
+    public void OnlyPutawayChangesTheStatusAtTheDestination()
+    {
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Putaway, StockStatus.Received));
+        Assert.Equal(StockStatus.Received, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Move, StockStatus.Received));
+        Assert.Equal(StockStatus.Quarantine, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Move, StockStatus.Quarantine));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskTypePolicy.DestinationStatus((WarehouseTaskType)99, StockStatus.Received));
+    }
+
+    [Fact]
+    public void EveryTaskTypeHasAPolicyEntry()
+    {
+        foreach (var type in Enum.GetValues<WarehouseTaskType>())
+        {
+            _ = TaskTypePolicy.DefaultPriority(type);
+            _ = TaskTypePolicy.LeaseDuration(type);
+            _ = TaskTypePolicy.AllowsDestinationOverride(type);
+            _ = TaskTypePolicy.ConfirmsByCount(type);
+            _ = TaskTypePolicy.DestinationStatus(type, StockStatus.Received);
+            _ = TaskTypePermissions.For(type);
+            if (!TaskTypePolicy.ConfirmsByCount(type))
+            {
+                _ = TaskTypePolicy.MovementReasonOf(type);
+            }
         }
     }
 

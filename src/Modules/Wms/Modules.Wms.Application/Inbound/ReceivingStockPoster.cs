@@ -16,6 +16,9 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// abre las novedades del reparto y asienta <b>un</b> lote <c>SUPPLIER(estado) → muelle(estado)</c> (el mismo estado en los dos
 /// extremos). Orden de bloqueos (plan, Global Constraints): <c>inventory-document:PurchaseOrder:{id}</c> → <c>incident-seq</c> (la
 /// numeración) → lotes → saldos (ledger); el llamador ya tomó la novedad o el documento y la fila de la recepción.
+/// <para>Lo que el reparto deja <c>Received</c> en el muelle genera sus tareas <c>Putaway</c> (spec T4 §5.2): una por <c>(variante,
+/// lote)</c>, en esta misma transacción. Se numeran (<c>task-seq</c>) después de las novedades y <b>antes</b> de la llamada al ledger:
+/// <c>documento → inventory-document → incident-seq → task-seq → saldos</c>.</para>
 /// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
 /// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
 /// lo serializa con confirmar y cerrar es el candado del documento.</para>
@@ -28,7 +31,8 @@ public sealed class ReceivingStockPoster(
     ILotRepository lots,
     IInventoryLedger ledger,
     TaskIncidentRecorder evidenceRecorder,
-    ReceivingIncidents incidents)
+    ReceivingIncidents incidents,
+    PutawayTaskGenerator putaway)
 {
     public async Task<ReceivingPosting> PostAsync(
         InboundDocument document,
@@ -38,11 +42,13 @@ public sealed class ReceivingStockPoster(
         string idempotencyKey,
         Guid actingMember,
         DateTimeOffset now,
+        PutawaySource putawaySource,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(counts);
         ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(putawaySource);
 
         await unitOfWork.LockAsync($"inventory-document:{InventoryDocumentTypes.PurchaseOrder}:{document.SourceId:N}", cancellationToken);
         var state = await stockStates.FindAsync(document.TenantId, InventoryDocumentTypes.PurchaseOrder, document.SourceId, cancellationToken);
@@ -66,6 +72,20 @@ public sealed class ReceivingStockPoster(
         foreach (var allocation in allocations.Where(allocation => allocation.Kind != ReceiptAllocationKind.Received))
         {
             reported.Add(await ReportAsync(document, receiptId, allocation, lotIds, actingMember, now, cancellationToken));
+        }
+
+        // Las tareas de almacenamiento dirigido de lo que queda Received: se numeran aquí, antes de la llamada al ledger que bloquea los
+        // saldos (orden de bloqueos). Cada una se envía antes de numerar la siguiente.
+        var putawayLines = PutawayLines.FromAllocations(
+            allocations,
+            allocation => allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var lot) ? lot.Id : null);
+        if (putawayLines.Count > 0)
+        {
+            var dock = await incidents.DockOfAsync(document, cancellationToken)
+                ?? throw new WmsDomainException(
+                    WmsErrorCodes.InboundWarehouseWithoutDock, "La bodega no tiene un muelle de recepción: configúralo antes de recibir.");
+            await putaway.CreateAsync(
+                document.TenantId, document.WarehouseId, document.OwnerId, dock, putawayLines, putawaySource, now, cancellationToken);
         }
 
         await unitOfWork.FlushAsync(cancellationToken);

@@ -4,6 +4,7 @@ using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
@@ -178,10 +179,10 @@ public sealed class ResolveIncidentHandler(
         var occurredAt = incident.ReportedAt >= now.AddDays(-LedgerEntryRules.MaxPastDays) ? incident.ReportedAt : now;
         var entry = new LedgerEntry(
             new StockKey(owner, incident.LocationId!.Value.Value, variant, lot, status),
-            new StockKey(owner, destination!.Value, variant, lot, status),
+            new StockKey(owner, destination!.Value, variant, lot, TaskTypePolicy.DestinationStatus(facts.LineTaskType, status)),
             incident.ActualQty!.Value,
             null,
-            MovementReason.InternalMove,
+            TaskTypePolicy.MovementReasonOf(facts.LineTaskType),
             new LedgerDocument("Incident", incident.Id, lineId),
             occurredAt);
         var posting = await ledger.PostAsync(

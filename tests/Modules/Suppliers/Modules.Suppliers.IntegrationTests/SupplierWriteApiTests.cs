@@ -115,6 +115,51 @@ public sealed class SupplierWriteApiTests
         Assert.Contains("IdentificationType", await ValidationFieldsAsync(response));
     }
 
+    // Spec 2026-11-28: el 422 sale del dominio con su propio código y el mapa errors, para que el formulario marque el
+    // tipo de documento.
+    [Fact]
+    public async Task CreateWithADocumentTypeTheCountryDoesNotAcceptIs422OnIdentificationType()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var cityId = await EnsureCityIdAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            SuppliersUrl(),
+            ValidBody(cityId, new() { ["identificationType"] = "CED_JUR", ["identificationNumber"] = "3101123456" }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("suppliers.supplier.document_type_not_allowed", await BodyAsync(response), StringComparison.Ordinal);
+        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(response));
+    }
+
+    [Fact]
+    public async Task UpdateMovingASupplierToACountryThatRejectsItsTypeIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var created = await CreateSupplierAsync(client);
+
+        var response = await client.PutAsJsonAsync(
+            $"{SuppliersUrl()}/{created.Id}",
+            ValidBody(created.City!.Id, new()
+            {
+                ["country"] = "ES",
+                ["identificationType"] = "NIT",
+                ["cityId"] = null,
+                ["cityName"] = "Madrid"
+            }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("suppliers.supplier.document_type_not_allowed", await BodyAsync(response), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task CreateWithADuplicatedBankAccountIs422OnTheRow()
     {

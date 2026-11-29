@@ -9,7 +9,7 @@ sobre este perfil si se contradicen.
 |---|---|
 | Tablero de Trello | `https://trello.com/b/hhjA716M/lulo-crm` |
 | Prefijo de este repo | `[backend]` (etiqueta morada) |
-| Prefijos de los otros repos | `[frontend]` (etiqueta azul) → `qep-frontend` |
+| Prefijos de los otros repos | `[frontend]` (etiqueta azul) → `qep-frontend`; `[android]` (etiqueta verde) → `qep-android` |
 | Columna para tomar | `Por hacer` |
 | Columna en curso | `En progreso` |
 | Columna de revisión | `Code Review` |

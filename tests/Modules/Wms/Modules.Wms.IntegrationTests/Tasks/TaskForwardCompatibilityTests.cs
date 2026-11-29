@@ -74,6 +74,45 @@ public sealed class TaskForwardCompatibilityTests
     }
 
     [Fact]
+    public async Task TheSweeperSkipsATaskWithASourceThisBuildDoesNotKnow()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        var known = ClaimedMove(s, destination);
+        var future = ClaimedMove(s, destination);
+        await SaveAsync(factory, known, future);
+        await ExecuteAsync(database, "UPDATE wms.tasks SET source_type = 'FutureSource' WHERE id = @id", ("id", future.Id));
+
+        var expired = await SweeperOf(factory).RunOnceAsync(Claimed.AddMinutes(16), Ct);
+
+        Assert.Equal(1, expired);
+        Assert.Equal(WarehouseTaskStatus.Ready, (await ReloadAsync(factory, known)).Status);
+        Assert.Equal("InProgress", await ScalarAsync<string>(database, "SELECT status FROM wms.tasks WHERE id = @id", ("id", future.Id)));
+    }
+
+    [Fact]
+    public async Task TheBoardCountsOnlyTheIncidentTypesThisBuildKnows()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await Incidents.IncidentTestSupport.NumberAndSaveAsync(factory, s, number => Incidents.IncidentTestSupport.NewIncident(s, number));
+        var future = await Incidents.IncidentTestSupport.NumberAndSaveAsync(
+            factory, s, number => Incidents.IncidentTestSupport.NewIncident(s, number));
+        await ExecuteAsync(database, "ALTER TABLE wms.incidents DROP CONSTRAINT \"CK_incidents_type\"");
+        await ExecuteAsync(database, "UPDATE wms.incidents SET type = 'FutureType' WHERE id = @id", ("id", future.Id));
+
+        var response = await s.Manager.GetAsync($"{TasksUrl()}/summary?warehouseId={s.WarehouseId}", Ct);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        Assert.Equal(1, (await response.Content.ReadFromJsonAsync<TaskBoardDto>(Ct))!.OpenIncidents);
+    }
+
+    [Fact]
     public async Task TheBoardIgnoresTypesAndStatusesThisBuildDoesNotKnow()
     {
         var (database, factory) = await OpenAsync();
@@ -100,7 +139,7 @@ public sealed class TaskForwardCompatibilityTests
         Assert.Equal(["Planned", "Ready", "Assigned", "InProgress", "Done", "Cancelled"], board.ByStatus.Select(slice => slice.Status));
         Assert.Equal(1, board.ByStatus.Single(slice => slice.Status == "Ready").Count);
         Assert.Equal(0, board.ByStatus.Single(slice => slice.Status == "InProgress").Count);
-        Assert.Equal(["Move", "Count"], board.ByType.Select(slice => slice.Type));
+        Assert.Equal(["Move", "Count", "Putaway"], board.ByType.Select(slice => slice.Type));
         Assert.Equal(1, board.ByType.Single(slice => slice.Type == "Move").Open);
         Assert.Empty(board.Operators);
         Assert.Empty(board.StaleAssignments);

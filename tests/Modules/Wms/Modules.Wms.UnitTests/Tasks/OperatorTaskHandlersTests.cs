@@ -24,6 +24,7 @@ public sealed class OperatorTaskHandlersTests
                 world.Repository(),
                 world.Clock(),
                 world.Composer(),
+                world.ClaimedNotifier(),
                 new NextTaskValidator())
             .HandleAsync(
                 new NextTaskCommand(TaskWorld.Tenant, warehouse ?? world.Warehouse.Id.Value, device), Ct);
@@ -39,12 +40,13 @@ public sealed class OperatorTaskHandlersTests
                 world.Clock(),
                 world.Composer(),
                 world.IncidentRepository(),
+                world.ClaimedNotifier(),
                 new ClaimTaskValidator())
             .HandleAsync(new ClaimTaskCommand(TaskWorld.Tenant, taskId, device), Ct);
 
     private static Task<TaskDto> ConfirmAsync(TaskWorld world, ConfirmTaskLineCommand command, string? key = "key-1") =>
         new ConfirmTaskLineHandler(
-                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), new ConfirmTaskLineValidator())
+                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
     private static (WarehouseTask Task, ConfirmTaskLineCommand Command) ClaimedByCaller(

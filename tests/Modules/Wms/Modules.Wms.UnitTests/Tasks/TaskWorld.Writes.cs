@@ -43,6 +43,37 @@ internal sealed partial class TaskWorld
 
     public TaskClosedNotifier Notifier() => new(Hooks);
 
+    /// <summary>Los ganchos que corren cuando una tarea se reclama de cero, en orden de registro.</summary>
+    public List<ITaskClaimedHook> ClaimedHooks { get; } = [];
+
+    public TaskClaimedNotifier ClaimedNotifier() => new(ClaimedHooks);
+
+    /// <summary>Lo que el lector de candidatas de putaway devuelve a quien lo pida.</summary>
+    public List<Modules.Wms.Domain.Tasks.PutawayCandidate> PutawayCandidates { get; } = [];
+
+    public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
+
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles());
+
+    private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
+    {
+        public Task<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>> FindAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            Guid ownerId,
+            Guid variantId,
+            Guid? lotId,
+            IReadOnlyCollection<Guid> excludedLocationIds,
+            IReadOnlyCollection<Guid>? onlyLocationIds,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
+            [
+                .. world.PutawayCandidates.Where(candidate =>
+                    !excludedLocationIds.Contains(candidate.Id.Value)
+                    && (onlyLocationIds is null || onlyLocationIds.Contains(candidate.Id.Value))),
+            ]);
+    }
+
     public OperatorLineRunner LineRunner(string? key = "key-1") =>
         new(
             Context(),
@@ -220,6 +251,19 @@ internal sealed partial class TaskWorld
 
         public Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId));
+
+        public Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(
+            Guid tenantId, Guid taskLineId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Incidents
+                    .Where(incident => incident.TenantId == tenantId
+                        && incident.Type == IncidentType.LocationFull
+                        && incident.SourceTaskLineId == taskLineId
+                        && incident.LocationId is not null)
+                    .Select(incident => incident.LocationId!.Value.Value)
+                    .Distinct(),
+            ]);
 
         public Task<IReadOnlyList<Guid>> ListReportersVerifiedByAsync(
             Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>

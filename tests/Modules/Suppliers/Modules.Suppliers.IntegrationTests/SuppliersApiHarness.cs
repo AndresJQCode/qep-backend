@@ -209,6 +209,14 @@ internal static class SuppliersApiHarness
             {
                 body[key] = value;
             }
+
+            // Spec 2026-11-28: el país decide qué tipos acepta. Una prueba que sólo cambia el país sigue con un tipo que
+            // ese país acepta (el pasaporte vale en todos); la que prueba el tipo lo pisa explícitamente.
+            if (overrides.ContainsKey("country") && !overrides.ContainsKey("identificationType")
+                && !string.Equals(body["country"] as string, "CO", StringComparison.OrdinalIgnoreCase))
+            {
+                body["identificationType"] = "PASAPORTE";
+            }
         }
 
         return body;
