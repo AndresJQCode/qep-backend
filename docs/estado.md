@@ -537,9 +537,12 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 - **Por confirmar:** las 17 pruebas que fallaban en `origin/develop` `a64a74d4` (2026-10-31: Catalog, Customers.UnitTests,
   Geography, Identity, Quotations) ya no aparecen en el reporte del 2026-11-25, salvo quizá
   `EditingTheBillingPartySavesItWithPersonTypeAndRecalculates` (Quotations.IntegrationTests tuvo 7 fallas sin nombrar aquí).
-- Los harness de integración repiten dos problemas que se arreglaron en Messaging (`f7315f07`): exportan OpenTelemetry a
-  `localhost:4317` y `RateLimitingMiddleware` no libera su `PartitionedRateLimiter` (Customers también se degrada).
-  Seguimiento decidido por el owner: OTLP sólo con endpoint configurado y `RateLimiterRelease` en un helper compartido.
+- Los harness de integración, salvo Messaging (`f7315f07`), no liberan el `PartitionedRateLimiter` de
+  `RateLimitingMiddleware`: cada host queda vivo y la corrida se hace más lenta (Customers también se degrada). Seguimiento
+  decidido por el owner: `RateLimiterRelease` en un helper compartido (tarjeta `1PatInKh`). La otra mitad, OTLP sólo con
+  endpoint configurado, ya está en `develop` (merge `476b950b9`).
+- La imagen de Postgres ya migrada (`tests/Shared/MigratedPostgres.cs`) sólo la usa Loans; los demás harness siguen migrando
+  en cada prueba (tarjeta `mWTnie2K`).
 - Un registro de tenant que falla después de aprovisionar deja el usuario en `identity.users` sin membresía
   (`RegistrationEndpoints.cs:89-104`).
 - Los harness de integración no fijan `Seed:Enabled`: con `Seed:Enabled=true` en los user-secrets del developer caen

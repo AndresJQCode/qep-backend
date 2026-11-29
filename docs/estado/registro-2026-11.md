@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-29 — Mergeado a `develop`, sin push: **OTLP sólo con endpoint** (cada host de prueba gastaba 8 s al apagarse) y la imagen de
+  Postgres ya migrada en Loans: de 25,0 a 13,1 s por prueba (merge `476b950b9`, tarjeta `PZ67naBf`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **región en texto libre** (`regionName`) en clientes, direcciones y perfiles de un país
   sin catálogo de regiones; desbloquea el formulario del frontend (merge `98ce83f07`, tarjeta `dLTMJz9m`).
 - 2026-11-29 — Mergeado a `develop`, sin push, por gate de lote: **pedidos de salida del WMS (T5)** y las BFF de eventos detenidos y de
