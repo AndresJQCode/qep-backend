@@ -31,6 +31,7 @@ public sealed class NextTaskHandler(
     IWarehouseTaskRepository tasks,
     IClock clock,
     WarehouseTaskDtoComposer composer,
+    TaskClaimedNotifier claimedNotifier,
     IValidator<NextTaskCommand> validator)
     : ICommandHandler<NextTaskCommand, NextTaskResultDto>
 {
@@ -78,7 +79,9 @@ public sealed class NextTaskHandler(
                 }
                 else if (swept && mine.LeaseToken is not null)
                 {
-                    mine.Claim(member, command.DeviceId, clock.UtcNow);
+                    var resumedAt = clock.UtcNow;
+                    mine.Claim(member, command.DeviceId, resumedAt);
+                    await claimedNotifier.NotifyAsync(new TaskClaimed(mine, member, resumedAt), cancellationToken);
                 }
 
                 if (mine.Status == WarehouseTaskStatus.InProgress)
@@ -102,6 +105,7 @@ public sealed class NextTaskHandler(
         var task = await tasks.GetAsync(command.TenantId, candidateId, cancellationToken)
             ?? throw WmsNotFound.Task(candidateId);
         task.Claim(member, command.DeviceId, now);
+        await claimedNotifier.NotifyAsync(new TaskClaimed(task, member, now), cancellationToken);
         var dto = await composer.ComposeAsync(task, member, withEvents: false, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return new NextTaskResultDto(dto);

@@ -563,7 +563,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
 
-                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount')");
+                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount','LocationFull','QtyMismatch')");
                         });
                 });
 
@@ -1766,7 +1766,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway')");
                         });
                 });
 
@@ -1891,6 +1891,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("VariantId")
                         .HasColumnType("uuid")
                         .HasColumnName("variant_id");
+
+                    b.PrimitiveCollection<List<Guid>>("_suggestedLocationIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("suggested_location_ids");
 
                     b.HasKey("Id");
 

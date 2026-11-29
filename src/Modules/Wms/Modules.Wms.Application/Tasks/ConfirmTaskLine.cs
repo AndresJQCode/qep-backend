@@ -66,6 +66,7 @@ public sealed class ConfirmTaskLineHandler(
     IWarehouseRepository warehouses,
     IInventoryLedger ledger,
     IClock clock,
+    PutawaySuggester suggester,
     IValidator<ConfirmTaskLineCommand> validator)
     : ICommandHandler<ConfirmTaskLineCommand, TaskDto>
 {
@@ -115,7 +116,7 @@ public sealed class ConfirmTaskLineHandler(
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, line.StockStatus),
+            new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
@@ -130,10 +131,17 @@ public sealed class ConfirmTaskLineHandler(
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 [entry]),
             cancellationToken);
+
+        // «El resto sigue con nueva sugerencia» (spec T4 §5.3 y diseño general §7.2): tras una confirmación parcial de un almacenamiento
+        // dirigido, la ocupación cambió. Va después de la llamada al ledger, que es lo último que bloquea; leer no bloquea.
+        if (task.Type == WarehouseTaskType.Putaway && line.Status == TaskLineStatus.Open)
+        {
+            await suggester.SuggestLineAsync(task, line, new HashSet<LocationId>(), cancellationToken);
+        }
     }
 
     // El origen es siempre el planeado. Otro destino exige motivo, un tipo que lo admita y una ubicación física de la bodega que
-    // admita almacenamiento.
+    // admita almacenamiento. Escanear una ubicación sugerida (la planeada o una de las alternativas de un Putaway) no pide motivo.
     private async Task<(Guid To, string? OverrideReason)> ResolveDestinationAsync(
         WarehouseTask task, WarehouseTaskLine line, ConfirmTaskLineCommand command, CancellationToken cancellationToken)
     {
@@ -142,7 +150,7 @@ public sealed class ConfirmTaskLineHandler(
             throw Mismatch("El origen escaneado no es el de la línea.");
         }
 
-        if (command.ToLocationId == line.ToLocationId?.Value)
+        if (line.IsSuggested(new LocationId(command.ToLocationId)))
         {
             return (command.ToLocationId, null);
         }

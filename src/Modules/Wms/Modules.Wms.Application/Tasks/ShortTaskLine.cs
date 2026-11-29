@@ -64,7 +64,9 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
 /// <summary>
 /// El operario no encontró todo lo que faltaba de una línea (spec 2026-11-26 §6.8 y §8.4). Confirma lo encontrado hacia el destino
 /// planeado, cierra la línea como <c>Short</c> y deja la novedad en la misma transacción y con la misma <c>Idempotency-Key</c>. Ruta
-/// IK. Nunca ajusta stock (DA-18): la diferencia la propone el conteo. Mismo orden de bloqueos que <c>confirm</c>, con la numeración
+/// IK. Nunca ajusta stock (DA-18): la diferencia la propone el conteo. En un <c>Putaway</c> declara <c>QtyMismatch</c> con esta misma
+/// semántica (spec T4 §5.5, D-3): lo encontrado va al bin planeado, estado <c>Available</c>, y el <c>Count</c> de la clave del muelle
+/// (<c>line.FromLocationId</c>, <c>Received</c>) verifica la diferencia. Mismo orden de bloqueos que <c>confirm</c>, con la numeración
 /// de novedades antes del ledger.
 /// </summary>
 public sealed class ShortTaskLineHandler(
@@ -111,6 +113,15 @@ public sealed class ShortTaskLineHandler(
         if (TaskTypePolicy.ConfirmsByCount(task.Type))
         {
             throw new TaskTransitionException(task.Status.ToString(), "short-line");
+        }
+
+        // Lo encontrado va al destino planeado: sin él (un Putaway sin sugerencias) no hay a dónde llevarlo. 422 con la salida (DA-41) y no
+        // un 500 por la excepción de más abajo; va antes del tipo de novedad porque no depende de él.
+        if (command.QuantityFound > 0 && line.ToLocationId is null)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLocationInvalid,
+                "Esta línea no tiene un destino sugerido. Confirma primero lo que dejaste en el bin con motivo y declara el faltante con 0.");
         }
 
         if (!IncidentCatalog.DeclarableOnShort(task.Type.ToString()).Contains(type))
@@ -164,7 +175,7 @@ public sealed class ShortTaskLineHandler(
             ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, line.StockStatus),
+            new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.QuantityFound,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),

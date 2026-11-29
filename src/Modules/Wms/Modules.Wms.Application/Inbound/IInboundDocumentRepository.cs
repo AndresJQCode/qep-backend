@@ -12,6 +12,10 @@ public interface IInboundDocumentRepository
     /// <summary>El documento abierto de una orden (en cualquier bodega del tenant), rastreado y con líneas.</summary>
     Task<InboundDocument?> FindOpenBySourceAsync(Guid tenantId, string sourceType, Guid sourceId, CancellationToken cancellationToken);
 
+    /// <summary>Cuántos documentos de entrada abiertos tiene el tenant, en cualquier bodega: apagar la recepción se frena mientras haya
+    /// alguno (spec T3a §5.1 y T4 §5.7). Sin rastreo.</summary>
+    Task<int> CountOpenAsync(Guid tenantId, CancellationToken cancellationToken);
+
     Task<bool> HasClosedForSourceAsync(Guid tenantId, string sourceType, Guid sourceId, CancellationToken cancellationToken);
 
     /// <summary>Id de la orden a id de su documento abierto, sólo para las órdenes que lo tienen.</summary>

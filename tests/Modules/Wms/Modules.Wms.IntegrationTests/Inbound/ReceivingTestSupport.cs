@@ -111,13 +111,15 @@ internal sealed class ReceivingFixture : IAsyncDisposable
 
     public string Url { get; } = WmsUrl();
 
-    public static async Task<ReceivingFixture> CreateAsync(bool receivingEnabled = true)
+    /// <param name="configure">Lo que la prueba quiere cambiar del contenedor además de Compras (por ejemplo, anotar el orden de las llamadas).</param>
+    public static async Task<ReceivingFixture> CreateAsync(bool receivingEnabled = true, Action<IServiceCollection>? configure = null)
     {
         var orders = new FakePurchaseOrderReader();
         var (database, factory) = await OpenAsync(configureServices: services =>
         {
             services.RemoveAll<IWmsPurchaseOrderReader>();
             services.AddSingleton<IWmsPurchaseOrderReader>(orders);
+            configure?.Invoke(services);
         });
         var manager = CreateManager(factory);
         var memberId = await SeedCallerMembershipAsync(factory);

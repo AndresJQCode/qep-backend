@@ -33,6 +33,20 @@ internal static class TaskEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // El rescate de un almacenamiento dirigido (spec T4 D-8): lo que quedó en el muelle sin tarea, por el supervisor.
+        group.MapPost("/tasks/putaway", CreatePutawayAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Accepts<CreatePutawayTaskRequest>("application/json")
+            .Produces<TaskDto>(StatusCodes.Status201Created)
+            .Produces<TaskDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         group.MapGet("/tasks/{id:guid}", GetAsync)
             .RequireAuthorization(WmsPermissions.DocumentRead)
             .Produces<TaskDto>()
@@ -87,6 +101,11 @@ internal static class TaskEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
         OperatorAction<ShortTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/short", ShortAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // «Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): la ruta exige ver documentos y el handler, el permiso del tipo.
+        OperatorAction<LocationFullRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/location-full", LocationFullAsync)
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
@@ -152,6 +171,16 @@ internal static class TaskEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             ShortTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> LocationFullAsync(
+        Guid tenantId,
+        Guid id,
+        Guid lineId,
+        LocationFullRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            LocationFullTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
 
     private static async Task<IResult> CountAsync(
         Guid tenantId,
@@ -243,6 +272,13 @@ internal static class TaskEndpoints
         Guid tenantId, CreateMoveTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var task = await dispatcher.SendAsync(CreateMoveTaskCommand.From(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
+    }
+
+    private static async Task<IResult> CreatePutawayAsync(
+        Guid tenantId, CreatePutawayTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(CreatePutawayTaskCommand.From(tenantId, request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
     }
 

@@ -11,6 +11,7 @@ public static class TaskTypePolicy
     public static int DefaultPriority(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => 3,
+        WarehouseTaskType.Putaway => 5,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -18,7 +19,7 @@ public static class TaskTypePolicy
     /// ubicación.</summary>
     public static TimeSpan LeaseDuration(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move => TimeSpan.FromMinutes(15),
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway => TimeSpan.FromMinutes(15),
         WarehouseTaskType.Count => TimeSpan.FromMinutes(30),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -26,7 +27,7 @@ public static class TaskTypePolicy
     /// <summary>Si se puede confirmar en un destino distinto del planeado, con motivo.</summary>
     public static bool AllowsDestinationOverride(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move => true,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway => true,
         WarehouseTaskType.Count => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -36,6 +37,7 @@ public static class TaskTypePolicy
     public static MovementReason MovementReasonOf(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move => MovementReason.InternalMove,
+        WarehouseTaskType.Putaway => MovementReason.Putaway,
         WarehouseTaskType.Count => throw new ArgumentOutOfRangeException(nameof(type), "A count never moves stock."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -44,8 +46,19 @@ public static class TaskTypePolicy
     /// Un tipo nuevo decide aquí con cuál de las dos acciones cierra sus líneas.</summary>
     public static bool ConfirmsByCount(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move => false,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway => false,
         WarehouseTaskType.Count => true,
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
+    /// <summary>El estado con que el stock queda en el destino. Un movimiento lo conserva; el almacenamiento dirigido es lo que vuelve
+    /// disponible lo recibido (D-04 del diseño general): sin esto el stock llegaría al bin todavía <c>Received</c> y nunca sería
+    /// <c>pickable</c>. Lo usan los tres sitios que arman un <c>LedgerEntry</c> desde una línea (<c>confirm</c>, <c>short</c> y aceptar
+    /// un <c>SyncConflict</c>). Un tipo nuevo decide aquí.</summary>
+    public static StockStatus DestinationStatus(WarehouseTaskType type, StockStatus lineStatus) => type switch
+    {
+        WarehouseTaskType.Move or WarehouseTaskType.Count => lineStatus,
+        WarehouseTaskType.Putaway => StockStatus.Available,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

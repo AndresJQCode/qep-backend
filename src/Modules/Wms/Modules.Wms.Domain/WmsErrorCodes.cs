@@ -164,6 +164,9 @@ public static class WmsErrorCodes
     public const string ReceiptCountNegative = "wms.receipt.count_negative";
     public const string ReceiptNotCounting = "wms.receipt.not_counting";
 
+    /// <summary>422: apagar la recepción con documentos de entrada abiertos (spec T4 §5.7); el problema trae <c>openDocumentCount</c>.</summary>
+    public const string SettingsReceivingHasOpenDocuments = "wms.settings.receiving_has_open_documents";
+
     /// <summary>422: el lote ya existe con otro vencimiento (spec §12, menores).</summary>
     public const string LotExpiryMismatch = "wms.lot.expiry_mismatch";
     // Eventos de inventario detenidos (spec 2026-11-28 §4). El 404 sale por ResourceNotFoundException en Application.

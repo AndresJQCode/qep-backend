@@ -93,6 +93,52 @@ public sealed class WmsSettingsApiTests
         Assert.Equal(2, await CountAuditEntriesAsync(factory, "wms.settings.updated", TenantId));
     }
 
+    private static HttpRequestMessage PutReceiving(object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"{SettingsUrl()}/receiving") { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Qep-Client", "web");
+        return request;
+    }
+
+    [Fact]
+    public async Task EachSectionPutChangesOnlyItsFieldAndSharesTheRowVersion()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+
+        // Cada PUT con version 0 crea la fila con el otro campo en su valor por defecto.
+        var receiving = await ReadAsync(await client.SendAsync(PutReceiving(new { receivingEnabled = true, version = 0 }), Ct));
+        Assert.True(receiving.GetProperty("receivingEnabled").GetBoolean());
+        Assert.Equal("Off", receiving.GetProperty("urgentFreeTaskPush").GetString());
+        Assert.Equal(1, receiving.GetProperty("version").GetInt64());
+
+        // El otro PUT respeta la versión que dejó el primero: con la vieja (1 es la vigente, 0 la vieja) pierde.
+        var stale = await client.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "WarehouseOperators", version = 0 }), Ct);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+
+        var push = await ReadAsync(await client.SendAsync(PutTaskPush(new { urgentFreeTaskPush = "WarehouseOperators", version = 1 }), Ct));
+        Assert.True(push.GetProperty("receivingEnabled").GetBoolean());
+        Assert.Equal("WarehouseOperators", push.GetProperty("urgentFreeTaskPush").GetString());
+        Assert.Equal(2, push.GetProperty("version").GetInt64());
+
+        // La versión 1 ya no sirve para el PUT de recepción: la subió el del push.
+        var staleReceiving = await client.SendAsync(PutReceiving(new { receivingEnabled = false, version = 1 }), Ct);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, staleReceiving.StatusCode);
+
+        var off = await ReadAsync(await client.SendAsync(PutReceiving(new { receivingEnabled = false, version = 2 }), Ct));
+        Assert.False(off.GetProperty("receivingEnabled").GetBoolean());
+        Assert.Equal("WarehouseOperators", off.GetProperty("urgentFreeTaskPush").GetString());
+        Assert.Equal(3, off.GetProperty("version").GetInt64());
+
+        // Un solo GET devuelve los dos campos y la versión de la fila.
+        var read = await ReadAsync(await client.GetAsync(SettingsUrl(), Ct));
+        Assert.False(read.GetProperty("receivingEnabled").GetBoolean());
+        Assert.Equal("WarehouseOperators", read.GetProperty("urgentFreeTaskPush").GetString());
+        Assert.Equal(3, read.GetProperty("version").GetInt64());
+    }
+
     [Fact]
     public async Task PutTaskPushRejectsAnUnknownValueWithValidationFailed()
     {
