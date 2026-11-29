@@ -9,7 +9,12 @@ public sealed record OpenInboundDocumentRequest(string? SourceType, Guid SourceI
 public sealed record ReceivableOrderDto(
     Guid Id, string Number, string SupplierName, DateTimeOffset ConfirmedAt, int LineCount, Guid? OpenDocumentId);
 
-public sealed record ReceivableOrderPageDto(IReadOnlyList<ReceivableOrderDto> Items, int Page, int PageSize, int TotalCount);
+/// <summary>La página de órdenes por recibir. <c>ReceivingEnabled</c> va en la envoltura y no por fila (BFF): con la recepción apagada la
+/// lista sale vacía, y sin el indicador la pantalla de quien recibe (<c>wms.receipt.perform</c>, que no puede leer <c>GET /settings</c>)
+/// no distingue «recepción apagada» de «no hay órdenes». Es la compuerta efectiva: el ajuste de <c>wms.settings</c> y el módulo
+/// <c>wms</c> del tenant.</summary>
+public sealed record ReceivableOrderPageDto(
+    IReadOnlyList<ReceivableOrderDto> Items, int Page, int PageSize, int TotalCount, bool ReceivingEnabled);
 
 /// <summary>
 /// Una línea del documento, completa aunque esté en cero (BFF: un elemento que desaparece obliga a la pantalla a conocer las reglas
@@ -37,13 +42,25 @@ public sealed record InboundLineDto(
     int? BaseUomPrecision);
 
 /// <summary>La fila de cada recepción del documento: lo justo para que la pantalla pinte el historial y sepa cuál está en conteo.
-/// <c>Version</c> es la que <c>confirm</c> y <c>discard</c> mandan.</summary>
+/// <c>Version</c> es la que <c>confirm</c> y <c>discard</c> mandan. <c>StartedByName</c> y <c>ConfirmedByName</c> se resuelven en el servidor,
+/// en lote (BFF: la pantalla pinta «quién contó» en cada fila sin un viaje por recepción); son nulos si la persona no tiene nombre y
+/// <c>ConfirmedByName</c> también mientras la recepción no se confirma.</summary>
 public sealed record ReceiptSummaryDto(
-    Guid Id, string Status, Guid StartedBy, DateTimeOffset StartedAt, Guid? ConfirmedBy, DateTimeOffset? ConfirmedAt, long Version);
+    Guid Id,
+    string Status,
+    Guid StartedBy,
+    DateTimeOffset StartedAt,
+    Guid? ConfirmedBy,
+    DateTimeOffset? ConfirmedAt,
+    long Version,
+    string? StartedByName,
+    string? ConfirmedByName);
 
 /// <summary>La ficha del documento de entrada, todo lo que la pantalla de recepción dibuja en una llamada. <c>CountingReceiptId</c> es
 /// la recepción en conteo, si hay una: la pantalla no la busca en <c>Receipts</c>. <c>Version</c> es la que <c>close</c> manda y sube
-/// con cada confirmación o resolución que cambia cantidades.</summary>
+/// con cada confirmación o resolución que cambia cantidades. <c>PendingIncidentCount</c> son las novedades abiertas que hoy impiden
+/// cerrar (<c>wms.inbound.pending_incidents</c>: <c>LotMissing</c> y <c>LateCount</c> en <c>Open</c> o <c>InReview</c>), calculadas con la
+/// misma regla que <c>close</c> (BFF: la pantalla decide si ofrece «Cerrar» sin traer la bandeja de novedades).</summary>
 public sealed record InboundDocumentDto(
     Guid Id,
     string SourceType,
@@ -59,7 +76,8 @@ public sealed record InboundDocumentDto(
     long Version,
     Guid? CountingReceiptId,
     IReadOnlyList<InboundLineDto> Lines,
-    IReadOnlyList<ReceiptSummaryDto> Receipts);
+    IReadOnlyList<ReceiptSummaryDto> Receipts,
+    int PendingIncidentCount);
 
 /// <summary>La fila de la lista de documentos; <c>LineCount</c> evita cargar las líneas para pintar la fila.</summary>
 public sealed record InboundDocumentSummaryDto(

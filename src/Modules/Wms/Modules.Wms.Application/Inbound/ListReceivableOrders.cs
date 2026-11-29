@@ -27,7 +27,7 @@ public sealed class ListReceivableOrdersHandler(
         var pageSize = WmsPaging.NormalizePageSize(query.PageSize);
         if (!await gate.IsEnabledAsync(query.TenantId, cancellationToken))
         {
-            return new ReceivableOrderPageDto([], page, pageSize, 0);
+            return new ReceivableOrderPageDto([], page, pageSize, 0, ReceivingEnabled: false);
         }
 
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
@@ -42,6 +42,7 @@ public sealed class ListReceivableOrdersHandler(
                     item.Id, item.Number, item.SupplierName, item.ConfirmedAt, item.LineCount, open.TryGetValue(item.Id, out var documentId) ? documentId : null))],
             page,
             pageSize,
-            total);
+            total,
+            ReceivingEnabled: true);
     }
 }

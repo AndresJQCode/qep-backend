@@ -244,6 +244,7 @@ internal sealed partial class TaskWorld
             Guid? warehouseId,
             IncidentStatus? status,
             IncidentType? type,
+            Guid? inboundDocumentId,
             int page,
             int pageSize,
             CancellationToken cancellationToken) =>
