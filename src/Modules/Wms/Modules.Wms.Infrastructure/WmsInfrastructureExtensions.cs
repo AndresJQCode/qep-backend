@@ -68,6 +68,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IPickCandidateReader, PickCandidateReader>();
         services.AddSingleton<IPickAllocationStrategy, PickAllocationStrategy>();
         services.AddScoped<OutboundAllocator>();
+        services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
         services.AddScoped<OutboundCancellation>();
         services.AddScoped<IOutboundCancellation>(provider => provider.GetRequiredService<OutboundCancellation>());
         services.AddScoped<OutboundOrderComposer>();

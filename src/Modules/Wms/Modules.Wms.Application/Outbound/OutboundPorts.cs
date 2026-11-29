@@ -61,6 +61,17 @@ public interface IOutboundReservations
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
+/// <summary>La liberación automática por regla (spec T5 §5.1, §6.2, D-4). El aplicador del inventario básico la llama justo después de reservar, en
+/// la misma transacción y bajo el mismo candado del documento.</summary>
+public interface IOutboundAutoRelease
+{
+    /// <summary>Si la regla de la fuente del pedido es <c>Auto</c> y hay una bodega que la reciba, libera el pedido a la bodega con el sistema de actor
+    /// y, si la regla de asignación es <c>Rules</c>, lo asigna. <paramref name="state"/> ya está <c>Reserved</c>. <b>Nunca lanza por algo del
+    /// pedido o de la regla</b> (sin líneas físicas, bodega inactiva, asignación en disputa): el pedido queda reservado o <c>Pending</c> y el
+    /// supervisor lo resuelve; sólo una falla de infraestructura sube y reintenta el mensaje. Devuelve si liberó.</summary>
+    Task<bool> TryReleaseAsync(ParsedInventoryEvent evt, DocumentStockState state, CancellationToken cancellationToken);
+}
+
 /// <summary>La anulación del pedido que llega de Quotations (spec T5 §5.8, D-15). El aplicador del inventario básico la llama cuando el pedido ya
 /// está en el pedido de salida, bajo el candado <c>inventory-document:Order:{id}</c> y dentro de su transacción.</summary>
 public interface IOutboundCancellation

@@ -24,4 +24,8 @@ public interface IInventoryEventTelemetry
 
     /// <summary>El <c>occurredAt</c> del evento quedó fuera de la ventana del ledger y se usó la hora del proceso.</summary>
     void OccurredAtOutOfWindow(Guid tenantId, string documentType, Guid documentId, DateTimeOffset occurredAt);
+
+    /// <summary>Una regla <c>Auto</c> no liberó el pedido (spec T5 §5.1): el pedido queda <c>Reserved</c> o <c>Pending</c> y el supervisor lo
+    /// resuelve. <paramref name="reason"/> dice por qué.</summary>
+    void AutoReleaseSkipped(Guid tenantId, Guid orderId, string source, string reason);
 }

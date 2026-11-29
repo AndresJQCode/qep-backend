@@ -31,6 +31,7 @@ public sealed class InventoryEventApplier(
     IWmsUnitOfWork unitOfWork,
     IOutboundOrderRepository outboundOrders,
     IOutboundCancellation outboundCancellation,
+    IOutboundAutoRelease autoRelease,
     IClock clock) : IInventoryEventApplier
 {
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
@@ -112,6 +113,13 @@ public sealed class InventoryEventApplier(
         }
 
         state.Advance(evt.Version, decision.Next, now);
+
+        // Spec T5 §5.1, D-4: con el estado ya Reserved y el candado del documento tomado, una regla Auto libera el pedido en esta misma
+        // transacción. Después de Advance, que es lo que deja la fila Reserved; antes de la cola, que sigue siendo lo último.
+        if (decision.Action == StockAction.Reserve)
+        {
+            await autoRelease.TryReleaseAsync(evt, state, cancellationToken);
+        }
 
         // Al final de todo, y después del ledger: la cola es el último bloqueo de la transacción.
         await reservations.EnqueueChangesAsync(cancellationToken);

@@ -110,13 +110,14 @@ internal sealed class OutboundFixture : IAsyncDisposable
 
     public string Url { get; } = WmsUrl();
 
-    public static async Task<OutboundFixture> CreateAsync()
+    public static async Task<OutboundFixture> CreateAsync(Action<IServiceCollection>? configure = null)
     {
         var orders = new FakeOrderReader();
         var (database, factory) = await OpenAsync(configureServices: services =>
         {
             services.RemoveAll<IWmsOrderReader>();
             services.AddSingleton<IWmsOrderReader>(orders);
+            configure?.Invoke(services);
         });
         var setup = await ArrangeAsync(database, factory);
         return new OutboundFixture(database, factory, orders, setup);
@@ -151,6 +152,68 @@ internal sealed class OutboundFixture : IAsyncDisposable
         return order;
     }
 
+    /// <summary>Un pedido que Quotations conoce pero que el inventario básico todavía no vio: el evento <c>created</c> lo reserva (y, si hay una
+    /// regla <c>Auto</c>, lo libera) por el mismo aplicador del consumidor. Sin fila de estado ni demanda.</summary>
+    public WmsSourceOrder UnseenOrder(
+        IReadOnlyList<(Guid LineId, Guid VariantId, decimal Quantity, bool Physical)> lines, string source = "Shopify", long version = 1) =>
+        Orders.Add(
+            Tenant,
+            new WmsSourceOrder(
+                Guid.CreateVersion7(),
+                $"PED-{Random.Shared.Next(1000, 9999)}",
+                source,
+                WmsOrderStatus.Open,
+                WmsOrderFulfillment.NotPrepared,
+                version,
+                "Cliente SA",
+                "Transportadora",
+                new DateOnly(2026, 11, 28),
+                [.. lines.Select(line => new WmsOrderLine(line.LineId, line.VariantId, line.Quantity, line.Physical))]));
+
+    /// <summary>El evento <c>created</c> de Quotations tal como lo publica el outbox, aplicado por el consumidor.</summary>
+    public Task ApplyCreatedAsync(WmsSourceOrder order, bool awaitingWholesaleApproval = false, bool commit = true) =>
+        ApplyEventAsync(
+            "quotations.order.created.v1",
+            order.Id,
+            order.Version,
+            new Dictionary<string, object?>
+            {
+                ["orderNumber"] = order.Number,
+                ["source"] = order.Source,
+                ["awaitingWholesaleApproval"] = awaitingWholesaleApproval,
+                ["lines"] = EventLines(order),
+            },
+            commit);
+
+    /// <summary>Pone la regla de una fuente por la API (la ruta real, con su versión).</summary>
+    public async Task SetRuleAsync(string source, string releaseMode, string allocationMode, Guid? warehouseId = null, long version = 0)
+    {
+        var response = await Manager.PutAsJsonAsync(
+            $"{Url}/outbound-rules/{source}",
+            new { releaseMode, allocationMode, warehouseId, version },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+    }
+
+    /// <summary>El pedido de salida vivo de un pedido, con lo que la prueba mira de él; <c>null</c> si no hay.</summary>
+    public async Task<(Guid Id, string Status, string Via, string Source, Guid Warehouse, Guid ReleasedBy)?> OutboundOfAsync(Guid orderId)
+    {
+        await using var connection = new Npgsql.NpgsqlConnection(_database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(
+            """
+            SELECT id, status, released_via, source, warehouse_id, released_by
+            FROM wms.outbound_orders WHERE tenant_id = @t AND order_id = @o AND status <> 'Cancelled'
+            """,
+            connection);
+        command.Parameters.AddWithValue("t", Tenant);
+        command.Parameters.AddWithValue("o", orderId);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        return await reader.ReadAsync(TestContext.Current.CancellationToken)
+            ? (reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetGuid(4), reader.GetGuid(5))
+            : null;
+    }
+
     public async Task SeedStateAsync(Guid orderId, DocumentStockStatus status, long version)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
@@ -162,7 +225,8 @@ internal sealed class OutboundFixture : IAsyncDisposable
 
     /// <summary>Lo que hace el procesador del inventario básico por mensaje, sin el reclamo del outbox: una transacción, el aplicador y el guardado.
     /// El payload lleva el tenant, el id del pedido, la versión y la hora, más lo que pida <paramref name="extra"/>.</summary>
-    public async Task ApplyEventAsync(string eventName, Guid orderId, long version, Dictionary<string, object?>? extra = null)
+    public async Task ApplyEventAsync(
+        string eventName, Guid orderId, long version, Dictionary<string, object?>? extra = null, bool commit = true)
     {
         var at = DateTimeOffset.UtcNow;
         var payload = new Dictionary<string, object?>
@@ -183,7 +247,12 @@ internal sealed class OutboundFixture : IAsyncDisposable
         await scope.ServiceProvider.GetRequiredService<IInventoryEventApplier>().ApplyAsync(
             new InventoryMessage(Guid.CreateVersion7(), eventName, System.Text.Json.JsonSerializer.Serialize(payload), at, 1),
             TestContext.Current.CancellationToken);
-        await unitOfWork.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        // Sin guardar, el Dispose deshace la transacción entera: lo que el aplicador hizo no deja nada.
+        if (commit)
+        {
+            await unitOfWork.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
     }
 
     /// <summary>Las líneas de un evento <c>created</c> o <c>edited</c> de Quotations (camelCase, como las publica el outbox).</summary>
