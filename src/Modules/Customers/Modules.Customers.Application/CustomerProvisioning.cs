@@ -425,6 +425,11 @@ public sealed class CustomerProvisioning(
             && string.Equals(customer.Country?.Trim(), country.Trim(), StringComparison.OrdinalIgnoreCase)
                 ? customer.RegionId
                 : null;
+        // La región escrita (spec 2026-11-29) sigue la misma regla que RegionId: es del cliente y de un solo país.
+        var regionName = !colombian
+            && string.Equals(customer.Country?.Trim(), country.Trim(), StringComparison.OrdinalIgnoreCase)
+                ? customer.RegionName
+                : null;
 
         return new CreateCustomerCommand(
             tenantId,
@@ -440,7 +445,8 @@ public sealed class CustomerProvisioning(
             cityName,
             data.ClassificationId,
             customer.VatSurplus,
-            RegionId: regionId);
+            RegionId: regionId,
+            RegionName: regionName);
     }
 
     private static string? Keep(string? existing, string? incoming) =>
@@ -621,7 +627,8 @@ public sealed class CustomerProvisioning(
                 Country = command.Country,
                 CityId = command.CityId,
                 CityName = command.CityName,
-                RegionId = command.RegionId
+                RegionId = command.RegionId,
+                RegionName = command.RegionName
             },
             CustomerMapping.ToCommercialInfo(command.ClassificationId, command.VatSurplus));
     }
