@@ -49,6 +49,12 @@ internal sealed class InventoryLedger(
                 entry, variants[entry.From.VariantId], locations[entry.From.LocationId], locations[entry.To.LocationId], now);
         }
 
+        foreach (var shift in batch.ReservationShifts)
+        {
+            LedgerEntryRules.ValidateShift(shift, variants[shift.Key.VariantId], locations[shift.Key.LocationId]);
+        }
+
+        var carried = await LoadCarriedReservationsAsync(batch, locations, cancellationToken);
         var lotsById = await LoadLotsAsync(batch, cancellationToken);
         var serialUnits = await LoadSerialUnitsAsync(batch, cancellationToken);
 
@@ -58,11 +64,20 @@ internal sealed class InventoryLedger(
             await unitOfWork.FlushAsync(cancellationToken);
         }
 
-        var saleDebitKeys = SaleDebitKeys(batch);
-        foreach (var (key, delta) in LedgerDeltas.Net(batch.Entries))
+        if (carried.Count > 0)
         {
-            await ApplyDeltaAsync(tenantId, key, delta, locations[key.LocationId], lotsById, saleDebitKeys.Contains(key), cancellationToken);
+            await LockAndRevalidateCarriedAsync(batch, carried, locations, cancellationToken);
         }
+
+        // Movimientos y apartados en una sola pasada, en el orden de StockKeyComparer: no hay otro orden de bloqueo (D-11).
+        var saleDebitKeys = SaleDebitKeys(batch);
+        foreach (var (key, delta, reservedDelta) in LedgerDeltas.NetWithReservations(batch.Entries, batch.ReservationShifts))
+        {
+            await ApplyDeltaAsync(
+                tenantId, key, delta, reservedDelta, locations[key.LocationId], lotsById, saleDebitKeys.Contains(key), cancellationToken);
+        }
+
+        var rests = MoveCarriedReservations(batch, carried, locations);
 
         var movements = batch.Entries.Select(entry => ToMovement(batch, entry, now)).ToArray();
         dbContext.Set<StockMovement>().AddRange(movements);
@@ -71,19 +86,22 @@ internal sealed class InventoryLedger(
             serialUnits[entry.SerialUnitId!.Value].MoveTo(entry.To.LocationId, entry.To.Status);
         }
 
-        // Después de todos los saldos: la cola es el último bloqueo que toma un lote, y siempre en el mismo orden (S26).
+        // Se anotan y no se encolan acá: la cola es el último bloqueo de la transacción y la toma la unidad de trabajo al guardar, en un
+        // solo INSERT ordenado (S26). Encolar al final de cada llamada retenía la fila entre una llamada y la siguiente de la misma
+        // transacción, y quien ya tenía los saldos de la segunda formaba un ciclo (40P01, spec T5 §6.6).
         var changed = batch.Entries
             .SelectMany(entry => new[] { entry.From, entry.To })
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key))
             .Select(key => new BalanceChangeKey(tenantId, key.OwnerId, locations[key.LocationId].WarehouseId, key.VariantId))
             .ToHashSet();
-        await balanceChanges.EnqueueAsync(changed, cancellationToken);
+        balanceChanges.Stage(changed);
 
         foreach (var reason in batch.Entries.GroupBy(entry => entry.Reason))
         {
             metrics.RecordMovements(reason.Key, reason.Count());
         }
 
-        return new LedgerPosting(batch.BatchId, movements.Select(movement => movement.Id).ToArray());
+        return new LedgerPosting(batch.BatchId, movements.Select(movement => movement.Id).ToArray(), rests);
     }
 
     // Inventario básico §5.5: el saldo negativo se da por motivo y no por ubicación. Sólo una salida por venta (Ship con documento Order o
@@ -110,7 +128,8 @@ internal sealed class InventoryLedger(
     private static void EnsureNoHandlingUnits(LedgerBatch batch)
     {
         if (batch.Entries.Any(entry => entry.ReversesMovementId is null
-            && (entry.From.HandlingUnitId is not null || entry.To.HandlingUnitId is not null)))
+                && (entry.From.HandlingUnitId is not null || entry.To.HandlingUnitId is not null))
+            || batch.ReservationShifts.Any(shift => shift.Key.HandlingUnitId is not null))
         {
             throw new InvalidOperationException("Handling units are not supported until the HandlingUnit aggregate exists.");
         }
@@ -119,7 +138,10 @@ internal sealed class InventoryLedger(
     private async Task<Dictionary<Guid, LedgerLocationInfo>> LoadLocationsAsync(LedgerBatch batch, CancellationToken ct)
     {
         var infos = new Dictionary<Guid, LedgerLocationInfo>();
-        foreach (var id in batch.Entries.SelectMany(entry => new[] { entry.From.LocationId, entry.To.LocationId }).Distinct())
+        var ids = batch.Entries.SelectMany(entry => new[] { entry.From.LocationId, entry.To.LocationId })
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key.LocationId))
+            .Distinct();
+        foreach (var id in ids)
         {
             var location = await warehouses.GetLocationAsync(batch.TenantId, new LocationId(id), ct)
                 ?? throw new ResourceNotFoundException(WmsErrorCodes.LocationNotFound, $"Location '{id}' was not found.");
@@ -139,7 +161,8 @@ internal sealed class InventoryLedger(
     private async Task<Dictionary<Guid, LedgerVariantRules>> LoadVariantRulesAsync(LedgerBatch batch, CancellationToken ct)
     {
         var rules = new Dictionary<Guid, LedgerVariantRules>();
-        foreach (var variantId in batch.Entries.Select(entry => entry.From.VariantId).Distinct())
+        foreach (var variantId in batch.Entries.Select(entry => entry.From.VariantId)
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key.VariantId)).Distinct())
         {
             var profile = await profiles.FindAsync(batch.TenantId, variantId, ct)
                 ?? await CreateDefaultProfileAsync(batch.TenantId, variantId, ct);
@@ -184,18 +207,21 @@ internal sealed class InventoryLedger(
 
     private async Task<IReadOnlyDictionary<Guid, Lot>> LoadLotsAsync(LedgerBatch batch, CancellationToken ct)
     {
-        var ids = batch.Entries.Where(entry => entry.From.LotId is not null).Select(entry => entry.From.LotId!.Value).ToHashSet();
+        var ids = batch.Entries.Where(entry => entry.From.LotId is not null).Select(entry => entry.From.LotId!.Value)
+            .Concat(batch.ReservationShifts.Where(shift => shift.Key.LotId is not null).Select(shift => shift.Key.LotId!.Value))
+            .ToHashSet();
         var found = await lots.GetManyAsync(batch.TenantId, ids, ct);
 
         // El lote tiene que ser de esa variante y ese dueño: su FK sólo prueba que existe, y un saldo con el lote de otra variante
         // quedaría escrito sin error.
-        foreach (var entry in batch.Entries.Where(entry => entry.From.LotId is not null))
+        var keys = batch.Entries.Select(entry => entry.From).Concat(batch.ReservationShifts.Select(shift => shift.Key));
+        foreach (var key in keys.Where(key => key.LotId is not null))
         {
-            if (!found.TryGetValue(entry.From.LotId!.Value, out var lot)
-                || lot.VariantId != entry.From.VariantId
-                || lot.OwnerId != entry.From.OwnerId)
+            if (!found.TryGetValue(key.LotId!.Value, out var lot)
+                || lot.VariantId != key.VariantId
+                || lot.OwnerId != key.OwnerId)
             {
-                throw new ResourceNotFoundException(WmsErrorCodes.LotNotFound, $"Lot '{entry.From.LotId}' was not found.");
+                throw new ResourceNotFoundException(WmsErrorCodes.LotNotFound, $"Lot '{key.LotId}' was not found.");
             }
         }
 
@@ -225,6 +251,7 @@ internal sealed class InventoryLedger(
         Guid tenantId,
         StockKey key,
         decimal delta,
+        decimal reservedDelta,
         LedgerLocationInfo location,
         IReadOnlyDictionary<Guid, Lot> lotsById,
         bool isSaleDebit,
@@ -232,7 +259,11 @@ internal sealed class InventoryLedger(
     {
         try
         {
-            if (delta < 0 && !location.AllowsNegative && isSaleDebit && !location.IsVirtual)
+            if (reservedDelta != 0m)
+            {
+                await ReserveAsync(tenantId, key, delta, reservedDelta, location, lotsById, ct);
+            }
+            else if (delta < 0 && !location.AllowsNegative && isSaleDebit && !location.IsVirtual)
             {
                 await SaleDebitAsync(tenantId, key, delta, location, ct);
             }
@@ -328,6 +359,188 @@ internal sealed class InventoryLedger(
         {
             throw new WmsDomainException(WmsErrorCodes.StockReserved, ReservedStockMessage);
         }
+    }
+
+    // D-11: un cambio de lo apartado (con o sin movimiento de on_hand en la misma clave). El freno es
+    // `on_hand + delta >= reserved + reservedDelta` y `reserved + reservedDelta >= 0`: sin reserva (reservedDelta = 0) es el de DebitAsync;
+    // con una asignación que viaja, el origen baja los dos y el destino los sube, y nunca queda on_hand < reserved. Una fila nueva sólo
+    // vale si ya cumple los CHECK (delta >= reservedDelta > 0, el destino de un viaje); cualquier otra va por un UPDATE, y si no encuentra
+    // fila o el WHERE la frena se diagnostica leyendo el saldo (el CHECK abortaría la transacción antes de poder leerlo).
+    private async Task ReserveAsync(
+        Guid tenantId,
+        StockKey key,
+        decimal delta,
+        decimal reservedDelta,
+        LedgerLocationInfo location,
+        IReadOnlyDictionary<Guid, Lot> lotsById,
+        CancellationToken ct)
+    {
+        var status = key.Status.ToString();
+        var canCreate = reservedDelta > 0 && delta >= reservedDelta;
+        var applied = canCreate
+            ? await dbContext.Database.SqlQuery<BalanceRow>(
+                $"""
+                INSERT INTO wms.stock_balances
+                    (tenant_id, owner_id, warehouse_id, location_id, variant_id, lot_id, handling_unit_id, status, on_hand, reserved,
+                     allows_negative, version, updated_at)
+                VALUES
+                    ({tenantId}, {key.OwnerId}, {location.WarehouseId}, {key.LocationId}, {key.VariantId}, {key.LotId}::uuid,
+                     {key.HandlingUnitId}::uuid, {status}, {delta}, {reservedDelta}, {location.AllowsNegative}, 1, now())
+                ON CONFLICT (tenant_id, owner_id, location_id, variant_id, lot_id, handling_unit_id, status)
+                DO UPDATE SET on_hand = wms.stock_balances.on_hand + EXCLUDED.on_hand,
+                              reserved = wms.stock_balances.reserved + EXCLUDED.reserved,
+                              version = wms.stock_balances.version + 1,
+                              updated_at = now()
+                WHERE wms.stock_balances.on_hand + EXCLUDED.on_hand >= wms.stock_balances.reserved + EXCLUDED.reserved
+                  AND wms.stock_balances.reserved + EXCLUDED.reserved >= 0
+                RETURNING on_hand AS "OnHand", reserved AS "Reserved"
+                """)
+                // Sin FirstOrDefaultAsync: componer sobre el SQL lo envolvería en un SELECT, y Postgres lo rechaza para un INSERT ... RETURNING.
+                .ToListAsync(ct)
+            : await dbContext.Database.SqlQuery<BalanceRow>(
+                $"""
+                UPDATE wms.stock_balances
+                SET on_hand = on_hand + {delta}, reserved = reserved + {reservedDelta}, version = version + 1, updated_at = now()
+                WHERE tenant_id = {tenantId} AND owner_id = {key.OwnerId} AND location_id = {key.LocationId} AND variant_id = {key.VariantId}
+                  AND lot_id IS NOT DISTINCT FROM {key.LotId}::uuid AND handling_unit_id IS NOT DISTINCT FROM {key.HandlingUnitId}::uuid
+                  AND status = {status}
+                  AND on_hand + {delta} >= reserved + {reservedDelta} AND reserved + {reservedDelta} >= 0
+                RETURNING on_hand AS "OnHand", reserved AS "Reserved"
+                """)
+                .ToListAsync(ct);
+        if (applied.Count > 0)
+        {
+            return;
+        }
+
+        var current = await dbContext.Database.SqlQuery<BalanceRow>(
+            $"""
+            SELECT on_hand AS "OnHand", reserved AS "Reserved"
+            FROM wms.stock_balances
+            WHERE tenant_id = {tenantId} AND owner_id = {key.OwnerId} AND location_id = {key.LocationId} AND variant_id = {key.VariantId}
+              AND lot_id IS NOT DISTINCT FROM {key.LotId}::uuid AND handling_unit_id IS NOT DISTINCT FROM {key.HandlingUnitId}::uuid
+              AND status = {status}
+            """)
+            .ToListAsync(ct);
+        var (onHand, reserved) = current.Count > 0 ? (current[0].OnHand, current[0].Reserved) : (0m, 0m);
+
+        if (reserved + reservedDelta < 0)
+        {
+            // Soltar más de lo apartado no lo causa ningún dato de usuario: el llamador y el saldo se descuadraron.
+            throw new InvalidOperationException(
+                $"The reserved quantity of balance '{key.LocationId}/{key.VariantId}' ({reserved}) cannot take a shift of {reservedDelta}.");
+        }
+
+        if (onHand + delta < 0 || reservedDelta > 0)
+        {
+            // Apartar más de lo disponible, o sacar lo que no hay: no alcanza el saldo.
+            var lotCode = key.LotId is { } lotId && lotsById.TryGetValue(lotId, out var lot) ? lot.Code : null;
+            throw new StockInsufficientException(location.Code, key.VariantId, lotCode, Math.Max(0m, onHand - reserved));
+        }
+
+        throw new WmsDomainException(WmsErrorCodes.StockReserved, ReservedStockMessage);
+    }
+
+    private async Task<Dictionary<Guid, Reservation>> LoadCarriedReservationsAsync(
+        LedgerBatch batch, Dictionary<Guid, LedgerLocationInfo> locations, CancellationToken ct)
+    {
+        var carrying = batch.Entries.Where(entry => entry.CarriesReservation is not null).ToArray();
+        if (carrying.Length == 0)
+        {
+            return [];
+        }
+
+        var ids = carrying.Select(entry => entry.CarriesReservation!.Value).ToArray();
+        var found = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == batch.TenantId && ids.Contains(reservation.Id))
+            .ToDictionaryAsync(reservation => reservation.Id, ct);
+        foreach (var entry in carrying)
+        {
+            if (!found.TryGetValue(entry.CarriesReservation!.Value, out var reservation))
+            {
+                throw new InvalidOperationException($"Reservation '{entry.CarriesReservation}' does not exist for the tenant.");
+            }
+
+            // La validación de fondo (abierta, en el origen, cubre la cantidad) va después de los bloqueos: ver
+            // LockAndRevalidateCarriedAsync. Acá sólo se lee, sin bloquear.
+        }
+
+        return found;
+    }
+
+    // Orden: saldos de todas las claves del lote (StockKeyComparer), luego las filas de reserva que viajan, y sólo entonces se revalida lo
+    // que se leyó antes de los bloqueos. Sin esto, dos confirmaciones de la misma asignación pasaban la lectura sin bloqueo y la segunda
+    // caía en una InvalidOperationException (500) o, peor, movía de más. Quien pierde la carrera recibe un 409 reintentable.
+    private async Task LockAndRevalidateCarriedAsync(
+        LedgerBatch batch, Dictionary<Guid, Reservation> carried, Dictionary<Guid, LedgerLocationInfo> locations, CancellationToken ct)
+    {
+        var tenantId = batch.TenantId;
+        var keys = batch.Entries.SelectMany(entry => new[] { entry.From, entry.To })
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key))
+            .Distinct()
+            .Order(StockKeyComparer.Instance);
+        foreach (var key in keys)
+        {
+            var status = key.Status.ToString();
+            var lot = key.LotId;
+            var unit = key.HandlingUnitId;
+            await dbContext.Database.SqlQuery<int>(
+                $"""
+                SELECT 1 AS "Value"
+                FROM wms.stock_balances
+                WHERE tenant_id = {tenantId} AND owner_id = {key.OwnerId} AND location_id = {key.LocationId}
+                  AND variant_id = {key.VariantId} AND lot_id IS NOT DISTINCT FROM {lot}::uuid AND status = {status}
+                  AND handling_unit_id IS NOT DISTINCT FROM {unit}::uuid
+                FOR UPDATE
+                """).ToListAsync(ct);
+        }
+
+        var ids = carried.Keys.Order().ToArray();
+        await dbContext.Database.SqlQuery<Guid>(
+            $"""
+            SELECT id AS "Value" FROM wms.reservations WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE
+            """).ToListAsync(ct);
+
+        foreach (var entry in batch.Entries.Where(entry => entry.CarriesReservation is not null))
+        {
+            var reservation = carried[entry.CarriesReservation!.Value];
+            await dbContext.Entry(reservation).ReloadAsync(ct);
+            try
+            {
+                LedgerReservationRules.EnsureCanCarry(entry, reservation);
+                if (locations[entry.To.LocationId].WarehouseId != reservation.WarehouseId)
+                {
+                    throw new InvalidOperationException($"Reservation '{reservation.Id}' cannot travel to another warehouse.");
+                }
+            }
+            catch (InvalidOperationException exception)
+            {
+                throw new ResourceConflictException(
+                    WmsErrorCodes.ReservationChanged, "La asignación cambió mientras se confirmaba: reintenta.", exception);
+            }
+        }
+    }
+
+    // La fila viaja en la misma transacción que sus saldos (el llamador confirma con SaveChangesAsync): un viaje completo conserva el id; uno
+    // parcial deja el resto como otra asignación abierta en el origen.
+    private Dictionary<Guid, Guid> MoveCarriedReservations(
+        LedgerBatch batch, Dictionary<Guid, Reservation> carried, Dictionary<Guid, LedgerLocationInfo> locations)
+    {
+        var rests = new Dictionary<Guid, Guid>();
+        foreach (var entry in batch.Entries.Where(entry => entry.CarriesReservation is not null))
+        {
+            var reservation = carried[entry.CarriesReservation!.Value];
+            if (reservation.Quantity > entry.Quantity)
+            {
+                var rest = reservation.Split(entry.Quantity);
+                dbContext.Set<Reservation>().Add(rest);
+                rests[reservation.Id] = rest.Id;
+            }
+
+            reservation.TravelTo(locations[entry.To.LocationId].Id);
+        }
+
+        return rests;
     }
 
     private async Task UpsertAsync(Guid tenantId, StockKey key, decimal delta, LedgerLocationInfo location, CancellationToken ct) =>

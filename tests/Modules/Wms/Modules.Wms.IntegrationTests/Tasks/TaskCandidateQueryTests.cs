@@ -214,25 +214,41 @@ public sealed class TaskCandidateQueryTests
     }
 
     [Fact]
-    public async Task UrgentBeatsAgedAndAgedIsCapped()
+    public async Task UrgentBeatsAgedUntilAgingCatchesUp()
     {
         await using var a = await ArrangeTasksAsync();
         var urgent = a.Move(priority: 1);
         urgent.ChangePriority(1, urgent: true, Guid.CreateVersion7(), Now);
-        var aged = a.Move(priority: 5, releasedMinutesAgo: 300);
+        var aged = a.Move(priority: 5, releasedMinutesAgo: 100);
         await a.SaveAsync(urgent, aged);
 
-        // 1 + 10 contra 5 + 3.
+        // 1 + 10 contra 5 + 5.
         Assert.Equal(urgent.Id, await PickAsync(a));
 
-        await ExecuteAsync(a.Database, "UPDATE wms.tasks SET urgent = false, priority = 8, released_at = @now WHERE id = @id",
-            ("now", Now), ("id", urgent.Id));
+        await ExecuteAsync(a.Database, "UPDATE wms.tasks SET released_at = @at WHERE id = @id",
+            ("at", Now.AddMinutes(-140)), ("id", aged.Id));
 
-        // 8 contra 8: sin el tope, la de 300 minutos sumaría 15 y no habría empate que resolver. Sin corte en ninguna, decide la más
-        // antigua en el pool.
+        // 1 + 10 contra 5 + 7: sin tope, la espera termina pasando a la bandera.
         Assert.Equal(aged.Id, await PickAsync(a));
-        await ExecuteAsync(a.Database, "UPDATE wms.tasks SET priority = 9 WHERE id = @id", ("id", urgent.Id));
-        Assert.Equal(urgent.Id, await PickAsync(a));
+    }
+
+    /// <summary>D-5: el hambre que el tope de 3 puntos dejaba a Move y Count frente a picks continuos.</summary>
+    [Fact]
+    public async Task AnOldMoveIsOfferedBeforeAFreshPick()
+    {
+        await using var a = await ArrangeTasksAsync();
+        var oldMove = a.Move(priority: 3, releasedMinutesAgo: 100);
+        var freshPick = a.Move(priority: 7);
+        await a.SaveAsync(freshPick, oldMove);
+
+        // 3 + 5 contra 7: empatan a los 80 min y a los 100 el Move ya gana.
+        Assert.Equal(oldMove.Id, await PickAsync(a));
+
+        await ExecuteAsync(a.Database, "UPDATE wms.tasks SET released_at = @at WHERE id = @id",
+            ("at", Now.AddMinutes(-30)), ("id", oldMove.Id));
+
+        // 3 + 1 contra 7: lo nuevo todavía gana.
+        Assert.Equal(freshPick.Id, await PickAsync(a));
     }
 
     [Fact]
@@ -382,7 +398,7 @@ public sealed class TaskCandidateQueryTests
     }
 
     [Fact]
-    public async Task TheScoreMatchesTaskPriority()
+    public async Task TheSqlWeightsMatchTheDomainWeights()
     {
         await using var a = await ArrangeTasksAsync();
         // Cada tramo de envejecimiento y de corte, en el borde exacto y a su lado: con un peso o un borde distinto en el SQL, alguna

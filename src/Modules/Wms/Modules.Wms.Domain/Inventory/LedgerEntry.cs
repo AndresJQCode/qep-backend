@@ -26,7 +26,8 @@ public sealed record LedgerEntry
         Guid? reversesMovementId = null,
         DateTimeOffset? reversesOccurredAt = null,
         string? overrideReason = null,
-        Guid? serialUnitId = null)
+        Guid? serialUnitId = null,
+        Guid? carriesReservation = null)
     {
         if (quantity <= 0)
         {
@@ -62,6 +63,7 @@ public sealed record LedgerEntry
         ReversesOccurredAt = reversesOccurredAt?.ToUniversalTime();
         OverrideReason = overrideReason;
         SerialUnitId = serialUnitId;
+        CarriesReservation = carriesReservation;
     }
 
     public StockKey From { get; }
@@ -86,6 +88,15 @@ public sealed record LedgerEntry
     public string? OverrideReason { get; }
 
     public Guid? SerialUnitId { get; }
+
+    /// <summary>
+    /// T5 D-11: el id de la asignación abierta (<see cref="Reservation"/> con ubicación) que viaja con la mercancía. En la misma
+    /// sentencia por clave el origen baja <c>on_hand</c> y <c>reserved</c>, el destino sube ambos, y el freno pasa de
+    /// <c>on_hand + delta &gt;= reserved</c> a <c>on_hand + delta &gt;= reserved - carried</c>. Una reserva de otra cosa o cerrada no
+    /// viaja (<see cref="LedgerReservationRules"/>). Un reverso no la lleva: devolver la mercancía deja la asignación donde está y el
+    /// freno decide si el saldo de destino todavía puede darla.
+    /// </summary>
+    public Guid? CarriesReservation { get; }
 
     /// <summary>La compensación (RF-025): el mismo movimiento al revés, apuntando al original con su fecha.</summary>
     public static LedgerEntry Reverse(

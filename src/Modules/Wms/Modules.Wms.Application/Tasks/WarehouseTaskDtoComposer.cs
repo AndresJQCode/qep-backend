@@ -111,7 +111,8 @@ public sealed class WarehouseTaskDtoComposer(
                 value.Quantity,
                 value.Detail,
                 value.OccurredAt))],
-            summary.AllowedActions);
+            summary.AllowedActions,
+            summary.BlockedReason);
     }
 
     // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se
@@ -209,7 +210,8 @@ public sealed class WarehouseTaskDtoComposer(
             first is null ? string.Empty : CodeOf(codes, first.FromLocationId),
             task.LastActivityAt,
             task.Version,
-            allowedActions);
+            allowedActions,
+            task.BlockedReason?.ToString());
     }
 
     private static WarehouseTaskLine? FirstLine(WarehouseTask task) => task.Lines.MinBy(line => line.Position);

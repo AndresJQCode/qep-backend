@@ -9,7 +9,7 @@ public static class TaskTypePermissions
     // Un movimiento interno usa el del operario que ya mueve mercancía entre bins; un conteo, el de contar. Un tipo nuevo entra aquí.
     public static string For(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway => WmsPermissions.PutawayPerform,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => WmsPermissions.PutawayPerform,
         WarehouseTaskType.Count => WmsPermissions.CountPerform,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };

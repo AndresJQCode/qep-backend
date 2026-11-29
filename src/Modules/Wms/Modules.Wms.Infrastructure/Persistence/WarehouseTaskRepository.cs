@@ -27,6 +27,71 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return locked.Count == 1;
     }
 
+    public async Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        var rows = await OfTenant(tenantId)
+            .Where(task => task.Id == taskId)
+            .Select(task => new TaskOrigin(task.Type, task.SourceType, task.SourceId))
+            .ToListAsync(cancellationToken);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    public void AddDependency(TaskDependency dependency) => dbContext.Set<TaskDependency>().Add(dependency);
+
+    // Spec T5 §5.7: «la tarea, luego sus dependientes (por id), luego los saldos». Sólo las filas de las tareas, en orden de id y sin
+    // composición de EF encima. Dos cierres de dependencias de la misma tarea se serializan aquí, así que ninguno ve a la otra como abierta.
+    public async Task LockDependentsAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(LockDependentsAsync));
+        await dbContext.Database
+            .SqlQuery<Guid>(
+                $"""
+                SELECT t.id AS "Value" FROM wms.tasks t
+                JOIN wms.task_dependencies d ON d.task_id = t.id
+                WHERE d.tenant_id = {tenantId} AND d.depends_on_task_id = {taskId}
+                ORDER BY t.id
+                FOR UPDATE OF t
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<WarehouseTask>> ListBlockedDependentsAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        var dependentIds = dbContext.Set<TaskDependency>()
+            .Where(dependency => dependency.TenantId == tenantId && dependency.DependsOnTaskId == taskId)
+            .Select(dependency => dependency.TaskId);
+        return await WithLines(dbContext.Set<WarehouseTask>())
+            .Where(task => task.TenantId == tenantId && dependentIds.Contains(task.Id) && task.Status == WarehouseTaskStatus.Blocked)
+            .OrderBy(task => task.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    // Rastreadas a propósito: una dependencia que cerró en esta transacción y todavía no se guardó conserva su estado nuevo en el contexto, y
+    // una consulta que trae una entidad ya rastreada no pisa sus valores.
+    public async Task<IReadOnlyList<WarehouseTask>> ListDependenciesAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        var dependencyIds = dbContext.Set<TaskDependency>()
+            .Where(dependency => dependency.TenantId == tenantId && dependency.TaskId == taskId)
+            .Select(dependency => dependency.DependsOnTaskId);
+        return await dbContext.Set<WarehouseTask>()
+            .Where(task => task.TenantId == tenantId && dependencyIds.Contains(task.Id))
+            .OrderBy(task => task.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
+        Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken) =>
+        await OfTenant(tenantId)
+            .Where(task => task.SourceType == sourceType
+                && task.SourceId == sourceId
+                && task.Status != WarehouseTaskStatus.Done
+                && task.Status != WarehouseTaskStatus.Cancelled)
+            .OrderBy(task => task.Id)
+            .Select(task => task.Id)
+            .ToListAsync(cancellationToken);
+
     // Dos colecciones: en consultas separadas, para no multiplicar líneas por eventos.
     public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         WithLines(dbContext.Set<WarehouseTask>().AsNoTracking())
@@ -381,7 +446,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 ORDER BY (t.assigned_member_id IS NOT NULL) DESC,
                   (t.priority
                    + CASE WHEN t.urgent THEN 10 ELSE 0 END
-                   + LEAST(3, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ({now} - t.released_at)) / 1200)))::int
+                   + GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ({now} - t.released_at)) / 1200))::int
                    + CASE WHEN t.due_at IS NULL THEN 0
                           WHEN t.due_at <= {now} THEN 4
                           WHEN t.due_at <= {now} + interval '30 minutes' THEN 3
@@ -428,17 +493,41 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
     public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
     {
         EnsureTransaction(nameof(NextNumberAsync));
+        return (await NumbersAsync(tenantId, today, 1, cancellationToken))[0];
+    }
 
-        var lockKey = "task-seq:" + tenantId.ToString("D");
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock({WmsUnitOfWork.WmsLockNamespace}, hashtext({lockKey}))", cancellationToken);
+    public async Task<IReadOnlyList<string>> NextNumbersAsync(
+        Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(NextNumbersAsync));
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return await NumbersAsync(tenantId, today, count, cancellationToken);
+    }
+
+    public async Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(LockNumberingAsync));
+        await LockSequenceAsync(tenantId, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> NumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+    {
+        await LockSequenceAsync(tenantId, cancellationToken);
 
         var prefix = "TSK-" + today.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "-";
         var pattern = prefix + "%";
         var existing = await dbContext.Database
             .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM wms.tasks WHERE tenant_id = {tenantId} AND number LIKE {pattern}")
             .ToListAsync(cancellationToken);
-        return prefix + (existing.Single() + 1).ToString("D4", CultureInfo.InvariantCulture);
+        var first = existing.Single() + 1;
+        return [.. Enumerable.Range(0, count).Select(offset => prefix + (first + offset).ToString("D4", CultureInfo.InvariantCulture))];
+    }
+
+    private async Task LockSequenceAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var lockKey = "task-seq:" + tenantId.ToString("D");
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({WmsUnitOfWork.WmsLockNamespace}, hashtext({lockKey}))", cancellationToken);
     }
 
     public async Task<IReadOnlyList<AssignedTaskRef>> ListAssignedOpenAsync(

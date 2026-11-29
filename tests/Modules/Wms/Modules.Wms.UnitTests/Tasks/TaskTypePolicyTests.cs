@@ -39,6 +39,7 @@ public sealed class TaskTypePolicyTests
         _ = TaskTypePolicy.AllowsDestinationOverride(type);
         _ = TaskTypePolicy.ConfirmsByCount(type);
         _ = TaskTypePolicy.DestinationStatus(type, StockStatus.Received);
+        _ = TaskTypePolicy.CanHaveDependents(type);
         _ = TaskTypePermissions.For(type);
         if (!TaskTypePolicy.ConfirmsByCount(type))
         {
@@ -55,6 +56,33 @@ public sealed class TaskTypePolicyTests
         Assert.Equal(MovementReason.Putaway, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Putaway));
         Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Putaway));
         Assert.Equal(WmsPermissions.PutawayPerform, TaskTypePermissions.For(WarehouseTaskType.Putaway));
+    }
+
+    [Fact]
+    public void ReplenishPolicyCoversEveryMethod()
+    {
+        Assert.Equal(8, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Replenish));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Replenish));
+        // El destino lo fija la estrategia al planear: el operario no lo cambia.
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Replenish));
+        Assert.Equal(MovementReason.Replenish, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Replenish));
+        // Se cierra con confirmar y faltante, como un movimiento.
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Replenish));
+        // Lo repuesto llega a picking disponible, con el estado con que salió de la reserva.
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Replenish, StockStatus.Available));
+        Assert.Equal(WmsPermissions.PutawayPerform, TaskTypePermissions.For(WarehouseTaskType.Replenish));
+        Assert.True(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Replenish));
+    }
+
+    [Fact]
+    public void OnlyAReplenishCanHaveDependentsToday()
+    {
+        foreach (var type in Enum.GetValues<WarehouseTaskType>())
+        {
+            Assert.Equal(type == WarehouseTaskType.Replenish, TaskTypePolicy.CanHaveDependents(type));
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskTypePolicy.CanHaveDependents((WarehouseTaskType)99));
     }
 
     [Fact]

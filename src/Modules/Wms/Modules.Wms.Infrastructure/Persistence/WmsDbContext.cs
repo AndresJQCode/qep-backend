@@ -35,6 +35,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string StockBalanceReservedCheck = "CK_stock_balances_reserved";
     public const string OperationReceiptPrimaryKey = "PK_operation_receipts";
     public const string SettingsPrimaryKey = "PK_settings";
+    public const string OutboundRulePrimaryKey = "PK_outbound_rules";
     public const string LotCodeIndex = "IX_lots_owner_variant_code";
     public const string SerialUnitIndex = "IX_serial_units_variant_serial";
     public const string ReservationOpenIndex = "IX_reservations_open_key";
@@ -118,6 +119,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         WarehouseTaskModel.Configure(modelBuilder);
         IncidentModel.Configure(modelBuilder);
         InboundModel.Configure(modelBuilder);
+        OutboundModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los

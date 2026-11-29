@@ -73,6 +73,108 @@ public sealed class Reservation
         };
     }
 
+    /// <summary>Abre la <b>asignación</b> de una línea de documento en una ubicación (y lote) concretos (T5, D-11). A diferencia de la de
+    /// demanda, ésta suma en <c>StockBalance.Reserved</c> y la escribe el ledger con un <c>ReservationShift</c>.</summary>
+    public static Reservation OpenLocated(
+        Guid tenantId,
+        Guid ownerId,
+        Guid warehouseId,
+        Guid variantId,
+        Guid locationId,
+        LotId? lotId,
+        decimal quantity,
+        string demandType,
+        Guid demandId,
+        Guid demandLineId,
+        DateTimeOffset now)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(quantity, 0m);
+        ArgumentException.ThrowIfNullOrWhiteSpace(demandType);
+        if (locationId == Guid.Empty)
+        {
+            throw new ArgumentException("A located reservation needs a location.", nameof(locationId));
+        }
+
+        return new Reservation
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            OwnerId = ownerId,
+            WarehouseId = warehouseId,
+            VariantId = variantId,
+            LocationId = locationId,
+            LotId = lotId,
+            Quantity = quantity,
+            DemandType = demandType,
+            DemandId = demandId,
+            DemandLineId = demandLineId,
+            Status = ReservationStatus.Open,
+            CreatedAt = now,
+        };
+    }
+
+    /// <summary>La asignación viaja con la mercancía a otra ubicación: la fila conserva su id (es lo que enlaza la línea de la tarea). La
+    /// llama el ledger en la misma transacción que mueve <c>reserved</c> de un saldo al otro.</summary>
+    public void TravelTo(Guid locationId)
+    {
+        if (LocationId is null)
+        {
+            throw new InvalidOperationException("A demand reservation has no location to travel from.");
+        }
+
+        if (Status != ReservationStatus.Open)
+        {
+            throw new InvalidOperationException($"Only an open reservation can travel; this one is {Status}.");
+        }
+
+        if (locationId == Guid.Empty || locationId == LocationId)
+        {
+            throw new ArgumentException("A reservation travels to a different location.", nameof(locationId));
+        }
+
+        LocationId = locationId;
+    }
+
+    /// <summary>Una confirmación parcial: esta fila se queda con <paramref name="quantity"/> (lo que viaja) y el resto sigue en el origen
+    /// como una asignación nueva, que se devuelve para que quien llama la persista.</summary>
+    public Reservation Split(decimal quantity)
+    {
+        if (Status != ReservationStatus.Open)
+        {
+            throw new InvalidOperationException($"Only an open reservation can be split; this one is {Status}.");
+        }
+
+        if (LocationId is null)
+        {
+            throw new InvalidOperationException("Only a located reservation can be split.");
+        }
+
+        if (quantity <= 0m || quantity >= Quantity)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "A split keeps a positive part and leaves a positive rest.");
+        }
+
+        var rest = new Reservation
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            OwnerId = OwnerId,
+            WarehouseId = WarehouseId,
+            VariantId = VariantId,
+            LocationId = LocationId,
+            LotId = LotId,
+            Quantity = Quantity - quantity,
+            DemandType = DemandType,
+            DemandId = DemandId,
+            DemandLineId = DemandLineId,
+            Status = ReservationStatus.Open,
+            ExpiresAt = ExpiresAt,
+            CreatedAt = CreatedAt,
+        };
+        Quantity = quantity;
+        return rest;
+    }
+
     /// <summary>La libera: el documento se editó, se anuló o ya no hay nada que apartar.</summary>
     public void Close() => Transition(ReservationStatus.Released);
 

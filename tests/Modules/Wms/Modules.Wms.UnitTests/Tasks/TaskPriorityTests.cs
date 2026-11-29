@@ -12,13 +12,41 @@ public sealed class TaskPriorityTests
     [InlineData(20, 6)]
     [InlineData(59, 7)]
     [InlineData(70, 8)]
-    [InlineData(200, 8)]
-    public void AgingAddsOnePointEveryTwentyMinutesUpToThree(int minutesInThePool, int score) =>
+    [InlineData(200, 15)]
+    [InlineData(1000, 55)]
+    public void AgingHasNoCap(int minutesInThePool, int score) =>
         Assert.Equal(score, TaskPriority.Score(5, false, Now.AddMinutes(-minutesInThePool), null, Now));
+
+    /// <summary>D-5: lo viejo termina por pasar a todo lo nuevo; un Move (3) iguala a un pick nuevo (7) a los 80 min.</summary>
+    [Fact]
+    public void AnOldMoveEqualsAFreshPickAfterEightyMinutes()
+    {
+        const int freshPick = 7;
+        Assert.True(TaskPriority.Score(3, false, Now.AddMinutes(-79), null, Now) < freshPick);
+        Assert.Equal(freshPick, TaskPriority.Score(3, false, Now.AddMinutes(-80), null, Now));
+    }
+
+    /// <summary>Un Count (3) iguala a un Replenish nuevo (8) a los 100 min y lo pasa desde el tramo siguiente.</summary>
+    [Fact]
+    public void AnOldCountOutranksAFreshReplenishAfterOneHundredMinutes()
+    {
+        const int freshReplenish = 8;
+        Assert.Equal(freshReplenish, TaskPriority.Score(3, false, Now.AddMinutes(-100), null, Now));
+        Assert.True(TaskPriority.Score(3, false, Now.AddMinutes(-120), null, Now) > freshReplenish);
+    }
+
+    /// <summary>La bandera urgente (+10) sigue por encima de la espera hasta que ésta la alcanza (280 min contra un pick urgente).</summary>
+    [Fact]
+    public void UrgentStillOutranksAging()
+    {
+        var urgentPick = TaskPriority.Score(7, true, Now, null, Now);
+        Assert.True(urgentPick > TaskPriority.Score(3, false, Now.AddMinutes(-279), null, Now));
+        Assert.Equal(urgentPick, TaskPriority.Score(3, false, Now.AddMinutes(-280), null, Now));
+    }
 
     /// <summary>Dos réplicas con relojes corridos: una tarea «liberada en el futuro» no pierde puntos.</summary>
     [Fact]
-    public void AgingIsNeverNegative() =>
+    public void AgingNeverSubtracts() =>
         Assert.Equal(5, TaskPriority.Score(5, false, Now.AddMinutes(1), null, Now));
 
     [Fact]
@@ -31,7 +59,7 @@ public sealed class TaskPriorityTests
 
     [Fact]
     public void TheScoreAddsEveryTerm() =>
-        Assert.Equal(5 + 10 + 3 + 4, TaskPriority.Score(5, true, Now.AddMinutes(-90), Now.AddMinutes(-1), Now));
+        Assert.Equal(5 + 10 + 4 + 4, TaskPriority.Score(5, true, Now.AddMinutes(-90), Now.AddMinutes(-1), Now));
 
     [Fact]
     public void ATaskWithoutDueDateHasNoDueTier() => Assert.Equal(0, TaskPriority.DueTier(null, Now));

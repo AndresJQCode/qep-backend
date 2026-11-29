@@ -46,6 +46,7 @@ internal static partial class WmsApiHarness
         WmsPermissions.CountApprove,
         WmsPermissions.TaskManage,
         WmsPermissions.InventoryEventsManage,
+        WmsPermissions.OutboundManage,
     ];
 
     /// <summary>La marca de arranque del consumidor de inventario básico en las pruebas: lo anterior no se mira.</summary>

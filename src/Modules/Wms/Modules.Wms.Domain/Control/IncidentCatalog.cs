@@ -78,7 +78,7 @@ public static class IncidentCatalog
         ArgumentNullException.ThrowIfNull(taskType);
         return taskType switch
         {
-            "Move" => OnAMove,
+            "Move" or "Replenish" => OnAMove,
             "Putaway" => OnAPutaway,
             _ => NoType,
         };

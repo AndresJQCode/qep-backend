@@ -2,7 +2,8 @@ namespace Modules.Wms.Domain.Inventory;
 
 /// <summary>
 /// Dónde está un documento en la máquina del inventario básico (spec §5.2). Se guarda como texto: el nombre no se renombra.
-/// <c>HandedToOutbound</c> lo escribirá T5; <c>ReceivedByWms</c>, T3 (§5.7). Este corte sólo los deja reservados.
+/// <c>HandedToOutbound</c> lo escribe la liberación del pedido de salida (T5, <c>DocumentStockState.HandToOutbound</c>); <c>ReceivedByWms</c>, la
+/// recepción del WMS (T3, §5.7).
 /// </summary>
 public enum DocumentStockStatus
 {
@@ -24,7 +25,7 @@ public enum DocumentStockStatus
     /// <summary>Un mensaje del documento falló más allá del umbral: espera a que pase. Sólo frena a este documento.</summary>
     Parked,
 
-    /// <summary>T5 lo tomó para una ola: este consumidor sólo atiende la anulación.</summary>
+    /// <summary>El pedido se liberó a la bodega (T5): hay un pedido de salida. Este consumidor sólo atiende la anulación y la edición.</summary>
     HandedToOutbound,
 
     /// <summary>Una orden de compra que ya sumó el inventario básico (recibo manual).</summary>

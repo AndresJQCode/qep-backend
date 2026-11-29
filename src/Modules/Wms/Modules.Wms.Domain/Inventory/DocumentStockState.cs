@@ -76,6 +76,20 @@ public sealed class DocumentStockState
         UpdatedAt = now;
     }
 
+    /// <summary>El pedido pasa al pedido de salida del WMS (spec T5 §5.3): desde acá el consumidor sólo atiende la anulación. Sólo parte de
+    /// <see cref="DocumentStockStatus.Reserved"/>; quien llama lo comprueba antes y responde <c>wms.outbound.stock_state_invalid</c>. No toca
+    /// <see cref="LastVersion"/>.</summary>
+    public void HandToOutbound(DateTimeOffset now)
+    {
+        if (Status != DocumentStockStatus.Reserved)
+        {
+            throw new InvalidOperationException($"Only a reserved order can be handed to outbound; this one is {Status}.");
+        }
+
+        Status = DocumentStockStatus.HandedToOutbound;
+        UpdatedAt = now;
+    }
+
     /// <summary>Anota dónde y cómo quedó el asiento del documento.</summary>
     public void RecordPosting(Guid warehouseId, Guid locationId, Guid? postingBatchId, DateTimeOffset? postingOccurredAt)
     {

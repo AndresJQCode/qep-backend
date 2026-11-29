@@ -111,6 +111,12 @@ internal static class WmsNotFound
 
     public static ResourceNotFoundException Receipt(Guid id) =>
         new(WmsErrorCodes.ReceiptNotFound, $"Receipt '{id}' was not found.");
+
+    public static ResourceNotFoundException OutboundOrder(Guid id) =>
+        new(WmsErrorCodes.OutboundNotFound, $"Outbound order '{id}' was not found.");
+
+    public static ResourceNotFoundException SourceOrder(Guid id) =>
+        new(WmsErrorCodes.OutboundSourceOrderNotFound, $"Order '{id}' was not found.");
 }
 
 /// <summary>El nombre que una acción permitida lleva en el contrato (<c>allowedActions</c>): el del enum en camelCase.</summary>

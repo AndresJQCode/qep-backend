@@ -11,4 +11,8 @@ public enum WarehouseTaskType
 
     /// <summary>Llevar lo recibido del muelle a una ubicación de almacenamiento, donde recién queda disponible (spec T4 §5.1).</summary>
     Putaway,
+
+    /// <summary>Llevar de reserva a picking lo que un pedido de salida necesita y picking no tiene (spec T5 §5.5, D-6): un solo paso, la
+    /// asignación viaja con la mercancía.</summary>
+    Replenish,
 }

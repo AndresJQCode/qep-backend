@@ -43,4 +43,26 @@ public sealed class DocumentStockStateTests
 
         Assert.Equal(DocumentStockStatus.ReceivedByWms, state.Status);
     }
+
+    [Fact]
+    public void HandToOutboundOnlyFromReserved()
+    {
+        var reserved = DocumentStockState.Create(Guid.CreateVersion7(), InventoryDocumentTypes.Order, Guid.CreateVersion7(), Now);
+        reserved.Advance(4, DocumentStockStatus.Reserved, Now);
+
+        reserved.HandToOutbound(Now.AddMinutes(1));
+
+        Assert.Equal(DocumentStockStatus.HandedToOutbound, reserved.Status);
+        Assert.Equal(4, reserved.LastVersion);
+        Assert.Equal(Now.AddMinutes(1), reserved.UpdatedAt);
+
+        foreach (var other in Enum.GetValues<DocumentStockStatus>().Where(status => status != DocumentStockStatus.Reserved))
+        {
+            var state = DocumentStockState.Create(Guid.CreateVersion7(), InventoryDocumentTypes.Order, Guid.CreateVersion7(), Now);
+            state.Advance(1, other, Now);
+
+            Assert.Throws<InvalidOperationException>(() => state.HandToOutbound(Now));
+            Assert.Equal(other, state.Status);
+        }
+    }
 }

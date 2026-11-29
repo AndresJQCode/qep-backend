@@ -8,6 +8,23 @@ internal sealed class BalanceChangeQueue(WmsDbContext dbContext) : IBalanceChang
 {
     private const int ColumnsPerKey = 4;
 
+    private readonly HashSet<BalanceChangeKey> _staged = [];
+
+    public void Stage(IEnumerable<BalanceChangeKey> keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        _staged.UnionWith(keys);
+    }
+
+    public Task EnqueueStagedAsync(CancellationToken ct)
+    {
+        var keys = _staged.ToArray();
+        _staged.Clear();
+        return EnqueueAsync(keys, ct);
+    }
+
+    public void ClearStaged() => _staged.Clear();
+
     // Un solo INSERT, ordenado (S26). Con un INSERT por clave en orden de aparición, dos lotes cruzados tomarían los bloqueos de la
     // cola en orden opuesto y reabrirían el deadlock que el orden de StockKeyComparer cierra en los saldos.
     // DO UPDATE y no DO NOTHING: DO NOTHING no bloquea una fila ya commiteada, así que el publicador podía sacarla, leer el saldo sin
