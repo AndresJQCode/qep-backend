@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -273,6 +276,42 @@ public sealed class OutboundReplenishApiTests
         Assert.Equal(0m, await f.TotalReservedAsync());
         Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: true));
         Assert.Equal(0L, await ReplenishCountAsync(f, released.Id, "Ready"));
+    }
+
+    [Fact]
+    public async Task CancellingTheOrderLeavesTheDependentOfItsReplenishBlockedWithAnEvent()
+    {
+        var (f, reserve, _, released) = await ArrangeAsync(quantity: 5, picking: 0, reserve: 5);
+        await using var _ = f;
+        var allocated = await f.AllocateAsync(released.Id, released.Version);
+        var replenishId = await ReplenishIdAsync(f, released.Id, "Ready");
+        var dependent = WarehouseTask.CreateBlocked(
+            WarehouseTaskType.Move,
+            OutboundFixture.Tenant,
+            $"T-{Guid.NewGuid():N}"[..32],
+            new WarehouseId(f.WarehouseId),
+            new OwnerId(f.Setup.OwnerId),
+            [WarehouseTaskLine.Create(f.Variant, null, StockStatus.Available, new LocationId(f.Bin), new LocationId(reserve), 2)],
+            TaskBlockedReason.WaitingReplenishment,
+            TaskSourceType.Manual,
+            null,
+            DateTimeOffset.UtcNow);
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>();
+            repository.Add(dependent);
+            repository.AddDependency(TaskDependency.Create(OutboundFixture.Tenant, dependent.Id, replenishId));
+            await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        var response = await f.CancelRawAsync(allocated.Id, allocated.Version);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Cancelled", (await GetAsync(f.Manager, replenishId)).Status);
+        // La cancelación del pedido pasó por el notificador: el dependiente no se libera, y lo deja dicho.
+        var blocked = await GetAsync(f.Manager, dependent.Id);
+        Assert.Equal(("Blocked", "WaitingReplenishment"), (blocked.Status, blocked.BlockedReason));
+        Assert.Contains(blocked.Events, e => e.Kind == "Blocked" && e.Detail == "dependencia cancelada");
     }
 
     [Fact]

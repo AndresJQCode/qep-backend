@@ -157,7 +157,7 @@ public sealed class TaskSupervisorActionsApiTests
             $"{TasksUrl()}/summary?warehouseId={s.WarehouseId}", Ct);
 
         Assert.NotNull(board);
-        Assert.Equal(6, board.ByStatus.Count);
+        Assert.Equal(7, board.ByStatus.Count);
         Assert.Equal(1, board.ByStatus.Single(slice => slice.Status == "InProgress").Count);
         Assert.Equal(0, board.ByStatus.Single(slice => slice.Status == "Done").Count);
         // El tablero lista todos los tipos, también el que está en cero (T2 agrega Count).
