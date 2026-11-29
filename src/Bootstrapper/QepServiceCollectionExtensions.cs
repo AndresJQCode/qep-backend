@@ -1492,7 +1492,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
-        // Pedidos de salida (spec T5 §7). Las reglas por fuente (/outbound-rules) llegan con T5c.
+        // Pedidos de salida (spec T5 §7) y sus reglas por fuente (/outbound-rules, T5c).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundRulesQuery, Modules.Wms.Application.OutboundRuleListDto>,
+            Modules.Wms.Application.ListOutboundRulesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateOutboundRuleCommand, Modules.Wms.Application.OutboundRuleDto>,
+            Modules.Wms.Application.UpdateOutboundRuleHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListReleasableOrdersQuery, Modules.Wms.Application.ReleasableOrderPageDto>,
             Modules.Wms.Application.ListReleasableOrdersHandler>();

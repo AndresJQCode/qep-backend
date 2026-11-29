@@ -407,6 +407,11 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The settings were created by another request.", exception);
         }
+        // Dos peticiones que crean la regla de la misma fuente a la vez (las dos leyeron «sin fila», versión 0): la perdedora es el mismo 412.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.OutboundRulePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The outbound rule was created by another request.", exception);
+        }
         // Dos peticiones que crean el mismo perfil a la vez: las dos miraron, ninguna vio la fila y las dos arman perfil e identificadores.
         // Sólo una gana. Según el orden del guardado la perdedora tropieza con la clave del perfil o con el índice de identificadores, y
         // ambos son lo mismo: «ya existe, recarga» (412), no un 500 ni un «código ya asignado» que culpa al usuario.

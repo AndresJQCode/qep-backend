@@ -8,12 +8,25 @@ namespace Modules.Wms.Api;
 
 /// <summary>Pedidos de salida (spec T5 §7). Liberar, asignar, cancelar y la lista «por preparar» usan <c>wms.outbound.manage</c>; leer,
 /// <c>wms.document.read</c>. Cada handler revalida tenant y permiso: otro tenant es 403, nunca 404. Las reglas por fuente
-/// (<c>/outbound-rules</c>) son de T5c.</summary>
+/// (<c>/outbound-rules</c>, T5c) también piden <c>wms.outbound.manage</c>.</summary>
 internal static class OutboundEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
         ArgumentNullException.ThrowIfNull(group);
+
+        group.MapGet("/outbound-rules", ListRulesAsync)
+            .RequireAuthorization(WmsPermissions.OutboundManage)
+            .Produces<OutboundRuleListDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPut("/outbound-rules/{source}", UpdateRuleAsync)
+            .RequireAuthorization(WmsPermissions.OutboundManage)
+            .Accepts<UpdateOutboundRuleRequest>("application/json")
+            .Produces<OutboundRuleDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("/outbound-orders/releasable", ListReleasableAsync)
             .RequireAuthorization(WmsPermissions.OutboundManage)
@@ -63,6 +76,13 @@ internal static class OutboundEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> ListRulesAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListOutboundRulesQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> UpdateRuleAsync(
+        Guid tenantId, string source, UpdateOutboundRuleRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UpdateOutboundRuleCommand.From(tenantId, source, request), cancellationToken));
 
     private static async Task<IResult> ListReleasableAsync(
         Guid tenantId, string? search, int? page, int? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
