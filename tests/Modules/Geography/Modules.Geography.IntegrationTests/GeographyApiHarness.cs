@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -24,13 +25,13 @@ internal static class GeographyApiHarness
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
     }
 
     public static HttpClient CreateAuthenticatedClient(QepApiFactory factory)
