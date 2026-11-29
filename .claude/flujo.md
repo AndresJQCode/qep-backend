@@ -15,6 +15,7 @@ sobre este perfil si se contradicen.
 | Columna de revisión | `Code Review` |
 | Columna de decisiones del owner | `Bloqueadas` |
 | Owner que aprueba | Andrés Jaramillo |
+| Horas sin comentarios para que una tarjeta en curso sea huérfana | `4` |
 
 ## Git
 
@@ -35,6 +36,22 @@ sobre este perfil si se contradicen.
 | Gate antes del merge (lo corre la sesión, nunca el implementador) | `.\scripts\test-feature.ps1`, con `dotnet restore` antes en un worktree nuevo |
 | Corridas que no pueden ir en paralelo | integración con Testcontainers (salvo que el owner lo autorice) |
 | Avisos del gate que exigen al owner | `Requiere autorización del owner` |
+| Corridas que exigen turno (`scripts/turno.ps1`) | el gate (`.\scripts\test-feature.ps1`) y la suite completa (`.\scripts\run-all-tests.ps1`) |
+| Simulacro del gate (lo corre el implementador al terminar; vacío si no hay) | `.\scripts\test-feature.ps1 -DryRun` |
+
+## Topes en paralelo
+
+| Clave | Valor |
+|---|---|
+| Máximo de ramas esperando el gate antes de dejar de tomar tarjetas nuevas | `3` |
+| Máximo de implementadores a la vez | `2` |
+
+## Despachador
+
+| Clave | Valor |
+|---|---|
+| Tarea programada (id en la app de escritorio) | `despachar-qep-backend` |
+| Frecuencia de la ronda (cron, hora local) | `*/30 * * * *` (cada 30 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
 ## Estado
 
