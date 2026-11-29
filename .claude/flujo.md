@@ -39,6 +39,17 @@ sobre este perfil si se contradicen.
 | Corridas que exigen turno (`scripts/turno.ps1`) | el gate (`.\scripts\test-feature.ps1`) y la suite completa (`.\scripts\run-all-tests.ps1`) |
 | Simulacro del gate (lo corre el implementador al terminar; vacío si no hay) | `.\scripts\test-feature.ps1 -DryRun` |
 
+## Tablero de pruebas
+
+La suite completa se corre con `scripts/tablero-pruebas.ps1` del plugin, que refleja su avance en la descripción de una
+tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma. Sin tarjeta, el script corre el comando igual.
+
+| Clave | Valor |
+|---|---|
+| Tarjeta de estado de las pruebas (vacío si no hay) | `https://trello.com/c/Z2ITgmYe` |
+| Suite completa (el comando que la tarjeta refleja) | `.\scripts\run-all-tests.ps1` |
+| Archivo de avance de la suite (vacío si el comando no escribe uno) | `TestResults\report.md` |
+
 ## Topes en paralelo
 
 | Clave | Valor |

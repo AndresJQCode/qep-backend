@@ -168,3 +168,6 @@ foreach ($p in $projects) {
 Write-ProgressLog "FIN"
 Save-Progress
 Write-Host "Reporte: $report" -ForegroundColor Green
+# Con código de salida: quien lanza la suite (la tarjeta de estado, una tarea programada) sabe si quedó en verde sin leer el reporte.
+if (@($rows | Where-Object { $_.Status -ne "verde" }).Count -gt 0) { exit 1 }
+exit 0
