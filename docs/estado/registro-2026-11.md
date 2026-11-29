@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-29 — Mergeado a `develop`, sin push: la **suite completa** reescribe `TestResults\report.md` por proyecto, corta un proyecto
+  colgado a los 15 min y sale con 1 si no queda en verde; su avance va a Trello con el plugin (merge `4489264da`, tarjeta `CanzLNjg`).
 - 2026-11-28 — Mergeado a `develop`, sin push: devolver una conversación a un **agente pausado** ya traspasa con el código `agent_paused`
   y no como falla sin código (merge `fd88be1a1`; el frontend lo muestra en `VRrtisE8`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el **almacenamiento dirigido del WMS (T4)**: la recepción genera `Putaway` y ya se puede encender
