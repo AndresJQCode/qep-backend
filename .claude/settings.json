@@ -1,7 +1,10 @@
 {
   "extraKnownMarketplaces": {
     "qcode-dev-ai": {
-      "source": { "source": "github", "repo": "AndresJQCode/qcode-dev-ai" }
+      "source": {
+        "source": "github",
+        "repo": "AndresJQCode/qcode-dev-ai"
+      }
     }
   },
   "enabledPlugins": {
@@ -18,7 +21,55 @@
       "Bash(DEBUG_PRINT_LIMIT=100000 bun run test src/features/quotes/pages/quote-editor-page.test.tsx -t \"confirms voiding\")",
       "Bash(curl.exe -s -o /dev/null -w \"frontend:%{http_code}\\\\n\" http://localhost:3002/)",
       "Bash(curl.exe -s -o /dev/null -w \"backend:%{http_code}\\\\n\" http://localhost:5000/health)",
-      "Bash(curl.exe -s -o /dev/null -w \"backend-auth-me:%{http_code}\\\\n\" http://localhost:5000/api/v1/auth/me)"
+      "Bash(curl.exe -s -o /dev/null -w \"backend-auth-me:%{http_code}\\\\n\" http://localhost:5000/api/v1/auth/me)",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadBoard",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadList",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadCard",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadChecklist",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloSearch",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloWriteCard",
+      "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*)",
+      "PowerShell(dotnet build *)",
+      "PowerShell(.\\Api.exe *)",
+      "PowerShell(dotnet test *)",
+      "PowerShell(.\\scripts\\test-feature.ps1*)",
+      "PowerShell(dotnet restore *)",
+      "PowerShell(.\\scripts\\run-all-tests.ps1*)",
+      "PowerShell(git status*)",
+      "PowerShell(git log*)",
+      "PowerShell(git diff*)",
+      "PowerShell(git show*)",
+      "PowerShell(git branch*)",
+      "PowerShell(git rev-parse*)",
+      "PowerShell(git merge-base*)",
+      "PowerShell(git worktree*)",
+      "PowerShell(git switch*)",
+      "PowerShell(git checkout -b*)",
+      "PowerShell(git add*)",
+      "PowerShell(git commit*)",
+      "PowerShell(git merge*)",
+      "PowerShell(git -C *)",
+      "PowerShell(Get-Process*)",
+      "PowerShell(Get-Content*)",
+      "PowerShell(Get-ChildItem*)",
+      "PowerShell(Test-Path*)",
+      "Bash(git status*)",
+      "Bash(git log*)",
+      "Bash(git diff*)",
+      "Bash(git branch*)",
+      "Bash(git worktree*)",
+      "Edit(../qep-backend-worktrees/**)",
+      "Read(../qep-backend-worktrees/**)"
+    ],
+    "deny": [
+      "PowerShell(git push*)",
+      "Bash(git push*)",
+      "PowerShell(git -C * push*)",
+      "Bash(git -C * push*)",
+      "PowerShell(git checkout main*)",
+      "Bash(git checkout main*)",
+      "PowerShell(git switch main*)",
+      "Bash(git switch main*)"
     ]
   }
 }

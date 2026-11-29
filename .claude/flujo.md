@@ -51,7 +51,7 @@ sobre este perfil si se contradicen.
 | Clave | Valor |
 |---|---|
 | Tarea programada (id en la app de escritorio) | `despachar-qep-backend` |
-| Frecuencia de la ronda (cron, hora local) | `*/30 * * * *` (cada 30 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
+| Frecuencia de la ronda (cron, hora local) | `*/10 * * * *` (cada 10 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
 ## Estado
 
