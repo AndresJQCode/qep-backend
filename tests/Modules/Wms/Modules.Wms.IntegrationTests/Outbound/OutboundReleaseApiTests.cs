@@ -172,6 +172,22 @@ public sealed class OutboundReleaseApiTests
         Assert.Equal("wms.outbound.warehouse_invalid", await CodeOfAsync(response));
     }
 
+    // Spec T5 §7: `warehouse_invalid` también es «sin ubicaciones de picking que asignar». Sólo al liberar: la regla `Auto` puede guardarse
+    // antes de que existan las ubicaciones, y el spec no la frena.
+    [Fact]
+    public async Task AWarehouseWithoutActivePickingLocationsIs422()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var order = await f.ReservedOrderAsync([f.Line(5)]);
+        await ExecuteAsync(f.Database, "UPDATE wms.locations SET allows_picking = false WHERE warehouse_id = @w", ("w", f.WarehouseId));
+
+        var response = await f.ReleaseRawAsync(order.Id);
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        Assert.Equal("wms.outbound.warehouse_invalid", await CodeOfAsync(response));
+        Assert.Equal("Reserved", await f.StateOfAsync(order.Id));
+    }
+
     [Fact]
     public async Task TheReleasableListSaysWhyAnOrderCannotBeReleased()
     {

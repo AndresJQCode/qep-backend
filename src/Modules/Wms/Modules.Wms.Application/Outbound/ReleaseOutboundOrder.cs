@@ -103,6 +103,14 @@ public sealed class ReleaseOutboundOrderHandler(
             throw new WmsDomainException(WmsErrorCodes.OutboundWarehouseInvalid, "La bodega está inactiva; actívala para liberar pedidos a ella.");
         }
 
+        // Spec T5 §7: una bodega sin ubicaciones de picking activas no tiene nada que asignar. Sólo al liberar: la regla Auto puede guardarse
+        // antes de que existan las ubicaciones, y el spec no la frena ahí.
+        if (!warehouse.Locations.Any(location => location.Status == LocationStatus.Active && location.AllowsPicking && !location.IsVirtual))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.OutboundWarehouseInvalid, "La bodega no tiene ubicaciones de picking activas; crea una para liberar pedidos a ella.");
+        }
+
         var owner = await owners.GetSelfAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         var outbound = OutboundOrder.Release(
