@@ -43,11 +43,12 @@ public sealed class InventoryEventStopsApiTests
     private static DateTimeOffset Recent(int seconds = 0) => DateTimeOffset.UtcNow.AddMinutes(-5).AddSeconds(seconds);
 
     private static async Task<Guid> PublishAsync(
-        PostgreSqlContainer database, Guid documentId, long version, DateTimeOffset occurredAt, Guid? lineId = null, decimal quantity = 2m)
+        PostgreSqlContainer database, Guid documentId, long version, DateTimeOffset occurredAt, Guid? lineId = null, decimal quantity = 2m,
+        Guid? variantId = null)
     {
         var id = Guid.CreateVersion7();
         var lines = lineId is { } line
-            ? string.Create(CultureInfo.InvariantCulture, $$"""[{"lineId":"{{line}}","variantId":"{{Guid.CreateVersion7()}}","quantity":{{quantity}}}]""")
+            ? string.Create(CultureInfo.InvariantCulture, $$"""[{"lineId":"{{line}}","variantId":"{{variantId ?? Guid.CreateVersion7()}}","quantity":{{quantity}}}]""")
             : "[]";
         var payload = string.Create(
             CultureInfo.InvariantCulture,
@@ -277,6 +278,62 @@ public sealed class InventoryEventStopsApiTests
             [stopId, secondStop],
             detail.GetProperty("history").EnumerateArray().Select(entry => entry.GetProperty("id").GetGuid()));
         Assert.Equal("Retried", detail.GetProperty("history")[0].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task TheLinesCarryTheProductNameAndTheResolvedByNameComesFromTheMemberDirectory()
+    {
+        var (database, factory, applier) = await OpenAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var variantId = await CreateVariantAsync(factory, "KG-P", null, [], "Harina");
+        var lineId = Guid.CreateVersion7();
+        var stuck = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(), lineId, variantId: variantId);
+        applier.FailAlways(stuck);
+        await StopAsync(factory, database);
+        var stopId = await OnlyStopIdAsync(database);
+        using var client = Admin(factory);
+
+        var pending = await JsonOfAsync(await client.GetAsync($"{StopsUrl()}/{stopId}", Ct));
+        var line = Assert.Single(pending.GetProperty("lines").EnumerateArray());
+        Assert.Equal("Harina", line.GetProperty("productName").GetString());
+        Assert.Equal("KG-P", line.GetProperty("variantCode").GetString());
+        Assert.False(string.IsNullOrEmpty(line.GetProperty("baseUom").GetString()));
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("resolvedByName").ValueKind);
+
+        // Descartarla la resuelve quien llama: su nombre viaja en el detalle, en la historia, en la lista y en lo no aplicado.
+        var discard = await client.PostAsJsonAsync($"{StopsUrl()}/{stopId}/discard", new { reason = "Closed on purpose." }, Ct);
+        Assert.Equal(HttpStatusCode.OK, discard.StatusCode);
+        var body = await JsonOfAsync(discard);
+        var stop = body.GetProperty("stop");
+        Assert.Equal("Caller", stop.GetProperty("resolvedByName").GetString());
+        Assert.Equal("Caller", Assert.Single(stop.GetProperty("history").EnumerateArray()).GetProperty("resolvedByName").GetString());
+        var notApplied = Assert.Single(body.GetProperty("notApplied").GetProperty("lines").EnumerateArray());
+        Assert.Equal("Harina", notApplied.GetProperty("productName").GetString());
+
+        var list = await JsonOfAsync(await client.GetAsync($"{StopsUrl()}?status=Discarded", Ct));
+        Assert.Equal("Caller", Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("resolvedByName").GetString());
+    }
+
+    [Fact]
+    public async Task ADeletedVariantTravelsWithAnEmptyNameAndAnUnresolvedStopHasNoResolverName()
+    {
+        var (database, factory, applier) = await OpenAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var stuck = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(), Guid.CreateVersion7());
+        applier.FailAlways(stuck);
+        await StopAsync(factory, database);
+        var stopId = await OnlyStopIdAsync(database);
+        using var client = Admin(factory);
+
+        var detail = await JsonOfAsync(await client.GetAsync($"{StopsUrl()}/{stopId}", Ct));
+        var line = Assert.Single(detail.GetProperty("lines").EnumerateArray());
+        Assert.Equal(string.Empty, line.GetProperty("productName").GetString());
+        Assert.Equal(string.Empty, line.GetProperty("variantCode").GetString());
+
+        var list = await JsonOfAsync(await client.GetAsync(StopsUrl(), Ct));
+        Assert.Equal(JsonValueKind.Null, Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("resolvedByName").ValueKind);
     }
 
     [Fact]

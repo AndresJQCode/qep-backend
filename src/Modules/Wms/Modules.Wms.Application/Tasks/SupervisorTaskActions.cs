@@ -23,7 +23,8 @@ public sealed class SupervisorTaskRunner(
     IClock clock,
     WmsCaller caller,
     WarehouseTaskDtoComposer composer,
-    TaskClosedNotifier closed)
+    TaskClosedNotifier closed,
+    TaskDocumentLock documentLock)
 {
     public Task AuthorizeAsync(Guid tenantId, CancellationToken cancellationToken) =>
         authorization.EnsureAsync(executionContext, tenantId, WmsPermissions.TaskManage, ct: cancellationToken);
@@ -47,12 +48,18 @@ public sealed class SupervisorTaskRunner(
         var actor = await caller.RequireAsync(tenantId, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await documentLock.TakeAsync(tenantId, taskId, cancellationToken);
         if (!await tasks.LockAsync(tenantId, taskId, cancellationToken))
         {
             throw WmsNotFound.Task(taskId);
         }
 
         var task = await tasks.GetAsync(tenantId, taskId, cancellationToken) ?? throw WmsNotFound.Task(taskId);
+        if (TaskTypePolicy.CanHaveDependents(task.Type))
+        {
+            await tasks.LockDependentsAsync(tenantId, taskId, cancellationToken);
+        }
+
         await authorization.EnsureAsync(
             executionContext, tenantId, WmsPermissions.TaskManage, task.OwnerId.Value, task.WarehouseId.Value, cancellationToken);
         WmsVersions.Ensure(task.Version, version);

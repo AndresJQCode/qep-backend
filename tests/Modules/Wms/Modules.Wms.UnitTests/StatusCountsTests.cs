@@ -37,17 +37,17 @@ public sealed class StatusCountsTests
         var some = TaskStatusCountsDto.From(
             [new TaskStatusCount(WarehouseTaskStatus.Ready, 3), new TaskStatusCount(WarehouseTaskStatus.Done, 4)]);
 
-        Assert.Equal(new TaskStatusCountsDto(0, 0, 0, 0, 0, 0, 0), empty);
-        Assert.Equal(new TaskStatusCountsDto(0, 3, 0, 0, 4, 0, 7), some);
+        Assert.Equal(new TaskStatusCountsDto(0, 0, 0, 0, 0, 0, 0, 0), empty);
+        Assert.Equal(new TaskStatusCountsDto(0, 3, 0, 0, 4, 0, 0, 7), some);
     }
 
     [Fact]
     public void TaskCountsSerializeWithTheStatusNamesAndLowercaseAll()
     {
-        var json = JsonSerializer.Serialize(new TaskStatusCountsDto(1, 2, 3, 4, 5, 6, 21), Web);
+        var json = JsonSerializer.Serialize(new TaskStatusCountsDto(1, 2, 3, 4, 5, 6, 7, 28), Web);
 
         Assert.Equal(
-            """{"Planned":1,"Ready":2,"Assigned":3,"InProgress":4,"Done":5,"Cancelled":6,"all":21}""", json);
+            """{"Planned":1,"Ready":2,"Assigned":3,"InProgress":4,"Done":5,"Cancelled":6,"Blocked":7,"all":28}""", json);
     }
 
     // Un estado nuevo en el enum obliga a revisar el registro: la prueba lo canta en vez de dejarlo fuera del total.

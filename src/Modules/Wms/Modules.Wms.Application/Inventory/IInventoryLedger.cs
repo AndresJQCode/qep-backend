@@ -2,7 +2,13 @@ using Modules.Wms.Domain.Inventory;
 
 namespace Modules.Wms.Application;
 
-public sealed record LedgerPosting(Guid BatchId, IReadOnlyList<Guid> MovementIds);
+/// <param name="BatchId">El lote.</param>
+/// <param name="MovementIds">Los movimientos que dejó, en el orden de las entradas.</param>
+/// <param name="ReservationRests">Por cada asignación que viajó <b>parcialmente</b> (<c>LedgerEntry.CarriesReservation</c> con menos cantidad que la
+/// fila): la que viajó, y como valor la fila nueva que quedó en el origen con lo que falta. Quien confirma un <c>Replenish</c> hace que su línea
+/// siga a esa fila. Vacío o nulo si ninguna viajó a medias.</param>
+public sealed record LedgerPosting(
+    Guid BatchId, IReadOnlyList<Guid> MovementIds, IReadOnlyDictionary<Guid, Guid>? ReservationRests = null);
 
 /// <summary>
 /// El único escritor de movimientos y saldos (RF-020, ADR-03). Exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>

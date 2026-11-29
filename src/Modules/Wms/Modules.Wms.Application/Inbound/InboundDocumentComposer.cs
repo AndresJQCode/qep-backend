@@ -1,3 +1,4 @@
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Warehousing;
 
@@ -9,8 +10,14 @@ namespace Modules.Wms.Application;
 public sealed class InboundDocumentComposer(
     IReceiptRepository receipts,
     IVariantProfileRepository profiles,
-    IIdentifierRepository identifiers)
+    IIdentifierRepository identifiers,
+    IIncidentRepository incidents,
+    IWmsMemberDirectory members)
 {
+    /// <summary>Los tipos de novedad que, abiertos (<c>Open</c> o <c>InReview</c>), impiden cerrar el documento
+    /// (<c>wms.inbound.pending_incidents</c>, spec T3a §12 B3). <c>close</c> y <c>PendingIncidentCount</c> leen esta misma lista.</summary>
+    public static IReadOnlyCollection<IncidentType> PendingIncidentTypes { get; } = [IncidentType.LotMissing, IncidentType.LateCount];
+
     public async Task<InboundDocumentDto> ComposeAsync(InboundDocument document, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -20,6 +27,14 @@ public sealed class InboundDocumentComposer(
             .OrderBy(receipt => receipt.StartedAt)
             .ThenBy(receipt => receipt.Id)
             .ToList();
+        var memberIds = history.Select(receipt => receipt.StartedBy)
+            .Concat(history.Where(receipt => receipt.ConfirmedBy is not null).Select(receipt => receipt.ConfirmedBy!.Value))
+            .Distinct()
+            .ToList();
+        var names = memberIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await members.FindNamesAsync(document.TenantId, memberIds, cancellationToken);
+        var pending = await incidents.CountOpenByInboundAsync(document.TenantId, document.Id, PendingIncidentTypes, cancellationToken);
         return new InboundDocumentDto(
             document.Id,
             document.SourceType,
@@ -35,7 +50,8 @@ public sealed class InboundDocumentComposer(
             document.Version,
             history.FirstOrDefault(receipt => receipt.Status == ReceiptStatus.Counting)?.Id,
             lines,
-            [.. history.Select(ToSummary)]);
+            [.. history.Select(receipt => ToSummary(receipt, names))],
+            pending);
     }
 
     public async Task<IReadOnlyList<InboundLineDto>> ComposeLinesAsync(InboundDocument document, CancellationToken cancellationToken)
@@ -91,6 +107,15 @@ public sealed class InboundDocumentComposer(
         ];
     }
 
-    public static ReceiptSummaryDto ToSummary(Receipt receipt) =>
-        new(receipt.Id, receipt.Status.ToString(), receipt.StartedBy, receipt.StartedAt, receipt.ConfirmedBy, receipt.ConfirmedAt, receipt.Version);
+    private static ReceiptSummaryDto ToSummary(Receipt receipt, IReadOnlyDictionary<Guid, string> names) =>
+        new(
+            receipt.Id,
+            receipt.Status.ToString(),
+            receipt.StartedBy,
+            receipt.StartedAt,
+            receipt.ConfirmedBy,
+            receipt.ConfirmedAt,
+            receipt.Version,
+            names.GetValueOrDefault(receipt.StartedBy),
+            receipt.ConfirmedBy is { } confirmedBy ? names.GetValueOrDefault(confirmedBy) : null);
 }

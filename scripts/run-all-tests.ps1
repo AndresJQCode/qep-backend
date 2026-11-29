@@ -12,16 +12,23 @@
   Hilos de xUnit para los proyectos que no declaran los suyos (4 es cómodo con Testcontainers). Los que declaran
   MaxParallelThreads usan su valor, salvo que pases este parámetro: entonces manda en todos.
 
+.PARAMETER HangMinutes
+  Minutos sin que empiece ni termine ninguna prueba para dar un proyecto por colgado y matar su host (15 por defecto).
+  El proyecto queda «abortado» y la corrida sigue con el siguiente. 0 lo apaga.
+
 .PARAMETER NoBuild
   Omite la compilación previa.
 
 .OUTPUTS
-  TestResults/report.md (resumen y fallas) y un .trx por proyecto en TestResults/<proyecto>/.
+  TestResults/report.md (resumen y fallas) y TestResults/progress.log, que se actualizan al empezar y al terminar cada
+  proyecto, y un .trx y un output.log por proyecto en TestResults/<proyecto>/. Para ver el avance en la tarjeta de Trello
+  del tablero, corre este script con `tablero-pruebas.ps1` del plugin qcode-dev-ai, que copia report.md a la tarjeta.
 #>
 param(
     [string]$Filter = "",
     [ValidateSet("Unit", "Integration", "All")][string]$Kind = "All",
     [int]$MaxThreads = 4,
+    [int]$HangMinutes = 15,
     [switch]$NoBuild
 )
 
@@ -29,6 +36,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 Import-Module (Join-Path $PSScriptRoot "TestSelection.psm1") -Force
+Import-Module (Join-Path $PSScriptRoot "SuiteProgress.psm1") -Force
 
 # Pre-requisitos: sin Docker las pruebas de integración fallan todas por conexión.
 docker info *> $null
@@ -40,67 +48,131 @@ if ($running) { throw "Hay procesos Api/testhost corriendo (otra sesión o el AP
 
 # Antes de compilar: es el árbol que se va a probar.
 $stamp = Get-GitStamp
+$started = Get-Date
 
 $out = Join-Path $root "TestResults"
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 New-Item -ItemType Directory $out | Out-Null
+$report = Join-Path $out "report.md"
+$log = Join-Path $out "progress.log"
 
 if (-not $NoBuild) {
     dotnet build --no-restore -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "La compilación falló; no hay pruebas que correr." }
 }
 
-$projects = Get-ChildItem tests -Recurse -Filter *.csproj |
+$projects = @(Get-ChildItem tests -Recurse -Filter *.csproj |
     Where-Object { $_.Name -ne "Modules.Ai.Eval.csproj" } |   # eval con IA real: se corre aparte
     Where-Object { $Kind -eq "All" -or $_.Name -like "*.$Kind*" } |
     Where-Object { $_.FullName -like "*$Filter*" } |
-    Sort-Object { $_.Name -like "*Integration*" }, FullName   # unitarias primero
+    Sort-Object { $_.Name -like "*Integration*" }, FullName)   # unitarias primero
 
-$rows = @(); $failures = @()
+# Un filtro mal escrito no corre nada: eso no es una corrida en verde.
+if ($projects.Count -eq 0) { throw "Ningún proyecto de pruebas coincide con -Filter '$Filter' y -Kind $Kind." }
+
+$rows = @(); $failures = @(); $hung = @()
+
+function Write-ProgressLog([string]$Text) {
+    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Text" | Add-Content -LiteralPath $log -Encoding utf8
+}
+
+# Reescribe el reporte con lo que va hasta ahora. Se llama al empezar y al terminar cada proyecto: quien mire a mitad de
+# la corrida ve en qué proyecto va, desde cuándo y qué falló ya.
+function Save-Progress([string]$Current = "", [datetime]$Since = [datetime]::MinValue) {
+    $progress = Format-SuiteProgress -Stamp $stamp -Started $started -Now (Get-Date) -Rows $rows `
+        -ProjectCount $projects.Count -Current $Current -CurrentSince $Since
+
+    $sb = [Text.StringBuilder]::new()
+    [void]$sb.AppendLine($progress)
+    if ($hung) {
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("## Pruebas colgadas")
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("Seguían corriendo cuando el proyecto pasó $HangMinutes min sin actividad y se cortó. Lo que venía después no corrió.")
+        [void]$sb.AppendLine("")
+        foreach ($h in $hung) { [void]$sb.AppendLine("- ``$($h.Test)`` ($($h.Project))") }
+    }
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("## Causas más repetidas")
+    [void]$sb.AppendLine("")
+    foreach ($g in $failures | Group-Object Message | Sort-Object Count -Descending | Select-Object -First 15) {
+        [void]$sb.AppendLine("- **$($g.Count)** × ``$($g.Name)``")
+    }
+    [void]$sb.AppendLine("")
+    [void]$sb.AppendLine("## Fallas por proyecto")
+    foreach ($g in $failures | Group-Object Project) {
+        [void]$sb.AppendLine("")
+        [void]$sb.AppendLine("### $($g.Name) ($($g.Count))")
+        foreach ($f in $g.Group | Select-Object -First 50) { [void]$sb.AppendLine("- ``$($f.Test)`` — $($f.Message)") }
+        if ($g.Count -gt 50) { [void]$sb.AppendLine("- … y $($g.Count - 50) más en el .trx") }
+    }
+    $sb.ToString() | Set-Content -LiteralPath $report -Encoding utf8
+}
+
+$hang = @()
+if ($HangMinutes -gt 0) { $hang = @("--blame-hang-timeout", "${HangMinutes}m", "--blame-hang-dump-type", "none") }
+
+Write-ProgressLog "INICIO $($projects.Count) proyectos. $stamp"
+$index = 0
 foreach ($p in $projects) {
+    $index++
     $name = $p.BaseName
     $dir = Join-Path $out $name
-    Write-Host ">> $name" -ForegroundColor Cyan
+    New-Item -ItemType Directory $dir -Force | Out-Null
+    Write-Host ">> [$index/$($projects.Count)] $name" -ForegroundColor Cyan
+    Write-ProgressLog "EMPIEZA [$index/$($projects.Count)] $name"
+    $since = Get-Date
+    Save-Progress -Current $name -Since $since
+
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $sources = @(Get-ChildItem -LiteralPath $p.DirectoryName -Recurse -Filter *.cs |
         Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } |
         ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 })
     $threads = @(Get-ThreadArguments -Sources $sources -MaxThreads $MaxThreads -Explicit $PSBoundParameters.ContainsKey("MaxThreads"))
-    dotnet test $p.FullName --no-build -nologo --logger "trx;LogFileName=$name.trx" --results-directory $dir @threads | Out-Null
+    # Sin tubería de PowerShell: una tubería espera a que se cierre la salida, y el ejecutable de pruebas que sobrevive a
+    # un cuelgue cortado la deja abierta, así que la corrida entera se quedaría esperando. Start-Process le da al proceso
+    # un archivo, y WaitForExit espera sólo a `dotnet test`.
+    $arguments = @("test", $p.FullName, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $hang + $threads
+    $quoted = @($arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
+    $process = Start-Process dotnet -ArgumentList $quoted -NoNewWindow -PassThru `
+        -RedirectStandardOutput (Join-Path $dir "output.log") -RedirectStandardError (Join-Path $dir "error.log")
+    $null = $process.Handle   # sin esto, ExitCode llega vacío con -PassThru
+    $process.WaitForExit()
+    $exit = $process.ExitCode
     $sw.Stop()
 
-    $result = Read-TrxResult -Directory $dir
-    if (-not $result) { $rows += [pscustomobject]@{ Project = $name; Total = "-"; Passed = "-"; Failed = "sin trx"; Secs = [int]$sw.Elapsed.TotalSeconds }; continue }
-    $rows += [pscustomobject]@{ Project = $name; Total = $result.Total; Passed = $result.Passed; Failed = $result.Failed; Secs = [int]$sw.Elapsed.TotalSeconds }
-    foreach ($f in $result.Failures) {
-        $failures += [pscustomobject]@{ Project = $name; Test = $f.Test; Message = $f.Message }
+    $binDirectory = Join-Path $p.DirectoryName "bin"
+    $live = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CreationDate)
+    $orphans = @(Get-OrphanTestProcesses -Processes $live -BinDirectory $binDirectory -Since $since)
+    foreach ($orphan in $orphans) {
+        Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue
+        Write-ProgressLog "HUERFANO detenido: pid $($orphan.ProcessId) de $name (su host murió y seguía vivo)"
     }
+    $secs = [int]$sw.Elapsed.TotalSeconds
+
+    $stuck = @(Get-HangingTests -Directory $dir)
+    $result = Read-TrxResult -Directory $dir
+    $status = Get-ProjectStatus -Result $result -ExitCode $exit -Cut ($orphans.Count -gt 0 -or $stuck.Count -gt 0)
+    if ($result) {
+        $rows += [pscustomobject]@{ Project = $name; Status = $status; Total = $result.Total; Passed = $result.Passed; Failed = $result.Failed; Secs = $secs }
+        foreach ($f in $result.Failures) {
+            $failures += [pscustomobject]@{ Project = $name; Test = $f.Test; Message = $f.Message }
+        }
+    }
+    else {
+        $rows += [pscustomobject]@{ Project = $name; Status = $status; Total = "-"; Passed = "-"; Failed = "-"; Secs = $secs }
+    }
+    foreach ($test in $stuck) { $hung += [pscustomobject]@{ Project = $name; Test = $test } }
+
+    $color = if ($status -eq "verde") { "Green" } else { "Red" }
+    Write-Host "   $status ($secs s)" -ForegroundColor $color
+    Write-ProgressLog "TERMINA [$index/$($projects.Count)] ${name}: $status, $secs s"
+    Save-Progress
 }
 
-$sb = [Text.StringBuilder]::new()
-[void]$sb.AppendLine("# Reporte de pruebas — $(Get-Date -Format 'yyyy-MM-dd HH:mm')")
-[void]$sb.AppendLine("")
-[void]$sb.AppendLine($stamp)
-[void]$sb.AppendLine("")
-[void]$sb.AppendLine("| Proyecto | Total | Pasan | Fallan | Seg |")
-[void]$sb.AppendLine("| --- | ---: | ---: | ---: | ---: |")
-foreach ($r in $rows) { [void]$sb.AppendLine("| $($r.Project) | $($r.Total) | $($r.Passed) | $($r.Failed) | $($r.Secs) |") }
-$sum = { param($f) ($rows | Where-Object { $_.$f -is [int] } | Measure-Object $f -Sum).Sum }
-[void]$sb.AppendLine("| **Total** | **$(& $sum Total)** | **$(& $sum Passed)** | **$(& $sum Failed)** | **$(& $sum Secs)** |")
-[void]$sb.AppendLine("")
-[void]$sb.AppendLine("## Causas más repetidas")
-[void]$sb.AppendLine("")
-foreach ($g in $failures | Group-Object Message | Sort-Object Count -Descending | Select-Object -First 15) {
-    [void]$sb.AppendLine("- **$($g.Count)** × ``$($g.Name)``")
-}
-[void]$sb.AppendLine("")
-[void]$sb.AppendLine("## Fallas por proyecto")
-foreach ($g in $failures | Group-Object Project) {
-    [void]$sb.AppendLine("")
-    [void]$sb.AppendLine("### $($g.Name) ($($g.Count))")
-    foreach ($f in $g.Group | Select-Object -First 50) { [void]$sb.AppendLine("- ``$($f.Test)`` — $($f.Message)") }
-    if ($g.Count -gt 50) { [void]$sb.AppendLine("- … y $($g.Count - 50) más en el .trx") }
-}
-$report = Join-Path $out "report.md"
-$sb.ToString() | Set-Content -LiteralPath $report -Encoding utf8
+Write-ProgressLog "FIN"
+Save-Progress
 Write-Host "Reporte: $report" -ForegroundColor Green
+# Con código de salida: quien lanza la suite (la tarjeta de estado, una tarea programada) sabe si quedó en verde sin leer el reporte.
+if (@($rows | Where-Object { $_.Status -ne "verde" }).Count -gt 0) { exit 1 }
+exit 0

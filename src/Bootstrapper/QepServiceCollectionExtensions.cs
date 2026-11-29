@@ -1492,6 +1492,31 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
+        // Pedidos de salida (spec T5 §7) y sus reglas por fuente (/outbound-rules, T5c).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundRulesQuery, Modules.Wms.Application.OutboundRuleListDto>,
+            Modules.Wms.Application.ListOutboundRulesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateOutboundRuleCommand, Modules.Wms.Application.OutboundRuleDto>,
+            Modules.Wms.Application.UpdateOutboundRuleHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReleasableOrdersQuery, Modules.Wms.Application.ReleasableOrderPageDto>,
+            Modules.Wms.Application.ListReleasableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReleaseOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.ReleaseOutboundOrderHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundOrdersQuery, Modules.Wms.Application.OutboundOrderPageDto>,
+            Modules.Wms.Application.ListOutboundOrdersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOutboundOrderQuery, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.GetOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AllocateOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AllocateOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CancelOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.CancelOutboundOrderHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<
@@ -3126,6 +3151,8 @@ public static class QepServiceCollectionExtensions
         // Wms (spec WMS 2026-10-31 §1.3): variantes y ciudades entran por puertos propios; Wms no referencia Catalog ni Geography.
         services.AddScoped<Modules.Wms.Application.IWmsCatalogReader, WmsCatalogReader>();
         services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
+        // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
+        services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
         services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
@@ -3489,7 +3516,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.CountPerform,
                 WmsPermissions.CountApprove,
                 WmsPermissions.TaskManage,
-                WmsPermissions.InventoryEventsManage
+                WmsPermissions.InventoryEventsManage,
+                WmsPermissions.OutboundManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3663,7 +3691,9 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.AdjustmentApprove,
                 // Hoy inerte (aprobar un conteo es aprobar su ajuste, y eso lo guarda adjustment.approve): queda para que el rol no
                 // cambie cuando se use.
-                WmsPermissions.CountApprove
+                WmsPermissions.CountApprove,
+                // Spec T5 D-8 (aprobado por el owner): liberar, asignar y cancelar pedidos de salida y sus reglas. Sólo llega a tenants nuevos.
+                WmsPermissions.OutboundManage
             ],
             ModuleKeys.Wms));
         // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
@@ -5087,6 +5117,16 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.inventory_event", "Eventos de inventario detenidos", "manage"),
         });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.OutboundManage,
+            "Gestionar pedidos de salida",
+            "Permite liberar, asignar y cancelar los pedidos de salida de la bodega y decidir por fuente si se liberan y asignan solos.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.outbound", "Pedidos de salida", "manage"),
+        });
     }
 
     private static void AddAuthentication(
@@ -5710,7 +5750,11 @@ public static class QepServiceCollectionExtensions
                 policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
             .AddPolicy(
                 WmsPermissions.InventoryEventsManage,
-                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage));
+                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))
+            // Sin esta política, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                WmsPermissions.OutboundManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.OutboundManage));
     }
 
     private static void AddPermissionRequirement(

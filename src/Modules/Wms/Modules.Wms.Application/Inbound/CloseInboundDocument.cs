@@ -37,8 +37,6 @@ public sealed class CloseInboundDocumentHandler(
     InboundDocumentComposer composer)
     : ICommandHandler<CloseInboundDocumentCommand, InboundDocumentDto>
 {
-    private static readonly IncidentType[] BlockingTypes = [IncidentType.LotMissing, IncidentType.LateCount];
-
     public async Task<InboundDocumentDto> HandleAsync(CloseInboundDocumentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -66,7 +64,7 @@ public sealed class CloseInboundDocumentHandler(
                 WmsErrorCodes.InboundReceiptInProgress, "Hay una recepción en conteo: confírmala o descártala antes de cerrar el documento.");
         }
 
-        if (await incidentRepository.CountOpenByInboundAsync(command.TenantId, document.Id, BlockingTypes, cancellationToken) > 0)
+        if (await incidentRepository.CountOpenByInboundAsync(command.TenantId, document.Id, InboundDocumentComposer.PendingIncidentTypes, cancellationToken) > 0)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.InboundPendingIncidents, "Hay lotes por completar o conteos tardíos sin resolver: resuélvelos antes de cerrar.");

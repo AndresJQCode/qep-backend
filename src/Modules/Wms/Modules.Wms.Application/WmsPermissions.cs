@@ -63,4 +63,8 @@ public static class WmsPermissions
     /// <summary>Ver, reintentar y descartar los eventos de inventario que dejaron de aplicarse (spec 2026-11-28). Lo que se ve es un
     /// error interno y descartar un evento deja su inventario sin aplicar: sólo tiene sentido para quien puede arreglarlo.</summary>
     public const string InventoryEventsManage = "wms.inventory_event.manage";
+
+    /// <summary>Gestionar pedidos de salida y sus reglas (spec T5 2026-11-28 D-8): liberar, asignar y cancelar pedidos de clientes, y
+    /// decidir por fuente si se liberan y asignan solos. No es lo mismo que mover tareas (<see cref="TaskManage"/>).</summary>
+    public const string OutboundManage = "wms.outbound.manage";
 }

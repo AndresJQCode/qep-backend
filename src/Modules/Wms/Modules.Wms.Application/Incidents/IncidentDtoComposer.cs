@@ -275,7 +275,8 @@ public sealed class IncidentDtoComposer(
             incident.SourceTaskId is { } taskId ? lookups.TaskNumbers.GetValueOrDefault(taskId) : null,
             incident.VerificationTaskId,
             incident.AdjustmentId,
-            incident.Version);
+            incident.Version,
+            incident.InboundDocumentId);
     }
 
     private static string NameOf(IReadOnlyDictionary<Guid, string> names, Guid memberId) =>

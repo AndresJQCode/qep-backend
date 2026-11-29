@@ -12,4 +12,17 @@ internal sealed class DocumentStockStates(WmsDbContext dbContext) : IDocumentSto
             state => state.TenantId == tenantId && state.DocumentType == documentType && state.DocumentId == documentId, ct);
 
     public void Add(DocumentStockState state) => dbContext.DocumentStockStates.Add(state);
+
+    public async Task<IReadOnlyDictionary<Guid, DocumentStockStatus>> FindStatusesAsync(
+        Guid tenantId, string documentType, IReadOnlyCollection<Guid> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.ToArray();
+        var rows = await dbContext.DocumentStockStates
+            .AsNoTracking()
+            .Where(state => state.TenantId == tenantId && state.DocumentType == documentType && ids.Contains(state.DocumentId))
+            .Select(state => new { state.DocumentId, state.Status })
+            .ToListAsync(ct);
+        return rows.ToDictionary(row => row.DocumentId, row => row.Status);
+    }
 }

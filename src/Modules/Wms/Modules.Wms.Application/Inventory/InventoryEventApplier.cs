@@ -29,9 +29,15 @@ public sealed class InventoryEventApplier(
     IMovementReader movements,
     IInventoryEventTelemetry telemetry,
     IWmsUnitOfWork unitOfWork,
+    IOutboundOrderRepository outboundOrders,
+    IOutboundCancellation outboundCancellation,
+    IOutboundAutoRelease autoRelease,
     IClock clock) : IInventoryEventApplier
 {
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
+
+    // Lo que ve el supervisor en la ficha del pedido de salida que una anulación de Quotations canceló (spec T5 §5.8).
+    private const string SourceCancelledReason = "El pedido se anuló en Quotations.";
 
     public async Task ApplyAsync(InventoryMessage message, CancellationToken cancellationToken)
     {
@@ -83,6 +89,13 @@ public sealed class InventoryEventApplier(
             case StockAction.Release:
                 await reservations.CloseAllAsync(evt.TenantId, evt.DocumentType, evt.DocumentId, cancellationToken);
                 break;
+            case StockAction.CancelOutbound:
+                await outboundCancellation.CancelBySourceAsync(evt.TenantId, evt.DocumentId, SourceCancelledReason, cancellationToken);
+                break;
+            case StockAction.MarkSourceChanged:
+                // D-9: sólo avisa. Lo apartado no cambia; la comparación contra lo empacado es de T7.
+                (await outboundOrders.FindActiveByOrderAsync(evt.TenantId, evt.DocumentId, cancellationToken))?.MarkSourceChanged(evt.Version, now);
+                break;
             case StockAction.Receive:
                 await PostFromPrincipalAsync(evt, state, occurredAt, MovementReason.Receipt, LocationRole.Supplier, towardsGeneral: true, cancellationToken);
                 break;
@@ -100,6 +113,13 @@ public sealed class InventoryEventApplier(
         }
 
         state.Advance(evt.Version, decision.Next, now);
+
+        // Spec T5 §5.1, D-4: con el estado ya Reserved y el candado del documento tomado, una regla Auto libera el pedido en esta misma
+        // transacción. Después de Advance, que es lo que deja la fila Reserved; antes de la cola, que sigue siendo lo último.
+        if (decision.Action == StockAction.Reserve)
+        {
+            await autoRelease.TryReleaseAsync(evt, state, cancellationToken);
+        }
 
         // Al final de todo, y después del ledger: la cola es el último bloqueo de la transacción.
         await reservations.EnqueueChangesAsync(cancellationToken);

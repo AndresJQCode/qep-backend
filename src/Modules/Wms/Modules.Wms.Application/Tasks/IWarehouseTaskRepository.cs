@@ -16,6 +16,10 @@ public sealed record ExpiredTaskLease(Guid TenantId, Guid TaskId);
 /// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea).</summary>
 public sealed record TaskLineFacts(Guid? ToLocationId, decimal Remaining, WarehouseTaskType TaskType = WarehouseTaskType.Move);
 
+/// <summary>De dónde viene una tarea, sin cargarla: lo que quien la va a cerrar necesita saber antes de bloquearla (spec T5 §6.6: si
+/// nació de un pedido de salida, el candado del documento va antes que la fila de la tarea).</summary>
+public sealed record TaskOrigin(WarehouseTaskType Type, TaskSourceType SourceType, Guid? SourceId);
+
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);
 
@@ -33,6 +37,30 @@ public interface IWarehouseTaskRepository
     /// <summary><c>SELECT … FOR UPDATE</c> de la fila, bloqueante; exige la transacción abierta. Devuelve <c>false</c> si no existe en
     /// el tenant. Se llama antes de <see cref="GetAsync"/> y antes de tocar saldos.</summary>
     Task<bool> LockAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    /// <summary>El tipo y el origen de la tarea, sin rastreo ni bloqueo; <c>null</c> si no existe en el tenant.</summary>
+    Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Registra que <c>TaskId</c> espera a <c>DependsOnTaskId</c> (spec T5 §5.7). Quien crea la tarea dependiente la llama junto con
+    /// <see cref="Add"/>; el primer dependiente real llega con el <c>Pick</c> de T6.</summary>
+    void AddDependency(TaskDependency dependency);
+
+    /// <summary>Bloquea, <c>FOR UPDATE</c> y en orden de id, las filas de las tareas que esperan a <paramref name="taskId"/> (spec T5 §5.7:
+    /// la tarea, luego sus dependientes por id, luego los saldos). Exige la transacción abierta. Sólo la llama quien cierra una tarea cuyo
+    /// tipo puede tener dependientes (<see cref="TaskTypePolicy.CanHaveDependents"/>).</summary>
+    Task LockDependentsAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Las tareas <c>Blocked</c> que esperan a <paramref name="taskId"/>, rastreadas y con líneas, en orden de id.</summary>
+    Task<IReadOnlyList<WarehouseTask>> ListBlockedDependentsAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Las tareas a las que espera <paramref name="taskId"/>, <b>rastreadas</b> y sin líneas: una que cerró en esta misma transacción
+    /// y todavía no se guardó se ve con su estado nuevo, no con el de la base.</summary>
+    Task<IReadOnlyList<WarehouseTask>> ListDependenciesAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Los ids de las tareas abiertas (ni <c>Done</c> ni <c>Cancelled</c>) de un origen, en orden de id: quien las va a cancelar las
+    /// bloquea una por una en ese orden.</summary>
+    Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
+        Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken);
 
     /// <summary>Con líneas y eventos, sin rastreo: la ficha del supervisor. Los eventos vienen sin orden: los de una misma transacción
     /// comparten fecha, así que quien los muestra ordena por <c>recorded_at</c>, tipo (orden del enum) e id.</summary>
@@ -147,4 +175,14 @@ public interface IWarehouseTaskRepository
     /// exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/> y el lock vive hasta que ella confirme o se
     /// deshaga.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Toma sólo el lock de la numeración (<c>task-seq</c>), vivo hasta que la transacción termine, sin numerar nada. Lo toma, antes de
+    /// tocar saldos, quien cierra un <c>Replenish</c> y puede acabar creando otro: spec T5 §6.6, numeraciones antes que saldos. Exige la
+    /// transacción abierta.</summary>
+    Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary><paramref name="count"/> números consecutivos (<c>TSK-{yyyyMMdd}-{NNNN}</c>) con un solo lock de <c>task-seq</c>: nadie más numera
+    /// hasta que la transacción termine, así que las tareas se pueden crear después sin enviar cada una antes de numerar la siguiente. Es lo que
+    /// permite numerar antes de bloquear los saldos (§6.6). Exige la transacción abierta.</summary>
+    Task<IReadOnlyList<string>> NextNumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken);
 }

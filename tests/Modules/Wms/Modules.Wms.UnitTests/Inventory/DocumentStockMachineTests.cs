@@ -151,22 +151,38 @@ public sealed class DocumentStockMachineTests
             DocumentStockStatus.Reserved);
 
     [Fact]
-    public void HandedToOutboundOnlyListensToCancel()
+    public void HandedToOutboundOnlyListensToCancelAndEdit()
     {
         foreach (var kind in new[]
         {
-            InventoryEventKind.OrderEdited, InventoryEventKind.OrderPrepared, InventoryEventKind.OrderArchived,
+            InventoryEventKind.OrderPrepared, InventoryEventKind.OrderArchived,
             InventoryEventKind.OrderUnarchived, InventoryEventKind.OrderUnprepared,
         })
         {
             Expect(Decide(DocumentStockStatus.HandedToOutbound, Event(kind)), StockAction.None, DocumentStockStatus.HandedToOutbound);
         }
+    }
 
+    [Fact]
+    public void MachineHandedToOutboundCancelsTheOutbound() =>
         Expect(
             Decide(DocumentStockStatus.HandedToOutbound, Event(InventoryEventKind.OrderCancelled)),
-            StockAction.Release,
+            StockAction.CancelOutbound,
             DocumentStockStatus.Released);
-    }
+
+    [Fact]
+    public void MachineHandedToOutboundMarksSourceChangedOnEdit() =>
+        Expect(
+            Decide(DocumentStockStatus.HandedToOutbound, Event(InventoryEventKind.OrderEdited)),
+            StockAction.MarkSourceChanged,
+            DocumentStockStatus.HandedToOutbound);
+
+    [Fact]
+    public void AnOlderEditOnAHandedOrderDoesNothing() =>
+        Expect(
+            Decide(DocumentStockStatus.HandedToOutbound, Event(InventoryEventKind.OrderEdited, version: 1), lastVersion: 1),
+            StockAction.None,
+            DocumentStockStatus.HandedToOutbound);
 
     [Fact]
     public void ReleasedIgnoresEverything() =>

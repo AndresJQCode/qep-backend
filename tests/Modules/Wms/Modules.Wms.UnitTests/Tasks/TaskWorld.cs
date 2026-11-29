@@ -61,6 +61,18 @@ internal sealed partial class TaskWorld
     public WarehouseTaskLine Line(decimal quantity = 5, LotId? lot = null) =>
         WarehouseTaskLine.Create(Variant, lot, StockStatus.Available, From, To, quantity);
 
+    /// <summary>Quién espera a quién (<c>wms.task_dependencies</c>).</summary>
+    public List<TaskDependency> Dependencies { get; } = [];
+
+    /// <summary>El pedido de Quotations de cada pedido de salida: sólo con esto una tarea que nació de uno toma el candado del documento.</summary>
+    public Dictionary<Guid, Guid> OrderOfOutbound { get; } = [];
+
+    public WarehouseTask Add(WarehouseTask task)
+    {
+        Tasks.Add(task);
+        return task;
+    }
+
     public WarehouseTask AddTask(bool publish = true, Guid? assignTo = null, params WarehouseTaskLine[] lines)
     {
         var task = WarehouseTask.CreateMove(

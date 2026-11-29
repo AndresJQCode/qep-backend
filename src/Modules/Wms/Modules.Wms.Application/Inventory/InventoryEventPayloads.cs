@@ -33,7 +33,9 @@ public sealed record ParsedInventoryEvent(
     bool IsPrepared,
     bool FromPlatform,
     bool AwaitingWholesaleApproval,
-    IReadOnlyList<InventoryEventLine> Lines)
+    IReadOnlyList<InventoryEventLine> Lines,
+    string? Source = null,
+    string? OrderNumber = null)
 {
     public InventoryEvent ToEvent() => new(Kind, Version, Origin, IsPrepared, FromPlatform, AwaitingWholesaleApproval);
 }
@@ -44,11 +46,13 @@ public sealed record ParsedInventoryEvent(
 /// </summary>
 public static class InventoryEventPayloads
 {
+    private const string WholesaleApprovedEvent = "quotations.order.wholesale-approved.v1";
+
     private static readonly Dictionary<string, (InventoryEventKind Kind, string DocumentType, string IdProperty, bool HasLines)> Events =
         new(StringComparer.Ordinal)
         {
             ["quotations.order.created.v1"] = (InventoryEventKind.OrderCreated, InventoryDocumentTypes.Order, "orderId", true),
-            ["quotations.order.wholesale-approved.v1"] = (InventoryEventKind.OrderWholesaleApproved, InventoryDocumentTypes.Order, "orderId", true),
+            [WholesaleApprovedEvent] = (InventoryEventKind.OrderWholesaleApproved, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.edited.v1"] = (InventoryEventKind.OrderEdited, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.prepared.v1"] = (InventoryEventKind.OrderPrepared, InventoryDocumentTypes.Order, "orderId", true),
             ["quotations.order.unprepared.v1"] = (InventoryEventKind.OrderUnprepared, InventoryDocumentTypes.Order, "orderId", false),
@@ -101,7 +105,10 @@ public static class InventoryEventPayloads
                 Flag(root, "isPrepared"),
                 Flag(root, "fromPlatform"),
                 Flag(root, "awaitingWholesaleApproval"),
-                lines);
+                lines,
+                // La fuente la traen created y cancelled; wholesale-approved no (es del mayorista, spec T5 §5.1).
+                eventName == WholesaleApprovedEvent ? "Wholesale" : Text(root, "source"),
+                Text(root, "orderNumber"));
             return true;
         }
         catch (JsonException)
@@ -161,6 +168,9 @@ public static class InventoryEventPayloads
             && property.ValueKind == JsonValueKind.String
             && Guid.TryParse(property.GetString(), CultureInfo.InvariantCulture, out value);
     }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
 
     private static bool Flag(JsonElement element, string name) =>
         element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.True;

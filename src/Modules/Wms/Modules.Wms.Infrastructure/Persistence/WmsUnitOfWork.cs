@@ -29,6 +29,7 @@ internal sealed partial class WmsUnitOfWork(
     IRealtimeMemberPublisher memberPublisher,
     WmsWarehouseNoticeCoalescer warehouseNotices,
     IWmsEventPublisher events,
+    IBalanceChangeQueue balanceChanges,
     IClock clock,
     IWmsMemberDirectory members) : IWmsUnitOfWork
 {
@@ -54,13 +55,15 @@ internal sealed partial class WmsUnitOfWork(
     {
         // Una transacción nueva es una unidad nueva: lo que la anterior vio sin commitear (disposed sin guardar) no sale.
         _taskNotices.Clear();
+        balanceChanges.ClearStaged();
         var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        return new NoticeScopedTransaction(transaction, _taskNotices);
+        return new NoticeScopedTransaction(transaction, _taskNotices, balanceChanges);
     }
 
     /// <summary>Al disponer la transacción (commiteada o deshecha) lo que la unidad vio sin commitear se descarta: un rollback no deja
     /// avisos esperando al próximo commit del mismo scope.</summary>
-    private sealed class NoticeScopedTransaction(IDbContextTransaction inner, WmsTaskNoticeBuffer notices) : IAsyncDisposable
+    private sealed class NoticeScopedTransaction(IDbContextTransaction inner, WmsTaskNoticeBuffer notices, IBalanceChangeQueue balanceChanges)
+        : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -71,6 +74,7 @@ internal sealed partial class WmsUnitOfWork(
             finally
             {
                 notices.Clear();
+                balanceChanges.ClearStaged();
             }
         }
     }
@@ -133,6 +137,9 @@ internal sealed partial class WmsUnitOfWork(
         try
         {
             written = await PersistAsync(cancellationToken);
+
+            // Lo último que toma la transacción: lo que el ledger y las reservas anotaron, en un solo INSERT ordenado (spec T5 §6.6).
+            await balanceChanges.EnqueueStagedAsync(cancellationToken);
             if (dbContext.Database.CurrentTransaction is { } transaction)
             {
                 await transaction.CommitAsync(cancellationToken);
@@ -142,6 +149,7 @@ internal sealed partial class WmsUnitOfWork(
         {
             // Un guardado que falla no deja los avisos rastreados: quien reintente en este mismo contexto no los escribiría dos veces.
             DiscardUnsavedBellNotices();
+            balanceChanges.ClearStaged();
             // Las instantáneas viejas no sirven a un reintento del mismo scope: lo que se relea parte de otro «antes».
             _taskNotices.Clear();
             throw;
@@ -406,6 +414,11 @@ internal sealed partial class WmsUnitOfWork(
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SettingsPrimaryKey))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The settings were created by another request.", exception);
+        }
+        // Dos peticiones que crean la regla de la misma fuente a la vez (las dos leyeron «sin fila», versión 0): la perdedora es el mismo 412.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.OutboundRulePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The outbound rule was created by another request.", exception);
         }
         // Dos peticiones que crean el mismo perfil a la vez: las dos miraron, ninguna vio la fila y las dos arman perfil e identificadores.
         // Sólo una gana. Según el orden del guardado la perdedora tropieza con la clave del perfil o con el índice de identificadores, y

@@ -76,6 +76,9 @@ public sealed class WarehouseTask
 
     public string? CancelReason { get; private set; }
 
+    /// <summary>Por qué espera una tarea <see cref="WarehouseTaskStatus.Blocked"/>; <c>null</c> en cualquier otro estado (spec T5 §5.7).</summary>
+    public TaskBlockedReason? BlockedReason { get; private set; }
+
     public long Version { get; private set; }
 
     public IReadOnlyList<WarehouseTaskLine> Lines => _lines;
@@ -188,6 +191,83 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>El reabastecimiento de un pedido de salida (spec T5 §5.5, D-6): una tarea por línea del pedido, nace publicada, sin
+    /// asignado y del sistema (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea lleva de una ubicación de reserva al bin de
+    /// picking que escogió la estrategia y apunta a la asignación que viaja con la mercancía (<see cref="WarehouseTaskLine.ReservationId"/>).
+    /// <paramref name="outboundOrderId"/> es el pedido de salida (no el de Quotations).</summary>
+    public static WarehouseTask CreateReplenish(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+
+        if (lines.Any(line => line.ToLocationId is null || line.ReservationId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid,
+                "Cada línea de un reabastecimiento lleva un destino de picking y la asignación que viaja con la mercancía.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Replenish, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>Una tarea que nace esperando a otras (spec T5 §5.7): <see cref="WarehouseTaskStatus.Blocked"/>, fuera del pool, con su
+    /// motivo (el <c>CHECK</c> de la base lo exige). Es el dependiente de <c>task_dependencies</c>; quien la crea registra sus
+    /// dependencias. Del sistema (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). T5 la prueba con un dependiente de prueba y T6
+    /// suma el <c>Pick</c>, el primero real.</summary>
+    public static WarehouseTask CreateBlocked(
+        WarehouseTaskType type,
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        TaskBlockedReason? reason,
+        TaskSourceType sourceType,
+        Guid? sourceId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (reason is not { } blockedReason)
+        {
+            throw new ArgumentNullException(nameof(reason), "A blocked task needs the reason it waits.");
+        }
+
+        if (type == WarehouseTaskType.Count)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "Un conteo no espera a otras tareas.");
+        }
+
+        var task = NewTask(type, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty, sourceType, sourceId, now);
+        task.EnterBlocked(blockedReason, null, now);
+        return task;
+    }
+
+    /// <summary>Tras una confirmación parcial de un <c>Replenish</c>, la línea pasa a la asignación que quedó en el origen (el ledger
+    /// partió la fila: la original viajó con lo confirmado). No cambia la versión ni deja evento: la confirmación ya lo hizo.</summary>
+    public void FollowReservationRest(Guid lineId, Guid restReservationId)
+    {
+        if (Type != WarehouseTaskType.Replenish)
+        {
+            throw new InvalidOperationException($"Task {Id} is not a replenish: its lines carry no reservation.");
+        }
+
+        LineOf(lineId).FollowReservationRest(restReservationId);
+    }
+
     /// <summary>Guarda las ubicaciones que el servidor sugiere para una línea abierta (la primera pasa a ser su destino); vacío las borra.
     /// No cambia la versión ni deja evento: el llamador (el reclamo o una confirmación parcial) ya la subió, y una sugerencia no es una
     /// transición de la tarea.</summary>
@@ -290,6 +370,14 @@ public sealed class WarehouseTask
             return [];
         }
 
+        // Una bloqueada espera a otras: no se publica, retiene, asigna ni desasigna; sí se cambia su prioridad o se cancela (spec T5 §5.7).
+        if (Status == WarehouseTaskStatus.Blocked)
+        {
+            return _lines.Exists(line => line.Status == TaskLineStatus.Open)
+                ? [TaskAction.ChangePriority, TaskAction.Cancel, TaskAction.CancelLine]
+                : [TaskAction.ChangePriority, TaskAction.Cancel];
+        }
+
         var actions = new List<TaskAction>(7);
         if (Status == WarehouseTaskStatus.Planned)
         {
@@ -346,6 +434,11 @@ public sealed class WarehouseTask
     public void Assign(Guid memberId, Guid by, string? reason, DateTimeOffset now)
     {
         EnsureOpen("assign");
+        if (Status == WarehouseTaskStatus.Blocked)
+        {
+            throw new TaskTransitionException(Status.ToString(), "assign");
+        }
+
         var inProgress = Status == WarehouseTaskStatus.InProgress;
         var detail = inProgress ? RequiredReason(reason) : OptionalReason(reason);
         if (inProgress || ClaimedByMemberId != memberId)
@@ -391,6 +484,43 @@ public sealed class WarehouseTask
         Urgent = urgent;
         Version++;
         Record(TaskEventKind.PriorityChanged, by, now);
+    }
+
+    /// <summary>Pasa una tarea <c>Planned</c> o <c>Ready</c> a <see cref="WarehouseTaskStatus.Blocked"/>: sale del pool hasta que sus
+    /// dependencias cierren (spec T5 §5.7). Una en curso o asignada no se bloquea.</summary>
+    public void Block(TaskBlockedReason reason, Guid by, DateTimeOffset now)
+    {
+        EnsureStatus("block", WarehouseTaskStatus.Planned, WarehouseTaskStatus.Ready);
+        EnterBlocked(reason, by, now);
+        Version++;
+    }
+
+    /// <summary>Sus dependencias cerraron en <c>Done</c>: vuelve al pool (o a su asignado), con una antigüedad nueva
+    /// (<see cref="ReleasedAt"/>) y un evento <see cref="TaskEventKind.Unblocked"/> del sistema.</summary>
+    public void Unblock(DateTimeOffset now)
+    {
+        EnsureStatus("unblock", WarehouseTaskStatus.Blocked);
+        BlockedReason = null;
+        Release(Guid.Empty, now, TaskEventKind.Unblocked);
+        Version++;
+    }
+
+    /// <summary>Una dependencia se canceló: no se libera lo que esperaba algo que no va a llegar. Se queda <c>Blocked</c> y lo deja dicho en
+    /// la historia; el proceso dueño decide qué hacer con la tarea (spec T5 §5.7).</summary>
+    public void NoteDependencyCancelled(DateTimeOffset now)
+    {
+        EnsureStatus("note-dependency-cancelled", WarehouseTaskStatus.Blocked);
+        Version++;
+        Record(TaskEventKind.Blocked, null, now, detail: "dependencia cancelada");
+    }
+
+    // Una tarea nace Blocked (sin versión nueva) o pasa a serlo; el evento lleva el motivo por nombre. Sin ReleasedAt: no está en el pool.
+    private void EnterBlocked(TaskBlockedReason reason, Guid? by, DateTimeOffset now)
+    {
+        Status = WarehouseTaskStatus.Blocked;
+        BlockedReason = reason;
+        ReleasedAt = null;
+        Record(TaskEventKind.Blocked, by, now, detail: reason.ToString());
     }
 
     /// <summary>Cancela la tarea y sus líneas abiertas. Es terminal.</summary>
@@ -805,11 +935,11 @@ public sealed class WarehouseTask
     }
 
     // Guid.Empty es el sistema (un Count generado por una novedad): su hecho no lleva persona.
-    private void Release(Guid by, DateTimeOffset now)
+    private void Release(Guid by, DateTimeOffset now, TaskEventKind kind = TaskEventKind.Published)
     {
         Status = AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
         ReleasedAt = now;
-        Record(TaskEventKind.Published, by == Guid.Empty ? null : by, now);
+        Record(kind, by == Guid.Empty ? null : by, now);
     }
 
     /// <summary>Sin líneas abiertas la tarea se cierra: <c>Done</c> si alguna quedó <c>Done</c> o <c>Short</c>, <c>Cancelled</c> si se
@@ -838,6 +968,7 @@ public sealed class WarehouseTask
     private void MarkCancelled(string reason, Guid by, DateTimeOffset now, DateTimeOffset recordedAt)
     {
         Status = WarehouseTaskStatus.Cancelled;
+        BlockedReason = null;
         CancelledAt = now;
         CancelReason = reason;
         ClearClaim();
@@ -888,14 +1019,15 @@ public sealed class WarehouseTask
         }
     }
 
-    /// <summary>Cualquier estado que no sea terminal.</summary>
+    /// <summary>Cualquier estado que no sea terminal (una <c>Blocked</c> también está abierta: se cancela y cambia de prioridad).</summary>
     private void EnsureOpen(string action) =>
         EnsureStatus(
             action,
             WarehouseTaskStatus.Planned,
             WarehouseTaskStatus.Ready,
             WarehouseTaskStatus.Assigned,
-            WarehouseTaskStatus.InProgress);
+            WarehouseTaskStatus.InProgress,
+            WarehouseTaskStatus.Blocked);
 
     private static void EnsurePriority(int priority)
     {
@@ -927,5 +1059,7 @@ public sealed class WarehouseTask
         decimal? quantity = null,
         string? detail = null,
         DateTimeOffset? recordedAt = null) =>
-        _events.Add(WarehouseTaskEvent.Record(TenantId, Id, kind, memberId, deviceId, lineId, quantity, detail, at, recordedAt ?? at));
+        _events.Add(
+            WarehouseTaskEvent.Record(
+                TenantId, Id, kind, memberId == Guid.Empty ? null : memberId, deviceId, lineId, quantity, detail, at, recordedAt ?? at));
 }

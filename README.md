@@ -7334,17 +7334,26 @@ completa. Lee los avisos: dicen qué quedó sin probar y qué «Requiere autoriz
 prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos). El reporte queda en
 `TestResults\feature\report.md`, y sale con 1 si un paso falla, no deja `.trx` o su filtro no ejecuta ninguna prueba.
 
-Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio. Para programarlo todas las
-noches (se registra una vez, desde la raíz del checkout que quieras probar):
+Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio, y sólo si el título dice
+`terminado`: mientras la corrida sigue dice `en curso, N de M proyectos`. Para programarlo todas las noches (se registra
+una vez, desde la raíz del checkout que quieras probar) se lanza con `tablero-pruebas.ps1` del plugin `qcode-dev-ai`, que
+corre el comando del perfil (`.claude/flujo.md` § Tablero de pruebas) y copia `TestResults\report.md` a la tarjeta
+`[pruebas]` del tablero mientras avanza:
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -File `"$PWD\scripts\run-all-tests.ps1`""
+$plugin = Get-ChildItem "$HOME\.claude\plugins\cache\qcode-dev-ai\qcode-dev-ai" -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -WorkingDirectory $PWD -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$($plugin.FullName)\scripts\tablero-pruebas.ps1`""
 Register-ScheduledTask -TaskName "qep-backend-pruebas" -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At 1am)
 ```
 
-Necesita el equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso falta no hay
-reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas del propio selector se corren con
-`powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1`.
+Para que la tarjeta se actualice, inicia sesión en Trello una vez en tu PC con
+`& "$($plugin.FullName)\scripts\tablero-pruebas.ps1" -Login -Key '<API key del equipo>'` (plugin 0.10.0 o posterior): pide
+el permiso en el navegador y guarda el token cifrado para tu usuario de Windows, sin pegar tokens. Los detalles, y la
+alternativa con `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno, están en `docs/tablero-pruebas.md` del plugin. Sin sesión
+la suite corre igual y el avance queda sólo en `TestResults\`. La clave y el token nunca van en el repo. Necesita el
+equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
+falta no hay reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas de los propios scripts se corren
+con `powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1` y `scripts\tests\SuiteProgress.Tests.ps1`.
 
 ### Correr todas las pruebas y sacar el reporte de fallas
 
@@ -7371,9 +7380,23 @@ Antes de correrlo:
 
 Salida, en `TestResults/` (ignorada por git y borrada en cada corrida):
 
-- `report.md`: tabla por proyecto (total, pasan, fallan, segundos), las causas de falla más repetidas y la lista de
-  pruebas que fallan por proyecto.
+- `report.md`: en qué proyecto va y desde cuándo, la tabla por proyecto (estado, total, pasan, fallan, segundos), las
+  pruebas colgadas, las causas de falla más repetidas y la lista de pruebas que fallan por proyecto. **Se reescribe al
+  empezar y al terminar cada proyecto**, así que sirve para ver el avance sin esperar al final.
+- `progress.log`: una línea con hora por cada proyecto que empieza y termina. Para seguirlo en vivo:
+  `Get-Content TestResults\progress.log -Wait`.
 - `<proyecto>/<proyecto>.trx`: el detalle completo. Ábrelo con `Get-Content -LiteralPath` (los nombres llevan corchetes).
+- `<proyecto>/output.log` y `error.log`: lo que imprimió `dotnet test`.
+
+El estado de un proyecto es `verde`, `ROJO` (hay fallas), `abortado` (el host murió antes de terminar), `ROJO, abortado`
+(las dos cosas), `sin pruebas` o `sin trx`. El script sale con `1` si algún proyecto no quedó en `verde`, y falla sin
+correr nada si `-Filter` no coincide con ningún proyecto.
+
+**Un proyecto colgado se corta solo.** Si pasan 15 minutos sin que empiece ni termine ninguna prueba
+(`-HangMinutes`, `0` lo apaga), `--blame-hang-timeout` mata el host, el proyecto queda `abortado`, el reporte nombra las
+pruebas que seguían corriendo y la corrida sigue con el siguiente. Lo que venía después de la colgada en ese proyecto no
+corrió: repítelo por nombre. Con xunit v3 el ejecutable de pruebas sobrevive a su host, con sus contenedores y su
+memoria; el script lo detiene y lo anota en `progress.log`.
 
 La suite cubre reglas de los agregados Tenant, Membership y User, dependencias
 entre capas, aislamiento entre tenants, permisos de solo lectura, invitaciones

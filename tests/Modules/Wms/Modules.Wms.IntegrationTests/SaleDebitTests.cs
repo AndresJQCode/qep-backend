@@ -1,5 +1,8 @@
 using BuildingBlocks.Domain;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -125,6 +128,45 @@ public sealed class SaleDebitTests
         Assert.Equal(5m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
 
         // Lo que sobra por encima de lo asignado sí se vende.
+        await PostAsync(factory, Batch(s, SaleEntry(s, customer, 1)));
+        Assert.Equal(4m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
+    }
+
+    /// <summary>T5 D-11: la asignación la escribe el ledger (no SQL a mano), y la venta no se la come.</summary>
+    [Fact]
+    public async Task ASaleDebitCannotEatAnAllocation()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var customer = await CustomerAsync(s);
+        await StockAsync(factory, s, s.BinA, 5);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+            await using var transaction = await unitOfWork.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            dbContext.Set<Reservation>().Add(Reservation.OpenLocated(
+                s.TenantId, s.OwnerId, s.WarehouseId, s.VariantId, s.BinA, null, 4, InventoryDocumentTypes.Order,
+                Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+            await scope.ServiceProvider.GetRequiredService<IInventoryLedger>().PostAsync(
+                new LedgerBatch(
+                    s.TenantId,
+                    Guid.CreateVersion7(),
+                    Guid.NewGuid().ToString(),
+                    new LedgerActor(Guid.CreateVersion7(), LedgerActorType.Human, null),
+                    [],
+                    [new ReservationShift(new StockKey(s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Available), 4)]),
+                TestContext.Current.CancellationToken);
+            await unitOfWork.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var error = await Assert.ThrowsAnyAsync<DomainException>(() => PostAsync(factory, Batch(s, SaleEntry(s, customer, 2))));
+
+        Assert.Equal("wms.stock.reserved", error.Code);
+        Assert.Equal(5m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
+
         await PostAsync(factory, Batch(s, SaleEntry(s, customer, 1)));
         Assert.Equal(4m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
     }
