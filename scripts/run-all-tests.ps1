@@ -43,8 +43,19 @@ docker info *> $null
 if ($LASTEXITCODE -ne 0 -and $Kind -ne "Unit") {
     throw "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo."
 }
-$running = Get-Process Api, testhost -ErrorAction SilentlyContinue
-if ($running) { throw "Hay procesos Api/testhost corriendo (otra sesión o el API local). Espera o detenlos tú." }
+if (Get-Process testhost -ErrorAction SilentlyContinue) {
+    throw "Hay un testhost corriendo (otra sesión). Espera a que termine; no lo detengas."
+}
+# Sólo la API que corre desde los bin de este checkout bloquea la compilación; la de otro checkout no estorba.
+if (-not $NoBuild) {
+    $apis = @(Get-CimInstance Win32_Process -Filter "Name='Api.exe' OR Name='dotnet.exe'" |
+        Select-Object Name, ProcessId, ExecutablePath, CommandLine)
+    $blocking = @(Get-BlockingApiProcess -Processes $apis -Root $root)
+    if ($blocking) {
+        $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "
+        throw "La API de este checkout está corriendo y bloquea la compilación: $ids. Detenla tú y vuelve a correr."
+    }
+}
 
 # Antes de compilar: es el árbol que se va a probar.
 $stamp = Get-GitStamp
