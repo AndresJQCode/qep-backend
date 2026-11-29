@@ -37,6 +37,10 @@ internal static class MigratedPostgres
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static string? _image;
 
+    // Una construcción que falló no se reintenta en este proceso: cada prueba volvería a pagar un arranque con migraciones para
+    // fallar igual. Las demás reciben la misma causa al instante.
+    private static Exception? _buildFailure;
+
     internal static bool Enabled =>
         !string.Equals(Environment.GetEnvironmentVariable("QEP_TEST_POSTGRES_MIGRATED"), "0", StringComparison.Ordinal);
 
@@ -107,16 +111,30 @@ internal static class MigratedPostgres
                 return built;
             }
 
-            var image = $"{Repository}:{TagFor(AppContext.BaseDirectory)}";
-            if (!await ExistsAsync(image, cancellationToken))
+            if (_buildFailure is { } failure)
             {
-                // Otro proceso (otro proyecto de pruebas, otra sesión) puede estar construyendo la misma: se espera su candado.
-                using var buildLock = await AcquireBuildLockAsync(image, cancellationToken);
+                throw new InvalidOperationException(
+                    $"{Repository} could not be built earlier in this run; set QEP_TEST_POSTGRES_MIGRATED=0 to test without it.", failure);
+            }
+
+            var image = $"{Repository}:{TagFor(AppContext.BaseDirectory)}";
+            try
+            {
                 if (!await ExistsAsync(image, cancellationToken))
                 {
-                    await BuildAsync(image, migrate, cancellationToken);
-                    await RemoveStaleImagesAsync(image, cancellationToken);
+                    // Otro proceso (otro proyecto de pruebas, otra sesión) puede estar construyendo la misma: se espera su candado.
+                    using var buildLock = await AcquireBuildLockAsync(image, cancellationToken);
+                    if (!await ExistsAsync(image, cancellationToken))
+                    {
+                        await BuildAsync(image, migrate, cancellationToken);
+                        await RemoveStaleImagesAsync(image, cancellationToken);
+                    }
                 }
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                _buildFailure = exception;
+                throw;
             }
 
             _image = image;

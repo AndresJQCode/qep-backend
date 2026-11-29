@@ -19,11 +19,13 @@ public sealed class MigratedDatabaseTests
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(Ct);
 
-        // Sin host todavía: si la tabla existe y tiene filas, la base vino migrada de la imagen.
+        // Sin host todavía: si las historias existen y tienen filas, la base vino migrada de la imagen. Son 32 esquemas con historia
+        // propia (2026-11-29); se pide un piso y no el número exacto para que un módulo nuevo no rompa la prueba.
         await using var loans = new NpgsqlCommand("SELECT count(*) FROM loans.__ef_migrations_history", connection);
         Assert.True((long)(await loans.ExecuteScalarAsync(Ct))! > 0);
-        await using var tenants = new NpgsqlCommand("SELECT count(*) FROM tenancy.tenants", connection);
-        Assert.True((long)(await tenants.ExecuteScalarAsync(Ct))! >= 0);
+        await using var histories = new NpgsqlCommand(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = '__ef_migrations_history'", connection);
+        Assert.True((long)(await histories.ExecuteScalarAsync(Ct))! >= 30);
     }
 
     // La imagen sobrevive a la corrida que la construyó: si no, cada proyecto la volvería a construir.

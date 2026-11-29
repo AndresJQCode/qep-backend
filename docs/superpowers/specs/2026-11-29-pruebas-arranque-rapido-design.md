@@ -22,9 +22,12 @@ sola, la máquina libre) cronometró cada fase:
 
 | Fase | Hoy | Con los dos cambios |
 |---|---:|---:|
-| Contenedor de Postgres | 4,4 s (`initdb` completo) | ~1 s (la base ya existe) |
+| Contenedor de Postgres | 4,4 s (`initdb` completo) | 3,3 s por Testcontainers (0,6 s con `docker run` solo) |
 | Host con las migraciones de 33 `DbContext` | ~10 s en caliente (15 s el primero del proceso) | ~2,4 s (sólo revisa el historial) |
 | Apagar el host | **8,2 s** | 0,03 s |
+
+La clase completa de Loans, con 4 hilos, pasó de 25,0 a 13,1 s por prueba y de 10,5 a 6,6 min (88 y 92 pruebas, todas en
+verde): menos que la suma de la tabla, porque con varios hilos manda la competencia por la máquina.
 
 Los 8,2 s del apagado no son de ningún servicio: detenidos todos a la vez terminan en 81 ms. Son el `Dispose` del SDK de
 OpenTelemetry, que intenta enviar trazas y métricas a `localhost:4317`, donde no escucha nadie. `QepObservability`
