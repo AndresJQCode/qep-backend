@@ -126,6 +126,8 @@ public sealed class QuotationCustomerBillingProfileRefTests
                 cityIds.Where(id => id == CityId).Distinct().ToDictionary(
                     id => id, id => new CustomerCityRef(id, "05001", "Medellín", DepartmentId, "05", "Antioquia")));
 
+        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
+
         public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
             IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(

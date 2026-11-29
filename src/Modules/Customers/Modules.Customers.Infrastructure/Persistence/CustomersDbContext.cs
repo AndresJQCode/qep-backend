@@ -164,6 +164,11 @@ public sealed class CustomersDbContext(DbContextOptions<CustomersDbContext> opti
         // La region (provincia) del domicilio de afuera: referencia blanda a geography.regions, sin
         // FK entre esquemas (igual que city_id antes de que se agregara a mano). Nula en Colombia.
         customer.Property(value => value.RegionId).HasColumnName("region_id");
+        // La region escrita a mano de un pais sin catalogo de regiones (spec 2026-11-29): excluyente con region_id, nula en Colombia.
+        // Lo garantiza el dominio (RegionNameRules); el CHECK de carril no se toca.
+        customer.Property(value => value.RegionName)
+            .HasColumnName("region_name")
+            .HasMaxLength(CustomerContactInfo.RegionNameMaxLength);
         // La clasificacion, FK compuesta (tenant_id, classification_id) a
         // customers.client_classifications(tenant_id, id) — compuesta y no simple sobre id, para
         // que un cliente no pueda referenciar la clasificacion de otro tenant. A diferencia de la
@@ -401,6 +406,9 @@ public sealed class CustomersDbContext(DbContextOptions<CustomersDbContext> opti
             .HasMaxLength(CustomerContactInfo.CityNameMaxLength);
         // Referencia blanda a geography.regions; solo fuera de Colombia (lo respalda el CHECK de arriba).
         address.Property(value => value.RegionId).HasColumnName("region_id");
+        address.Property(value => value.RegionName)
+            .HasColumnName("region_name")
+            .HasMaxLength(CustomerContactInfo.RegionNameMaxLength);
         address.Property(value => value.IsPrincipal).HasColumnName("is_principal");
         address.Property(value => value.CreatedAt).HasColumnName("created_at");
         address.Property(value => value.UpdatedAt).HasColumnName("updated_at");
@@ -465,6 +473,9 @@ public sealed class CustomersDbContext(DbContextOptions<CustomersDbContext> opti
             .HasColumnName("city_name")
             .HasMaxLength(CustomerContactInfo.CityNameMaxLength);
         profile.Property(value => value.RegionId).HasColumnName("region_id");
+        profile.Property(value => value.RegionName)
+            .HasColumnName("region_name")
+            .HasMaxLength(CustomerContactInfo.RegionNameMaxLength);
         profile.Property(value => value.VatSurplus).HasColumnName("vat_surplus").HasDefaultValue(false);
         profile.Property(value => value.IsPrincipal).HasColumnName("is_principal");
         profile.Property(value => value.CreatedAt).HasColumnName("created_at");

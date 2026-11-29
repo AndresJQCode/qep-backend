@@ -423,6 +423,56 @@ public sealed class CustomerBillingProfilesApiTests
         Assert.Equal(["RegionId"], await ValidationFieldsAsync(response));
     }
 
+    // Spec 2026-11-29: la region escrita de un pais sin catalogo.
+    private static Dictionary<string, object?> PortugueseBody(string? regionName) => new()
+    {
+        ["name"] = "Andina Lusa Lda",
+        ["identificationType"] = "TAX_ID",
+        ["identificationNumber"] = "PT-123456789",
+        ["address"] = "Rua Augusta 1",
+        ["country"] = "PT",
+        ["cityName"] = "Lisboa",
+        ["regionName"] = regionName,
+        ["isPrincipal"] = false
+    };
+
+    [Fact]
+    public async Task AProfileRegionNameOfACountryWithoutCatalogRoundTripsAndPutWithoutItClearsIt()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var customer = await NewCustomerAsync(client, city);
+
+        var created = await ReadAsync(await PostAsync(client, customer.Id, PortugueseBody(" Lisboa e Vale do Tejo ")));
+
+        var profile = Assert.Single(Profiles(created));
+        Assert.Equal("Lisboa e Vale do Tejo", profile.GetProperty("regionName").GetString());
+        Assert.Equal(JsonValueKind.Null, profile.GetProperty("region").ValueKind);
+
+        var replaced = await ReadAsync(await PutAsync(client, customer.Id, profile.GetProperty("id").GetGuid(), PortugueseBody(null)));
+        Assert.Equal(JsonValueKind.Null, Assert.Single(Profiles(replaced)).GetProperty("regionName").ValueKind);
+    }
+
+    [Fact]
+    public async Task AProfileRegionNameOfACountryWithCatalogIsRejectedOnRegionName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var customer = await NewCustomerAsync(client, city);
+        var body = SpanishBody(regionId: null);
+        body["regionName"] = "Madrid";
+
+        var response = await PostAsync(client, customer.Id, body);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("customers.billing_profile.region_name_not_allowed", await ProblemCodeAsync(response));
+        Assert.Equal(["RegionName"], await ValidationFieldsAsync(response));
+    }
+
     private static Dictionary<string, object?> CreateBody(Guid cityId, Guid classificationId, params object[] profiles) => new()
     {
         ["name"] = "Verde Esencial S.A.S.",

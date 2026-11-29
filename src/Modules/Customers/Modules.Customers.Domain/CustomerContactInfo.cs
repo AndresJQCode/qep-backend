@@ -61,6 +61,13 @@ public sealed record CustomerContactInfo
     /// </summary>
     public Guid? RegionId { get; init; }
 
+    /// <summary>
+    /// La region (provincia) escrita a mano, **solo para un pais sin catalogo de regiones** (spec 2026-11-29). Excluyente con
+    /// <see cref="RegionId"/> y nunca con <c>CO</c>. Que el pais no tenga catalogo lo comprueba Application; el dominio
+    /// garantiza la forma, el carril y la exclusion.
+    /// </summary>
+    public string? RegionName { get; init; }
+
     // Espejan los anchos de columna. Salen del schema del formulario que ya existe
     // (customer-form.schema.ts); el del correo no esta ahi: 254 es el maximo de una direccion por
     // RFC 5321, el mismo que ya usa CompanyContactInfo.
@@ -75,6 +82,9 @@ public sealed record CustomerContactInfo
     // El mismo ancho que el nombre de una ciudad DIVIPOLA en geography.cities, para que las dos
     // ciudades quepan en la misma celda de cualquier listado.
     public const int CityNameMaxLength = 120;
+
+    // Igual que la ciudad escrita: la region escrita comparte celda con ella en la ficha.
+    public const int RegionNameMaxLength = 120;
 
     // La coherencia entre el pais y los dos carriles de ciudad no se decide acá sino en
     // Customer.EnsureValidLocation, que es donde vive customers.customer.city_required desde antes
@@ -95,7 +105,14 @@ public sealed record CustomerContactInfo
         CityId = CityId,
         CityName = NormalizeCityName(CityName),
         // Guid.Empty es un id roto del cliente HTTP, no una region: cuenta como ausente.
-        RegionId = RegionId == Guid.Empty ? null : RegionId
+        RegionId = RegionId == Guid.Empty ? null : RegionId,
+        RegionName = RegionNameRules.Normalize(
+            RegionName,
+            RegionId,
+            NormalizeCountry(Country),
+            "customers.customer.region_name_too_long",
+            "customers.customer.region_name_lane_invalid",
+            "customer")
     };
 
     // A mayusculas por la misma razon que el correo va a minusculas: "co" y "CO" son el mismo

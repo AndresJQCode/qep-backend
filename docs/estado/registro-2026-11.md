@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-29 — Mergeado a `develop`, sin push: **región en texto libre** (`regionName`) en clientes, direcciones y perfiles de un país
+  sin catálogo de regiones; desbloquea el formulario del frontend (merge `98ce83f07`, tarjeta `dLTMJz9m`).
+- 2026-11-29 — Mergeado a `develop`, sin push, por gate de lote: **pedidos de salida del WMS (T5)** y las BFF de eventos detenidos y de
+  novedades por documento (merges `4fe02b6b4`, `1133aabe3` y `12355dde9`; tarjetas `hHxFmVuE`, `YFPq4Qo6` y `7lYWvASv`).
 - 2026-11-29 — Mergeado a `develop`, sin push: el README manda a iniciar la **sesión de Trello** de la tarjeta de pruebas con
   `tablero-pruebas.ps1 -Login` (plugin 0.10.0), sin pegar tokens (merge `0501b0789`, tarjeta `CanzLNjg`).
 - 2026-11-29 — Mergeado a `develop`, sin push: la **suite completa** reescribe `TestResults\report.md` por proyecto, corta un proyecto

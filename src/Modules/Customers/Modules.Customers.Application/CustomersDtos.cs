@@ -37,7 +37,10 @@ public sealed record CustomerAddressDto(
     /// <summary>ISO-3166-1 alfa-2. Toda dirección anterior al campo es <c>CO</c>.</summary>
     string Country = "CO",
     /// <summary>La region guardada de una direccion de afuera; <c>null</c> en Colombia o sin region.</summary>
-    CustomerRegionDto? Region = null);
+    CustomerRegionDto? Region = null,
+    /// <summary>La region (provincia) escrita a mano de una direccion de un pais sin catalogo de regiones; <c>null</c> si no hay.
+    /// Excluyente con <c>Region</c> (BFF: la pantalla pinta <c>Region?.Name ?? RegionName</c>).</summary>
+    string? RegionName = null);
 
 public sealed record CustomerAddressRequest(
     string Name,
@@ -52,7 +55,11 @@ public sealed record CustomerAddressRequest(
     string? CityName = null,
     /// <summary>La region (provincia) de una direccion de afuera con catalogo de regiones; en <c>CO</c> se rechaza. Ausente
     /// la borra: el PUT reemplaza.</summary>
-    Guid? RegionId = null);
+    Guid? RegionId = null,
+    /// <summary>La region escrita a mano de una direccion de un pais **sin** catalogo de regiones (max. 120, recortada, vacia es
+    /// <c>null</c>); excluyente con <c>RegionId</c> (422 <c>customers.region.ambiguous</c>) y rechazada con <c>CO</c> o un pais
+    /// con catalogo (422, clave <c>RegionName</c>). Ausente la borra: el PUT reemplaza.</summary>
+    string? RegionName = null);
 
 public sealed record CustomerDto(
     Guid Id,
@@ -120,7 +127,10 @@ public sealed record CustomerDto(
     CustomerRegionDto? Region = null,
     /// <summary>Spec 2026-11-24 §3.6: la libreta de perfiles de facturación, la principal primero y el resto por nombre.
     /// <c>null</c> se lee como vacío; el listado y el Excel no los traen.</summary>
-    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null)
+    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
+    /// <summary>La region (provincia) escrita a mano del domicilio de un pais sin catalogo de regiones; <c>null</c> si no hay.
+    /// Excluyente con <c>Region</c> (BFF: la ficha pinta <c>Region?.Name ?? RegionName</c>). Sale del agregado, sin Geography.</summary>
+    string? RegionName = null)
 {
     /// <summary>Nunca <c>null</c>: un llamador que no conoce el campo recibe la lista vacía.</summary>
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
@@ -157,7 +167,9 @@ public sealed record CustomerBillingProfileDto(
     CustomerRegionDto? Region,
     IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates,
     bool VatSurplus,
-    bool IsPrincipal);
+    bool IsPrincipal,
+    /// <summary>La region escrita a mano de un pais sin catalogo de regiones; <c>null</c> si no hay. Excluyente con <c>Region</c>.</summary>
+    string? RegionName = null);
 
 /// <summary>
 /// El cuerpo de <c>POST</c> y <c>PUT …/billing-profiles</c> (spec 2026-11-24 §3.1). El <c>PUT</c> reemplaza: lo que no
@@ -177,7 +189,9 @@ public sealed record CustomerBillingProfileRequest(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal);
+    bool IsPrincipal,
+    /// <summary>Como en <see cref="CreateCustomerRequest"/>; el PUT reemplaza, así que ausente la borra.</summary>
+    string? RegionName = null);
 
 /// <summary>
 /// La referencia de municipio del spec ReteICA por empresa (§9.1): la misma forma en tasas, empresas, clientes y documentos.
@@ -280,7 +294,10 @@ public sealed record CustomerResponse(
     /// <summary>Viaja siempre, <c>null</c> incluido (sin <c>JsonIgnore</c>): sin region guardada la ficha no preselecciona nada.</summary>
     CustomerRegionDto? Region = null,
     /// <summary>Spec 2026-11-24 §3.6: viaja siempre, vacía si el cliente no tiene perfiles.</summary>
-    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null)
+    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
+    /// <summary>La region (provincia) escrita a mano de un pais sin catalogo de regiones: viaja siempre, <c>null</c> incluido.
+    /// Excluyente con <c>Region</c>: la ficha pinta <c>Region?.Name ?? RegionName</c>.</summary>
+    string? RegionName = null)
 {
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
 
@@ -399,7 +416,11 @@ public sealed record CreateCustomerRequest(
     /// con el cliente: así se guardan juntos o no se guarda nada, en vez de dejar un cliente a medias si falla uno. Ausente o
     /// <c>null</c> no crea ninguno; con más de un <c>isPrincipal</c> responde 422 (clave <c>BillingProfiles</c>), y si
     /// ninguno lo pide el primero queda principal.</summary>
-    IReadOnlyList<CustomerBillingProfileRequest>? BillingProfiles = null);
+    IReadOnlyList<CustomerBillingProfileRequest>? BillingProfiles = null,
+    /// <summary>La region escrita a mano del domicilio de un pais **sin** catalogo de regiones (max. 120, recortada, vacia es
+    /// <c>null</c>). Excluyente con <c>RegionId</c> (422 <c>customers.region.ambiguous</c>); con <c>CO</c> o un pais con catalogo
+    /// se rechaza (422 con la clave <c>RegionName</c>). Ausente la deja en blanco.</summary>
+    string? RegionName = null);
 
 public sealed record UpdateCustomerRequest(
     string Name,
@@ -424,7 +445,9 @@ public sealed record UpdateCustomerRequest(
     /// <summary>Spec ReteICA por empresa §9.3: ausente o <c>null</c> conserva; una lista vacía quita.</summary>
     IReadOnlyList<WithholdingAgentCityRequest>? WithholdingAgentCities = null,
     /// <summary>Como en el alta. El PUT reemplaza: ausente borra la region guardada, igual que <c>CityName</c>.</summary>
-    Guid? RegionId = null);
+    Guid? RegionId = null,
+    /// <summary>Como en el alta. El PUT reemplaza: ausente borra la region escrita, igual que <c>RegionId</c>.</summary>
+    string? RegionName = null);
 
 /// <summary>
 /// Una fila que se importo con exito: su numero de fila en el Excel (2-based; la fila 1 es la
@@ -726,7 +749,8 @@ public sealed record CustomerMergeResponse(
     IReadOnlyList<CustomerWithholdingAgentCityDto>? WithholdingAgentCities = null,
     /// <summary>Viaja siempre, <c>null</c> incluido (sin <c>JsonIgnore</c>): sin region guardada la ficha no preselecciona nada.</summary>
     CustomerRegionDto? Region = null,
-    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null)
+    IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
+    string? RegionName = null)
 {
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
 

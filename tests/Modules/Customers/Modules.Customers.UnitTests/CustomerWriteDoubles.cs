@@ -289,6 +289,9 @@ internal static class CustomerWriteDoubles
                 regions.Where(region => regionIds.Contains(region.Id)).ToDictionary(region => region.Id));
         }
 
+        // Como Geography.CountryCatalogs: sólo Colombia y España tienen catálogo de regiones.
+        public bool HasRegionCatalog(string country) => country.Trim().ToUpperInvariant() is "CO" or "ES";
+
         // Sin ciudades que resolver (clientes de afuera) devuelve vacio; con una ciudad conocida, la de FindCityAsync.
         public Task<IReadOnlyDictionary<Guid, CustomerCityRef>> FindCitiesAsync(IReadOnlyCollection<Guid> cityIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, CustomerCityRef>>(

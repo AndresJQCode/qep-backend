@@ -100,7 +100,9 @@ internal static class CustomerMapping
                 .OrderByDescending(profile => profile.IsPrincipal)
                 .ThenBy(profile => profile.Name)
                 .Select(profile => ToBillingProfileDto(profile, citiesById, taxRatesById, regionsById))
-                .ToArray());
+                .ToArray(),
+            // La región escrita no necesita Geography: sale del agregado, también en el listado.
+            RegionName: customer.RegionName);
     }
 
     private static CustomerBillingProfileDto ToBillingProfileDto(
@@ -128,7 +130,8 @@ internal static class CustomerMapping
             ToRegionDto(profile.RegionId, regionsById),
             ToWithholdingDtos(profile.WithholdingTaxRateIds, taxRatesById),
             profile.VatSurplus,
-            profile.IsPrincipal);
+            profile.IsPrincipal,
+            profile.RegionName);
     }
 
     private const string RetefuenteType = "Retefuente";
@@ -205,7 +208,8 @@ internal static class CustomerMapping
                 null,
                 address.IsPrincipal,
                 address.Country,
-                region);
+                region,
+                address.RegionName);
         }
 
         citiesById.TryGetValue(cityId, out var city);
@@ -221,7 +225,8 @@ internal static class CustomerMapping
             city?.DepartmentName ?? string.Empty,
             address.IsPrincipal,
             address.Country,
-            region);
+            region,
+            address.RegionName);
     }
 
     // Una region que Geography ya no devuelve se omite en vez de tirar la ficha: es una referencia blanda, sin FK entre esquemas.

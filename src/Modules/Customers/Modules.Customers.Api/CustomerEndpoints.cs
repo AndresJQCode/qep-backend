@@ -376,7 +376,8 @@ public static class CustomerEndpoints
             survivor.WithholdingTaxRates,
             survivor.WithholdingAgentCities,
             survivor.Region,
-            survivor.BillingProfiles));
+            survivor.BillingProfiles,
+            survivor.RegionName));
     }
 
     private static async Task<IResult> CreateCustomerAsync(
@@ -405,6 +406,7 @@ public static class CustomerEndpoints
                 request.WithholdingAgentCities,
                 CompanyId: request.CompanyId,
                 RegionId: request.RegionId,
+                RegionName: request.RegionName,
                 BillingProfiles: request.BillingProfiles?.Select(profile => new NewCustomerBillingProfile(
                     profile.Name,
                     profile.PersonType,
@@ -419,7 +421,8 @@ public static class CustomerEndpoints
                     profile.RegionId,
                     profile.WithholdingTaxRateIds,
                     profile.VatSurplus,
-                    profile.IsPrincipal)).ToList()),
+                    profile.IsPrincipal,
+                    profile.RegionName)).ToList()),
             cancellationToken);
 
         return Results.Created(
@@ -453,7 +456,8 @@ public static class CustomerEndpoints
                 request.PersonType,
                 request.WithholdingTaxRateIds,
                 request.WithholdingAgentCities,
-                request.RegionId),
+                request.RegionId,
+                request.RegionName),
             cancellationToken);
 
         return Results.Ok(ToResponse(customer));
@@ -578,7 +582,8 @@ public static class CustomerEndpoints
                 request.IsPrincipal,
                 request.Country,
                 request.CityName,
-                request.RegionId), cancellationToken);
+                request.RegionId,
+                request.RegionName), cancellationToken);
 
         return Results.Ok(ToResponse(customer));
     }
@@ -603,7 +608,8 @@ public static class CustomerEndpoints
                 request.IsPrincipal,
                 request.Country,
                 request.CityName,
-                request.RegionId), cancellationToken);
+                request.RegionId,
+                request.RegionName), cancellationToken);
 
         return Results.Ok(ToResponse(customer));
     }
@@ -660,7 +666,8 @@ public static class CustomerEndpoints
                 request.RegionId,
                 request.WithholdingTaxRateIds,
                 request.VatSurplus,
-                request.IsPrincipal), cancellationToken);
+                request.IsPrincipal,
+                request.RegionName), cancellationToken);
 
         return Results.Ok(ToResponse(customer));
     }
@@ -691,7 +698,8 @@ public static class CustomerEndpoints
                 request.RegionId,
                 request.WithholdingTaxRateIds,
                 request.VatSurplus,
-                request.IsPrincipal), cancellationToken);
+                request.IsPrincipal,
+                request.RegionName), cancellationToken);
 
         return Results.Ok(ToResponse(customer));
     }
@@ -788,7 +796,8 @@ public static class CustomerEndpoints
         customer.WithholdingTaxRates,
         customer.WithholdingAgentCities,
         customer.Region,
-        customer.BillingProfiles);
+        customer.BillingProfiles,
+        customer.RegionName);
 
     private static CustomerListItemResponse ToListItem(CustomerDto customer) => new(
         customer.Id,

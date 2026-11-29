@@ -29,7 +29,9 @@ public sealed record CreateCustomerCommand(
     // Spec 2026-11-23: la region (provincia) del domicilio de un pais con catalogo distinto de Colombia; null es «sin region».
     Guid? RegionId = null,
     // Spec 2026-11-27: los perfiles de facturación que nacen con el cliente, en el orden en que llegaron; null no crea ninguno.
-    IReadOnlyList<NewCustomerBillingProfile>? BillingProfiles = null) : ICommand<CustomerDto>, ICustomerWriteCommand;
+    IReadOnlyList<NewCustomerBillingProfile>? BillingProfiles = null,
+    // Spec 2026-11-29: la region escrita de un pais sin catalogo de regiones; excluyente con RegionId. null es «sin region escrita».
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerWriteCommand;
 
 /// <summary>
 /// Un perfil de facturación que viaja con el alta del cliente (spec 2026-11-27). Existe porque, en <c>/customers/new</c>,
@@ -51,7 +53,8 @@ public sealed record NewCustomerBillingProfile(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal) : ICustomerBillingProfileWriteCommand;
+    bool IsPrincipal,
+    string? RegionName = null) : ICustomerBillingProfileWriteCommand;
 
 // Las reglas viven en CustomerWriteRules y se incluyen, no se copian. Ver el hallazgo `D` alla.
 public sealed class CreateCustomerValidator : AbstractValidator<CreateCustomerCommand>
@@ -114,7 +117,7 @@ public sealed class CreateCustomerHandler(
         await CustomerPersonTypeRequirement.EnsureSatisfiedAsync(
             tenantDirectory, command.TenantId, command.Country, command.PersonType, cancellationToken);
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.CustomerRegionInvalid, cancellationToken);
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.Customer, cancellationToken);
         await CustomerFieldPolicyRequirement.EnsureSatisfiedAsync(
             tenantDirectory, command.TenantId, command, current: null, cancellationToken);
 
@@ -218,7 +221,8 @@ public sealed class CreateCustomerHandler(
                 Country = command.Country,
                 CityId = command.CityId,
                 CityName = command.CityName,
-                RegionId = command.RegionId
+                RegionId = command.RegionId,
+                RegionName = command.RegionName
             },
             CustomerMapping.ToCommercialInfo(
                 command.ClassificationId, command.VatSurplus),
