@@ -25,6 +25,9 @@ Assert-Equal "estado: rojo" "ROJO" (Get-ProjectStatus -Result (Result 10 2) -Exi
 # Sin fallas en el .trx y con salida distinta de cero: el host de pruebas murió (cuelgue cortado) antes de terminar.
 Assert-Equal "estado: abortado" "abortado" (Get-ProjectStatus -Result (Result 10 0) -ExitCode 1)
 Assert-Equal "estado: sin pruebas" "sin pruebas" (Get-ProjectStatus -Result (Result 0 0) -ExitCode 0)
+# Con fallas y además cortado: la tabla tiene que decir que el resto del proyecto no corrió.
+Assert-Equal "estado: rojo y cortado" "ROJO, abortado" (Get-ProjectStatus -Result (Result 10 2) -ExitCode 1 -Cut $true)
+Assert-Equal "estado: cortado sin fallas" "abortado" (Get-ProjectStatus -Result (Result 10 0) -ExitCode 1 -Cut $true)
 
 # --- Pruebas que quedaron corriendo cuando se cortó un cuelgue (archivo Sequence_*.xml del recopilador Blame)
 $results = Join-Path ([IO.Path]::GetTempPath()) ("suite-progress-" + [guid]::NewGuid().ToString("N"))
@@ -43,6 +46,9 @@ New-Item -ItemType Directory (Join-Path $results "In\PC") | Out-Null
 Copy-Item -LiteralPath (Join-Path $results "abc\Sequence_1.xml") -Destination (Join-Path $results "In\PC\Sequence_1.xml")
 Assert-Equal "colgadas: las que no terminaron" "N.A.Hangs,N.B.AlsoHangs" ((Get-HangingTests -Directory $results) -join ",")
 Assert-Equal "colgadas: carpeta inexistente" 0 @(Get-HangingTests -Directory (Join-Path $results "no-existe")).Count
+# El host puede morir mientras Blame escribe: un archivo a medias no detiene la corrida, y los buenos se siguen leyendo.
+'<?xml version="1.0"?><TestSequence><Test Name="N.C.Cut" Compl' | Set-Content -LiteralPath (Join-Path $results "abc\Sequence_2.xml") -Encoding utf8
+Assert-Equal "colgadas: un archivo dañado se salta" "N.A.Hangs,N.B.AlsoHangs" ((Get-HangingTests -Directory $results) -join ",")
 Remove-Item -LiteralPath $results -Recurse -Force
 
 # --- Reporte en curso
@@ -98,6 +104,12 @@ $all = @(
 $orphans = @(Get-OrphanTestProcesses -Processes $all -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00"))
 Assert-Equal "huerfanos: solo el de este proyecto, de esta corrida y sin host" "10" (($orphans | ForEach-Object { $_.ProcessId }) -join ",")
 Assert-Equal "huerfanos: mayusculas de la ruta" 1 @(Get-OrphanTestProcesses -Processes $all -BinDirectory $bin.ToUpperInvariant() -Since ([datetime]"2026-11-29T11:51:00")).Count
+# Windows recicla los PID: un proceso nacido después del huérfano con el PID de su host muerto no es su padre.
+$reused = @(
+    (Proc 30 777 "$bin\Debug\net10.0\Modules.X.UnitTests.exe" "2026-11-29T11:51:23"),
+    (Proc 777 1 "C:\Windows\System32\notepad.exe" "2026-11-29T11:53:00")
+)
+Assert-Equal "huerfanos: un PID de padre reciclado no lo esconde" "30" ((Get-OrphanTestProcesses -Processes $reused -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00") | ForEach-Object { $_.ProcessId }) -join ",")
 Assert-Equal "huerfanos: ninguno" 0 @(Get-OrphanTestProcesses -Processes @() -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00")).Count
 
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }

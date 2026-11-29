@@ -67,6 +67,9 @@ $projects = @(Get-ChildItem tests -Recurse -Filter *.csproj |
     Where-Object { $_.FullName -like "*$Filter*" } |
     Sort-Object { $_.Name -like "*Integration*" }, FullName)   # unitarias primero
 
+# Un filtro mal escrito no corre nada: eso no es una corrida en verde.
+if ($projects.Count -eq 0) { throw "Ningún proyecto de pruebas coincide con -Filter '$Filter' y -Kind $Kind." }
+
 $rows = @(); $failures = @(); $hung = @()
 
 function Write-ProgressLog([string]$Text) {
@@ -140,14 +143,16 @@ foreach ($p in $projects) {
 
     $binDirectory = Join-Path $p.DirectoryName "bin"
     $live = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CreationDate)
-    foreach ($orphan in Get-OrphanTestProcesses -Processes $live -BinDirectory $binDirectory -Since $since) {
+    $orphans = @(Get-OrphanTestProcesses -Processes $live -BinDirectory $binDirectory -Since $since)
+    foreach ($orphan in $orphans) {
         Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue
         Write-ProgressLog "HUERFANO detenido: pid $($orphan.ProcessId) de $name (su host murió y seguía vivo)"
     }
     $secs = [int]$sw.Elapsed.TotalSeconds
 
+    $stuck = @(Get-HangingTests -Directory $dir)
     $result = Read-TrxResult -Directory $dir
-    $status = Get-ProjectStatus -Result $result -ExitCode $exit
+    $status = Get-ProjectStatus -Result $result -ExitCode $exit -Cut ($orphans.Count -gt 0 -or $stuck.Count -gt 0)
     if ($result) {
         $rows += [pscustomobject]@{ Project = $name; Status = $status; Total = $result.Total; Passed = $result.Passed; Failed = $result.Failed; Secs = $secs }
         foreach ($f in $result.Failures) {
@@ -157,7 +162,7 @@ foreach ($p in $projects) {
     else {
         $rows += [pscustomobject]@{ Project = $name; Status = $status; Total = "-"; Passed = "-"; Failed = "-"; Secs = $secs }
     }
-    foreach ($test in Get-HangingTests -Directory $dir) { $hung += [pscustomobject]@{ Project = $name; Test = $test } }
+    foreach ($test in $stuck) { $hung += [pscustomobject]@{ Project = $name; Test = $test } }
 
     $color = if ($status -eq "verde") { "Green" } else { "Red" }
     Write-Host "   $status ($secs s)" -ForegroundColor $color

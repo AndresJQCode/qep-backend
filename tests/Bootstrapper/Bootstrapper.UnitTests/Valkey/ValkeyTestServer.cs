@@ -34,7 +34,7 @@ internal static class ValkeyTestServer
             .WithPortBinding(Port, true)
             // Con tope: sin él Testcontainers espera una hora (su tope por defecto) a un Valkey que no arrancó, y la clase
             // entera se queda colgada ese tiempo antes de fallar.
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready to accept connections", wait => wait.WithTimeout(TimeSpan.FromMinutes(2))));
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready to accept connections", wait => wait.WithTimeout(TimeSpan.FromMinutes(5))));
 
         if (withProductionAcl)
         {

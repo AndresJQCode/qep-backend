@@ -16,10 +16,11 @@ function Format-Elapsed {
 # Cómo quedó un proyecto. «abortado» es una salida distinta de cero sin fallas en el .trx: el host de pruebas murió antes
 # de terminar (por ejemplo, un cuelgue que cortó --blame-hang-timeout) y lo que no alcanzó a correr no está en el conteo.
 function Get-ProjectStatus {
-    param($Result, [int]$ExitCode)
+    param($Result, [int]$ExitCode, [bool]$Cut = $false)
 
     if ($null -eq $Result) { return "sin trx" }
-    if ($Result.Failed -gt 0) { return "ROJO" }
+    # -Cut: se cortó un cuelgue. Con fallas además, la tabla dice las dos cosas: lo que venía después no corrió.
+    if ($Result.Failed -gt 0) { if ($Cut) { return "ROJO, abortado" } else { return "ROJO" } }
     if ($ExitCode -ne 0) { return "abortado" }
     if ($Result.Total -eq 0) { return "sin pruebas" }
     return "verde"
@@ -32,7 +33,8 @@ function Get-HangingTests {
 
     if (-not (Test-Path -LiteralPath $Directory)) { return @() }
     $names = foreach ($file in Get-ChildItem -LiteralPath $Directory -Recurse -Filter "Sequence_*.xml") {
-        [xml]$sequence = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+        # El host puede morir mientras Blame escribe el archivo: uno a medias se salta, no detiene la corrida.
+        try { [xml]$sequence = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 } catch { continue }
         $sequence.TestSequence.Test | Where-Object { $_.Completed -eq "False" } | ForEach-Object { $_.Name }
     }
     return @($names | Sort-Object -Unique)
@@ -89,13 +91,16 @@ function Get-OrphanTestProcesses {
     )
 
     $prefix = $BinDirectory.TrimEnd('\', '/') + '\'
-    $alive = @{}
-    foreach ($process in @($Processes)) { $alive[[int]$process.ProcessId] = $true }
+    $born = @{}
+    foreach ($process in @($Processes)) { $born[[int]$process.ProcessId] = $process.CreationDate }
     return @(@($Processes) | Where-Object {
+            $parent = [int]$_.ParentProcessId
+            # Un padre de verdad nació antes que su hijo: Windows recicla los PID, y otro proceso puede haber heredado el del host muerto.
+            $hasParent = $born.ContainsKey($parent) -and $born[$parent] -le $_.CreationDate
             $_.ExecutablePath -and
             ([string]$_.ExecutablePath).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
             $_.CreationDate -ge $Since -and
-            -not $alive.ContainsKey([int]$_.ParentProcessId)
+            -not $hasParent
         })
 }
 
