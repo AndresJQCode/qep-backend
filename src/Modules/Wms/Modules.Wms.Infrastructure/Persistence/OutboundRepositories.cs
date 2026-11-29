@@ -123,6 +123,43 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
                 && reservation.LocationId != null)
             .ToListAsync(cancellationToken);
     }
+
+    // Find mira primero el rastreador: la fila que el ledger agregó en esta transacción al partir una asignación que viaja a medias sigue sin
+    // enviar, y una consulta no la vería.
+    public async Task<IReadOnlyDictionary<Guid, Reservation>> GetManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken)
+    {
+        var found = new Dictionary<Guid, Reservation>();
+        foreach (var id in reservationIds.Distinct())
+        {
+            if (await dbContext.Set<Reservation>().FindAsync([id], cancellationToken) is { } reservation && reservation.TenantId == tenantId)
+            {
+                found[id] = reservation;
+            }
+        }
+
+        return found;
+    }
+
+    public async Task<IReadOnlySet<Guid>> ListAwaitingReplenishmentAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken)
+    {
+        if (reservationIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = reservationIds.ToArray();
+        var rows = await dbContext.Database.SqlQuery<Guid>(
+            $"""
+            SELECT DISTINCT tl.reservation_id AS "Value"
+            FROM wms.task_lines tl
+            JOIN wms.tasks t ON t.id = tl.task_id
+            WHERE t.tenant_id = {tenantId} AND tl.reservation_id = ANY({ids})
+              AND tl.line_status = 'Open' AND t.status NOT IN ('Done', 'Cancelled')
+            """).ToListAsync(cancellationToken);
+        return rows.ToHashSet();
+    }
 }
 
 /// <summary>Los saldos que la estrategia puede apartar (spec T5 §5.4), sin bloquear. SQL crudo: filtra en la base lo que la estrategia no debe
@@ -143,13 +180,13 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
             $"""
             SELECT b.variant_id AS "VariantId", b.location_id AS "LocationId", l.path AS "Path", b.lot_id AS "LotId",
                    lot.expiration_date AS "ExpirationDate", lot.manufactured_at AS "ManufacturedAt", lot.created_at AS "LotCreatedAt",
-                   b.owner_id AS "OwnerId", b.on_hand - b.reserved AS "Available"
+                   b.owner_id AS "OwnerId", b.on_hand - b.reserved AS "Available", l.allows_picking AS "AllowsPicking"
             FROM wms.stock_balances b
             JOIN wms.locations l ON l.id = b.location_id
             LEFT JOIN wms.lots lot ON lot.id = b.lot_id
             WHERE b.tenant_id = {tenantId} AND b.warehouse_id = {warehouseId} AND b.owner_id = {ownerId}
               AND b.variant_id = ANY({ids}) AND b.status = 'Available' AND b.handling_unit_id IS NULL
-              AND NOT l.is_virtual AND l.status = 'Active' AND l.allows_picking
+              AND NOT l.is_virtual AND l.status = 'Active' AND (l.allows_picking OR l.allows_storage)
               AND b.on_hand - b.reserved > 0
             """).ToListAsync(cancellationToken);
 
@@ -160,7 +197,7 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
                 group => (IReadOnlyList<AllocationCandidate>)[.. group.Select(row => new AllocationCandidate(
                     row.LocationId,
                     row.Path,
-                    AllocationLocationKind.Pickable,
+                    row.AllowsPicking ? AllocationLocationKind.Pickable : AllocationLocationKind.Reserve,
                     LocationStatus.Active,
                     row.LotId,
                     row.ExpirationDate,
@@ -190,5 +227,42 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
         public Guid OwnerId { get; set; }
 
         public decimal Available { get; set; }
+
+        public bool AllowsPicking { get; set; }
+    }
+
+    // Una sola consulta para todas las variantes: el bin que ya guarda la variante (ruta menor) gana a la prioridad de almacenamiento.
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindPickingBinsAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(variantIds);
+        var ids = variantIds.Distinct().ToArray();
+        if (ids.Length == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        var rows = await dbContext.Database.SqlQuery<PickingBinRow>(
+            $"""
+            SELECT DISTINCT ON (v.variant_id) v.variant_id AS "VariantId", l.id AS "LocationId"
+            FROM unnest({ids}) AS v(variant_id)
+            CROSS JOIN wms.locations l
+            WHERE l.tenant_id = {tenantId} AND l.warehouse_id = {warehouseId}
+              AND NOT l.is_virtual AND l.status = 'Active' AND l.allows_picking
+            ORDER BY v.variant_id,
+              (EXISTS (
+                 SELECT 1 FROM wms.stock_balances b
+                 WHERE b.tenant_id = l.tenant_id AND b.location_id = l.id AND b.owner_id = {ownerId}
+                   AND b.variant_id = v.variant_id AND b.status = 'Available' AND b.on_hand > 0)) DESC,
+              l.putaway_priority DESC, l.path, l.id
+            """).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.VariantId, row => row.LocationId);
+    }
+
+    private sealed class PickingBinRow
+    {
+        public Guid VariantId { get; set; }
+
+        public Guid LocationId { get; set; }
     }
 }

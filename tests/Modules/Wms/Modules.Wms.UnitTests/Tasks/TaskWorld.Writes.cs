@@ -554,5 +554,19 @@ internal sealed partial class TaskWorld
             world.Log.Add("task-number");
             return Task.FromResult($"TSK-{today:yyyyMMdd}-{world.Tasks.Count + 1:D4}");
         }
+
+        public Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-numbering");
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<string>> NextNumbersAsync(
+            Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+        {
+            world.Log.Add("task-numbers");
+            return Task.FromResult<IReadOnlyList<string>>(
+                [.. Enumerable.Range(0, count).Select(offset => $"TSK-{today:yyyyMMdd}-{world.Tasks.Count + 1 + offset:D4}")]);
+        }
     }
 }

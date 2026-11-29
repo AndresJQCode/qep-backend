@@ -182,6 +182,7 @@ public sealed class ShortTaskLineHandler(
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
             carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(
                 command.TenantId,

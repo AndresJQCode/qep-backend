@@ -42,6 +42,11 @@ public interface IDemandReservations
     /// parcial de las abiertas.</summary>
     Task ShrinkAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal covered, CancellationToken ct);
 
+    /// <summary>T5d: lo apartado por ubicación de una línea (<paramref name="released"/>) se soltó (la reposición quedó corta o se canceló) y vuelve a
+    /// contar como demanda: cierra la reserva de demanda abierta de la línea, si la hay, y abre otra por la suma. Una línea que nunca tuvo
+    /// reserva de demanda (lote o serie en el inventario básico) no hace nada. Guarda antes de volver, como <see cref="ShrinkAsync"/>.</summary>
+    Task RestoreAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct);
+
     /// <summary>Encola, ordenados y en una sola sentencia, los cambios de saldo anotados por las operaciones anteriores. Se llama después
     /// del ledger y antes de guardar: la cola es el último bloqueo de la transacción (ver el resumen de la interfaz). Sin cambios no
     /// ejecuta nada.</summary>

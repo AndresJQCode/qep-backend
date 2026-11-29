@@ -175,4 +175,14 @@ public interface IWarehouseTaskRepository
     /// exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/> y el lock vive hasta que ella confirme o se
     /// deshaga.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);
+
+    /// <summary>Toma sólo el lock de la numeración (<c>task-seq</c>), vivo hasta que la transacción termine, sin numerar nada. Lo toma, antes de
+    /// tocar saldos, quien cierra un <c>Replenish</c> y puede acabar creando otro: spec T5 §6.6, numeraciones antes que saldos. Exige la
+    /// transacción abierta.</summary>
+    Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary><paramref name="count"/> números consecutivos (<c>TSK-{yyyyMMdd}-{NNNN}</c>) con un solo lock de <c>task-seq</c>: nadie más numera
+    /// hasta que la transacción termine, así que las tareas se pueden crear después sin enviar cada una antes de numerar la siguiente. Es lo que
+    /// permite numerar antes de bloquear los saldos (§6.6). Exige la transacción abierta.</summary>
+    Task<IReadOnlyList<string>> NextNumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken);
 }

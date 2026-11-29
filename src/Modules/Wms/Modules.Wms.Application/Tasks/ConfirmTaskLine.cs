@@ -125,6 +125,7 @@ public sealed class ConfirmTaskLineHandler(
             overrideReason: overrideReason,
             // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5).
             carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(
                 command.TenantId,

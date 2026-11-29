@@ -148,7 +148,7 @@ public sealed class UnblockDependentsHookTests
             .HandleAsync(command, Ct);
 
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "lock-dependents", "ledger", "receipt", "save"],
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "lock-dependents", "lock-numbering", "ledger", "receipt", "save"],
             world.Log);
         var entry = Assert.Single(Assert.Single(world.Posted).Entries);
         Assert.Equal((MovementReason.Replenish, (Guid?)reservation), (entry.Reason, entry.CarriesReservation));

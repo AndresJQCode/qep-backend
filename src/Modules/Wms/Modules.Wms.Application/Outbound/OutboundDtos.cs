@@ -53,7 +53,8 @@ public sealed record OutboundOrderSummaryDto(
 public sealed record OutboundOrderPageDto(IReadOnlyList<OutboundOrderSummaryDto> Items, int Page, int PageSize, int TotalCount);
 
 /// <summary>Lo apartado de una línea en una ubicación y lote. <c>Kind</c> dice si está en picking (<c>Pickable</c>) o en reserva esperando
-/// reposición (<c>Reserve</c>, T5d); hoy todo lo apartado está en picking.</summary>
+/// reposición (<c>Reserve</c>, T5d): una asignación que una línea abierta de un <c>Replenish</c> va a mover. Al confirmarse viaja al bin de picking y pasa a
+/// <c>Pickable</c>.</summary>
 public sealed record OutboundAllocationDto(
     Guid LocationId, string LocationCode, Guid? LotId, string? LotCode, DateOnly? ExpiresOn, decimal Quantity, string Kind);
 

@@ -28,6 +28,9 @@ public sealed class OutboundOrderComposer(
         var lotRows = await lots.GetManyAsync(
             order.TenantId, [.. located.Where(reservation => reservation.LotId is not null).Select(reservation => reservation.LotId!.Value.Value).Distinct()], cancellationToken);
 
+        var waiting = await reservations.ListAwaitingReplenishmentAsync(
+            order.TenantId, [.. located.Select(reservation => reservation.Id)], cancellationToken);
+
         var lines = order.Lines
             .OrderBy(line => line.Position)
             .Select(line =>
@@ -48,7 +51,7 @@ public sealed class OutboundOrderComposer(
                             lot?.Code,
                             lot?.ExpirationDate,
                             reservation.Quantity,
-                            "Pickable");
+                            waiting.Contains(reservation.Id) ? "Reserve" : "Pickable");
                     })
                     .ToList();
                 return new OutboundOrderLineDto(

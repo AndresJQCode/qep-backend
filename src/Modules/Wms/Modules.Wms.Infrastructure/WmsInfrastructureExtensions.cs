@@ -82,7 +82,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OperatorTaskGuard>();
         services.AddScoped<WmsNumberingDay>();
         services.AddScoped<TaskClosedNotifier>();
-        // Los ganchos de cierre de tarea, en orden de registro: el conteo de verificación evalúa lo contado (spec 2026-11-26 §8.4).
+        // Los ganchos de cierre de tarea, en orden de registro: primero el pedido de salida recalcula sus líneas si cierra uno de sus
+        // reabastecimientos (spec T5 §5.5); el conteo de verificación evalúa lo contado (spec 2026-11-26 §8.4).
+        services.AddScoped<ITaskClosedHook, OutboundReplenishClosedHook>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();

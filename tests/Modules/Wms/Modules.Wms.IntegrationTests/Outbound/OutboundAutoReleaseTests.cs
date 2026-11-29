@@ -256,6 +256,10 @@ public sealed class OutboundAutoReleaseTests
                         Available = Math.Max(0m, candidate.Available - shrink),
                     })]);
             }
+
+            public Task<IReadOnlyDictionary<Guid, Guid>> FindPickingBinsAsync(
+                Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+                inner.FindPickingBinsAsync(tenantId, warehouseId, ownerId, variantIds, cancellationToken);
         }
     }
 }

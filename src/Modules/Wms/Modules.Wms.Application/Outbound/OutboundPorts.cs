@@ -59,6 +59,16 @@ public interface IOutboundReservations
     /// ya enviadas.</summary>
     Task<IReadOnlyList<Reservation>> ListOpenLocatedForDisplayAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+
+    /// <summary>Esas asignaciones, <b>rastreadas</b> y por id, incluso las que esta transacción acaba de agregar (el ledger parte una asignación
+    /// que viaja a medias y deja la fila nueva sin enviar). Las que no existen en el tenant no vienen.</summary>
+    Task<IReadOnlyDictionary<Guid, Reservation>> GetManyAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken);
+
+    /// <summary>De esas asignaciones, las que una línea abierta de una tarea abierta va a mover: están en la reserva esperando un
+    /// <c>Replenish</c> (<c>Kind = Reserve</c> en la ficha del pedido).</summary>
+    Task<IReadOnlySet<Guid>> ListAwaitingReplenishmentAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken);
 }
 
 /// <summary>La liberación automática por regla (spec T5 §5.1, §6.2, D-4). El aplicador del inventario básico la llama justo después de reservar, en
@@ -82,9 +92,16 @@ public interface IOutboundCancellation
 }
 
 /// <summary>Los saldos que la estrategia puede apartar para una variante: <b>sin bloquear</b>. Sólo stock <c>Available</c> suelto del
-/// dueño, en ubicaciones físicas <c>Active</c> con <c>allows_picking</c> de la bodega, con <c>on_hand - reserved &gt; 0</c>.</summary>
+/// dueño, en ubicaciones físicas <c>Active</c> de la bodega, con <c>on_hand - reserved &gt; 0</c>: las de picking (<c>allows_picking</c>) y,
+/// como segunda opción, las de reserva (<c>allows_storage</c> sin <c>allows_picking</c>), de donde sólo se repone (spec T5 §5.4, T5d).</summary>
 public interface IPickCandidateReader
 {
+    /// <summary>El bin de picking al que repone un <c>Replenish</c> cada variante (spec T5 §5.5): primero uno con <c>allows_picking</c> que ya guarde
+    /// stock <c>Available</c> de la variante (el de ruta menor), si no el de mejor <c>putaway_priority</c> (y ruta menor). La variante sin
+    /// bin de picking alguno no viene en el resultado: ahí no hay a dónde reponer. La capacidad no se mira (T5 no la calcula).</summary>
+    Task<IReadOnlyDictionary<Guid, Guid>> FindPickingBinsAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>>> ReadAsync(
         Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }

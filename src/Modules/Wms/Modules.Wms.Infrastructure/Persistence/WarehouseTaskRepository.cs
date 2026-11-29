@@ -493,17 +493,41 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
     public async Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
     {
         EnsureTransaction(nameof(NextNumberAsync));
+        return (await NumbersAsync(tenantId, today, 1, cancellationToken))[0];
+    }
 
-        var lockKey = "task-seq:" + tenantId.ToString("D");
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock({WmsUnitOfWork.WmsLockNamespace}, hashtext({lockKey}))", cancellationToken);
+    public async Task<IReadOnlyList<string>> NextNumbersAsync(
+        Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(NextNumbersAsync));
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return await NumbersAsync(tenantId, today, count, cancellationToken);
+    }
+
+    public async Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(LockNumberingAsync));
+        await LockSequenceAsync(tenantId, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> NumbersAsync(Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+    {
+        await LockSequenceAsync(tenantId, cancellationToken);
 
         var prefix = "TSK-" + today.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "-";
         var pattern = prefix + "%";
         var existing = await dbContext.Database
             .SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM wms.tasks WHERE tenant_id = {tenantId} AND number LIKE {pattern}")
             .ToListAsync(cancellationToken);
-        return prefix + (existing.Single() + 1).ToString("D4", CultureInfo.InvariantCulture);
+        var first = existing.Single() + 1;
+        return [.. Enumerable.Range(0, count).Select(offset => prefix + (first + offset).ToString("D4", CultureInfo.InvariantCulture))];
+    }
+
+    private async Task LockSequenceAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var lockKey = "task-seq:" + tenantId.ToString("D");
+        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock({WmsUnitOfWork.WmsLockNamespace}, hashtext({lockKey}))", cancellationToken);
     }
 
     public async Task<IReadOnlyList<AssignedTaskRef>> ListAssignedOpenAsync(

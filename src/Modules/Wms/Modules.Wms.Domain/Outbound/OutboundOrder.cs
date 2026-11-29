@@ -9,6 +9,10 @@ public sealed record OutboundLineSnapshot(Guid OrderLineId, Guid? VariantId, dec
 /// <summary>Lo que una pasada de asignación apartó para una línea (<c>Added</c>) y lo que quedó cubierto por un reabastecimiento.</summary>
 public sealed record OutboundLineAllocation(Guid LineId, decimal AllocatedAdded, decimal AwaitingAdded);
 
+/// <summary>Lo que cerrar un <c>Replenish</c> le hace a una línea del pedido (spec T5 §5.5): <c>Confirmed</c> llegó al bin de picking con su
+/// asignación (pasa a asignado) y <c>Released</c> es lo que la tarea cubría y ya no espera (todo lo planeado de sus líneas).</summary>
+public sealed record OutboundLineReplenishment(Guid LineId, decimal Confirmed, decimal Released);
+
 /// <summary>Una acción que el estado del pedido no admite (<c>wms.outbound.invalid_transition</c>, 422): lleva el estado de partida y la acción.</summary>
 public sealed class OutboundTransitionException(string from, string action)
     : DomainException(WmsErrorCodes.OutboundInvalidTransition, $"El pedido de salida está en estado {from} y no admite la acción '{action}'."),
@@ -167,6 +171,26 @@ public sealed class OutboundOrder
         Version++;
     }
 
+    /// <summary>Cierra un reabastecimiento (spec T5 §5.5): lo confirmado pasa a asignado en picking y lo que la tarea cubría deja de esperar. Una
+    /// línea que queda con algo sin cubrir (la reposición quedó corta o se canceló) queda <c>Short</c> y el pedido <c>Short</c>: quien llama corre
+    /// la estrategia otra vez sobre lo que falta. Un pedido cancelado no se toca.</summary>
+    public void ApplyReplenishment(IReadOnlyList<OutboundLineReplenishment> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            return;
+        }
+
+        foreach (var result in results)
+        {
+            _lines.Single(candidate => candidate.Id == result.LineId).ApplyReplenished(result.Confirmed, result.Released);
+        }
+
+        Recompute();
+        Version++;
+    }
+
     /// <summary>El estado del pedido sale de sus líneas: alguna <c>Short</c> es <c>Short</c>; todas <c>Allocated</c> es <c>Allocated</c>; el resto
     /// (sin asignar o esperando reposición) es <c>Pending</c>. Un pedido cancelado no se recalcula.</summary>
     public void Recompute()
@@ -262,6 +286,20 @@ public sealed class OutboundOrderLine
     {
         QuantityAllocated += allocatedAdded;
         QuantityAwaiting += awaitingAdded;
+        LineStatus = QuantityAllocated >= QuantityRequested
+            ? OutboundLineStatus.Allocated
+            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+    }
+
+    internal void ApplyReplenished(decimal confirmed, decimal released)
+    {
+        if (LineStatus == OutboundLineStatus.Cancelled)
+        {
+            return;
+        }
+
+        QuantityAllocated += confirmed;
+        QuantityAwaiting = Math.Max(0m, QuantityAwaiting - released);
         LineStatus = QuantityAllocated >= QuantityRequested
             ? OutboundLineStatus.Allocated
             : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;

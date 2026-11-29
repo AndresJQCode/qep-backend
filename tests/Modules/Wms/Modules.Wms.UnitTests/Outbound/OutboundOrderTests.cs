@@ -42,6 +42,58 @@ public sealed class OutboundOrderTests
     }
 
     [Fact]
+    public void AReplenishThatArrivesMovesTheLineToAllocated()
+    {
+        var order = Release(Line(8m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 3m, 5m)]);
+
+        order.ApplyReplenishment([new(order.Lines[0].Id, 5m, 5m)]);
+
+        Assert.Equal((8m, 0m, OutboundLineStatus.Allocated, OutboundOrderStatus.Allocated),
+            (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].LineStatus, order.Status));
+    }
+
+    [Fact]
+    public void AReplenishThatCameUpShortLeavesTheLineAndTheOrderShort()
+    {
+        var order = Release(Line(8m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 3m, 5m)]);
+
+        order.ApplyReplenishment([new(order.Lines[0].Id, 2m, 5m)]);
+
+        Assert.Equal((5m, 0m, 3m), (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].QuantityShort));
+        Assert.Equal((OutboundLineStatus.Short, OutboundOrderStatus.Short), (order.Lines[0].LineStatus, order.Status));
+        // Quien llama corre la estrategia otra vez: el pedido Short se puede asignar.
+        order.EnsureCanAllocate();
+    }
+
+    [Fact]
+    public void AnotherOpenReplenishKeepsTheLineAwaiting()
+    {
+        var order = Release(Line(8m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 0m, 8m)]);
+
+        order.ApplyReplenishment([new(order.Lines[0].Id, 3m, 3m)]);
+
+        Assert.Equal((3m, 5m, OutboundLineStatus.Awaiting, OutboundOrderStatus.Pending),
+            (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].LineStatus, order.Status));
+    }
+
+    [Fact]
+    public void ACancelledOrderIsNotTouchedByAClosingReplenish()
+    {
+        var order = Release(Line(8m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 0m, 8m)]);
+        order.Cancel("anulado", Now);
+        var version = order.Version;
+
+        order.ApplyReplenishment([new(order.Lines[0].Id, 8m, 8m)]);
+
+        Assert.Equal((OutboundOrderStatus.Cancelled, OutboundLineStatus.Cancelled, version, 0m),
+            (order.Status, order.Lines[0].LineStatus, order.Version, order.Lines[0].QuantityAllocated - 0m));
+    }
+
+    [Fact]
     public void ReleaseNeedsPhysicalLinesWithVariant()
     {
         var error = Assert.Throws<WmsDomainException>(() => Release(Line(physical: false), Line(withVariant: false)));

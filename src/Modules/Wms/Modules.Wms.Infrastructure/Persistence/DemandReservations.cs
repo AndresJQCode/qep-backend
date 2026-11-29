@@ -94,6 +94,40 @@ internal sealed class DemandReservations(
         Track([open]);
     }
 
+    public async Task RestoreAsync(
+        Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(released, 0m);
+
+        var demand = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && reservation.DemandLineId == demandLineId
+                && reservation.LocationId == null)
+            .OrderByDescending(reservation => reservation.CreatedAt)
+            .ThenByDescending(reservation => reservation.Id)
+            .ToListAsync(ct);
+        if (demand.Count == 0)
+        {
+            return;
+        }
+
+        var template = demand[0];
+        var open = demand.Find(reservation => reservation.Status == ReservationStatus.Open);
+        var quantity = released + (open?.Quantity ?? 0m);
+        if (open is not null)
+        {
+            open.Close();
+            await unitOfWork.FlushAsync(ct);
+        }
+
+        dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
+            template.TenantId, template.OwnerId, template.WarehouseId, template.VariantId, quantity, template.DemandType, template.DemandId,
+            demandLineId, clock.UtcNow));
+        Track([template]);
+    }
+
     public async Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
     {
         var open = await LoadOpenAsync(tenantId, demandType, demandId, ct);

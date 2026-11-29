@@ -50,6 +50,17 @@ public sealed class OperatorLineRunner(
     public Task AuthorizeAsync(Guid tenantId, CancellationToken cancellationToken) =>
         authorization.EnsureAsync(executionContext, tenantId, WmsPermissions.DocumentRead, ct: cancellationToken);
 
+    /// <summary>Lo que la acción de un <c>Replenish</c> toma antes de llamar al ledger: el lock de la numeración de tareas. Cerrar la tarea puede
+    /// correr la estrategia otra vez (la reposición quedó corta) y crear otra, que numera; spec T5 §6.6 pone las numeraciones antes que los
+    /// saldos, y el ledger bloquea saldos. Las demás tareas no lo toman (no pagan nada).</summary>
+    public Task LockNumberingBeforeLedgerAsync(OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Task.Type == WarehouseTaskType.Replenish
+            ? tasks.LockNumberingAsync(context.Task.TenantId, cancellationToken)
+            : Task.CompletedTask;
+    }
+
     /// <param name="apply">La acción propia: muta la tarea y, si mueve stock, hace la única llamada al ledger.</param>
     public async Task<TaskDto> RunAsync(
         OperatorLineRequest request,
