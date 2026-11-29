@@ -154,7 +154,7 @@ internal static class PurchasesApiHarness
             {
                 ["name"] = name,
                 ["businessName"] = null,
-                ["identificationType"] = "NIT",
+                ["identificationType"] = "TAX_ID",
                 // El par tipo + número es único por tenant.
                 ["identificationNumber"] = $"9{Random.Shared.NextInt64(100_000_000, 999_999_999)}",
                 ["country"] = "US",

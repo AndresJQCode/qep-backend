@@ -70,20 +70,88 @@ public sealed class PushDeliveryTests
         Assert.Equal(expected, Assert.Single(rig.Sender.Sent).Message.Kind);
     }
 
+    // Trello card 6WesunL9 (owner's decision 2026-11-28): a phone that just left the app still looks connected until the hub times it out
+    // (up to 30 s), so a connected member is looked at once more, 45 s after the delivery was written, before it is skipped.
     [Fact]
-    public async Task ConnectedMemberGetsNoPush()
+    public async Task AMemberConnectedAtFirstIsLookedAtAgainAndPushedOnceGone()
     {
         await using var rig = await Rig.StartAsync();
         rig.Presence.Connected = true;
         var (member, _) = await rig.NewMemberAsync();
         await rig.AddDeviceAsync(member, "token-a");
         await rig.NoticeAsync(member, "Assigned");
+        var now = DateTimeOffset.UtcNow;
 
-        await rig.RunAsync();
+        await rig.RunAsync(now);
+
+        Assert.Empty(rig.Sender.Sent);
+        var waiting = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Pending", null, 0), (waiting.Status, waiting.SkipReason, waiting.Attempts));
+        Assert.True(waiting.ClaimedUntil > now.AddSeconds(30));
+
+        // The wait holds: a lap before the 45 s claims nothing.
+        Assert.Equal(0, await rig.RunAsync(now.AddSeconds(20)));
+
+        rig.Presence.Connected = false;
+        Assert.Equal(1, await rig.RunAsync(now.AddSeconds(46)));
+
+        Assert.Single(rig.Sender.Sent);
+        var done = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Sent", 1), (done.Status, done.Attempts));
+    }
+
+    [Fact]
+    public async Task AMemberStillConnectedAtTheSecondLookIsSkippedForGood()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+        var now = DateTimeOffset.UtcNow;
+
+        await rig.RunAsync(now);
+        await rig.RunAsync(now.AddSeconds(46));
 
         Assert.Empty(rig.Sender.Sent);
         var delivery = Assert.Single(await rig.DeliveriesAsync());
         Assert.Equal(("Skipped", "connected"), (delivery.Status, delivery.SkipReason));
+
+        // One wait only: nothing is left to claim later.
+        Assert.Equal(0, await rig.RunAsync(now.AddMinutes(10)));
+    }
+
+    [Fact]
+    public async Task AnEntryReadDuringTheWaitIsSkippedAsRead()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+        var now = DateTimeOffset.UtcNow;
+
+        await rig.RunAsync(now);
+        await rig.ExecuteAsync("UPDATE notifications.in_app_notifications SET read_at = now()");
+        await rig.RunAsync(now.AddSeconds(46));
+
+        Assert.Empty(rig.Sender.Sent);
+        var delivery = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Skipped", "read"), (delivery.Status, delivery.SkipReason));
+    }
+
+    [Fact]
+    public async Task AMemberDisconnectedAtFirstIsPushedWithoutWaiting()
+    {
+        await using var rig = await Rig.StartAsync();
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+
+        Assert.Equal(1, await rig.RunAsync(DateTimeOffset.UtcNow));
+
+        Assert.Single(rig.Sender.Sent);
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
     }
 
     [Fact]
@@ -332,6 +400,24 @@ public sealed class PushDeliveryTests
         var (message, token) = Assert.Single(rig.Sender.Sent);
         Assert.Equal("token-a", token);
         Assert.Equal(("WmsTaskUrgent", rig.TenantId, taskId, Warehouse, null), (message.Kind, message.TenantId, message.TaskId, message.WarehouseId, message.NotificationId));
+        Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
+    }
+
+    // Decisión del owner (2026-11-28, tarjeta B2w1bi9b): la urgente libre no tiene campana ni wmsTaskChanged que la reemplacen,
+    // así que la presencia no la descarta; un aviso con campana sí se salta por «conectado» tras la segunda revisión
+    // (AMemberStillConnectedAtTheSecondLookIsSkippedForGood).
+    [Fact]
+    public async Task APushOnlyUrgentMessageIsPushedEvenToAConnectedMember()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.UrgentFreeAsync(member);
+
+        await rig.RunAsync();
+
+        Assert.Single(rig.Sender.Sent);
         Assert.Equal("Sent", Assert.Single(await rig.DeliveriesAsync()).Status);
     }
 

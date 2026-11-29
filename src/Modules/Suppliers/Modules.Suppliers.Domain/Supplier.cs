@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Identification;
+
 namespace Modules.Suppliers.Domain;
 
 /// <summary>
@@ -111,18 +113,22 @@ public sealed class Supplier
         ISupplierPhoneNormalizer phones,
         DateTimeOffset now)
     {
-        var supplier = new Supplier
+        var supplier = New(tenantId, linkedTenantId: null, now);
+        supplier.Apply(data, phones, now, isNew: true);
+        return supplier;
+    }
+
+    // El vínculo se fija antes de Apply: la regla de tipo de documento por país no juzga a un vinculado.
+    private static Supplier New(Guid tenantId, Guid? linkedTenantId, DateTimeOffset now) =>
+        new()
         {
             Id = SupplierId.New(),
             TenantId = tenantId,
+            LinkedTenantId = linkedTenantId,
             IsActive = true,
             Version = 1,
             CreatedAt = now
         };
-
-        supplier.Apply(data, phones, now);
-        return supplier;
-    }
 
     /// <summary>El proveedor que representa al mayorista <paramref name="linkedTenantId"/> (D-8). Nace con los mismos
     /// invariantes que <see cref="Create"/>.</summary>
@@ -134,14 +140,14 @@ public sealed class Supplier
         DateTimeOffset now)
     {
         EnsureLinkTarget(linkedTenantId);
-        var supplier = Create(tenantId, data, phones, now);
-        supplier.LinkedTenantId = linkedTenantId;
+        var supplier = New(tenantId, linkedTenantId, now);
+        supplier.Apply(data, phones, now, isNew: true);
         return supplier;
     }
 
     public void Update(SupplierWriteData data, ISupplierPhoneNormalizer phones, DateTimeOffset now)
     {
-        Apply(data, phones, now);
+        Apply(data, phones, now, isNew: false);
         Version++;
     }
 
@@ -210,7 +216,7 @@ public sealed class Supplier
     // valida deja el agregado a medio escribir cuando el segundo falla: el 422 le dice al llamador
     // que no se guardó nada, pero la instancia en memoria ya tiene el nombre nuevo y esa es la que
     // EF persiste en el siguiente SaveChanges (el defecto que EMP-08 corrigió en Company).
-    private void Apply(SupplierWriteData data, ISupplierPhoneNormalizer phones, DateTimeOffset now)
+    private void Apply(SupplierWriteData data, ISupplierPhoneNormalizer phones, DateTimeOffset now, bool isNew)
     {
         var name = NormalizeRequired(
             data.Name,
@@ -229,7 +235,8 @@ public sealed class Supplier
             data.IdentificationNumber);
         // D-8: el documento de un proveedor vinculado es el de la empresa facturadora del mayorista (D-2) y no se edita a
         // mano. Se compara ya normalizado: el mismo número con espacios alrededor no es un cambio.
-        if (LinkedTenantId is not null && identification != Identification)
+        // Al crear no hay documento anterior que proteger: el vínculo ya está fijado y el documento nace aquí.
+        if (!isNew && LinkedTenantId is not null && identification != Identification)
         {
             throw new SuppliersDomainException(
                 "suppliers.supplier.linked_identity_locked",
@@ -243,6 +250,7 @@ public sealed class Supplier
             Address = data.Address,
             Country = data.Country!
         }.Normalized();
+        EnsureDocumentTypeAllowedForCountry(identification.Type, contact.Country, isNew);
         var (cityId, cityName, regionId) = EnsureValidLocation(
             contact.Country,
             data.CityId,
@@ -288,6 +296,34 @@ public sealed class Supplier
         _contacts.Clear();
         _contacts.AddRange(contacts);
         UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Spec 2026-11-28: el tipo de documento tiene que estar en la lista del país (<see cref="DocumentTypesByCountry"/>, la
+    /// misma tabla de clientes y del formulario). Dos excepciones:
+    /// <list type="bullet">
+    /// <item>un vinculado no se juzga, porque su documento lo fija el vínculo con el mayorista (D-8);</item>
+    /// <item>una edición que no cambia ni el tipo ni el país guardados tampoco. Sin esto, un proveedor guardado antes de
+    /// la regla no se podría volver a guardar ni para cambiarle el teléfono.</item>
+    /// </list>
+    /// Vive aquí y no en el validador porque sólo el agregado conoce el par guardado. Marca <c>IdentificationType</c>, el
+    /// campo que la persona corrige.
+    /// </summary>
+    private void EnsureDocumentTypeAllowedForCountry(IdentificationType type, string country, bool isNew)
+    {
+        if (LinkedTenantId is not null
+            || (!isNew && type == Identification.Type
+                && string.Equals(country, Contact.Country, StringComparison.OrdinalIgnoreCase))
+            || DocumentTypesByCountry.IsAllowed(type.ToWire(), country))
+        {
+            return;
+        }
+
+        const string message = "The identification type is not allowed for the country.";
+        throw new SuppliersDomainException(
+            "suppliers.supplier.document_type_not_allowed",
+            message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["IdentificationType"] = [message] });
     }
 
     /// <summary>
