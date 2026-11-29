@@ -53,6 +53,17 @@ sobre este perfil si se contradicen.
 | Tarea programada (id en la app de escritorio) | `despachar-qep-backend` |
 | Frecuencia de la ronda (cron, hora local) | `*/10 * * * *` (cada 10 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
+## Modelos
+
+| Clave | Valor |
+|---|---|
+| Modelo de la sesión de la ronda (se elige en la tarea, en la app) | `sonnet` |
+| Modelo del spec | `opus` |
+| Modelo para implementar una tarjeta simple | `haiku` |
+| Modelo para implementar una tarjeta normal | `sonnet` |
+| Modelo para implementar una tarjeta compleja | `opus` |
+| Modelo de la revisión antes del merge | `opus` |
+
 ## Estado
 
 | Clave | Valor |
