@@ -80,8 +80,12 @@ if ($plan.Steps | Where-Object { $_.Project -match 'IntegrationTests|Bootstrappe
 $stamp = Get-GitStamp
 $total = [Diagnostics.Stopwatch]::StartNew()
 if (-not $NoBuild) {
-    if (Get-Process Api -ErrorAction SilentlyContinue) {
-        throw "Api.exe está corriendo y bloquea la compilación. Detenlo tú y vuelve a correr."
+    $running = @(Get-CimInstance Win32_Process -Filter "Name='Api.exe' OR Name='dotnet.exe'" |
+        Select-Object Name, ProcessId, ExecutablePath, CommandLine)
+    $blocking = @(Get-BlockingApiProcess -Processes $running -Root $root)
+    if ($blocking) {
+        $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "
+        throw "La API de este checkout está corriendo y bloquea la compilación: $ids. Detenla tú y vuelve a correr."
     }
     dotnet build --no-restore -nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "La compilación falló; no hay pruebas que correr." }

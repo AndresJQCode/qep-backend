@@ -200,6 +200,26 @@ function Get-ThreadArguments {
     return @("--", "xUnit.MaxParallelThreads=$MaxThreads")
 }
 
+# Sólo la API que corre desde los bin de este checkout bloquea su compilación. La de otro worktree tiene sus propios
+# bin y no estorba. Cubre Api.exe (dotnet run, perfil de launchSettings) y dotnet.exe con Api.dll (debugger de VS Code).
+# Un Api.exe cuya ruta no se puede leer se cuenta como bloqueante: así se comportaba el gate antes.
+function Get-BlockingApiProcess {
+    param([object[]]$Processes, [string]$Root)
+
+    $bin = $Root.TrimEnd('\', '/') + '\src\Api\bin\'
+    foreach ($process in @($Processes)) {
+        if ($process.Name -eq 'Api.exe') {
+            $path = $process.ExecutablePath
+            if (-not $path) { $path = $process.CommandLine }
+            if (-not $path -or $path.Replace('/', '\').IndexOf($bin, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $process }
+        }
+        elseif ($process.Name -eq 'dotnet.exe' -and $process.CommandLine) {
+            $command = $process.CommandLine.Replace('/', '\')
+            if ($command.IndexOf($bin, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $command -match '(?i)\bApi\.dll\b') { $process }
+        }
+    }
+}
+
 # Sobre qué se corrió: un reporte en verde sólo vale para ese commit.
 function Get-GitStamp {
     $branch = git rev-parse --abbrev-ref HEAD
@@ -208,4 +228,4 @@ function Get-GitStamp {
     return "Rama $branch · commit $sha · $tree"
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess
