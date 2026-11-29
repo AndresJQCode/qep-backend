@@ -27,4 +27,12 @@ public enum IncidentType
 
     /// <summary>Un conteo que llegó con la recepción ya confirmada o descartada.</summary>
     LateCount,
+
+    /// <summary>El bin que el servidor sugirió para un almacenamiento dirigido está lleno (spec T4 §5.5). No mueve stock: el sujeto es
+    /// el bin lleno y su <c>Count</c> de verificación dice qué hay de verdad.</summary>
+    LocationFull,
+
+    /// <summary>En un almacenamiento dirigido, lo que había en el muelle no coincide con lo que la línea esperaba. Se declara con
+    /// <c>short</c>: lo encontrado va al bin planeado y el <c>Count</c> del muelle verifica la diferencia (spec T4 §5.5, D-3).</summary>
+    QtyMismatch,
 }

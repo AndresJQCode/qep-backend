@@ -37,6 +37,16 @@ public sealed class WarehouseTaskLine
     /// la línea se confirma. <c>null</c> en toda línea que no es de un reabastecimiento.</summary>
     public Guid? ReservationId { get; private set; }
 
+    // null: nunca se calcularon (lo de cualquier tipo salvo Putaway). El campo se mapea a uuid[] sin FK: un id viejo falla la validación
+    // de destino al confirmar, no el guardado.
+    private List<Guid>? _suggestedLocationIds;
+
+    /// <summary>Las ubicaciones que el servidor sugirió al reclamar una tarea <c>Putaway</c> (hasta
+    /// <see cref="PutawayRanker.MaxSuggestions"/>), la primera igual a <see cref="ToLocationId"/>. Vacía fuera de <c>Putaway</c> o sin
+    /// candidatas. Escanear una de ellas no pide motivo; cualquier otra sí.</summary>
+    public IReadOnlyList<LocationId> SuggestedLocationIds =>
+        _suggestedLocationIds is null ? [] : [.. _suggestedLocationIds.Select(id => new LocationId(id))];
+
     public TaskLineStatus Status { get; private set; }
 
     public string? CancelReason { get; private set; }
@@ -87,7 +97,23 @@ public sealed class WarehouseTaskLine
             Status = TaskLineStatus.Open,
         };
 
+    /// <summary>La línea de un almacenamiento dirigido: lo recibido en el muelle (<c>Received</c>), sin destino. El destino lo sugiere el
+    /// servidor al reclamar la tarea (<see cref="WarehouseTask.SuggestDestinations"/>).</summary>
+    public static WarehouseTaskLine CreatePutaway(Guid variantId, LotId? lotId, LocationId dock, decimal quantity) =>
+        Create(variantId, lotId, StockStatus.Received, dock, null, quantity);
+
+    /// <summary>Si <paramref name="location"/> es la sugerida (o una de las sugeridas) de la línea o su destino planeado.</summary>
+    public bool IsSuggested(LocationId location) =>
+        ToLocationId == location || (_suggestedLocationIds?.Contains(location.Value) ?? false);
+
     internal void Place(int position) => Position = position;
+
+    /// <summary>Con sugerencias, el destino planeado es la primera; sin ellas, ninguno.</summary>
+    internal void Suggest(IReadOnlyList<LocationId> locations)
+    {
+        _suggestedLocationIds = [.. locations.Select(location => location.Value)];
+        ToLocationId = locations.Count == 0 ? null : locations[0];
+    }
 
     /// <summary>La tarea ya validó la línea abierta, la cuenta y el lote. El lote escaneado completa una línea que no fijaba lote.</summary>
     internal void RecordCount(decimal counted, LotId? lot)

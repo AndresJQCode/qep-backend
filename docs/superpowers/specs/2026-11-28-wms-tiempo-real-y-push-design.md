@@ -196,9 +196,16 @@ en `DoorbellQueues`). Por fila: reclamo `FOR UPDATE SKIP LOCKED` + `claimed_unti
 intentos como la escalada; y **re-chequeo justo antes de enviar**:
 1. La membresía sigue activa y el tenant tiene `wms` prendido (puerto angosto nuevo `IPushRecipientGate`, adaptador en Bootstrapper: Notifications
    no referencia Tenancy-Infrastructure ni Wms). Si no → `Skipped(member_inactive | module_off)`.
-2. `ITaskNoticePresence.IsConnectedAsync`: conectado → `Skipped(connected)`, **definitivo** (la campana y el hub ya lo avisaron). Una falla al preguntar
-   cuenta como «no conectado»: un push repetido es una molestia; uno que no sale derrota la función.
-3. Si el aviso tiene campana y ya está leído → `Skipped(read)`.
+2. Si el aviso tiene campana y ya está leído → `Skipped(read)`. Va antes de la presencia: un aviso leído durante la espera del punto 3 termina
+   como «leído», no como «conectado».
+3. `ITaskNoticePresence.IsConnectedAsync` (sólo avisos con campana): conectado → la **primera** vez la fila sigue `Pending` y se vuelve a mirar
+   a `created_at + 45 s` (`PresenceRecheck`); pasado ese momento, conectado → `Skipped(connected)`, **definitivo** (la campana y el hub ya lo
+   avisaron). Motivo (decisión del owner 2026-11-28, tarjeta `6WesunL9`): con ahorro de batería, Android le corta la red a la app al salir y el
+   hub la sigue viendo conectada hasta su timeout de inactividad (30 s; medido entre 21 y 29 s), así que un aviso creado en esos segundos se
+   perdía. La espera se ancla en `created_at`, así que ocurre una sola vez, y devuelve el intento que contó el reclamo: esperar no gasta los
+   reintentos de FCM. El bucle de `NotificationsDeliveryWorker` despierta al menos cada 30 s (red de seguridad del timbre `outbox`), así que
+   la segunda revisión cae entre los 45 y unos 75 s. Una fila que se mira por primera vez después de los 45 s (cola atrasada) se salta sin
+   esperar. Una falla al preguntar cuenta como «no conectado»: un push repetido es una molestia; uno que no sale derrota la función.
 4. Dispositivos: `SELECT … FROM push_devices WHERE tenant_id = @t AND member_id = @m`. Sin ninguno → `Skipped(no_device)`.
 
 **Mensaje** (HTTP v1 de FCM, **sin** bloque `notification`): `data` = `{ kind, tenantId, taskId, warehouseId, notificationId }` (todo texto; se
@@ -351,7 +358,7 @@ de integración filtradas por nombre mientras se itera; el gate de merge es `.\s
 **S4 — Remitente FCM, entrega y ajuste** (migraciones `AddPushDeliveries` y `AddWmsTenantSettings`; dependencia nueva, D-2)
 - Unitarias (`Notifications.UnitTests`): `OptionsValidatorRejectsFcmWithoutCredentials`, `OptionsValidatorRejectsLogProviderInProduction`, `OptionsValidatorAcceptsOffInProduction`,
   `FcmMessageIsDataOnlyWithHighPriority`, `FcmMessageOmitsNotificationIdWhenThereIsNone`, `FcmErrorMapperDeletesUnregisteredAndKeepsTransientOnes`.
-- Integración con un `IPushSender` falso: `AssignedWhileDisconnectedSendsOnePushToEachDeviceOfTheMember`, `ConnectedMemberGetsNoPush`, `PresenceFailureCountsAsDisconnected`,
+- Integración con un `IPushSender` falso: `AssignedWhileDisconnectedSendsOnePushToEachDeviceOfTheMember`, `AMemberConnectedAtFirstIsLookedAtAgainAndPushedOnceGone`, `AMemberStillConnectedAtTheSecondLookIsSkippedForGood`, `AnEntryReadDuringTheWaitIsSkippedAsRead`, `AMemberDisconnectedAtFirstIsPushedWithoutWaiting`, `PresenceFailureCountsAsDisconnected`,
   `ReadEntryIsNotPushed`, `UnregisteredTokenIsDeleted`, `TransientFailureIsRetriedThroughTheClaim`, `TwoPodsNeverClaimTheSameDelivery`,
   `NeverSendsToADeviceOfAnotherMember`, `SuspendedMemberIsSkipped`, `WmsModuleOffIsSkipped`, `PushOnlyUrgentIsSentWhenTheSettingIsWarehouseOperators`,
   `PushOnlyUrgentIsNotSentWhenTheSettingIsOff` (por defecto, sin fila), `AssigneeOfAnUrgentTaskGetsPushRegardlessOfTheSetting`, `ActorOfTheChangeIsNotNotified`.

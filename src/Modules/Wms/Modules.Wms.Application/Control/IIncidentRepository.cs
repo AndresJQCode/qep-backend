@@ -57,6 +57,11 @@ public interface IIncidentRepository
     /// estado: nadie cuenta el conteo de una novedad que reportó (decisión del owner, 2026-11-27). Sin rastreo.</summary>
     Task<bool> HasReportedVerifiedByAsync(Guid tenantId, Guid countTaskId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Los bins que se reportaron llenos (<c>LocationFull</c>) para esa línea de tarea, sin repetir y en cualquier estado de la
+    /// novedad: el almacenamiento dirigido no los vuelve a sugerir (spec T4 §5.5). No hay columna aparte: se lee del sujeto de las
+    /// novedades. Sin rastreo.</summary>
+    Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(Guid tenantId, Guid taskLineId, CancellationToken cancellationToken);
+
     /// <summary><c>NOV-{yyyyMMdd}-{NNNN}</c> por tenant y día, con lock bloqueante <c>incident-seq:{tenant}</c> de transacción; exige la
     /// transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);

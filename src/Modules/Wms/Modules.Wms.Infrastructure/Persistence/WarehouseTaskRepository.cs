@@ -193,9 +193,16 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         var rows = await dbContext.Set<WarehouseTask>()
             .AsNoTracking()
             .Where(task => task.TenantId == tenantId)
-            .SelectMany(task => task.Lines)
-            .Where(line => ids.Contains(line.Id))
-            .Select(line => new { line.Id, line.ToLocationId, line.QuantityPlanned, line.QuantityConfirmed })
+            .SelectMany(task => task.Lines, (task, line) => new { task.Type, Line = line })
+            .Where(row => ids.Contains(row.Line.Id))
+            .Select(row => new
+            {
+                row.Line.Id,
+                row.Line.ToLocationId,
+                row.Line.QuantityPlanned,
+                row.Line.QuantityConfirmed,
+                row.Type,
+            })
             .ToListAsync(cancellationToken);
 
         // Lo que otras novedades ya aceptaron en el stock sobre la misma línea también cuenta: sin esto, reenviar la acción con otra
@@ -216,7 +223,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             row => row.Id,
             row => new TaskLineFacts(
                 row.ToLocationId?.Value,
-                row.QuantityPlanned - row.QuantityConfirmed - acceptedByLine.GetValueOrDefault(row.Id)));
+                row.QuantityPlanned - row.QuantityConfirmed - acceptedByLine.GetValueOrDefault(row.Id),
+                row.Type));
     }
 
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindClaimedAtAsync(

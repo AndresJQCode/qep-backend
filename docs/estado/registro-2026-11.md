@@ -3,8 +3,17 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, el **almacenamiento dirigido del WMS (T4)**: la recepción genera `Putaway` y ya se puede encender
+  con `PUT /wms/settings/receiving` (merge `f35d4647d`, tarjeta `ceXljePH`).
+- 2026-11-28 — Mergeado a `develop`, sin push: un **proveedor** ya no acepta un tipo de documento que su país no admite (422 `document_type_not_allowed`),
+  salvo vinculados y pares guardados sin cambio (merge `646cdbba7`, tarjeta `Apypxcix`; front en `6TLVucyl`).
+- 2026-11-28 — Mergeado a `develop`, sin push: el push con campana a un miembro **conectado** ya no se salta a la primera; se vuelve a mirar a los 45 s,
+  porque con ahorro de batería el celular sigue «conectado» hasta 30 s tras salir de la app (merge `60332ff1c`, tarjeta `6WesunL9`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el arreglo de **publicar un agente cuya conexión ocupa otro agente** (pausado o activo): era 500
+  (`21000`) y ahora es 409 `ai.agent.connection_taken` con el ocupante (merge `547ac58cb`, sin tarjeta: lo reportó el owner en el chat).
 - 2026-11-28 — Mergeada a `develop`, sin push, la **recepción contra la orden de compra del WMS (T3a)**, apagada hasta T4 (merge `a7ac296b9`, tarjeta `3Ft6shos`):
   conteo desde varios celulares, confirmar al muelle y cierre que marca la orden `Received` en Compras.
+- 2026-11-28 — Mergeado a `develop`, sin push: el push de la **urgente libre** llega también al operario conectado (decisión del owner) (merge `258d4ed0f`, tarjeta `B2w1bi9b`).
 - 2026-11-28 — Mergeado a `develop`, sin push, **WMS en tiempo real, campana de tareas y push por FCM** (apagado por defecto), con el ajuste de urgente libre en `wms.settings` (merge `54bc9a8cc`, tarjeta `B2w1bi9b`).
 - 2026-11-28 — Mergeado a `develop`, sin push, los **bloques 2 y 3 de brechas de la consola WMS** (G-1, G-2, G-5 en ajustes, G-7, G-9 y los 403 que faltaban) (merge `f46201271`, tarjeta `ck9h9QAI`).
 - 2026-11-28 — Mergeado a `develop`, sin push, las **plantillas de rol de bodega** (supervisor y operario), sembradas al prender `wms` (merge `902c77e11`, tarjeta `YuAPcnkC`).

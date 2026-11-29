@@ -8,6 +8,12 @@ namespace Modules.Wms.Infrastructure.Persistence;
 
 internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepository
 {
+    // Sólo lo que este build sabe materializar (KnownIncidentValues): un tipo o una resolución del corte siguiente no rompe la lista
+    // ni los conteos mientras dura el despliegue.
+    private static IQueryable<Incident> Known(IQueryable<Incident> query) =>
+        query.Where(incident => KnownIncidentValues.Types.Contains(incident.Type)
+            && (incident.Resolution == null || KnownIncidentValues.Resolutions.Contains(incident.Resolution.Value)));
+
     public void Add(Incident incident) => dbContext.Set<Incident>().Add(incident);
 
     public Task<Incident?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
@@ -26,7 +32,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var query = dbContext.Set<Incident>().AsNoTracking().Where(incident => incident.TenantId == tenantId);
+        var query = Known(dbContext.Set<Incident>().AsNoTracking()).Where(incident => incident.TenantId == tenantId);
         if (warehouseId is { } warehouse)
         {
             var id = new WarehouseId(warehouse);
@@ -67,8 +73,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
     public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
         var id = new WarehouseId(warehouseId);
-        return dbContext.Set<Incident>()
-            .AsNoTracking()
+        return Known(dbContext.Set<Incident>().AsNoTracking())
             .CountAsync(
                 incident => incident.TenantId == tenantId
                     && incident.WarehouseId == id
@@ -91,7 +96,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
 
     public async Task<IReadOnlyList<Incident>> ListOpenVerifiedByAsync(
         Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
-        await dbContext.Set<Incident>()
+        await Known(dbContext.Set<Incident>())
             .AsSplitQuery()
             .Include(incident => incident.Evidence)
             .Include(incident => incident.Events)
@@ -104,7 +109,7 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
 
     public async Task<IReadOnlyList<Incident>> ListVerifiedByAsync(
         Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
-        await dbContext.Set<Incident>()
+        await Known(dbContext.Set<Incident>())
             .AsSplitQuery()
             .Include(incident => incident.Evidence)
             .Include(incident => incident.Events)
@@ -139,6 +144,18 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
                     && incident.VerificationTaskId == countTaskId
                     && incident.ReportedBy == memberId,
                 cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(
+        Guid tenantId, Guid taskLineId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Incident>()
+            .AsNoTracking()
+            .Where(incident => incident.TenantId == tenantId
+                && incident.Type == IncidentType.LocationFull
+                && incident.SourceTaskLineId == taskLineId
+                && incident.LocationId != null)
+            .Select(incident => incident.LocationId!.Value.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
 
     // Como la numeración de ajustes y de tareas: el lock bloqueante va antes del conteo y vive hasta que la transacción confirme, así
     // dos reportes simultáneos numeran en serie. El índice único del número queda como último recurso.

@@ -82,6 +82,11 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<TaskClosedNotifier>();
         // Los ganchos de cierre de tarea, en orden de registro: el conteo de verificación evalúa lo contado (spec 2026-11-26 §8.4).
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
+        // Los ganchos de reclamo: el almacenamiento dirigido sugiere destino al reclamar (spec T4 §5.3).
+        services.AddScoped<IPutawayCandidateReader, PutawayCandidateReader>();
+        services.AddScoped<PutawaySuggester>();
+        services.AddScoped<TaskClaimedNotifier>();
+        services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
@@ -90,6 +95,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<InboundDocumentComposer>();
         services.AddScoped<ReceiptComposer>();
         services.AddScoped<ReceivingIncidents>();
+        services.AddScoped<PutawayTaskGenerator>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
         services.AddScoped<ReceivingIncidentResolver>();

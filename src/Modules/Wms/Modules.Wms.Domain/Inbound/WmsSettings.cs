@@ -25,9 +25,10 @@ public static class UrgentFreeTaskPushModes
     }
 }
 
-/// <summary>Los ajustes del WMS por tenant (spec T3a §5.1): una fila por tenant, sin fila = todo en su valor por defecto.
-/// <c>ReceivingEnabled</c> nace apagado y T3a no tiene método ni ruta que lo encienda: lo hace T4 (almacenamiento dirigido).
-/// <c>UrgentFreeTaskPush</c> (spec WMS 2026-11-28 §4.7) nace en <see cref="UrgentFreeTaskPushMode.Off"/>.</summary>
+/// <summary>Los ajustes del WMS por tenant (spec T3a §5.1, T4 §5.7 y spec WMS 2026-11-28 §4.7): una fila por tenant, sin fila = todo en
+/// su valor por defecto. La fila es única por empresa y cada sección tiene su <c>PUT</c>: <c>ReceivingEnabled</c> nace apagado y lo
+/// cambia <c>PUT /settings/receiving</c> (T4); <c>UrgentFreeTaskPush</c> nace en <see cref="UrgentFreeTaskPushMode.Off"/> y lo cambia
+/// <c>PUT /settings/task-push</c>. La versión es de la fila entera.</summary>
 public sealed class WmsSettings
 {
     private WmsSettings()
@@ -44,15 +45,39 @@ public sealed class WmsSettings
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    public static WmsSettings Create(Guid tenantId, DateTimeOffset now) =>
+    public static WmsSettings Create(Guid tenantId, DateTimeOffset now) => Create(tenantId, false, now);
+
+    /// <summary>La fila nace con la versión 1 y el valor que pidió quien la crea (<c>PUT</c> con <c>version = 0</c>).</summary>
+    public static WmsSettings Create(Guid tenantId, bool receivingEnabled, DateTimeOffset now) =>
         new()
         {
             TenantId = tenantId,
-            ReceivingEnabled = false,
+            ReceivingEnabled = receivingEnabled,
             UrgentFreeTaskPush = UrgentFreeTaskPushMode.Off,
             Version = 1,
             UpdatedAt = now.ToUniversalTime(),
         };
+
+    /// <summary>Enciende la recepción. Devuelve <c>false</c> y no toca nada si ya estaba encendida: repetir el <c>PUT</c> es 200 sin
+    /// subir la versión.</summary>
+    public bool Enable(DateTimeOffset now) => Set(true, now);
+
+    /// <summary>Apaga la recepción. Quien llama comprueba antes que no haya documentos de entrada abiertos (T3a §5.1). Devuelve
+    /// <c>false</c> y no toca nada si ya estaba apagada.</summary>
+    public bool Disable(DateTimeOffset now) => Set(false, now);
+
+    private bool Set(bool enabled, DateTimeOffset now)
+    {
+        if (ReceivingEnabled == enabled)
+        {
+            return false;
+        }
+
+        ReceivingEnabled = enabled;
+        Version++;
+        UpdatedAt = now.ToUniversalTime();
+        return true;
+    }
 
     /// <summary>The first write of the task push switch creates the row (the client read <c>version = 0</c> from the defaults).</summary>
     public static WmsSettings CreateWithTaskPush(Guid tenantId, UrgentFreeTaskPushMode mode, DateTimeOffset now)

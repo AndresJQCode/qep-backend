@@ -24,6 +24,18 @@ public sealed record MoveTaskLineRequest(
     Guid ToLocationId,
     decimal Quantity);
 
+/// <summary>El cuerpo de <c>POST /tasks/putaway</c> (rescate del supervisor, spec T4 D-8): una tarea <c>Putaway</c> con las líneas de lo
+/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.</summary>
+public sealed record CreatePutawayTaskRequest(
+    Guid WarehouseId,
+    Guid? OwnerId,
+    string? Note,
+    IReadOnlyList<PutawayTaskLineRequest>? Lines) : IIdempotentRequest;
+
+/// <summary>La cantidad va en unidad base; el lote es obligatorio sólo si la variante se controla por lote (lo valida el ledger al
+/// confirmar).</summary>
+public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal Quantity);
+
 /// <summary>Una tarea en un listado. <c>ClaimedBy*</c> sólo viene mientras está <c>InProgress</c>: el reclamo vencido que la base
 /// conserva para la confirmación tardía no es de nadie en pantalla. <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer al
 /// supervisor con <c>wms.task.manage</c> de quien llama (vacía sin él), en camelCase y en el orden de los botones: <c>publish</c>,
@@ -52,6 +64,15 @@ public sealed record TaskSummaryDto(
     long Version,
     IReadOnlyList<string> AllowedActions);
 
+/// <summary>Una ubicación que el servidor sugiere para un <c>Putaway</c>. <c>Reason</c> viaja por nombre
+/// (<c>HoldsSameProduct</c>, <c>MatchesStorageClass</c>, <c>Default</c>): dice por qué se sugirió, para que la pantalla no derive nada.</summary>
+public sealed record SuggestedLocationDto(Guid LocationId, string Code, string Path, string Reason);
+
+/// <summary>
+/// Una línea de tarea. <c>SuggestedLocations</c> existe porque la app no puede calcular ocupación ni clase de almacenamiento y porque
+/// escanear una alternativa no pide motivo: va siempre presente, vacía fuera de <c>Putaway</c> y cuando no hay candidatas. La primera es
+/// también <c>ToLocationId</c>/<c>ToLocationCode</c>.
+/// </summary>
 public sealed record TaskLineDto(
     Guid Id,
     int Position,
@@ -70,7 +91,8 @@ public sealed record TaskLineDto(
     decimal QuantityRemaining,
     string LineStatus,
     string BaseUom,
-    decimal? QuantityCounted);
+    decimal? QuantityCounted,
+    IReadOnlyList<SuggestedLocationDto> SuggestedLocations);
 
 public sealed record TaskEventDto(
     string Kind,
@@ -221,7 +243,8 @@ public sealed record ConfirmTaskLineRequest(
 
 /// <summary>Lo que el operario escaneó al no encontrar todo. <c>QuantityFound</c> va al destino planeado; para otro destino se
 /// confirma antes con motivo y se declara el faltante con 0 (DA-41). <c>IncidentType</c> es el nombre del tipo: <c>ShortMove</c> o
-/// <c>LocationMismatch</c>. <c>PhotoFileIds</c> son archivos <c>WmsEvidence</c> del tenant, en cualquier estado (una foto sin conexión
+/// <c>LocationMismatch</c> en un <c>Move</c>; <c>QtyMismatch</c> en un almacenamiento dirigido (<c>Putaway</c>, D-3: lo encontrado va al bin
+/// planeado y el <c>Count</c> del muelle verifica la diferencia). <c>PhotoFileIds</c> son archivos <c>WmsEvidence</c> del tenant, en cualquier estado (una foto sin conexión
 /// puede estar subiendo todavía, DA-49): a lo sumo 5 distintos, o 422 <c>wms.incident.evidence_invalid</c>.</summary>
 public sealed record ShortTaskLineRequest(
     Guid LeaseToken,
@@ -232,6 +255,17 @@ public sealed record ShortTaskLineRequest(
     DateTimeOffset? OccurredAt,
     string? DeviceId,
     IReadOnlyList<Guid>? PhotoFileIds = null) : IIdempotentRequest;
+
+/// <summary>«Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): <c>LocationId</c> es el bin escaneado que no tiene espacio.
+/// La respuesta es la tarea con las sugerencias nuevas de la línea (sin ningún bin reportado lleno para ella); si ya no quedan
+/// candidatas, vacías. <c>PhotoFileIds</c> como en <c>short</c>. Ruta IK.</summary>
+public sealed record LocationFullRequest(
+    Guid LeaseToken,
+    Guid LocationId,
+    string? Note,
+    IReadOnlyList<Guid>? PhotoFileIds,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId) : IIdempotentRequest;
 
 /// <summary>Lo que el operario contó en la ubicación de la línea de un <c>Count</c>, a ciegas (DA-40): no recibe lo esperado y contar
 /// cero es válido. <c>LocationId</c> es la ubicación escaneada (tiene que ser la de la línea); <c>LotId</c> es el lote escaneado,

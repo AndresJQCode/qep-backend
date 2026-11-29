@@ -152,6 +152,67 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>El almacenamiento dirigido de lo recibido (spec T4 §5.1): nace publicado, sin asignado y del sistema
+    /// (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea es lo recibido en el muelle (<c>Received</c>) sin destino: el
+    /// servidor lo sugiere al reclamar (<see cref="SuggestDestinations"/>). <paramref name="sourceId"/> es la recepción o la novedad que
+    /// dejó el stock en el muelle. El rescate de un supervisor (<c>POST /tasks/putaway</c>, D-8) lo crea con
+    /// <paramref name="createdBy"/> (su membresía), <see cref="TaskSourceType.Manual"/>, sin origen y con su <paramref name="note"/>.</summary>
+    public static WarehouseTask CreatePutaway(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        TaskSourceType sourceType,
+        Guid? sourceId,
+        DateTimeOffset now,
+        Guid? createdBy = null,
+        string? note = null)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Received))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid,
+                "Cada línea de un almacenamiento dirigido es lo recibido en el muelle (estado Received) y no trae destino.");
+        }
+
+        var author = createdBy ?? Guid.Empty;
+        var task = NewTask(
+            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, note, lines, null, author, sourceType,
+            sourceId, now);
+        task.Release(author, now);
+        return task;
+    }
+
+    /// <summary>Guarda las ubicaciones que el servidor sugiere para una línea abierta (la primera pasa a ser su destino); vacío las borra.
+    /// No cambia la versión ni deja evento: el llamador (el reclamo o una confirmación parcial) ya la subió, y una sugerencia no es una
+    /// transición de la tarea.</summary>
+    public void SuggestDestinations(Guid lineId, IReadOnlyList<LocationId> locations)
+    {
+        ArgumentNullException.ThrowIfNull(locations);
+        if (Type != WarehouseTaskType.Putaway)
+        {
+            throw new InvalidOperationException($"Task {Id} is not a putaway: it takes no suggestions.");
+        }
+
+        if (locations.Count > PutawayRanker.MaxSuggestions)
+        {
+            throw new ArgumentException($"A line takes at most {PutawayRanker.MaxSuggestions} suggestions.", nameof(locations));
+        }
+
+        var line = LineOf(lineId);
+        if (line.Status != TaskLineStatus.Open)
+        {
+            throw new TaskTransitionException(line.Status.ToString(), "suggest-destinations");
+        }
+
+        line.Suggest(locations);
+    }
+
     // Lo que comparten todos los tipos al nacer: prioridad, nota, líneas colocadas en orden y el hecho de creación.
     private static WarehouseTask NewTask(
         WarehouseTaskType type,
@@ -579,6 +640,33 @@ public sealed class WarehouseTask
         line.MarkShort();
         Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
         CloseIfFinished(memberId, scannedAt, now);
+        return line;
+    }
+
+    /// <summary>El operario reporta que un bin sugerido está lleno (spec T4 §5.5): sólo en un almacenamiento dirigido y sobre una línea
+    /// abierta. No mueve nada ni cierra la línea; la tarea sube de versión (la pantalla del supervisor ve que cambió) y renueva el
+    /// lease. No deja evento propio: un <see cref="TaskEventKind"/> nuevo sería un riesgo de despliegue (spec T4 §5.9). Mismo lease,
+    /// misma reanudación, misma regla de DA-32 y misma ventana y piso de <paramref name="occurredAt"/> que <see cref="ConfirmLine"/>.
+    /// Las sugerencias nuevas las guarda quien llama (<see cref="SuggestDestinations"/>).</summary>
+    public WarehouseTaskLine ReportLocationFull(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        if (Type != WarehouseTaskType.Putaway)
+        {
+            throw new TaskTransitionException(Status.ToString(), "location-full");
+        }
+
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId, leaseToken, deviceId, lineId, "location-full", now, occurredAt, _ => { });
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
         return line;
     }
 

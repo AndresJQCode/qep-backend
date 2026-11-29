@@ -1027,6 +1027,7 @@ public sealed class CompositionRootTests
             WmsPermissions.AdjustmentApprove,
             WmsPermissions.CountApprove,
             WmsPermissions.OutboundManage,
+            WmsPermissions.ReceiptPerform,
             WmsPermissions.PutawayPerform,
             WmsPermissions.CountPerform,
         ];
@@ -1035,8 +1036,8 @@ public sealed class CompositionRootTests
         Assert.All(
             templates.Where(template => !warehouseKeys.Contains(template.Key)),
             template => Assert.DoesNotContain(template.Permissions, wmsPermissions.Contains));
-        // Los diez que ninguna plantilla lleva (administración, maestros, exportar, proponer ajustes, eventos detenidos y lo
-        // reservado): sólo `admin`.
+        // Los nueve que ninguna plantilla lleva (administración, maestros, exportar, proponer ajustes, eventos detenidos y lo
+        // reservado): sólo `admin`. `wms.receipt.perform` salió de esta lista con T4 (D-7): lo lleva el operario.
         foreach (var permission in wmsPermissions.Except(carriedByAWarehouseTemplate))
         {
             Assert.All(templates, template => Assert.DoesNotContain(permission, template.Permissions));
@@ -1068,8 +1069,13 @@ public sealed class CompositionRootTests
             }.Order(StringComparer.Ordinal),
             supervisor.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(
-            new[] { WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform, WmsPermissions.CountPerform }
-                .Order(StringComparer.Ordinal),
+            new[]
+                {
+                    WmsPermissions.DocumentRead,
+                    WmsPermissions.ReceiptPerform,
+                    WmsPermissions.PutawayPerform,
+                    WmsPermissions.CountPerform,
+                }.Order(StringComparer.Ordinal),
             operatorTemplate.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
         Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);

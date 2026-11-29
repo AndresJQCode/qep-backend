@@ -20,6 +20,9 @@ public static class IncidentCatalog
 
     private static readonly HashSet<IncidentType> OnAMove = [IncidentType.ShortMove, IncidentType.LocationMismatch];
 
+    // Un almacenamiento dirigido declara la diferencia del muelle (D-3); el bin lleno no pasa por short: tiene su propia acción.
+    private static readonly HashSet<IncidentType> OnAPutaway = [IncidentType.QtyMismatch];
+
     private static readonly HashSet<IncidentType> NoType = [];
 
     /// <summary>Los tipos que se pueden reportar sueltos, sin una línea de tarea (DA-49).</summary>
@@ -30,6 +33,7 @@ public static class IncidentCatalog
     public static IReadOnlySet<IncidentResolution> ResolutionsOf(IncidentType type) => type switch
     {
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel => AcceptOnly,
+        IncidentType.LocationFull or IncidentType.QtyMismatch => AcceptOnly,
         IncidentType.SyncConflict => IntoStockOnly,
         IncidentType.CountVariance => NoResolution,
         IncidentType.OverReceipt or IncidentType.UnexpectedItem => QuarantinedGoods,
@@ -46,14 +50,15 @@ public static class IncidentCatalog
     {
         IncidentType.SyncConflict or IncidentType.LotMissing or IncidentType.LateCount => true,
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.CountVariance
-            or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt or IncidentType.ShortReceipt => false,
+            or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt or IncidentType.ShortReceipt
+            or IncidentType.LocationFull or IncidentType.QtyMismatch => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
     /// <summary>Si la novedad pide un conteo ciego de verificación de la ubicación.</summary>
     public static bool RequestsVerification(IncidentType type) => type switch
     {
-        IncidentType.ShortMove or IncidentType.LocationMismatch => true,
+        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.LocationFull or IncidentType.QtyMismatch => true,
         IncidentType.UnreadableLabel or IncidentType.CountVariance or IncidentType.SyncConflict
             or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt
             or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount => false,
@@ -71,6 +76,11 @@ public static class IncidentCatalog
     public static IReadOnlySet<IncidentType> DeclarableOnShort(string taskType)
     {
         ArgumentNullException.ThrowIfNull(taskType);
-        return taskType == "Move" ? OnAMove : NoType;
+        return taskType switch
+        {
+            "Move" => OnAMove,
+            "Putaway" => OnAPutaway,
+            _ => NoType,
+        };
     }
 }

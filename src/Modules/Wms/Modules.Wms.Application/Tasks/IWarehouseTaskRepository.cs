@@ -13,8 +13,8 @@ public sealed record TaskTypeCount(WarehouseTaskType Type, int Count);
 public sealed record ExpiredTaskLease(Guid TenantId, Guid TaskId);
 
 /// <summary>Lo que <c>AcceptIntoStock</c> necesita de la línea de origen de una novedad: su destino (nulo si no tiene) y lo que todavía
-/// le falta por confirmar.</summary>
-public sealed record TaskLineFacts(Guid? ToLocationId, decimal Remaining);
+/// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea).</summary>
+public sealed record TaskLineFacts(Guid? ToLocationId, decimal Remaining, WarehouseTaskType TaskType = WarehouseTaskType.Move);
 
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);

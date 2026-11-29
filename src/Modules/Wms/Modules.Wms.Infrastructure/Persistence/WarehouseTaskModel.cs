@@ -28,7 +28,7 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway')");
             table.HasCheckConstraint(
                 "CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled')");
             table.HasCheckConstraint("CK_tasks_priority", "priority BETWEEN 1 AND 9");
@@ -152,6 +152,14 @@ internal static class WarehouseTaskModel
         line.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(WarehouseTask.ReasonMaxLength);
         // T5 D-11: la asignación que mueve la línea de un reabastecimiento; nula en el resto. Restrict: no se borra una reserva con línea.
         line.Property(value => value.ReservationId).HasColumnName("reservation_id");
+
+        // Las sugerencias del almacenamiento dirigido: uuid[] sin FK (un arreglo no la admite), nula fuera de Putaway. Mismo criterio que
+        // `storage_classes` de las ubicaciones: una colección de primitivos sin identidad que se reemplaza entera.
+        line.PrimitiveCollection<List<Guid>?>("_suggestedLocationIds")
+            .HasColumnName("suggested_location_ids")
+            .HasColumnType("uuid[]")
+            .IsRequired(false);
+        line.Ignore(value => value.SuggestedLocationIds);
         line.Ignore(value => value.Remaining);
         line.HasIndex("TaskId", nameof(WarehouseTaskLine.Position)).IsUnique().HasDatabaseName("IX_task_lines_position");
 
