@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push: un **proveedor** ya no acepta un tipo de documento que su país no admite (422 `document_type_not_allowed`),
+  salvo vinculados y pares guardados sin cambio (merge `646cdbba7`, tarjeta `Apypxcix`; front en `6TLVucyl`).
 - 2026-11-28 — Mergeado a `develop`, sin push: el push con campana a un miembro **conectado** ya no se salta a la primera; se vuelve a mirar a los 45 s,
   porque con ahorro de batería el celular sigue «conectado» hasta 30 s tras salir de la app (merge `60332ff1c`, tarjeta `6WesunL9`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el arreglo de **publicar un agente cuya conexión ocupa otro agente** (pausado o activo): era 500
