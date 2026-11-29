@@ -75,6 +75,10 @@ public sealed class CustomerAddress
     /// <c>null</c> en Colombia; la base lo respalda con <c>CK_customer_addresses_city_lane</c>.</summary>
     public Guid? RegionId { get; private set; }
 
+    /// <summary>La region (provincia) escrita a mano de una direccion de un pais sin catalogo de regiones; excluyente con
+    /// <see cref="RegionId"/> y <c>null</c> en Colombia.</summary>
+    public string? RegionName { get; private set; }
+
     /// <summary>La que la cotizacion propone por defecto. El agregado garantiza que haya
     /// exactamente una mientras el cliente tenga direcciones; la base lo respalda con un indice
     /// unico parcial.</summary>
@@ -101,6 +105,7 @@ public sealed class CustomerAddress
         CityId = normalized.CityId;
         CityName = normalized.CityName;
         RegionId = normalized.RegionId;
+        RegionName = normalized.RegionName;
         UpdatedAt = occurredAt;
     }
 
@@ -147,6 +152,9 @@ public sealed record CustomerAddressDetails
     /// <summary>Solo fuera de Colombia; en <c>CO</c> se rechaza. Ver <see cref="CustomerContactInfo.RegionId"/>.</summary>
     public Guid? RegionId { get; init; }
 
+    /// <summary>Solo fuera de Colombia y sin <see cref="RegionId"/>; ver <see cref="CustomerContactInfo.RegionName"/>.</summary>
+    public string? RegionName { get; init; }
+
     public string? Phone { get; init; }
 
     internal CustomerAddressDetails Normalized()
@@ -155,6 +163,8 @@ public sealed record CustomerAddressDetails
         var cityName = NormalizeCityName(CityName);
         var cityId = EnsureCityLane(country, CityId, cityName);
         var regionId = EnsureRegionLane(country, RegionId);
+        var regionName = RegionNameRules.Normalize(
+            RegionName, RegionId, country, "customers.address.region_name_too_long", "customers.address.region_name_lane_invalid", "address");
 
         return new()
         {
@@ -176,6 +186,7 @@ public sealed record CustomerAddressDetails
             CityId = cityId,
             CityName = cityName,
             RegionId = regionId,
+            RegionName = regionName,
             Phone = NormalizeOptional(Phone)
         };
     }

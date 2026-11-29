@@ -101,6 +101,8 @@ public sealed class QuotationCustomerLookupRegionTests
 
         public int FindRegionsCalls { get; private set; }
 
+        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
+
         public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
             IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken)
         {

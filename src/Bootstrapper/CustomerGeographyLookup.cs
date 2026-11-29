@@ -161,4 +161,7 @@ internal sealed class CustomerGeographyLookup(
             region => region.Id.Value,
             region => new CustomerRegionRef(region.Id.Value, region.CountryCode, region.Name));
     }
+
+    // La misma lista que publica GET /countries como regionKind (ListCountries): un pais sin entrada escribe su region.
+    public bool HasRegionCatalog(string country) => CountryCatalogs.Find(country) is not null;
 }

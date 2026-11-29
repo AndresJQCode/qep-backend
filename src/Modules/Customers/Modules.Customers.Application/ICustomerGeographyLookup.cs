@@ -66,6 +66,14 @@ public interface ICustomerGeographyLookup
     /// </summary>
     Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
         IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Si el pais (ISO-3166-1 alpha-2, ya en mayusculas) tiene catalogo de regiones en <c>Geography</c>: el mismo dato que
+    /// <c>GET /countries</c> publica como <c>regionKind</c>. Un pais sin catalogo escribe su region como texto libre
+    /// (<c>regionName</c>); uno con catalogo elige una (<c>regionId</c>, o el departamento de la ciudad en Colombia).
+    /// Es una lectura del catalogo estatico de paises: no consulta base.
+    /// </summary>
+    bool HasRegionCatalog(string country);
 }
 
 /// <summary>

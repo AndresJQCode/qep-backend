@@ -1561,4 +1561,140 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Contains("customers.customer.region_invalid", body, StringComparison.Ordinal);
         Assert.Contains("RegionId", body, StringComparison.Ordinal);
     }
+
+    // ---- Region escrita (regionName, spec 2026-11-29) ------------------------------------------
+    //
+    // Como la region guardada: toda lectura sale del JSON de la respuesta HTTP, no del DTO.
+
+    private static object ForeignBodyWithRegionName(
+        Guid classificationId, string? regionName, string country = "FR", Guid? regionId = null) =>
+        new
+        {
+            name = "Verde Esencial SARL",
+            identificationType = "PASAPORTE",
+            identificationNumber = "X1234567",
+            phone = "+33 1 00 00 00 00",
+            email = "compras@verde.fr",
+            address = "Rue de Rivoli 1",
+            country,
+            cityName = "Paris",
+            regionId,
+            regionName,
+            classificationId,
+            vatSurplus = false
+        };
+
+    [Fact]
+    public async Task RegionNameOfACountryWithoutCatalogRoundTripsTrimmed()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+
+        var created = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "  Île-de-France "), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
+        var json = await client.GetFromJsonAsync<JsonElement>(
+            $"{CustomersUrl()}/{customerId}", TestContext.Current.CancellationToken);
+        Assert.Equal("Île-de-France", json.GetProperty("regionName").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("region").ValueKind);
+
+        var address = await client.PostAsJsonAsync(
+            $"{CustomersUrl()}/{customerId}/addresses",
+            new { name = "Sede", address = "Rue 2", country = "FR", cityName = "Lyon", regionName = "Auvergne", isPrincipal = false },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, address.StatusCode);
+        var withAddress = await address.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Contains(
+            withAddress.GetProperty("addresses").EnumerateArray(),
+            entry => entry.GetProperty("regionName").ValueKind == JsonValueKind.String
+                && entry.GetProperty("regionName").GetString() == "Auvergne");
+    }
+
+    [Fact]
+    public async Task UpdatingWithoutRegionNameClearsIt()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var created = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Bretagne"), TestContext.Current.CancellationToken);
+        var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
+
+        var updated = await client.PutAsJsonAsync(
+            $"{CustomersUrl()}/{customerId}", ForeignBodyWithRegionName(classification.Id, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var json = await client.GetFromJsonAsync<JsonElement>(
+            $"{CustomersUrl()}/{customerId}", TestContext.Current.CancellationToken);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("regionName").ValueKind);
+    }
+
+    [Fact]
+    public async Task RegionNameOfACountryWithCatalogIs422OnRegionName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Madrid", country: "ES"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("customers.customer.region_name_not_allowed", body, StringComparison.Ordinal);
+        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RegionNameTogetherWithRegionIdIs422Ambiguous()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var madrid = await MadridRegionIdAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Madrid", country: "ES", regionId: madrid), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("customers.region.ambiguous", body, StringComparison.Ordinal);
+        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ColombianCustomerWithRegionNameIs422OnRegionName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(),
+            new
+            {
+                name = "Verde Esencial S.A.S.",
+                identificationType = "NIT",
+                identificationNumber = "900.123.456-1",
+                phone = "310 935 2187",
+                address = "Calle 10 # 45-12",
+                country = "CO",
+                cityId = city.CityId,
+                regionName = "Antioquia",
+                classificationId = classification.Id
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("RegionName", await ValidationFieldsAsync(response));
+    }
 }

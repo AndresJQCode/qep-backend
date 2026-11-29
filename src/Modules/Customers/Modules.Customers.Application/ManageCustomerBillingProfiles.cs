@@ -27,7 +27,8 @@ public sealed record AddCustomerBillingProfileCommand(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
+    bool IsPrincipal,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
 
 public sealed record UpdateCustomerBillingProfileCommand(
     Guid TenantId,
@@ -46,7 +47,8 @@ public sealed record UpdateCustomerBillingProfileCommand(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
+    bool IsPrincipal,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
 
 public sealed record RemoveCustomerBillingProfileCommand(
     Guid TenantId,
@@ -81,6 +83,8 @@ public interface ICustomerBillingProfileWriteCommand
     string? CityName { get; }
 
     Guid? RegionId { get; }
+
+    string? RegionName { get; }
 
     IReadOnlyList<Guid>? WithholdingTaxRateIds { get; }
 
@@ -160,6 +164,12 @@ public sealed class CustomerBillingProfileWriteRules : AbstractValidator<ICustom
             .WithMessage("A Colombian billing profile takes its region from the city, not from a region id.")
             .When(IsColombian);
         RuleFor(command => command.RegionId).NotEqual(Guid.Empty);
+        // Spec 2026-11-29: la región escrita de un país sin catálogo; mismo carril que RegionId (nunca con CO).
+        CustomerRegionRules.AddShapeRules(
+            this,
+            command => command.RegionName,
+            IsColombian,
+            "A Colombian billing profile takes its region from the city, not from a region name.");
     }
 
     private static bool IsColombian(ICustomerBillingProfileWriteCommand command) =>
@@ -321,7 +331,7 @@ internal static class CustomerBillingProfileWorkflow
         CancellationToken cancellationToken)
     {
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.BillingProfileRegionInvalid,
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.BillingProfile,
             cancellationToken);
 
         var customer = await CustomerAddressWorkflow.LoadAsync(
@@ -343,7 +353,7 @@ internal static class CustomerBillingProfileWorkflow
         CancellationToken cancellationToken)
     {
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.BillingProfileRegionInvalid,
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.BillingProfile,
             cancellationToken);
 
         await CustomerAddressWorkflow.EnsureCityAsync(geographyLookup, command.CityId, cancellationToken);
@@ -367,6 +377,7 @@ internal static class CustomerBillingProfileWorkflow
             CityId = command.CityId,
             CityName = command.CityName,
             RegionId = command.RegionId,
+            RegionName = command.RegionName,
             WithholdingTaxRateIds = command.WithholdingTaxRateIds ?? [],
             VatSurplus = command.VatSurplus
         };

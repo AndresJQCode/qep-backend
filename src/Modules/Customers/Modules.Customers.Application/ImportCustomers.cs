@@ -894,7 +894,8 @@ public sealed class ImportCustomersHandler(
                         CityName = candidate.City is null ? customer.CityName : null,
                         // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
                         // colombiana aqui) la region se descarta.
-                        RegionId = candidate.City is null ? customer.RegionId : null
+                        RegionId = candidate.City is null ? customer.RegionId : null,
+                        RegionName = candidate.City is null ? customer.RegionName : null
                     },
                     new CustomerCommercialInfo
                     {

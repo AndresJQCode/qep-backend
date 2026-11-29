@@ -51,4 +51,8 @@ public static class CustomersErrorCodes
 
     /// <summary>Politica de campos del cliente: el tenant exige la ciudad escrita de un cliente de afuera.</summary>
     public const string CityNameRequired = "customers.customer.city_name_required";
+
+    /// <summary>Spec 2026-11-29: <c>regionId</c> y <c>regionName</c> llegan a la vez; son excluyentes. El mismo código para el cliente,
+    /// la dirección y el perfil.</summary>
+    public const string RegionAmbiguous = "customers.region.ambiguous";
 }
