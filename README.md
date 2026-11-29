@@ -7346,9 +7346,12 @@ $action = New-ScheduledTaskAction -Execute "powershell.exe" -WorkingDirectory $P
 Register-ScheduledTask -TaskName "qep-backend-pruebas" -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At 1am)
 ```
 
-Para que la tarjeta se actualice, tu usuario necesita `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno (cómo sacarlas, en
-`docs/tablero-pruebas.md` del plugin); sin ellas la suite corre igual y el avance queda sólo en `TestResults\`. Nunca van
-en el repo. Necesita el equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
+Para que la tarjeta se actualice, inicia sesión en Trello una vez en tu PC con
+`& "$($plugin.FullName)\scripts\tablero-pruebas.ps1" -Login -Key '<API key del equipo>'` (plugin 0.10.0 o posterior): pide
+el permiso en el navegador y guarda el token cifrado para tu usuario de Windows, sin pegar tokens. Los detalles, y la
+alternativa con `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno, están en `docs/tablero-pruebas.md` del plugin. Sin sesión
+la suite corre igual y el avance queda sólo en `TestResults\`. La clave y el token nunca van en el repo. Necesita el
+equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
 falta no hay reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas de los propios scripts se corren
 con `powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1` y `scripts\tests\SuiteProgress.Tests.ps1`.
 
