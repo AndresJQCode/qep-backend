@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push: devolver una conversación a un **agente pausado** ya traspasa con el código `agent_paused`
+  y no como falla sin código (merge `fd88be1a1`; el frontend lo muestra en `VRrtisE8`).
 - 2026-11-28 — Mergeado a `develop`, sin push, el **almacenamiento dirigido del WMS (T4)**: la recepción genera `Putaway` y ya se puede encender
   con `PUT /wms/settings/receiving` (merge `f35d4647d`, tarjeta `ceXljePH`).
 - 2026-11-28 — Mergeado a `develop`, sin push: un **proveedor** ya no acepta un tipo de documento que su país no admite (422 `document_type_not_allowed`),
