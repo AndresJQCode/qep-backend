@@ -171,9 +171,10 @@ public sealed class AppointmentReminderTemplateDefinitionTests
             ("messaging.template.appointment_reminder_exists", "messaging.template.appointment_reminder_conflict"),
             (MessagingErrorCodes.TemplateAppointmentReminderExists, MessagingErrorCodes.TemplateAppointmentReminderConflict));
 
+    // La posición se cuenta desde el principio: una plantilla nueva al final no la mueve, insertar una antes sí.
     [Fact]
     public void TheKindIsStoredByNameAtTheEnd() =>
-        Assert.Equal(MessageTemplateKind.AppointmentReminder, Enum.GetValues<MessageTemplateKind>()[^2]);
+        Assert.Equal(11, Array.IndexOf(Enum.GetValues<MessageTemplateKind>(), MessageTemplateKind.AppointmentReminder));
 
     // La columna `kind` es varchar(32): el nombre del tipo nuevo tiene que caber.
     [Fact]
