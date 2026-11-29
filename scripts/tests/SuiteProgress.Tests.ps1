@@ -112,5 +112,26 @@ $reused = @(
 Assert-Equal "huerfanos: un PID de padre reciclado no lo esconde" "30" ((Get-OrphanTestProcesses -Processes $reused -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00") | ForEach-Object { $_.ProcessId }) -join ",")
 Assert-Equal "huerfanos: ninguno" 0 @(Get-OrphanTestProcesses -Processes @() -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00")).Count
 
+# --- Escribir el avance mientras otro proceso lee el archivo (un tail, un editor, el espejo de Trello)
+$shared = Join-Path ([IO.Path]::GetTempPath()) ("suite-progress-" + [guid]::NewGuid().ToString("N") + ".log")
+Write-SharedFile -Path $shared -Text "uno`n"
+Write-SharedFile -Path $shared -Text "dos`n" -Append
+Assert-Equal "compartido: agrega" "uno`ndos`n" ([IO.File]::ReadAllText($shared))
+Write-SharedFile -Path $shared -Text "nuevo`n"
+Assert-Equal "compartido: reescribe" "nuevo`n" ([IO.File]::ReadAllText($shared))
+# Un lector que no comparte escritura bloquea el archivo: la corrida avisa y sigue, no se cae.
+$reader = [IO.FileStream]::new($shared, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+try {
+    $thrown = $null
+    try { Write-SharedFile -Path $shared -Text "bloqueado`n" -Append -Retries 2 -WarningAction SilentlyContinue } catch { $thrown = $_ }
+    Assert-Equal "compartido: bloqueado no lanza" "" "$thrown"
+} finally { $reader.Dispose() }
+Assert-Equal "compartido: bloqueado no escribe" "nuevo`n" ([IO.File]::ReadAllText($shared))
+# Un lector que sí comparte escritura no estorba.
+$reader = [IO.FileStream]::new($shared, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+try { Write-SharedFile -Path $shared -Text "con lector`n" -Append } finally { $reader.Dispose() }
+Assert-Equal "compartido: con lector que comparte" "nuevo`ncon lector`n" ([IO.File]::ReadAllText($shared))
+Remove-Item -LiteralPath $shared -Force
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green
