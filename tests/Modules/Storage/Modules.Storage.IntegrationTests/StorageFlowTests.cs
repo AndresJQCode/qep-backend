@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
@@ -189,13 +190,13 @@ public sealed class StorageFlowTests
 
     private static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
     }
 
     private static HttpClient CreateClient(QepApiFactory factory)
