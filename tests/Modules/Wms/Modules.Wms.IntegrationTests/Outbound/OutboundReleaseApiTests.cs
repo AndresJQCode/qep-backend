@@ -42,11 +42,11 @@ public sealed class OutboundReleaseApiTests
     {
         await using var f = await OutboundFixture.CreateAsync();
         var order = await f.ReservedOrderAsync([f.Line(5)]);
-        var first = await f.ReleaseRawAsync(order.Id, key: "release-1");
+        var first = await f.ReleaseRawAsync(order.Id, key: "0190aaaa-0000-7000-8000-000000000001");
         var created = (await first.Content.ReadFromJsonAsync<OutboundOrderDto>(Ct))!;
 
-        var replay = await f.ReleaseRawAsync(order.Id, key: "release-1");
-        var again = await f.ReleaseRawAsync(order.Id, key: "release-2");
+        var replay = await f.ReleaseRawAsync(order.Id, key: "0190aaaa-0000-7000-8000-000000000001");
+        var again = await f.ReleaseRawAsync(order.Id, key: "0190aaaa-0000-7000-8000-000000000002");
 
         Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
         Assert.Equal(created.Id, (await replay.Content.ReadFromJsonAsync<OutboundOrderDto>(Ct))!.Id);
