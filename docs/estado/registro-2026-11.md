@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-28 — Mergeado a `develop`, sin push, el **almacenamiento dirigido del WMS (T4)**: la recepción genera `Putaway` y ya se puede encender
+  con `PUT /wms/settings/receiving` (merge `f35d4647d`, tarjeta `ceXljePH`).
 - 2026-11-28 — Mergeado a `develop`, sin push: un **proveedor** ya no acepta un tipo de documento que su país no admite (422 `document_type_not_allowed`),
   salvo vinculados y pares guardados sin cambio (merge `646cdbba7`, tarjeta `Apypxcix`; front en `6TLVucyl`).
 - 2026-11-28 — Mergeado a `develop`, sin push: el push con campana a un miembro **conectado** ya no se salta a la primera; se vuelve a mirar a los 45 s,
