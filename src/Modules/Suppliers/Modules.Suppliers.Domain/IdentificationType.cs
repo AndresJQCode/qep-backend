@@ -7,7 +7,8 @@ namespace Modules.Suppliers.Domain;
 /// <see cref="IdentificationTypeParser"/>.
 /// Son los diez porque un mayorista puede ser de cualquier país: el proveedor vinculado nace del
 /// documento de su empresa facturadora, y uno de España (NIF), de Costa Rica (CED_JUR) o de otro país (TAX_ID) tiene que poder invitar distribuidores.
-/// Qué país acepta cuáles no se juzga acá: es del formulario de la empresa o del cliente, no del proveedor.
+/// Qué país acepta cuáles lo decide <c>Supplier</c> con <c>DocumentTypesByCountry</c> (spec 2026-11-28), salvo para un
+/// vinculado y para un par guardado que no cambia.
 /// </summary>
 public enum IdentificationType
 {

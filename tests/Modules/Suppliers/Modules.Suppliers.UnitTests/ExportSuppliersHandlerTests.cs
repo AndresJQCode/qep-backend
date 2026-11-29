@@ -56,7 +56,7 @@ public sealed class ExportSuppliersHandlerTests
             new SupplierWriteData(
                 "Ferretería",
                 null,
-                "NIT",
+                "PASAPORTE",
                 "1",
                 "US",
                 null,
