@@ -10,9 +10,9 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// los toca. Cerrar y consumir guardan antes de volver (<see cref="IWmsUnitOfWork.FlushAsync"/>): el índice único parcial de las
 /// abiertas no es diferible, y EF no garantiza que el UPDATE de la vieja vaya antes del INSERT de la nueva.
 /// <para><b>Orden de bloqueos.</b> Ninguna operación toca <c>balance_change_queue</c> por su cuenta: sólo anota las claves. Quien
-/// llama las encola con <see cref="EnqueueChangesAsync"/> <b>después</b> del ledger, porque la cola es el último bloqueo de una
-/// transacción (<c>InventoryLedger</c>, S26). Encolar antes tomaría la fila de la cola y luego la del saldo, al revés que un
-/// asiento concurrente: un deadlock 40P01.</para>
+/// llama las pasa a la unidad de trabajo con <see cref="EnqueueChangesAsync"/>, que las encola con las del ledger al guardar: la cola
+/// es el último bloqueo de una transacción (<c>InventoryLedger</c>, S26). Encolar antes tomaría la fila de la cola y luego la del
+/// saldo, al revés que un asiento concurrente: un deadlock 40P01.</para>
 /// </summary>
 internal sealed class DemandReservations(
     WmsDbContext dbContext,
@@ -40,16 +40,16 @@ internal sealed class DemandReservations(
         return Task.CompletedTask;
     }
 
-    public async Task EnqueueChangesAsync(CancellationToken ct)
+    // Anota en la cola de la unidad de trabajo, que la encola junto con la del ledger al guardar: un solo INSERT ordenado y último.
+    public Task EnqueueChangesAsync(CancellationToken ct)
     {
-        if (_pending.Count == 0)
+        if (_pending.Count > 0)
         {
-            return;
+            balanceChanges.Stage(_pending);
+            _pending.Clear();
         }
 
-        var keys = _pending.ToArray();
-        _pending.Clear();
-        await balanceChanges.EnqueueAsync(keys, ct);
+        return Task.CompletedTask;
     }
 
     public async Task CloseAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)

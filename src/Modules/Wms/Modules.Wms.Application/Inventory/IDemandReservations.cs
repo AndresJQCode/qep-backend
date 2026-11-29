@@ -47,8 +47,8 @@ public interface IDemandReservations
     /// reserva de demanda (lote o serie en el inventario básico) no hace nada. Guarda antes de volver, como <see cref="ShrinkAsync"/>.</summary>
     Task RestoreAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct);
 
-    /// <summary>Encola, ordenados y en una sola sentencia, los cambios de saldo anotados por las operaciones anteriores. Se llama después
-    /// del ledger y antes de guardar: la cola es el último bloqueo de la transacción (ver el resumen de la interfaz). Sin cambios no
-    /// ejecuta nada.</summary>
+    /// <summary>Pasa a la cola de la unidad de trabajo los cambios de saldo anotados por las operaciones anteriores; ésta los encola con los
+    /// del ledger, ordenados y en una sola sentencia, al guardar (<see cref="IBalanceChangeQueue.Stage"/>): la cola es el último bloqueo
+    /// de la transacción. Se llama antes de guardar, y sin cambios no hace nada.</summary>
     Task EnqueueChangesAsync(CancellationToken ct);
 }

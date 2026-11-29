@@ -354,6 +354,73 @@ public sealed class InventoryLedgerPostingTests
         Assert.Equal(2, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
     }
 
+    // El ledger no toma la fila de la cola al postear: la anota y la unidad de trabajo la encola al guardar, como último bloqueo.
+    [Fact]
+    public async Task PostingDoesNotHoldTheQueueRowUntilTheUnitOfWorkSaves()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.BinA, 10);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        await scope.ServiceProvider.GetRequiredService<IInventoryLedger>()
+            .PostAsync(Batch(s, Entry(s, s.BinA, Available, s.Receiving, Available, 1)), Ct);
+
+        // Otra conexión toma la fila de la cola sin esperar (NOWAIT lanza 55P03 si alguien la tiene): nadie la retiene todavía.
+        await ExecuteAsync(database, "SELECT 1 FROM wms.balance_change_queue WHERE variant_id = @v FOR UPDATE NOWAIT", ("v", s.VariantId));
+
+        await unitOfWork.SaveChangesAsync(Ct);
+
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+    }
+
+    // Una transacción que postea dos veces (cerrar un Replenish y re-asignar) no puede retener la cola entre las dos llamadas: otra
+    // transacción que ya bloqueó los saldos de la segunda y quiere encolar formaría un ciclo (40P01).
+    [Fact]
+    public async Task ATransactionThatPostsTwiceDoesNotHoldTheQueueRowBetweenItsPosts()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var binB = (await CreateBinAsync(s.Manager, s.WarehouseId, "A", "B-01")).Id;
+        await StockAsync(factory, s, s.BinA, 10);
+        await StockAsync(factory, s, binB, 10);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        var ledger = scope.ServiceProvider.GetRequiredService<IInventoryLedger>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        await ledger.PostAsync(Batch(s, Entry(s, s.BinA, Available, s.Receiving, Available, 1)), Ct);
+
+        // La otra transacción bloquea binB y quiere encolar la misma variante: con la cola ya tomada por la primera, se queda esperando.
+        var other = Task.Run(() => PostAsync(factory, Batch(s, Entry(s, binB, Available, s.Adjustment, Available, 1))), Ct);
+        for (var attempt = 0; attempt < 200 && !other.IsCompleted; attempt++)
+        {
+            if (await ScalarAsync<long>(database, "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'") >= 1)
+            {
+                break;
+            }
+
+            await Task.Delay(25, Ct);
+        }
+
+        // La segunda llamada de la primera transacción necesita binB, que tiene la otra.
+        var second = Task.Run(() => ledger.PostAsync(Batch(s, Entry(s, binB, Available, s.Receiving, Available, 1)), Ct), Ct);
+
+        // Un 40P01 sube como excepción y Task.WhenAll la deja caer acá.
+        await Task.WhenAll(other, second);
+        await unitOfWork.SaveChangesAsync(Ct);
+
+        Assert.Equal(9m, await OnHandAsync(database, s.BinA, s.VariantId, Available));
+        Assert.Equal(8m, await OnHandAsync(database, binB, s.VariantId, Available));
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+    }
+
     private static async Task<AsyncServiceScope> HoldQueueKeyAsync(QepApiFactory factory, LedgerSetup s, Guid variantId)
     {
         var scope = factory.Services.CreateAsyncScope();

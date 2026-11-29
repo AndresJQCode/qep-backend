@@ -86,13 +86,15 @@ internal sealed class InventoryLedger(
             serialUnits[entry.SerialUnitId!.Value].MoveTo(entry.To.LocationId, entry.To.Status);
         }
 
-        // Después de todos los saldos: la cola es el último bloqueo que toma un lote, y siempre en el mismo orden (S26).
+        // Se anotan y no se encolan acá: la cola es el último bloqueo de la transacción y la toma la unidad de trabajo al guardar, en un
+        // solo INSERT ordenado (S26). Encolar al final de cada llamada retenía la fila entre una llamada y la siguiente de la misma
+        // transacción, y quien ya tenía los saldos de la segunda formaba un ciclo (40P01, spec T5 §6.6).
         var changed = batch.Entries
             .SelectMany(entry => new[] { entry.From, entry.To })
             .Concat(batch.ReservationShifts.Select(shift => shift.Key))
             .Select(key => new BalanceChangeKey(tenantId, key.OwnerId, locations[key.LocationId].WarehouseId, key.VariantId))
             .ToHashSet();
-        await balanceChanges.EnqueueAsync(changed, cancellationToken);
+        balanceChanges.Stage(changed);
 
         foreach (var reason in batch.Entries.GroupBy(entry => entry.Reason))
         {

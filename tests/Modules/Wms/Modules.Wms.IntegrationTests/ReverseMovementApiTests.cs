@@ -37,6 +37,30 @@ public sealed class ReverseMovementApiTests
         return (posted, movementId);
     }
 
+    // El ledger encola la cola de saldos al guardar la unidad de trabajo, no al postear: ningún camino que no sea de salida puede quedar
+    // sin encolar. Aquí, el ajuste y su reverso por la API.
+    [Fact]
+    public async Task APostedAdjustmentAndItsReversalEachEnqueueTheBalanceChange()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var approved = await ApprovedAsync(s.Manager, s, s.BinA, 10);
+        await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
+
+        var posted = await PostRawAsync(s.Manager, approved.Id, approved.Version);
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+
+        await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
+        var movementId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.stock_movements WHERE document_id = @id", ("id", approved.Id));
+        var reversed = await ReverseRawAsync(s.Manager, movementId, "5b1d6f0e-8c52-4c1e-9d0a-1f7a3c2e4b61");
+
+        Assert.True(reversed.StatusCode == HttpStatusCode.Created, await BodyAsync(reversed));
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+    }
+
     [Fact]
     public async Task ReversingAMovementRestoresTheBalancesAndSharesTheBatch()
     {
