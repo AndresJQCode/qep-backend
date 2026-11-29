@@ -13,6 +13,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Loans.IntegrationTests;
@@ -32,16 +33,16 @@ internal static class LoansApiHarness
     public static string LoansUrl(string tenantId = TenantId) =>
         $"/api/v1/tenants/{tenantId}/loans";
 
-    public static async Task<PostgreSqlContainer> StartDatabaseAsync()
-    {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
-    }
+    // Desde la imagen ya migrada (spec 2026-11-29): el host de la prueba no vuelve a migrar. La factoría sólo se usa la vez que hay
+    // que construir la imagen.
+    public static Task<PostgreSqlContainer> StartDatabaseAsync() =>
+        MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
 
     /// <summary>
     /// Siembra la fila del tenant, sus roles de fábrica y sus módulos. Inserta únicamente las claves que faltan, por lo

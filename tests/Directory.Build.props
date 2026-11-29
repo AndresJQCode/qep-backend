@@ -1,0 +1,10 @@
+<Project>
+  <!-- Un Directory.Build.props más cercano tapa el de la raíz: se importa explícito para no perder sus reglas. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- El Postgres ya migrado de las pruebas de integración (spec 2026-11-29): un archivo enlazado y no un proyecto, para no sumar
+       referencias entre proyectos de pruebas. -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
+  </ItemGroup>
+</Project>

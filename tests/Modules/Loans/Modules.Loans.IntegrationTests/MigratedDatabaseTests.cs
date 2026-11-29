@@ -1,0 +1,103 @@
+using Npgsql;
+using Qep.Testing;
+using static Modules.Loans.IntegrationTests.LoansApiHarness;
+
+namespace Modules.Loans.IntegrationTests;
+
+/// <summary>
+/// La base de cada prueba arranca de la imagen ya migrada (spec 2026-11-29, arranque rápido de las pruebas): el host de la prueba
+/// encuentra el historial al día y no vuelve a correr las migraciones de los 33 módulos.
+/// </summary>
+public sealed class MigratedDatabaseTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task TheDatabaseStartsWithEveryModuleMigratedBeforeAnyHostRuns()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+
+        // Sin host todavía: si la tabla existe y tiene filas, la base vino migrada de la imagen.
+        await using var loans = new NpgsqlCommand("SELECT count(*) FROM loans.__ef_migrations_history", connection);
+        Assert.True((long)(await loans.ExecuteScalarAsync(Ct))! > 0);
+        await using var tenants = new NpgsqlCommand("SELECT count(*) FROM tenancy.tenants", connection);
+        Assert.True((long)(await tenants.ExecuteScalarAsync(Ct))! >= 0);
+    }
+
+    // La imagen sobrevive a la corrida que la construyó: si no, cada proyecto la volvería a construir.
+    [Fact]
+    public async Task TheImageOutlivesTheTestcontainersSession()
+    {
+        await using var database = await StartDatabaseAsync();
+        var image = database.Image.FullName;
+
+        var labels = await DockerLabelsAsync(image);
+
+        Assert.StartsWith(MigratedPostgres.Repository + ":", image, StringComparison.Ordinal);
+        Assert.All(
+            labels.Where(label => label.Key.StartsWith("org.testcontainers", StringComparison.Ordinal)),
+            label => Assert.Equal(MigratedPostgres.Repository, label.Value));
+    }
+
+    private static async Task<Dictionary<string, string>> DockerLabelsAsync(string image)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("docker")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in new[] { "image", "inspect", image, "--format", "{{json .Config.Labels}}" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = System.Diagnostics.Process.Start(start)!;
+        var output = await process.StandardOutput.ReadToEndAsync(Ct);
+        await process.WaitForExitAsync(Ct);
+        return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(output) ?? [];
+    }
+
+    [Fact]
+    public async Task AHostOverTheMigratedDatabaseStillServesTheApi()
+    {
+        await using var database = await StartDatabaseAsync();
+        await using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedTenantAsync(factory);
+        using var client = CreateReader(factory);
+
+        var response = await client.GetAsync(LoansUrl(), Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public void TheImageTagFollowsTheProductionAssembliesAndNothingElse()
+    {
+        var directory = Directory.CreateTempSubdirectory("qep-migrated-tag-");
+        try
+        {
+            File.WriteAllBytes(Path.Combine(directory.FullName, "Api.dll"), [1, 2, 3]);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "Modules.Loans.Infrastructure.dll"), [4, 5]);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "Modules.Loans.IntegrationTests.dll"), [6]);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "xunit.core.dll"), [7]);
+            var tag = MigratedPostgres.TagFor(directory.FullName);
+
+            // Un assembly de pruebas o de terceros no cambia la base: no rehace la imagen.
+            File.WriteAllBytes(Path.Combine(directory.FullName, "Modules.Loans.IntegrationTests.dll"), [8]);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "xunit.core.dll"), [9]);
+            Assert.Equal(tag, MigratedPostgres.TagFor(directory.FullName));
+
+            // Uno de producción, sí: puede traer una migración o una semilla de arranque.
+            File.WriteAllBytes(Path.Combine(directory.FullName, "Modules.Loans.Infrastructure.dll"), [4, 6]);
+            Assert.NotEqual(tag, MigratedPostgres.TagFor(directory.FullName));
+            Assert.Matches("^[0-9a-f]{16}$", tag);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+}
