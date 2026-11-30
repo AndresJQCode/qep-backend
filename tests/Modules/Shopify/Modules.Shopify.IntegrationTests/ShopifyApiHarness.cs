@@ -21,6 +21,10 @@ using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 
+// Un tope explícito de hilos, como Customers, Messaging y Catalog: cada host propio llena su pool de Npgsql al arrancar (42
+// conexiones medidas) y el servidor compartido tiene que aguantar el peor caso (ShopifyTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Shopify.IntegrationTests.ShopifyApiHarness.MaxParallelThreads)]
+
 namespace Modules.Shopify.IntegrationTests;
 
 /// <summary>
@@ -48,6 +52,14 @@ internal static class ShopifyApiHarness
         CustomersPermissions.ClassificationManage,
         TenancyPermissions.SettingsUpdate,
     ];
+
+    /// <summary>Las pruebas que corren a la vez. Sin tope eran una por procesador (32 en la máquina del owner), y con 32 hosts propios
+    /// de 42 conexiones el servidor respondía 53300 (2026-11-30). También es el cupo del pool (<see cref="ShopifyTestPool"/>).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada módulo
+    /// corren a la vez) y lo tiene hasta que se cierra; uno del pool, sin workers, usa 2 o 3.</summary>
+    public const int HostMaxPoolSize = 40;
 
     private const string TemplateDatabase = "qep_template_shopify";
 
@@ -148,7 +160,8 @@ internal static class ShopifyApiHarness
             .WithDatabase("qep")
             .WithUsername("qep")
             .WithPassword("qep-integration")
-            .WithCommand("-c", "max_connections=400")
+            // El peor caso: un host propio por hilo (16 × 42) más los pares del pool (16 × 4) = 736.
+            .WithCommand("-c", "max_connections=800")
             .Build();
         try
         {
@@ -232,7 +245,7 @@ internal static class ShopifyApiHarness
     /// Npgsql y el servidor acepta 400 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
     /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
     public static string HostConnectionString(string connectionString) =>
-        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 40 }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
 
     /// <param name="hostedServices">
     /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo, también los que el harness deja,

@@ -108,6 +108,41 @@ public sealed class ShopifyTestPoolTests
         Assert.Equal(0L, await CountAsync(next.Database.GetConnectionString(), "SELECT count(*) FROM tenancy.tenants"));
     }
 
+    // Lo que la prueba abre con la cadena de la base (ExecuteAsync, ScalarAsync) queda en otro pool de Npgsql, ocioso hasta 300 s:
+    // con un par por hilo, eran conexiones del servidor compartido que nadie usaba. Al devolver el par se sueltan también esas.
+    [Fact]
+    public async Task AReturnedPairKeepsNoConnectionTheTestOpened()
+    {
+        string used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.ConnectionString;
+            await CountAsync(lease.Database.GetConnectionString(), "SELECT count(*) FROM tenancy.tenants");
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+
+        Assert.Equal(0L, await ConnectionsToAsync(next.Database.GetConnectionString()));
+    }
+
+    // 53300 en la corrida completa (2026-11-30, 38 rojas): un host propio llena su pool de Npgsql al arrancar (los inicializadores
+    // de cada módulo, 42 conexiones medidas con MaxPoolSize 40) y lo tiene hasta que se cierra. El peor caso es un host propio por
+    // hilo más los pares del pool (2 o 3 del host sin workers y la de la prueba, medidas), y tiene que caber en el servidor.
+    [Fact]
+    public async Task TheSharedServerFitsTheWorstCaseOfTheAssembly()
+    {
+        await using var lease = await RentAsync();
+        const int OwnHostConnections = HostMaxPoolSize + 2;
+        const int PairConnections = 4;
+        var worstCase = (MaxParallelThreads * OwnHostConnections) + (ShopifyTestPool.Capacity * PairConnections);
+
+        var maxConnections = await CountAsync(
+            lease.ConnectionString, "SELECT setting::bigint FROM pg_settings WHERE name = 'max_connections'");
+
+        Assert.True(maxConnections >= worstCase, $"max_connections={maxConnections}, worst case={worstCase}");
+        Assert.Equal(MaxParallelThreads, ShopifyTestPool.Capacity);
+    }
+
     // Un host del pool vive todo el ensamblado: un cliente que WebApplicationFactory guarda en su lista (_clients) no se suelta
     // hasta que el host se cierra. Casi todas las pruebas crean sus clientes con el ayudante del harness (RegisterTenantAsync, que
     // además deja el cliente Seeder, y CreateClient), así que es ese el que no puede registrarlos.
@@ -152,6 +187,17 @@ public sealed class ShopifyTestPoolTests
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(Ct);
         await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    // Las conexiones abiertas a la base, sin contar la de la medición (que va sin pool, para no quedar ociosa).
+    private static async Task<long> ConnectionsToAsync(string connectionString)
+    {
+        var probe = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString;
+        await using var connection = new NpgsqlConnection(probe);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()", connection);
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 

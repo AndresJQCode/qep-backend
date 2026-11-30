@@ -1,5 +1,6 @@
 global using PooledLease = Qep.Testing.PooledLease<Modules.Shopify.IntegrationTests.ShopifyApiHarness.QepApiFactory>;
 using System.Collections.Concurrent;
+using Npgsql;
 using Qep.Testing;
 
 namespace Modules.Shopify.IntegrationTests;
@@ -15,26 +16,38 @@ namespace Modules.Shopify.IntegrationTests;
 /// (<c>OperatorTenantId</c>).</para>
 ///
 /// <para><b>Dobles: ninguno.</b> La fábrica por defecto no trae dobles con estado (los dobles de Shopify y del almacenamiento van
-/// por <c>ConfigureTestServices</c>, en hosts propios), así que <c>invalidateCaches</c> es <c>null</c>. Los consumidores de eventos
-/// (<c>CitySynonymEventsProcessor</c>, <c>QuotationOrderEventsProcessor</c>, singletons) no guardan estado entre pasadas.</para>
+/// por <c>ConfigureTestServices</c>, en hosts propios). Los consumidores de eventos (<c>CitySynonymEventsProcessor</c>,
+/// <c>QuotationOrderEventsProcessor</c>, singletons) no guardan estado entre pasadas.</para>
 ///
 /// <para><b>La cadena del par</b> es la del host (<see cref="ShopifyApiHarness.HostConnectionString"/>, con <c>MaxPoolSize</c>):
-/// la limpieza suelta con <c>NpgsqlConnection.ClearPool</c> las conexiones de esa cadena, y tienen que ser las del host.</para>
+/// la limpieza suelta con <c>NpgsqlConnection.ClearPool</c> las conexiones de esa cadena, y tienen que ser las del host. Las que la
+/// prueba abre con la cadena de la base (otro pool de Npgsql, ocioso hasta 300 s) las suelta <c>invalidateCaches</c>.</para>
 /// </summary>
 internal static class ShopifyTestPool
 {
-    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado. Este proyecto no lo fija, así
-    /// que es el de xUnit por defecto, un hilo por procesador.</summary>
-    public static readonly int Capacity = Environment.ProcessorCount;
+    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado
+    /// (<see cref="ShopifyApiHarness.MaxParallelThreads"/>).</summary>
+    public const int Capacity = ShopifyApiHarness.MaxParallelThreads;
 
     // La base de cada par, por la cadena del par: lease.Database devuelve el mismo TestDatabase (marcado OwnedByPool) que creó el
     // par.
     private static readonly ConcurrentDictionary<string, ShopifyApiHarness.TestDatabase> Databases = new(StringComparer.Ordinal);
 
+    // La cadena de la base de cada par, por su host: la que usan las pruebas, para soltar su pool al devolver el par.
+    private static readonly ConcurrentDictionary<ShopifyApiHarness.QepApiFactory, string> TestConnections = new();
+
     private static readonly TestHostPool<ShopifyApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,
         [],
-        invalidateCaches: null,
+        factory =>
+        {
+            if (TestConnections.TryGetValue(factory, out var connectionString))
+            {
+                NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+            }
+
+            return Task.CompletedTask;
+        },
         Capacity,
         TimeSpan.FromMinutes(5));
 
@@ -53,7 +66,9 @@ internal static class ShopifyTestPool
         database.OwnedByPool = true;
         var connectionString = ShopifyApiHarness.HostConnectionString(database.GetConnectionString());
         Databases[connectionString] = database;
-        return (connectionString, new ShopifyApiHarness.QepApiFactory(connectionString, hostedServices: false));
+        var factory = new ShopifyApiHarness.QepApiFactory(connectionString, hostedServices: false);
+        TestConnections[factory] = database.GetConnectionString();
+        return (connectionString, factory);
     }
 }
 
