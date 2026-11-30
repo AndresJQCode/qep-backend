@@ -35,8 +35,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task ATenantWithARowGetsItsOwnFormat()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         await SetDocumentNumberFormatAsync(factory, tenantId, "order", "PW", includeYear: false, "", 1);
 
@@ -52,8 +53,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheRowOfOneDocumentTypeDoesNotAffectTheOther()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         await SetDocumentNumberFormatAsync(factory, tenantId, "order", "PW", includeYear: false, "", 1);
 
@@ -67,8 +69,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheRowOfOneTenantDoesNotAffectAnother()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var configured = Guid.CreateVersion7();
         var untouched = Guid.CreateVersion7();
         await SetDocumentNumberFormatAsync(factory, configured, "order", "PW", includeYear: false, "", 1);
@@ -85,8 +88,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheDatabaseRejectsAnOutOfRangeFormat()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -100,8 +104,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheDatabaseRejectsAPrefixWithAnInvalidCharacter()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -114,8 +119,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheDatabaseRejectsAYearSeparatorOutsideTheAllowedSet()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -129,8 +135,9 @@ public sealed class DocumentNumberingFormatLookupTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheDatabaseRejectsADocumentTypeOutsideTheAllowedSet()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>

@@ -7,6 +7,7 @@ using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,7 @@ using Modules.Quotations.Infrastructure.Exports;
 using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Testcontainers.PostgreSql;
@@ -231,6 +233,12 @@ internal static class QuotationsApiHarness
         return new TestDatabase(server, name);
     }
 
+    /// <summary>Un par base + host prestado del pool (<see cref="QuotationsTestPool"/>): la forma normal de una prueba que corre
+    /// con la configuración por defecto. El host no corre <c>IHostedService</c>; una prueba que espera el efecto de un worker, que
+    /// cambia la configuración del host o que deja DDL sigue con <see cref="StartDatabaseAsync"/> y su propio
+    /// <see cref="QepApiFactory"/>.</summary>
+    public static Task<PooledLease> RentAsync() => QuotationsTestPool.RentAsync();
+
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas de migración, que suben
     /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
@@ -297,13 +305,15 @@ internal static class QuotationsApiHarness
         }
     }
 
+    // Sin que la fábrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes sólo
+    // crecería. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(
         QepApiFactory factory,
         string subjectId,
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -1429,6 +1439,9 @@ internal static class QuotationsApiHarness
             LastDocument = document;
             return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
         }
+
+        /// <summary>Sin documento, como al crear la fábrica (<see cref="QepApiFactory.ResetTestDoubles"/>).</summary>
+        public void Reset() => LastDocument = null;
     }
 
     private sealed record ProductResponseDto(Guid Id, long Version, IReadOnlyList<ProductVariantIdDto> Variants);
@@ -1439,11 +1452,17 @@ internal static class QuotationsApiHarness
 
     internal sealed record UploadSessionResponseDto(Guid FileResourceId, string UploadUrl, string StorageKey);
 
+    /// <param name="hostedServices">
+    /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo). Es como arrancan los hosts del
+    /// pool (<see cref="QuotationsTestPool"/>): con dieciséis hosts vivos, los workers de todos consultaban el mismo Postgres sin
+    /// que ninguna prueba los pidiera.
+    /// </param>
     public sealed class QepApiFactory(
         string connectionString,
         bool runExportWorker = false,
         bool publicPaymentProofLinks = false,
-        DateTimeOffset? utcNow = null)
+        DateTimeOffset? utcNow = null,
+        bool hostedServices = true)
         : WebApplicationFactory<Program>
     {
         // Copia del flag para ConfigureWebHost. Si ese método leyera el parámetro, que además
@@ -1479,6 +1498,19 @@ internal static class QuotationsApiHarness
         /// <summary>Sólo en el host compartido de una clase: los eventos del outbox que existían cuando empezó la
         /// prueba en curso, que <see cref="OutboxMessagesAsync"/> descarta. <c>null</c> en un host propio.</summary>
         internal IReadOnlySet<Guid>? OutboxBaseline { get; set; }
+
+        /// <summary>Deja los dobles como al crear la fábrica: lo que una prueba anotó o armó en ellos no le llega a la siguiente que
+        /// reciba el mismo par del pool. Lo llama el pool al devolver el par (<see cref="QuotationsTestPool"/>).</summary>
+        internal void ResetTestDoubles()
+        {
+            ObjectStorage.Clear();
+            PdfRenderer.Reset();
+            SaveFailure.FailWhenSaving = null;
+            PublicObjectStorage.Reset();
+            WhatsAppChannels.Reset();
+            WhatsAppSender.Reset();
+            OutboxBaseline = null;
+        }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -1581,6 +1613,11 @@ internal static class QuotationsApiHarness
                     }
                 }
             });
+
+            if (!hostedServices)
+            {
+                builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+            }
         }
     }
 
@@ -1665,6 +1702,13 @@ internal static class QuotationsApiHarness
         public void Upload(string key, byte[] content) => _objects[key] = content.ToArray();
 
         public bool Exists(string key) => _objects.ContainsKey(key);
+
+        /// <summary>Vacío, como al crear la fábrica (<see cref="QepApiFactory.ResetTestDoubles"/>).</summary>
+        public void Clear()
+        {
+            _objects.Clear();
+            _contentTypes.Clear();
+        }
     }
 
     /// <summary>Spec 2026-10-13 §7: hace fallar el SaveChanges que intenta guardar un evento dado del outbox, después de que el
@@ -1748,6 +1792,16 @@ internal static class QuotationsApiHarness
             Task.FromResult(_copies.ContainsKey(publicKey));
 
         public string GetUrl(string publicKey) => $"{BaseUrl}/{publicKey}";
+
+        /// <summary>Sin copias, sin borrados, sin falla armada y con la cuenta de intentos en cero, como al crear la fábrica
+        /// (<see cref="QepApiFactory.ResetTestDoubles"/>). <see cref="IsConfigured"/> no cambia: es de la fábrica.</summary>
+        public void Reset()
+        {
+            _copies.Clear();
+            DeletedKeys.Clear();
+            _copyAttempts = 0;
+            FailingCopyAttempt = null;
+        }
 
         /// <summary>Las copias vigentes bajo el prefijo, en una sola página. La reconciliación de
         /// Storage no corre en estas pruebas (su intervalo es de horas): existe porque el puerto lo

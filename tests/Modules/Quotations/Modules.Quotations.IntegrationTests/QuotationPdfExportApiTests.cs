@@ -56,8 +56,9 @@ public sealed class QuotationPdfExportApiTests
     [Fact]
     public async Task TheDocumentUsesTheTenantSeparatorsAndRegeneratesWhenTheyChange()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -85,8 +86,9 @@ public sealed class QuotationPdfExportApiTests
     [Fact]
     public async Task TheDocumentPrintsTheShippingPostalCodeInTheLocation()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -121,8 +123,9 @@ public sealed class QuotationPdfExportApiTests
     [Fact]
     public async Task TheDocumentCarriesOneRowPerAppliedWithholdingWithTheRateName()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         // Una UVT redonda: las dos tasas (4 UVT = 200.000) aplican sobre una base de 300.000. La Retefuente es del
@@ -166,8 +169,9 @@ public sealed class QuotationPdfExportApiTests
     [Fact]
     public async Task TheDocumentOfAQuotationWithoutWithholdingsHasNoRetentionRow()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -193,8 +197,9 @@ public sealed class QuotationPdfExportApiTests
     [Fact]
     public async Task TheDocumentCarriesTheSymbolAndDecimalsOfTheQuotationCurrency()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);

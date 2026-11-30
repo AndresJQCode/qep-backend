@@ -44,8 +44,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheExportHonoursTheNewFiltersAndHidesArchived()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var archived = await CreateOrderAsync(client, factory, tenantId);
@@ -107,8 +108,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task ExportByOrderNumberNeedsNoDates()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var wanted = await CreateOrderAsync(client, factory, tenantId);
@@ -199,6 +201,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheWorkerTurnsTheRequestIntoTheOrdersWorkbookAndTheEmail()
     {
+        // Host propio, fuera del pool: la prueba espera el correo que manda el worker de Notifications, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
@@ -311,8 +314,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheExportDateColumnIsTheOrderDate()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var moved = await CreateOrderAsync(client, factory, tenantId);
@@ -475,8 +479,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheOrdersWorkbookCarriesTheAdvisorsCodeAfterEmail()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         // X-Permissions reemplaza el set por defecto del stub, así que los de Tenancy para leer el
         // roster y editar el perfil se piden explícitos.
         var (tenantId, _, client) = await RegisterTenantAsync(
@@ -522,8 +527,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheOrdersWorkbookFollowsTheTenantsLayoutAfterThePut()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         // X-Permissions reemplaza el set por defecto del stub: los de settings se piden explícitos.
         var (tenantId, _, client) = await RegisterTenantAsync(
             factory, [.. ManagerPermissions, "tenancy.settings.read", "tenancy.settings.update"]);
@@ -577,8 +583,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheCoordinadoraCityComesOutOnlyWhenTheLayoutShowsItWithTheNameGeographyKeeps()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(
             factory, [.. ManagerPermissions, "tenancy.settings.read", "tenancy.settings.update"]);
         using var _ = client;
@@ -631,8 +638,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheOrderTotalComesOutLastAsTheQuotationsTotal()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -655,8 +663,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheRetentionComesOutLastAsTheQuotationsRetentionAmount()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId, withRetention: true);
@@ -678,8 +687,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task AChargedFreightComesOutWithTheCarrierAndTheFreightValue()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -728,8 +738,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheSeededLayoutProducesTheErpImportSheet()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var today = TodayInBogota();
@@ -824,8 +835,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheErpSheetIgnoresTheTenantRegionalFormat()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -850,8 +862,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheSeededLayoutLeavesFormaDePagoTwoEmptyWithASingleProof()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -873,8 +886,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task AnOrderWithoutBankAccountLeavesThePaymentMethodCellsEmpty()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -900,8 +914,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheSeededLayoutSaysRecogerEnTiendaOnlyForTheStorePickupOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var delivered = await CreateOrderAsync(client, factory, tenantId);
@@ -987,8 +1002,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheOrdersWorkbookFillsAPaymentDatePerProofInUploadOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderWithProofsAsync(client, factory, tenantId, proofCount: 1);

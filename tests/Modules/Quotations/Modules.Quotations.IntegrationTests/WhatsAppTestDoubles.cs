@@ -22,6 +22,17 @@ public sealed class RecordingWhatsAppChannelDirectory : IWhatsAppChannelDirector
     /// <summary>Qué documento pidió cada llamada (spec 2026-11-09 D6).</summary>
     public List<WhatsAppDocument> Documents { get; } = [];
 
+    /// <summary>El canal por defecto y ninguna llamada anotada, como al crear la fábrica (lo llama el pool al devolver el par).</summary>
+    public void Reset()
+    {
+        Channels.Clear();
+        Channels.Add(Default);
+        lock (Documents)
+        {
+            Documents.Clear();
+        }
+    }
+
     /// <summary>Como el adaptador real (spec 2026-11-09 D6): para un pedido, una Zenvia sin <c>OrderTemplateId</c> no está disponible.
     /// Los demás canales valen para los dos documentos.</summary>
     public Task<IReadOnlyList<WhatsAppChannel>> ListAvailableAsync(Guid tenantId, WhatsAppDocument document, CancellationToken cancellationToken)
@@ -86,6 +97,19 @@ public sealed class RecordingWhatsAppSender : IWhatsAppSender
 
     /// <summary>Si viene, el envío de la cotización la lanza en vez de registrarse (el camino de falla).</summary>
     public Exception? Failure { get; set; }
+
+    /// <summary>Sin mensajes, sin formato y sin falla armada, como al crear la fábrica (lo llama el pool al devolver el par).</summary>
+    public void Reset()
+    {
+        lock (gate)
+        {
+            messages.Clear();
+            sent.Clear();
+            lastNumberFormat = null;
+        }
+
+        Failure = null;
+    }
 
     public Task SendQuotationAsync(
         WhatsAppChannel channel, WhatsAppQuotationMessage message, CancellationToken cancellationToken) =>

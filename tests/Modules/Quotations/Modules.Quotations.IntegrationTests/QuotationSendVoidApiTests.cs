@@ -285,8 +285,9 @@ public sealed class QuotationSendVoidApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task SendingToAContactDeliversToThatContact()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var companyId = await CreateActiveCustomerAsync(client, tenantId);
@@ -307,8 +308,9 @@ public sealed class QuotationSendVoidApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AContactOfAnotherClientIs422AndNothingIsSent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var companyId = await CreateActiveCustomerAsync(client, tenantId);
@@ -341,8 +343,9 @@ public sealed class QuotationSendVoidApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AMergedContactIs422ContactNotOfClientAndNothingIsSent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(
             factory, [.. ManagerPermissions, CustomersPermissions.CustomerMerge]);
         using var _ = client;
@@ -380,8 +383,9 @@ public sealed class QuotationSendVoidApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AContactWithoutPhoneIs422RecipientMissing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var companyId = await CreateActiveCustomerAsync(client, tenantId);

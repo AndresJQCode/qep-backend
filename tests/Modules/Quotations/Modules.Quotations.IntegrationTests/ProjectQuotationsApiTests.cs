@@ -665,8 +665,9 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task TheExportFollowsTheKindFilter()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         using var _ = setup.Client;
         var project = await CreateProjectAsync(setup, Global(setup.ServiceId, 100_000m));

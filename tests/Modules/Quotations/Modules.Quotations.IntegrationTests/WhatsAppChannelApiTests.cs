@@ -17,8 +17,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task SendUsesTheTenantChannel()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
 
@@ -32,8 +33,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task SendWithoutChannelResponds422AndKeepsDraft()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Clear();
@@ -50,8 +52,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task SendWithSeveralChannelsResponds422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Default with { ConnectionId = Guid.CreateVersion7() });
@@ -68,8 +71,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task ResendWithoutChannelKeepsSentAndRecordsNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
         using (var first = await SendAsync(client, tenantId, quotation.Id))
@@ -93,8 +97,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task TheFirstChoiceIsSavedWithTheSendAndTheNextSendDoesNotAsk()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, owner) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = owner;
         var clientId = await CreateActiveCustomerAsync(owner, tenantId);
@@ -123,8 +128,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AConnectionIdWithAValidChoiceIs422AlreadySet()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, owner) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = owner;
         var clientId = await CreateActiveCustomerAsync(owner, tenantId);
@@ -147,8 +153,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AnUnavailableConnectionIdIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
 
@@ -164,8 +171,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AStaleChoiceWithSeveralOthersAsksAgainAndTheNewChoiceReplacesIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, owner) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = owner;
         var clientId = await CreateActiveCustomerAsync(owner, tenantId);
@@ -202,8 +210,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AStaleChoiceWithOneOtherUsesItWithoutSaving()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, owner) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = owner;
         var clientId = await CreateActiveCustomerAsync(owner, tenantId);
@@ -238,8 +247,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AFailedSendDoesNotRememberTheChoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, quotation, client) = await DraftQuotationAsync(factory);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -266,8 +276,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task ChannelsListsTheAvailableOnesAndTheValidChoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -291,8 +302,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task NeedsChoiceWithSeveralAndNoChoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -321,8 +333,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task NoChannelsIsAnEmptyList()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Clear();
@@ -337,8 +350,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AStaleChoiceIsNotReported()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -376,8 +390,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task ChannelsForOrdersAreFilteredByDocumentAndReadableWithOrderManage()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, owner) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = owner;
         var zenviaWithoutOrderTemplate = (ZenviaWhatsAppChannel)RecordingWhatsAppChannelDirectory.Default with { OrderTemplateId = null };
@@ -418,8 +433,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task PutSavesAnAvailableChannelAndAnswersTheChannels()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
@@ -487,8 +503,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task PutForAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, owner) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = owner;
         var (_, _, otherOwner) = await RegisterTenantAsync(factory, OwnerPermissions);
@@ -504,8 +521,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task PutRequiresSettingsUpdate()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, advisor) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = advisor;
         var clientId = await CreateActiveCustomerAsync(advisor, tenantId);
@@ -540,7 +558,7 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     // Otro miembro activo del mismo tenant: se invita con el set por defecto del stub (que trae los permisos de Tenancy)
     // y se activa por SQL, que se salta el login de Google que pide aceptar la invitación.
     private static async Task<HttpClient> AddMemberClientAsync(
-        QepApiFactory factory, TestDatabase database, Guid tenantId, Guid ownerUserId)
+        QepApiFactory factory, PooledDatabase database, Guid tenantId, Guid ownerUserId)
     {
         using var admin = CreateClient(factory, ownerUserId.ToString(), tenantId.ToString());
         using var invited = await admin.PostAsJsonAsync(
@@ -600,8 +618,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task SendingThroughTheThreadNumberKeepsTheTenantsChoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, OwnerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -627,8 +646,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AThreadNumberThatCannotSendFallsBackToChannelRequired()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         factory.WhatsAppChannels.Channels.Add(RecordingWhatsAppChannelDirectory.Meta);
@@ -645,8 +665,9 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AThreadNumberThatCannotSendFallsBackToNoChannel()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var (companyId, contactId) = await CompanyWithContactAsync(client, tenantId);

@@ -233,8 +233,9 @@ public sealed class OrderItemsAndMarkPaidApiTests(SharedQuotationsHost sharedHos
     [Fact]
     public async Task MarkPaidWithOnOrderApprovalIsA422UntilTheCustomerHasAPersonType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ApproverPermissions);
         using var _ = client;
         const string identificationNumber = "900.123.456-1";

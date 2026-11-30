@@ -188,8 +188,9 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task SendingWithOnCustomerSaveAndABillingRowWithoutPersonTypeIsA422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
