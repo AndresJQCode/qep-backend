@@ -51,6 +51,19 @@ public static class TenantSettingsEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // Spec 2026-11-30: cada card de /settings guarda sola. If-Match es el etag de su sección
+        // (`sectionETags`), no la versión: un cambio en otra card, en el estado del tenant o en una
+        // sección ajena no produce un 412 acá. Las rutas de arriba siguen para el frontend desplegado.
+        MapSectionWrite(group.MapPut("/identity", UpdateIdentityAsync))
+            .Accepts<UpdateTenantIdentityRequest>("application/json");
+        MapSectionWrite(group.MapPut("/identity/logo", SetIdentityLogoAsync))
+            .Accepts<SetTenantLogoRequest>("application/json");
+        MapSectionWrite(group.MapDelete("/identity/logo", RemoveIdentityLogoAsync));
+        MapSectionWrite(group.MapPut("/regional", UpdateRegionalAsync))
+            .Accepts<UpdateTenantRegionalSettingsRequest>("application/json");
+        MapSectionWrite(group.MapPut("/customers", UpdateCustomerRequirementsAsync))
+            .Accepts<UpdateTenantCustomerRequirementsRequest>("application/json");
+
         // Spec 2026-10-27: la regla de redondeo de precios por moneda. Sin If-Match: la regla no es parte
         // del agregado Tenant (no sube su versión), y el PUT reemplaza la lista entera.
         group.MapGet("/price-rounding", GetPriceRoundingAsync)
@@ -188,6 +201,105 @@ public static class TenantSettingsEndpoints
         return SettingsResult(settings, httpContext);
     }
 
+    private static RouteHandlerBuilder MapSectionWrite(RouteHandlerBuilder route) =>
+        route
+            .RequireAuthorization(TenancyPermissions.SettingsUpdate)
+            .Produces<TenantSettingsResponse>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+    private static async Task<IResult> UpdateIdentityAsync(
+        Guid tenantId,
+        UpdateTenantIdentityRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        var settings = await dispatcher.SendAsync(
+            new UpdateTenantIdentityCommand(
+                new TenantId(tenantId),
+                request.DisplayName ?? string.Empty,
+                etag,
+                httpContext.TraceIdentifier),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
+    private static async Task<IResult> SetIdentityLogoAsync(
+        Guid tenantId,
+        SetTenantLogoRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        // ExpectedVersion 0: with the identity etag the handler ignores the version (SetTenantLogoCommand).
+        var settings = await dispatcher.SendAsync(
+            new SetTenantLogoCommand(
+                new TenantId(tenantId), request.FileId, 0, httpContext.TraceIdentifier, ExpectedIdentityETag: etag),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
+    private static async Task<IResult> RemoveIdentityLogoAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        var settings = await dispatcher.SendAsync(
+            new RemoveTenantLogoCommand(
+                new TenantId(tenantId), 0, httpContext.TraceIdentifier, ExpectedIdentityETag: etag),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
+    private static async Task<IResult> UpdateRegionalAsync(
+        Guid tenantId,
+        UpdateTenantRegionalSettingsRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        var settings = await dispatcher.SendAsync(
+            new UpdateTenantRegionalSettingsCommand(
+                new TenantId(tenantId),
+                request.Country ?? string.Empty,
+                request.TimeZone ?? string.Empty,
+                request.DateFormat ?? string.Empty,
+                request.DefaultCurrency ?? string.Empty,
+                request.NumberFormat ?? string.Empty,
+                request.Language,
+                etag,
+                httpContext.TraceIdentifier),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
+    private static async Task<IResult> UpdateCustomerRequirementsAsync(
+        Guid tenantId,
+        UpdateTenantCustomerRequirementsRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        var settings = await dispatcher.SendAsync(
+            new UpdateTenantCustomerRequirementsCommand(
+                new TenantId(tenantId),
+                request.PersonTypeRequirement,
+                request.CustomerFieldPolicy,
+                etag,
+                httpContext.TraceIdentifier),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
     private static IResult SettingsResult(
         TenantSettingsDto settings,
         HttpContext httpContext)
@@ -228,6 +340,24 @@ public sealed record UpdateTenantSettingsRequest(
     string? Language = null);
 
 public sealed record SetTenantLogoRequest(Guid FileId);
+
+// Spec 2026-11-30: one body per card. A missing required key binds to null and the command validator answers
+// 422 validation.failed with the field in `errors`, which the card knows how to show.
+public sealed record UpdateTenantIdentityRequest(string? DisplayName);
+
+public sealed record UpdateTenantRegionalSettingsRequest(
+    string? Country,
+    string? TimeZone,
+    string? DateFormat,
+    string? DefaultCurrency,
+    string? NumberFormat,
+    // Null keeps the stored language: the card only sends it when the app knows the stored one.
+    string? Language = null);
+
+// Each null keeps what is stored.
+public sealed record UpdateTenantCustomerRequirementsRequest(
+    string? PersonTypeRequirement = null,
+    CustomerFieldPolicyInput? CustomerFieldPolicy = null);
 
 public sealed record UpdatePriceRoundingRequest(IReadOnlyList<CurrencyPriceRoundingRequest>? Currencies);
 
