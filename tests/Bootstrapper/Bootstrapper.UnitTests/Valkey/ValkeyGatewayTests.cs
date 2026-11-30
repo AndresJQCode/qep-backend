@@ -70,6 +70,9 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
     public async Task AnOperationThatSpansAGcPauseRecordsIt()
     {
         await using var harness = await Harness.StartAsync(ValkeyTestServer.ConnectionString(server.Container, asQep: false));
+        // Una pausa previa a la operación: si se registrara el acumulado del proceso y no la diferencia, se pasaría del tope.
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+        var before = GC.GetTotalPauseDuration();
 
         await harness.Gateway.TryAsync(
             ValkeyArea.Permissions,
@@ -80,8 +83,10 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
             },
             TestContext.Current.CancellationToken);
 
+        var spanned = (GC.GetTotalPauseDuration() - before).TotalSeconds;
         var pause = Assert.Single(harness.Recorder.GcPauses("permissions"));
         Assert.True(pause.Seconds > 0, $"Midió {pause.Seconds} s.");
+        Assert.True(pause.Seconds <= spanned, $"Midió {pause.Seconds} s; la ventana tuvo {spanned} s de pausa.");
     }
 
     [Fact]
