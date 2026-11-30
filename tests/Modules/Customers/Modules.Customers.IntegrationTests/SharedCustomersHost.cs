@@ -16,7 +16,7 @@ public sealed class SharedCustomersHost : IAsyncLifetime
 {
     private PooledLease? _lease;
 
-    internal CustomersApiHarness.TestDatabase Database =>
+    internal PooledDatabase Database =>
         _lease?.Database ?? throw new InvalidOperationException("The shared host has not been initialized.");
 
     internal CustomersApiHarness.QepApiFactory Factory =>

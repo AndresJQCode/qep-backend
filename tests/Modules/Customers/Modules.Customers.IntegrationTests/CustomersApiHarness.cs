@@ -12,6 +12,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 // Las clases comparten un servidor de Postgres (ver StartServerAsync): este tope es el que dimensiona su
@@ -334,13 +335,15 @@ internal static class CustomersApiHarness
     // que pedirlo explicitamente. Pasarlo por prueba mantiene cada 403 atribuible: sin esto, una
     // prueba cross-tenant pasaria simplemente porque el llamador no tenia ningun permiso del
     // modulo, y seguiria pasando aunque se rompiera el aislamiento de tenant.
+    // Sin que la fabrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes solo
+    // creceria. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(
         QepApiFactory factory,
         string subjectId,
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)

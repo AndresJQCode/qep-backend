@@ -7,4 +7,12 @@
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
   </ItemGroup>
+
+  <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con
+       <UsesTestHostPool>true</UsesTestHostPool> en su csproj. La condición se evalúa con las propiedades del csproj ya leídas
+       (MSBuild evalúa todas las propiedades antes que los ítems). Respawn va acá y no en cada csproj: es parte del pool. -->
+  <ItemGroup Condition="'$(UsesTestHostPool)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TestHostPool/*.cs" Link="Shared/TestHostPool/%(Filename)%(Extension)" />
+    <PackageReference Include="Respawn" />
+  </ItemGroup>
 </Project>

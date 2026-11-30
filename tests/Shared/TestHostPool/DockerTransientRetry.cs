@@ -1,7 +1,7 @@
 using Docker.DotNet;
 using DotNet.Testcontainers.Containers;
 
-namespace Modules.Customers.IntegrationTests;
+namespace Qep.Testing;
 
 /// <summary>
 /// Reintenta el arranque de un contenedor cuando Docker falla de forma pasajera. En esta maquina el contenedor recien creado a
@@ -9,6 +9,9 @@ namespace Modules.Customers.IntegrationTests;
 /// <c>CheckReadinessAsync</c>, visto en Audit, Automations y Customers el 2026-11-30), o se detiene antes de estar listo
 /// (<see cref="ContainerNotRunningException"/>). Cualquier otra falla se propaga en el primer intento: un error de configuracion
 /// no se arregla reintentando.
+///
+/// Se compila en cada proyecto que declara <c>&lt;UsesTestHostPool&gt;true&lt;/UsesTestHostPool&gt;</c>
+/// (<c>tests/Directory.Build.props</c>).
 /// </summary>
 internal static class DockerTransientRetry
 {

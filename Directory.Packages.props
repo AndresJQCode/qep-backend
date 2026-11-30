@@ -59,6 +59,10 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.16.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.16.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.16.0" />
+    <!-- Limpia las bases del pool de pruebas de integración (tests/Shared/TestHostPool). Sólo lo referencian los proyectos con
+         <UsesTestHostPool>true</UsesTestHostPool>, desde tests/Directory.Build.props. 7.0.0 (2025-11-30) es la última estable;
+         netstandard2.1, sin dependencias. -->
+    <PackageVersion Include="Respawn" Version="7.0.0" />
     <!-- Cliente de Valkey (spec 2026-11-13, D-1). Sólo Bootstrapper lo referencia: EphemeralStoreLayerTests lo amarra. -->
     <PackageVersion Include="StackExchange.Redis" Version="2.13.23" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.14.0" />
