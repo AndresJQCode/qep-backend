@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-30 — Mergeado a `develop`, sin push: **20 proyectos más arrancan Postgres desde la imagen ya migrada**. Las pruebas de
+  migración y de semillas siguen sobre base vacía (rama `perf/postgres-migrada-harness`, tarjeta `mWTnie2K`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **pausa de GC por operación de Valkey** (`qep.valkey.operation.gc_pause`), para saber si el
   GC explica el ~5 % de `late` antes de `replicas: 2` (rama `feature/valkey-gc-pause`, tarjeta `DiEiuy6b`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **las dos rojas de orden de `MessageTemplateKind` en Messaging** se corrigieron; contaban

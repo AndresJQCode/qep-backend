@@ -538,8 +538,10 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   `RateLimitingMiddleware`: cada host queda vivo y la corrida se hace más lenta (Customers también se degrada). Seguimiento
   decidido por el owner: `RateLimiterRelease` en un helper compartido (tarjeta `1PatInKh`). La otra mitad, OTLP sólo con
   endpoint configurado, ya está en `develop` (merge `476b950b9`).
-- La imagen de Postgres ya migrada (`tests/Shared/MigratedPostgres.cs`) sólo la usa Loans; los demás harness siguen migrando
-  en cada prueba (tarjeta `mWTnie2K`).
+- La imagen de Postgres ya migrada (`tests/Shared/MigratedPostgres.cs`) la usan Loans y 20 proyectos más. Las pruebas de
+  migración que suben un módulo desde cero y las de semillas van por `StartEmptyDatabaseAsync()`. Siguen sin adoptarla
+  `BuyersApiHarness` y `ReadinessApiTests` de Tenancy. La etiqueta de la imagen no incluye la factoría que la construye
+  (tarjeta `mWTnie2K`).
 - Un registro de tenant que falla después de aprovisionar deja el usuario en `identity.users` sin membresía
   (`RegistrationEndpoints.cs:89-104`).
 - Los harness de integración no fijan `Seed:Enabled`: con `Seed:Enabled=true` en los user-secrets del developer caen
