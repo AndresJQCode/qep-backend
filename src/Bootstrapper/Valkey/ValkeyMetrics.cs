@@ -30,6 +30,7 @@ internal sealed class ValkeyMetrics
 {
     private readonly Counter<long> _fallbacks;
     private readonly Histogram<double> _operationDuration;
+    private readonly Histogram<double> _operationGcPause;
 
     public ValkeyMetrics(IMeterFactory meterFactory, ValkeyConnection connection)
     {
@@ -47,22 +48,32 @@ internal sealed class ValkeyMetrics
             unit: "s",
             description: "Cuánto tarda cada operación contra Valkey, incluidas las que terminan después del tope.",
             tags: null,
-            advice: new InstrumentAdvice<double>
-            {
-                HistogramBucketBoundaries =
-                    [0.001, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.35, 0.5, 1, 2, 5],
-            });
+            advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = SecondsAroundTheTimeout });
+        // Los mismos límites que la duración, para comparar bucket a bucket cuánto de una `late` fue pausa de GC.
+        _operationGcPause = meter.CreateHistogram(
+            "qep.valkey.operation.gc_pause",
+            unit: "s",
+            description: "Pausa de GC del pod que cayó dentro de cada operación contra Valkey.",
+            tags: null,
+            advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = SecondsAroundTheTimeout });
     }
+
+    private static readonly double[] SecondsAroundTheTimeout =
+        [0.001, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.2, 0.25, 0.35, 0.5, 1, 2, 5];
 
     /// <summary>
     /// La duración se mide desde el pod: incluye la red, el servidor y lo que el pod tarde en atender la respuesta (pausas
     /// de GC, CPU frenada, hilos ocupados). Una operación que pasó el tope se registra cuando termina, no cuando se suelta.
+    /// <paramref name="gcPause"/> es la parte de esa duración en que el proceso estuvo detenido por el GC
+    /// (<see cref="GC.GetTotalPauseDuration"/> al terminar menos al empezar): separa un pod frenado de un Valkey lento.
     /// </summary>
-    public void RecordOperation(ValkeyArea area, ValkeyOperationOutcome outcome, TimeSpan elapsed) =>
-        _operationDuration.Record(
-            elapsed.TotalSeconds,
-            new KeyValuePair<string, object?>("area", ValkeyAreas.TagOf(area)),
-            new KeyValuePair<string, object?>("outcome", TagOf(outcome)));
+    public void RecordOperation(ValkeyArea area, ValkeyOperationOutcome outcome, TimeSpan elapsed, TimeSpan gcPause)
+    {
+        var areaTag = new KeyValuePair<string, object?>("area", ValkeyAreas.TagOf(area));
+        var outcomeTag = new KeyValuePair<string, object?>("outcome", TagOf(outcome));
+        _operationDuration.Record(elapsed.TotalSeconds, areaTag, outcomeTag);
+        _operationGcPause.Record(gcPause.TotalSeconds, areaTag, outcomeTag);
+    }
 
     private static string TagOf(ValkeyOperationOutcome outcome) => outcome switch
     {
