@@ -20,6 +20,7 @@ using Modules.Storage.Infrastructure.ProductImages;
 using Modules.Storage.Infrastructure.TemplateImages;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
 using Npgsql;
+using Qep.Testing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Testcontainers.PostgreSql;
@@ -45,6 +46,19 @@ internal static class PaymentProofStorageHarness
     public static string FilesUrl { get; } = $"/api/v1/tenants/{TenantId}/files";
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
+    {
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new StorageApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas que bajan y suben migraciones con datos propios: la imagen migrada trae filas
+    /// de su arranque que esas pruebas no esperan.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")

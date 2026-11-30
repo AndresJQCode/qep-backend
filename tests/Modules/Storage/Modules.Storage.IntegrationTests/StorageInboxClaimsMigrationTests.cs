@@ -22,7 +22,7 @@ public sealed class StorageInboxClaimsMigrationTests
     [Fact]
     public async Task UpKeepsTheRowsAndDownDropsOnlyUnfinishedOnes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
         await using var context = NewStorageContext(connectionString);
         var migrator = context.GetService<IMigrator>();
