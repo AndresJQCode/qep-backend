@@ -22,7 +22,8 @@ public sealed class SharedCustomersHost : IAsyncLifetime
     internal CustomersApiHarness.QepApiFactory Factory =>
         _lease?.Factory ?? throw new InvalidOperationException("The shared host has not been initialized.");
 
-    public async ValueTask InitializeAsync() => _lease = await CustomersApiHarness.RentAsync();
+    // Fuera del cupo de las pruebas: la clase tiene el par mientras corre, y si contara dejaria menos pares para sus pruebas.
+    public async ValueTask InitializeAsync() => _lease = await CustomersTestPool.RentForClassAsync();
 
     public async ValueTask DisposeAsync()
     {

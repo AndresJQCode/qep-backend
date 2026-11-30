@@ -15,9 +15,15 @@ namespace Modules.Customers.IntegrationTests;
 /// (una base clonada de la plantilla y un <see cref="CustomersApiHarness.QepApiFactory"/> sin workers), se presta a una prueba y,
 /// al devolverlo, se limpia y queda listo para la siguiente.
 ///
-/// <para><b>Crecimiento.</b> Hasta <see cref="Capacity"/> pares, el <c>MaxParallelThreads</c> del ensamblado. Se crea un par
-/// solo si no hay uno libre y hay cupo; si no, se espera uno libre. Los libres se reusan en orden LIFO: el ultimo devuelto es el
-/// siguiente prestado, asi que hay menos pares vivos y las pruebas del pool ven el mismo par de nuevo.</para>
+/// <para><b>Crecimiento.</b> Hasta <see cref="Capacity"/> pares para las pruebas, el <c>MaxParallelThreads</c> del ensamblado.
+/// Se crea un par solo si no hay uno libre y hay cupo; si no, se espera uno libre, a lo sumo <see cref="WaitLimit"/>, y la
+/// espera vencida lanza con el estado del pool. Los libres se reusan en orden LIFO: el ultimo devuelto es el siguiente prestado,
+/// asi que hay menos pares vivos y las pruebas del pool ven el mismo par de nuevo.</para>
+///
+/// <para><b>Fixtures de clase.</b> <see cref="RentForClassAsync"/> (<c>SharedCustomersHost</c>) toma su par fuera del cupo: la
+/// clase lo tiene durante toda su corrida, y si contara, diez fixtures dejarian 6 pares para las pruebas, y dieciseis trabarian el
+/// pool (cada clase necesita el suyo mas el de la prueba en curso). Son los mismos hosts que habia antes del pool: uno por
+/// fixture. Al devolverlo el par queda libre para cualquiera.</para>
 ///
 /// <para><b>Limpieza al devolver</b>, en este orden: (1) <c>NpgsqlConnection.ClearPool</c> de la base; (2) Respawn borra todas
 /// las tablas de todos los esquemas menos las sembradas (ver <see cref="PoolSchema"/>), con <c>DELETE</c> en el orden de las FK y
@@ -68,39 +74,53 @@ internal static class CustomersTestPool
     private static readonly Queue<TaskCompletionSource<Pair?>> Waiters = new();
 
     private static int _live;
+    private static int _heldByClasses;
     private static int _created;
+    private static int _discarded;
     private static int _failNextCleanup;
     private static Task<PoolSchema>? _schema;
+
+    /// <summary>Lo que una prueba espera un par antes de fallar con el estado del pool: con el cupo lleno, un par vuelve en lo
+    /// que dura una prueba (segundos), asi que cinco minutos solo se cumplen si algo retiene los pares.</summary>
+    internal static TimeSpan WaitLimit { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Cuantos pares se crearon desde que arranco el ensamblado, descartados incluidos. Solo para las pruebas.</summary>
     internal static int CreatedPairs => Volatile.Read(ref _created);
 
+    /// <summary>Cuantos pares se descartaron (limpieza o linea base fallida). Solo para las pruebas.</summary>
+    internal static int DiscardedPairs => Volatile.Read(ref _discarded);
+
     /// <summary>Hace fallar la limpieza del siguiente par que se devuelva. Solo para las pruebas.</summary>
     internal static void FailNextCleanupForTests() => Interlocked.Exchange(ref _failNextCleanup, 1);
 
-    public static async Task<PooledLease> RentAsync()
+    public static Task<PooledLease> RentAsync() => RentAsync(heldByClass: false);
+
+    /// <summary>El par de un fixture de clase, fuera del cupo de las pruebas (ver «Fixtures de clase» arriba).</summary>
+    public static Task<PooledLease> RentForClassAsync() => RentAsync(heldByClass: true);
+
+    private static async Task<PooledLease> RentAsync(bool heldByClass)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         Pair pair;
         using (TestPhaseTiming.Measure("rent"))
         {
-            pair = await TakeAsync(cancellationToken);
+            pair = await TakeAsync(heldByClass, cancellationToken);
         }
 
         try
         {
             await pair.VerifyBaselineAsync(await SchemaAsync());
         }
-        catch
+        catch (Exception exception)
         {
-            await DiscardAsync(pair);
+            await DiscardQuietlyAsync(pair, heldByClass, exception.Message);
             throw;
         }
 
-        return new PooledLease(pair);
+        return new PooledLease(pair, heldByClass);
     }
 
-    internal static async ValueTask ReturnAsync(Pair pair)
+    internal static async ValueTask ReturnAsync(Pair pair, bool heldByClass)
     {
         // Un fixture de clase (SharedCustomersHost) devuelve el par sin prueba en curso: queda el nombre de la clase.
         pair.LastTest = TestContext.Current.Test?.TestDisplayName ?? TestContext.Current.TestClass?.TestClassName;
@@ -117,39 +137,54 @@ internal static class CustomersTestPool
         catch (Exception exception)
 #pragma warning restore CA1031
         {
-            TestContext.Current.SendDiagnosticMessage(
-                $"customers-test-pool: discarded the pair returned by {pair.LastTest ?? "-"}: {exception.Message}");
-            await DiscardAsync(pair);
+            await DiscardQuietlyAsync(pair, heldByClass, exception.Message);
             return;
         }
 
         lock (Gate)
         {
-            while (Waiters.Count > 0)
+            if (heldByClass)
             {
-                if (Waiters.Dequeue().TrySetResult(pair))
-                {
-                    return;
-                }
+                _heldByClasses--;
             }
 
-            Free.Push(pair);
+            var handed = false;
+            while (!handed && Waiters.Count > 0)
+            {
+                handed = Waiters.Dequeue().TrySetResult(pair);
+            }
+
+            if (!handed)
+            {
+                Free.Push(pair);
+            }
+
+            GrantSlotsLocked();
         }
     }
 
-    private static async Task<Pair> TakeAsync(CancellationToken cancellationToken)
+    private static async Task<Pair> TakeAsync(bool heldByClass, CancellationToken cancellationToken)
     {
         TaskCompletionSource<Pair?>? waiter = null;
         lock (Gate)
         {
             if (Free.Count > 0)
             {
+                if (heldByClass)
+                {
+                    _heldByClasses++;
+                }
+
                 return Free.Pop();
             }
 
-            if (_live < Capacity)
+            if (heldByClass || _live - _heldByClasses < Capacity)
             {
                 _live++;
+                if (heldByClass)
+                {
+                    _heldByClasses++;
+                }
             }
             else
             {
@@ -161,9 +196,21 @@ internal static class CustomersTestPool
         if (waiter is not null)
         {
             Pair? handed;
-            await using (cancellationToken.Register(() => waiter.TrySetCanceled(cancellationToken)))
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(WaitLimit);
+            await using (limit.Token.Register(() => waiter.TrySetCanceled(limit.Token)))
             {
-                handed = await waiter.Task;
+                try
+                {
+                    handed = await waiter.Task;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException(
+                        $"No pooled pair came back in {WaitLimit.TotalSeconds:0} s: {DescribeState(timedOutWaiters: 1)}. "
+                        + "Something holds the pairs: "
+                        + "a lease that is never disposed, or more class fixtures than the pool can serve.");
+                }
             }
 
             if (handed is not null)
@@ -179,8 +226,19 @@ internal static class CustomersTestPool
         }
         catch
         {
-            ReleaseSlot();
+            ReleaseSlot(heldByClass);
             throw;
+        }
+    }
+
+    // timedOutWaiters: la espera que vencio ya se cancelo, pero cuenta como una de las que esperaban.
+    private static string DescribeState(int timedOutWaiters)
+    {
+        lock (Gate)
+        {
+            var waiting = Waiters.Count(waiter => !waiter.Task.IsCompleted) + timedOutWaiters;
+            return $"live={_live}, free={Free.Count}, waiters={waiting}, "
+                + $"heldByClasses={_heldByClasses}, capacity={Capacity}";
         }
     }
 
@@ -197,10 +255,9 @@ internal static class CustomersTestPool
 
             await EnsureSchemaAsync(database.GetConnectionString());
         }
-        catch
+        catch (Exception exception)
         {
-            await factory.DisposeAsync();
-            await database.DisposeAsync();
+            await DisposeQuietlyAsync(new Pair(database, factory), $"a pair that failed to start ({exception.Message})");
             throw;
         }
 
@@ -231,32 +288,60 @@ internal static class CustomersTestPool
         }
     }
 
-    private static async Task DiscardAsync(Pair pair)
+    // Descarta sin lanzar: lo llama un catch que ya tiene su excepcion (la de la limpieza o la de la linea base), y una falla
+    // al disponer el host o borrar la base no puede taparla. Cada descarte se cuenta y se emite como fase «discard».
+    private static async Task DiscardQuietlyAsync(Pair pair, bool heldByClass, string reason)
+    {
+        var total = Interlocked.Increment(ref _discarded);
+        TestContext.Current.SendDiagnosticMessage(
+            $"customers-test-pool: discarded the pair returned by {pair.LastTest ?? "-"} (discards so far: {total}): {reason}");
+        using (TestPhaseTiming.Measure("discard"))
+        {
+            await DisposeQuietlyAsync(pair, "a discarded pair");
+        }
+
+        ReleaseSlot(heldByClass);
+    }
+
+    private static async Task DisposeQuietlyAsync(Pair pair, string what)
     {
         try
         {
             await pair.DisposeAsync();
         }
-        finally
+#pragma warning disable CA1031 // Un host o una base que no se dejan cerrar no cambian el resultado de ninguna prueba.
+        catch (Exception exception)
+#pragma warning restore CA1031
         {
-            ReleaseSlot();
+            TestContext.Current.SendDiagnosticMessage(
+                $"customers-test-pool: could not dispose {what}: {exception.GetType().Name}: {exception.Message}");
         }
     }
 
-    // Un par menos: si alguien espera, el cupo pasa a el (crea su par); si no, se libera.
-    private static void ReleaseSlot()
+    // Un par menos: el cupo se libera y, si alguien espera y cabe, pasa a el (crea su par).
+    private static void ReleaseSlot(bool heldByClass)
     {
         lock (Gate)
         {
-            while (Waiters.Count > 0)
+            _live--;
+            if (heldByClass)
             {
-                if (Waiters.Dequeue().TrySetResult(null))
-                {
-                    return;
-                }
+                _heldByClasses--;
             }
 
-            _live--;
+            GrantSlotsLocked();
+        }
+    }
+
+    // Con Gate tomado: le da un cupo a cada prueba que espera mientras quepa en Capacity (los pares de las clases no cuentan).
+    private static void GrantSlotsLocked()
+    {
+        while (Waiters.Count > 0 && _live - _heldByClasses < Capacity)
+        {
+            if (Waiters.Dequeue().TrySetResult(null))
+            {
+                _live++;
+            }
         }
     }
 
@@ -508,11 +593,13 @@ internal static class CustomersTestPool
 /// la limpieza falla.</summary>
 internal sealed class PooledLease : IAsyncDisposable
 {
+    private readonly bool _heldByClass;
     private CustomersTestPool.Pair? _pair;
 
-    internal PooledLease(CustomersTestPool.Pair pair)
+    internal PooledLease(CustomersTestPool.Pair pair, bool heldByClass)
     {
         _pair = pair;
+        _heldByClass = heldByClass;
         Database = pair.Database;
         Factory = pair.Factory;
     }
@@ -524,6 +611,6 @@ internal sealed class PooledLease : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         var pair = Interlocked.Exchange(ref _pair, null);
-        return pair is null ? ValueTask.CompletedTask : CustomersTestPool.ReturnAsync(pair);
+        return pair is null ? ValueTask.CompletedTask : CustomersTestPool.ReturnAsync(pair, _heldByClass);
     }
 }

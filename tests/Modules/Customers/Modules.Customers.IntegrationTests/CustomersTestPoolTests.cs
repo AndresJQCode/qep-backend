@@ -2,8 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
+using Membership = Modules.Tenancy.Domain.Membership;
+using MembershipId = Modules.Tenancy.Domain.MembershipId;
 
 namespace Modules.Customers.IntegrationTests;
 
@@ -39,8 +42,9 @@ public sealed class CustomersTestPoolTests
         Assert.Equal(0, customers.Total);
     }
 
+    // El CUC no sale de una secuencia: lo numera la tabla customers.cuc_counters (CucGenerator), que la limpieza vacia.
     [Fact]
-    public async Task ASecondLeaseStartsTheSequencesAgain()
+    public async Task ASecondLeaseStartsTheCucCounterAgain()
     {
         string? firstCuc;
         CustomersApiHarness.TestDatabase used;
@@ -62,6 +66,105 @@ public sealed class CustomersTestPoolTests
 
         Assert.NotNull(firstCuc);
         Assert.Equal(firstCuc, again.Cuc);
+    }
+
+    // Una secuencia de verdad: la identity de customers.data_consents.sequence. Sin restaurarla, el segundo prestamo seguiria
+    // contando desde donde la dejo el primero.
+    [Fact]
+    public async Task ASecondLeaseStartsTheSequencesAgain()
+    {
+        const string Next = "SELECT nextval(pg_get_serial_sequence('customers.data_consents', 'sequence'))";
+        long first;
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            first = await ScalarAsync(lease.Database, Next);
+            await ScalarAsync(lease.Database, Next);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+
+        Assert.Equal(first, await ScalarAsync(next.Database, Next));
+    }
+
+    // La cache de permisos del pod (MemoryPermissionCache) guarda lo resuelto por (usuario, tenant), y todas las pruebas usan el
+    // mismo usuario y tenant. Con el stub por headers ningun request pasa por ella (ExternalClaimsTransformation deja intacto el
+    // principal del stub), asi que se prueba el servicio que la usa: el primer prestamo resuelve con una membresia admin; el
+    // segundo, sin membresia, tiene que resolver null y no lo que quedo en la cache.
+    [Fact]
+    public async Task APermissionResolvedInOneLeaseIsNotServedToTheNext()
+    {
+        var subject = Guid.Parse(SubjectId);
+        var tenant = Guid.Parse(TenantId);
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            await SeedTenantAsync(lease.Factory);
+            await using (var scope = lease.Factory.Services.CreateAsyncScope())
+            {
+                var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+                tenancy.Memberships.Add(Membership.CreateActive(
+                    MembershipId.New(), subject, new Modules.Tenancy.Domain.TenantId(tenant), ["admin"], "signup",
+                    DateTimeOffset.UtcNow));
+                await tenancy.SaveChangesAsync(Ct);
+            }
+
+            Assert.NotEmpty(await ResolvePermissionsAsync(lease.Factory, subject, tenant) ?? []);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        await SeedTenantAsync(next.Factory);
+
+        Assert.Null(await ResolvePermissionsAsync(next.Factory, subject, tenant));
+    }
+
+    [Fact]
+    public async Task ARentThatFindsThePoolExhaustedFailsAfterTheWaitLimit()
+    {
+        var held = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
+        var limit = CustomersTestPool.WaitLimit;
+        try
+        {
+            CustomersTestPool.WaitLimit = TimeSpan.FromSeconds(1);
+
+            var exhausted = await Assert.ThrowsAsync<TimeoutException>(RentAsync);
+
+            Assert.Contains($"live={CustomersTestPool.Capacity}", exhausted.Message, StringComparison.Ordinal);
+            Assert.Contains("free=0", exhausted.Message, StringComparison.Ordinal);
+            Assert.Contains("waiters=1", exhausted.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CustomersTestPool.WaitLimit = limit;
+            foreach (var lease in held)
+            {
+                await lease.DisposeAsync();
+            }
+        }
+    }
+
+    // Un fixture de clase tiene su par toda la clase: con el cupo lleno de prestamos de pruebas, igual recibe uno.
+    [Fact]
+    public async Task AClassFixtureRentsOutsideTheCapacity()
+    {
+        var held = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
+        try
+        {
+            var forClass = CustomersTestPool.RentForClassAsync();
+            Assert.Same(forClass, await Task.WhenAny(forClass, Task.Delay(TimeSpan.FromSeconds(60), Ct)));
+            var classLease = await forClass;
+            Assert.DoesNotContain(held, lease => ReferenceEquals(lease.Database, classLease.Database));
+            held.Add(classLease);
+        }
+        finally
+        {
+            foreach (var lease in held)
+            {
+                await lease.DisposeAsync();
+            }
+        }
     }
 
     [Fact]
@@ -182,12 +285,15 @@ public sealed class CustomersTestPoolTests
     {
         CustomersApiHarness.TestDatabase discarded;
         int created;
+        var discards = CustomersTestPool.DiscardedPairs;
         await using (var lease = await RentAsync())
         {
             discarded = lease.Database;
             created = CustomersTestPool.CreatedPairs;
             CustomersTestPool.FailNextCleanupForTests();
         }
+
+        Assert.Equal(discards + 1, CustomersTestPool.DiscardedPairs);
 
         // Con el par descartado quedan a lo sumo Capacity - 1 pares: pedir Capacity obliga a crear uno, y ninguno es el roto.
         var held = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
@@ -239,6 +345,22 @@ public sealed class CustomersTestPoolTests
         }
 
         return lease;
+    }
+
+    private static async Task<long> ScalarAsync(CustomersApiHarness.TestDatabase database, string sql)
+    {
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private static async Task<IReadOnlyCollection<string>?> ResolvePermissionsAsync(
+        CustomersApiHarness.QepApiFactory factory, Guid subject, Guid tenant)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IAuthorizationService>();
+        return await authorization.ResolvePermissionsAsync(subject, tenant, Ct);
     }
 
     private static object BodyWithoutDocument(Guid cityId, Guid classificationId) =>
