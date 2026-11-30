@@ -583,9 +583,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task TheCoordinadoraCityComesOutOnlyWhenTheLayoutShowsItWithTheNameGeographyKeeps()
     {
-        await using var lease = await RentAsync();
-        var database = lease.Database;
-        var factory = lease.Factory;
+        // Host propio, fuera del pool: edita filas sembradas de geography.cities, y la limpieza del pool no las restaura.
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, _, client) = await RegisterTenantAsync(
             factory, [.. ManagerPermissions, "tenancy.settings.read", "tenancy.settings.update"]);
         using var _ = client;
