@@ -31,6 +31,7 @@ public sealed class SiigoNoLeakTests
     [Fact]
     public async Task TheAccessKeyTokenAndCustomerDataNeverReachLogsOrAudit()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         var logs = new RecordingLoggerProvider();
@@ -140,7 +141,8 @@ public sealed class SiigoNoLeakTests
     [Fact]
     public async Task TheBatchRoutesNeverCarryTheRequestTheKeyOrSiigoMessages()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
             HttpStatusCode.BadRequest, """{"Errors":[{"Code":"documents_service","Message":"CLIENTE-SENTINEL"}]}"""));
@@ -150,7 +152,7 @@ public sealed class SiigoNoLeakTests
         Assert.Equal(HttpStatusCode.Accepted, created.StatusCode);
         var createdBody = await created.Content.ReadAsStringAsync(Ct);
         using var createdJson = JsonDocument.Parse(createdBody);
-        await world.Factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().Single().DrainAsync(Ct);
+        await BatchWorkerOf(world.Factory).DrainAsync(Ct);
         var list = await world.Client.GetStringAsync(batches, Ct);
         var detail = await world.Client.GetStringAsync($"{batches}/{createdJson.RootElement.GetProperty("id").GetGuid()}", Ct);
         var invoices = await world.Client.GetStringAsync(world.BaseRoute, Ct);
@@ -180,6 +182,7 @@ public sealed class SiigoNoLeakTests
     [Fact]
     public async Task ThePdfThePublicUrlAndThePhoneNeverReachLogsFailuresAuditOrResponsesWhenSendingByWhatsApp()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         var invoiceId = (await IssueRowsThroughBatchAsync(world))[0].GetProperty("id").GetGuid();
@@ -245,6 +248,7 @@ public sealed class SiigoNoLeakTests
     {
         const string marker = "annulment-customer-sentinel-5e2a";
         const string siigoInvoiceId = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);

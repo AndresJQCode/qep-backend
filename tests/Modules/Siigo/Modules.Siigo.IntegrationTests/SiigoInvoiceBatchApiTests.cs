@@ -27,7 +27,7 @@ public sealed class SiigoInvoiceBatchApiTests
         await ReadAsync(await world.Client.GetAsync($"{BatchesRoute(world)}/{batchId}", Ct));
 
     private static SiigoInvoiceBatchWorker Worker(InvoicingWorld world) =>
-        world.Factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().Single();
+        BatchWorkerOf(world.Factory);
 
     private static Task<TimeSpan?> DrainAsync(InvoicingWorld world) => Worker(world).DrainAsync(Ct);
 
@@ -137,7 +137,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABatchWithPaymentsIsAcceptedAndThePaymentsReachTheIssue()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var response = await PostBatchWithPaymentsAsync(world, [Payment(Guid.NewGuid())], world.OrderId);
@@ -155,7 +156,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task PaymentsWithTwoOrdersIs422OnPayments()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var twoOrders = await PostBatchWithPaymentsAsync(world, [Payment(Guid.NewGuid())], world.OrderId, Guid.NewGuid());
@@ -171,7 +173,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ANullPaymentIs422OnItsElement()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var batch = await PostBatchWithPaymentsAsync(world, [null!], world.OrderId);
@@ -184,7 +187,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnOrderAlreadyInAnOpenBatchIs409WithItsIds()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ReadAsync(await PostBatchAsync(world, world.OrderId));
 
@@ -199,7 +203,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TwoSimultaneousBatchesOfTheSameOrderCreateOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var responses = await Task.WhenAll(PostBatchAsync(world, world.OrderId), PostBatchAsync(world, world.OrderId));
@@ -214,7 +219,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TwoSimultaneousBatchesThatCollideAtTheIndexGetTheSame409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await using var connection = new NpgsqlConnection(world.ConnectionString);
         await connection.OpenAsync(Ct);
@@ -265,7 +271,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TheBatchRequestAuditSaysWhetherItCarriedPayments()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         await ReadAsync(await PostBatchAsync(world, world.OrderId));
@@ -285,7 +292,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABatchIsAcceptedInProgressAndTheWorkerInvoicesEachOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var response = await PostBatchAsync(world, world.OrderId);
@@ -308,7 +316,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnOrderThatIsNotThereIsSkippedAndTheOthersAreStillInvoiced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var created = await ReadAsync(await PostBatchAsync(world, Guid.NewGuid(), world.OrderId));
 
@@ -324,7 +333,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnOrderThatIsNotReadyIsSkippedWithWhatItLacksAndSiigoIsNeverAskedToCreateIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, advisorLinked: false);
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
 
@@ -341,7 +351,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AFirstAttemptDataRejectionFailsWithTheInvoiceId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.BadRequest, """{"Errors":[{"Code":"invalid_item","Message":"CLIENTE-SENTINEL"}]}"""));
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
@@ -362,7 +373,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnInvoicedItemSaysWhenTheOrderCouldNotBeMarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ =>
         {
@@ -387,7 +399,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABatchOfAnOrderWhoseInvoiceWasNotMarkedMarksItWithoutCallingSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         // Sólo el primer envío llega a Siigo (se comprueba al final): alguien marca el pedido a mano en medio y la marca de Siigo falla.
         world.Siigo.OnRequest("/v1/invoices", _ =>
@@ -428,7 +441,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task DrainingAgainNeverInvoicesAnOrderTwice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ReadAsync(await PostBatchAsync(world, world.OrderId));
 
@@ -441,7 +455,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ASiigoOutageLeavesTheOrderToConfirmAndNothingIsScheduledForLater()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await ReadAsync(await PostBatchAsync(world, world.OrderId));
@@ -461,7 +476,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnOrderCutShortBeforeItsInvoiceExistedIsFailedAsInterrupted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ReadAsync(await PostBatchAsync(world, world.OrderId));
         await AbandonTheItemAsync(world);
@@ -478,7 +494,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARecoveredItemTakesThePendingInvoiceAndNeverCallsSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         Assert.IsType<SiigoBatchItemOutcome.ToConfirm>(await IssueWithoutBatchAsync(world));
@@ -498,7 +515,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARecoveredItemWhoseInvoiceWasCreatedIsInvoiced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
         var batchId = await CreateBatchAsync(world, world.OrderId);
@@ -523,7 +541,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARecoveredItemWhoseOrderWasNeverMarkedSaysSo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
         var batchId = await CreateBatchAsync(world, world.OrderId);
@@ -551,6 +570,7 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARecoveredItemIsSettledEvenIfTheOrderMarkCannotBeRead()
     {
+        // Host propio, fuera del pool: la prueba renombra una columna de quotations.orders (DDL), y la limpieza del pool no lo deshace (la huella del esquema cuenta columnas, no ve un renombre).
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));
@@ -571,7 +591,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AShutdownDuringTheFreightSendFailsTheItemAndTheOrderStillSaysItIsNotMarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var sends = 0;
@@ -608,7 +629,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnUnsentFreightFailsTheItemAndTheNextBatchSendsOnlyTheFreight()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         var sends = 0;
@@ -642,7 +664,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ResolvingTheOrderAsExistsLeavesTheItemFailedWhileItsFreightIsPending()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
@@ -669,7 +692,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AShutdownDuringTheSendClosesTheItemWithoutWaitingForTheLease()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         world.Siigo.OnRequest("/v1/invoices", _ =>
@@ -703,7 +727,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AfterACutOrderSendTheFreightIsNeverUnansweredAndDeclaringTheOrderMissingFreesTheOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -747,7 +772,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TheDetailCarriesTheOrderNumberTheCustomerAndFullCounts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
@@ -773,7 +799,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AForeignOrderHasNoNumberNorCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var (otherTenantId, otherClient) = await OtherTenantAsync(world);
         using var disposable = otherClient;
@@ -796,7 +823,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TheListPagesNewestFirstWithFullCounts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var oldest = await CreateBatchAsync(world, Guid.NewGuid());
         var middle = await CreateBatchAsync(world, Guid.NewGuid());
@@ -830,7 +858,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABatchLeftOpenWithEveryItemSettledReadsAsFinished()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var batchId = await CreateBatchAsync(world, world.OrderId);
         await DrainAsync(world);
@@ -850,7 +879,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AHugePageIsClampedAndComesBackEmpty()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await CreateBatchAsync(world, world.OrderId);
 
@@ -863,7 +893,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABadPageIs422WithItsField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var page = await world.Client.GetAsync($"{BatchesRoute(world)}?page=x", Ct);
@@ -876,7 +907,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task TheListIsTheTenantsAndNeedsThePermission()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await CreateBatchAsync(world, world.OrderId);
         var (otherTenantId, otherClient) = await OtherTenantAsync(world);
@@ -899,7 +931,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AResolutionFromTheOrderShowsInEveryBatchThatTouchedTheInvoice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         var first = await CreateBatchAsync(world, world.OrderId);
@@ -943,7 +976,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [InlineData("Sending")]
     public async Task AnOrderHeldByAnOpenBatchIsNotOfferedForResend(string itemStatus)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         var first = await CreateBatchAsync(world, world.OrderId);
@@ -976,7 +1010,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AnOrderHeldByAnOpenBatchCannotBeDeclaredMissing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await CreateBatchAsync(world, world.OrderId);
@@ -998,7 +1033,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AToConfirmItemOfABatchStillInProgressCanBeResent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         var waiting = Guid.NewGuid();
@@ -1021,7 +1057,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task AResendFromAnotherBatchShowsAsInvoicedInTheFirst()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         var first = await CreateBatchAsync(world, world.OrderId);
@@ -1048,7 +1085,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARequesterWhoLostThePermissionSeesTheirOrdersFailAndNothingIsInvoiced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
         await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoice_batches SET requested_by = gen_random_uuid()");
@@ -1066,7 +1104,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [InlineData("permission", "siigo.invoice_batch.forbidden")]
     public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string code)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await CreateBatchAsync(world, world.OrderId);
@@ -1094,7 +1133,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABadBodyIs422WithItsFieldAndNothingIsCreated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var repeated = Guid.NewGuid();
         var tooMany = Enumerable.Range(0, 51).Select(_ => Guid.NewGuid()).ToArray();
@@ -1117,7 +1157,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task WithoutThePermissionOrWithTheModuleOffTheBatchRoutesAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var created = await ReadAsync(await PostBatchAsync(world, world.OrderId));
         using var other = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.SettingsManage);
@@ -1138,7 +1179,8 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ABatchThatDoesNotExistIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var response = await world.Client.GetAsync($"{BatchesRoute(world)}/{Guid.NewGuid()}", Ct);
