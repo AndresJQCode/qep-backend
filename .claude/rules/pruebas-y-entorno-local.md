@@ -13,25 +13,32 @@ paths:
 Reglas de `qep-backend` que no se deducen leyendo el código. Se cargan solas al leer o editar un
 archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAUDE.md`](../../CLAUDE.md).
 
-- **En Customers.IntegrationTests una prueba pide un par base + host prestado (`RentAsync()`), no crea uno** (spec
-  2026-11-29, pool de host y base). El costo no estaba en la prueba sino en la contención. Sola, una prueba tarda 5,5 s;
-  en la corrida completa tardaba 113-125 s, porque ~16 clases arrancaban a la vez un host con sus 64 `IHostedService`
-  contra el mismo Postgres. Hubo 142 `499` el 2026-11-29. Con el pool, el proyecto pasó de 1 h 47 min a 7,7 min.
+- **En los diez harness con plantilla compartida una prueba pide un par base + host prestado (`RentAsync()`), no crea
+  uno** (spec 2026-11-29, pool de host y base; `tests/Shared/TestHostPool`, opt-in con `<UsesTestHostPool>` en el csproj):
+  Customers, Quotations, Messaging, Catalog, Tenancy, Pipeline, Automations, Integrations, Shopify y Siigo. El costo no
+  estaba en la prueba sino en la contención: ~16 clases arrancando a la vez un host con sus 64 `IHostedService` contra
+  el mismo Postgres (142 `499` el 2026-11-29). Customers pasó de 1 h 47 min a 9 min; Automations, de 1 h 12 min a 3 min.
   - El par vuelve limpio al devolverlo: Respawn sobre todo salvo lo sembrado, secuencias a su valor de plantilla,
-    `MemoryCache` vaciado y `ITenantAccessVersion.BumpAsync` de `TenantId` y `OtherTenantId`.
-  - Al prestar se comprueba la línea base (filas y huella del esquema), así que lo que una prueba deja escrito falla
-    en la siguiente con el nombre de la tabla, en vez de pasar por suerte.
-  - Los hosts del pool arrancan **sin workers**. Una prueba que espera el efecto de un worker, que deja DDL (un
-    trigger) o que pasa `configureServices` se queda con `StartDatabaseAsync` + `new QepApiFactory`, con un
-    comentario del motivo. Aparte, ~15 pruebas con otras formas quedaron fuera del pool por alcance del piloto, no por
-    un motivo; se pueden pasar al pool: `connectionString` local o helpers `Start(...)` en `CustomerCompanyDirectoryTests`
-    (×8), `CustomerTaxRatePersistenceTests` (×2), `CustomerDataConsentPersistenceTests` (líneas 272 y 291),
-    `CustomerCompanyMigrationTests` (línea 83) y `CustomerWriteApiTests` (líneas 1016 y 1070).
-  - Un fixture de clase pide su par con `RentForClassAsync`, fuera del cupo de 16. Si no, 10 clases con fixture dejan
-    6 pares para el resto.
-  - El arranque del servidor compartido reintenta ante `DockerContainerNotFoundException` y no guarda la falla. Un
-    `Lazy` que la guarda deja rojo el proyecto entero en un minuto (pasó el 2026-11-30).
+    cachés vaciadas, dobles de la fábrica reiniciados, `ITenantAccessVersion.BumpAsync` de los tenants fijos que el
+    harness declara, y sus conexiones soltadas.
+  - Al prestar se comprueba la línea base: filas, **hash de las filas sembradas** y **hash de las definiciones del
+    esquema** (columnas, triggers y su estado, funciones, restricciones, índices). Una prueba que edita una fila sembrada
+    (también por `DbContext`) o deja DDL hace fallar a la siguiente con el nombre de la tabla. Al terminar el ensamblado,
+    `TestHostPoolSentinelTests` falla si hubo más de 3 descartes.
+  - Los hosts del pool arrancan **sin workers**. Una prueba que espera el efecto de un worker, que deja DDL o que deriva
+    el host se queda con host propio, con un comentario de una línea del motivo. Un préstamo da un solo host: si un
+    ayudante ya lo tomó, la prueba lo reutiliza. Excepciones aceptadas: Automations cambia por préstamo cinco servicios
+    scoped (`Replace<T>`/`Decorate<T>`) y Siigo su doble (`CurrentSiigoHandler`), limpiados al devolver.
+  - Un fixture de clase pide su par con `RentForClassAsync`, fuera del cupo.
+  - El arranque del servidor compartido (`SharedServerStart`) reintenta los transitorios de Docker y **guarda** una
+    falla determinista: una migración rota falla al instante en todas las pruebas, no reintenta en cada una.
+  - Conexiones: cada harness declara su tope de hilos, el cupo del pool va atado a él y
+    `TheSharedServerFitsTheWorstCaseOfTheAssembly` comprueba que cupo × pool del host + hosts propios cabe en el
+    `max_connections` de su Postgres. Shopify dio 38 `53300` antes de esa cuenta (2026-11-30).
   - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
+- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s por intento, un reintento con contenedor
+  nuevo y, si falla, el log del contenedor en el mensaje de la excepción. Una sola copia de `ValkeyTestServer` en
+  `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el mismo arranque.
 
 - **El stub de desarrollo concede sólo los permisos de tenancy por defecto.** Una prueba que
   necesita un permiso de otro módulo tiene que pedirlo por `X-Permissions`, o su 403 va a

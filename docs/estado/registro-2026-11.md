@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en los diez harness con plantilla compartida**; por proyecto
+  completo, Quotations 1 h 36 min → 12,5, Messaging 1 h 26 → 33, Automations 1 h 12 → 3, Catalog 10 → 2,5 (merge `4b94dcdf6`, tarjeta `qIjS3utI`).
+- 2026-11-30 — Mergeado a `develop`, sin push: el Valkey de prueba reintenta su arranque y guarda el log del contenedor si falla;
+  una sola copia de `ValkeyTestServer` (merge `6fbffe1e1`, tarjeta `pLjRY8jU`).
 - 2026-11-30 — Mergeado a `develop`, sin push: **20 proyectos más arrancan Postgres desde la imagen ya migrada**. Las pruebas de
   migración y de semillas siguen sobre base vacía (rama `perf/postgres-migrada-harness`, tarjeta `mWTnie2K`).
 - 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en Customers.IntegrationTests**, que pasa de 1 h 47 min a 7,5 min,
