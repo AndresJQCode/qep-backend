@@ -43,6 +43,19 @@ internal static class ServiceContractsApiHarness
             TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Un Postgres sin migrar, para las pruebas que migran sólo este módulo hasta una versión vieja y siembran por SQL: la
+    /// imagen migrada ya trae la última versión.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
+    {
+        var database = new PostgreSqlBuilder("postgres:18-alpine")
+            .WithDatabase("qep")
+            .WithUsername("qep")
+            .WithPassword("qep-integration")
+            .Build();
+        await database.StartAsync(TestContext.Current.CancellationToken);
+        return database;
+    }
+
     /// <summary>
     /// Siembra la fila del tenant, sus roles de fábrica y sus módulos. Inserta únicamente las claves que faltan, por lo
     /// que se puede llamar dos veces sobre el mismo tenant.
