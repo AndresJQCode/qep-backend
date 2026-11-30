@@ -15,7 +15,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task SpainIsSeededOnStartup()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
 
@@ -36,7 +36,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task ReseedingDoesNotDuplicateRegionsOrCities()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
 
@@ -53,7 +53,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task ReseedingWithTheSameDataDoesNotReadTheTables()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await ExecuteAsync(factory, "UPDATE geography.regions SET name = 'Cambiada' WHERE code = '28'");
@@ -66,7 +66,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task ADifferentStoredHashReconcilesRenamedRegionsAndCities()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await ExecuteAsync(factory, "UPDATE geography.regions SET name = 'Cambiada' WHERE code = '28'");
@@ -93,7 +93,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task AMissingStateRowWithDataAlreadyThereDoesNotDuplicateAnything()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await ExecuteAsync(factory, "DELETE FROM geography.seed_state");
@@ -124,7 +124,7 @@ public sealed class RegionSeedTests
     [Fact]
     public async Task ColombiaIsNotCopiedToRegions()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
 

@@ -1,4 +1,3 @@
-using Qep.Testing;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -6,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Geography.IntegrationTests;
@@ -32,6 +32,19 @@ internal static class GeographyApiHarness
                 _ = factory.Services;
             },
             TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas de semillas: la imagen migrada ya trae lo que siembra el arranque, y una
+    /// prueba de «se siembra al arrancar» pasaría sin que la semilla corra.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
+    {
+        var database = new PostgreSqlBuilder("postgres:18-alpine")
+            .WithDatabase("qep")
+            .WithUsername("qep")
+            .WithPassword("qep-integration")
+            .Build();
+        await database.StartAsync(TestContext.Current.CancellationToken);
+        return database;
     }
 
     public static HttpClient CreateAuthenticatedClient(QepApiFactory factory)
