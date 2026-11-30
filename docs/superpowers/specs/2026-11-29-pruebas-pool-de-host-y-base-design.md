@@ -180,9 +180,14 @@ Verificado por el revisor: el sembrado de Geography y las migraciones corren al 
   así que se siguió.
 - La causa de los 113-125 s por prueba en la corrida completa era la contención: ~16 clases a la vez, cada prueba
   con un host y sus 64 `IHostedService` contra el mismo Postgres. El clon en fila no era el problema.
-- Proyecto completo con el pool, sobre el código final (`a6b2253bb`): 580/580 en 7,8 min, 7,7 min y la tercera
-  corrida (ver tarjeta). Ninguna con un `499` ni un `TaskCanceledException`. Antes tardaba 1 h 47 min (28-29 nov) y
-  1 h 57 min (29 nov), con 142 `499`.
+- Proyecto completo con el pool, sobre el código final (`fbd315c6d`), tres corridas seguidas: 580/580 en 7,6, 7,5 y
+  7,3 min. Ninguna con un `499` ni un `TaskCanceledException`. Antes tardaba 1 h 47 min (28-29 nov) y 1 h 57 min
+  (29 nov), con 142 `499`. Sobre `a6b2253bb` ya había dado 580/580 en 7,8 y 7,7 min.
+- La misma medición por fase después del cambio (`CustomerWriteApiTests`, 59 pruebas): la mediana por prueba bajó de
+  5,5 s a 0,26 s y la clase, de 350 s a 51 s. El host arranca 5 veces en vez de 59 (2,1 s cada vez). Prestar el par
+  cuesta 0 ms y la limpieza al devolverlo, 90 ms.
+- Desviación del spec: un host que ya no responde no se descarta al prestarlo, porque ninguna prueba convertida
+  dispone su fábrica. Queda para la generalización.
 - Una corrida intermedia cayó entera en 1 min: Docker borró el contenedor del servidor compartido mientras arrancaba,
   y el `Lazy` guardó la falla. Se corrigió con reintento ante esos errores transitorios.
 
