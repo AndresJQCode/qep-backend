@@ -524,6 +524,13 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 
 ## Defectos conocidos
 
+- Las pruebas de integración con plantilla compartida (Quotations, Messaging, Catalog, Tenancy, Automations,
+  Integrations, Pipeline, Shopify y Siigo) arrancan un host con sus 64 `IHostedService` por prueba, y bajo contención
+  pasan de 100 s por pedido: dan `499` y `TaskCanceledException`. Customers ya usa el pool de host y base (`9b05caa29`)
+  y bajó de 1 h 47 min a 7,5 min. Los demás siguen pendientes (tarjeta `EnVoTFea`).
+- Docker borra a veces un contenedor mientras arranca (`DockerContainerNotFoundException` en el ResourceReaper o en
+  `CheckReadinessAsync`; Audit, Automations, Companies y Geography, 2026-11-29 y 30). Customers reintenta ese arranque
+  (`DockerTransientRetry`); los demás harness, todavía no.
 - El Valkey de prueba a veces no arranca (`TimeoutException` en `ValkeyTestServer.StartAsync`): dos de dos corridas de
   `Bootstrapper.UnitTests` el 2026-11-26 y, en la suite del 2026-11-28, ese proyecto y `CachedSessionTests` de Identity.
   Desde `4489264da` la espera tiene tope de 5 min y ya no cuesta una hora. Causa sin identificar: el 2026-11-29 falló
