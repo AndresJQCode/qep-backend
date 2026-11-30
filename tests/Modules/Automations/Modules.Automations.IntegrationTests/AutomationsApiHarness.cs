@@ -81,11 +81,9 @@ internal static class AutomationsApiHarness
     public static string TestSecretProtectionKey { get; } =
         Convert.ToBase64String(Enumerable.Range(0, 32).Select(index => (byte)index).ToArray());
 
-    // Sin Lazy<Task>: un Lazy guarda también la falla, y un arranque que falló por una falla pasajera de Docker tumbaba la corrida
-    // entera (Automations, 0 de 357 el 2026-11-29 por un DockerContainerNotFoundException). Sólo se guarda el servidor arrancado; si
-    // falla, quien llega después lo vuelve a intentar.
-    private static readonly SemaphoreSlim ServerGate = new(1, 1);
-    private static PostgreSqlContainer? _sharedServer;
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<PostgreSqlContainer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
@@ -145,28 +143,7 @@ internal static class AutomationsApiHarness
         return new TestDatabase(server, name);
     }
 
-    private static async Task<PostgreSqlContainer> SharedServerAsync()
-    {
-        if (Volatile.Read(ref _sharedServer) is { } started)
-        {
-            return started;
-        }
-
-        await ServerGate.WaitAsync(CancellationToken.None);
-        try
-        {
-            if (_sharedServer is null)
-            {
-                Volatile.Write(ref _sharedServer, await StartServerAsync());
-            }
-
-            return _sharedServer!;
-        }
-        finally
-        {
-            ServerGate.Release();
-        }
-    }
+    private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
 
     private static async Task<PostgreSqlContainer> StartServerAsync()
     {
