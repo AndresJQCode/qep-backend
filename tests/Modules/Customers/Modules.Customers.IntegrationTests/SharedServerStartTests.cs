@@ -49,6 +49,28 @@ public sealed class SharedServerStartTests
         Assert.Equal(2, starts);
     }
 
+    // Quotations, 2026-11-30: un contenedor que desaparece mientras Testcontainers espera su log de listo llega como
+    // InvalidOperationException («Could not find resource …»). Es pasajero: no se guarda a la primera.
+    [Fact]
+    public async Task ATestcontainersResourceThatIsGoneGetsOneMoreStartAndThenIsRemembered()
+    {
+        var starts = 0;
+        var server = new SharedServerStart<string>(() =>
+        {
+            starts++;
+            return Task.FromException<string>(new InvalidOperationException(
+                "Could not find resource 'DockerContainer'. Please create the resource by calling StartAsync(CancellationToken) or CreateAsync(CancellationToken)."));
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(server.GetAsync);
+        Assert.Equal(1, starts);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(server.GetAsync);
+        await Assert.ThrowsAsync<InvalidOperationException>(server.GetAsync);
+
+        Assert.Equal(2, starts);
+    }
+
     [Fact]
     public async Task AfterATransientFailureTheNextStartIsKept()
     {
