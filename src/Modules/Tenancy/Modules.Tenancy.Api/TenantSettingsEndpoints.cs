@@ -206,7 +206,11 @@ public static class TenantSettingsEndpoints
             settings.Logo is { } logo ? new TenantLogoResponse(logo.FileId, logo.Url) : null,
             settings.PersonTypeRequirement,
             CustomerFieldPolicyResponse.From(settings.CustomerFieldPolicy),
-            settings.Language));
+            settings.Language,
+            new TenantSettingsSectionETagsResponse(
+                settings.SectionETags.Identity,
+                settings.SectionETags.Regional,
+                settings.SectionETags.Customers)));
     }
 }
 
@@ -271,7 +275,15 @@ public sealed record TenantSettingsResponse(
     /// <summary>`es-419` | `es-ES` (spec 2026-11-22, i18n): el idioma de quien no eligió uno propio.
     /// El diccionario de cada uno es del frontend; el backend sólo guarda el código. No es el formato
     /// regional: los separadores y la fecha siguen en `NumberFormat` y `DateFormat`.</summary>
-    string Language);
+    string Language,
+    /// <summary>El If-Match de cada card de `/settings` (spec 2026-11-30). Viajan resueltos (regla BFF): la
+    /// pantalla guarda cada card con su propio token y no puede calcularlo, y con `Version` dos administradores
+    /// que editan cards distintas chocarían en un 412.</summary>
+    TenantSettingsSectionETagsResponse SectionETags);
+
+/// <summary>Opacos para el frontend, sólo `[A-Za-z0-9_-]`. `Identity` cubre el nombre y el logo. Suspender,
+/// reactivar o cambiar otra sección no mueven el de ésta (spec 2026-11-30).</summary>
+public sealed record TenantSettingsSectionETagsResponse(string Identity, string Regional, string Customers);
 
 /// <summary>Qué datos del cliente exige el tenant y cuándo (spec 2026-11-09).</summary>
 public sealed record CustomerFieldPolicyResponse(FieldRequirementResponse Document, FieldRequirementResponse City)
