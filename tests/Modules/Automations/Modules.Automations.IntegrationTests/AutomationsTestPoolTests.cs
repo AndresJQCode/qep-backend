@@ -164,6 +164,47 @@ public sealed class AutomationsTestPoolTests
         Assert.Equal("PgMessagingNotifier", nextScope.ServiceProvider.GetRequiredService<IMessagingNotifier>().GetType().Name);
     }
 
+    // Decorate envuelve el servicio real del host del par (los adaptadores de datos y del CRM lo usan con el directorio de clientes y
+    // las entradas de Customers y Pipeline) y, como Replace, sólo durante su préstamo.
+    [Fact]
+    public async Task ADecoratedServiceWrapsTheRealOneOnlyForItsLease()
+    {
+        var notifier = new SilentNotifier();
+        IMessagingNotifier? wrapped = null;
+        string used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.ConnectionString;
+            lease.Factory.Decorate<IMessagingNotifier>((_, real) =>
+            {
+                wrapped = real;
+                return notifier;
+            });
+            using var scope = lease.Factory.Services.CreateScope();
+            Assert.Same(notifier, scope.ServiceProvider.GetRequiredService<IMessagingNotifier>());
+            Assert.Equal("PgMessagingNotifier", wrapped?.GetType().Name);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        using var nextScope = next.Factory.Services.CreateScope();
+
+        Assert.Equal("PgMessagingNotifier", nextScope.ServiceProvider.GetRequiredService<IMessagingNotifier>().GetType().Name);
+    }
+
+    // En un host propio, las conexiones «API externa» del constructor (new QepApiFactory(cs, apis)) pasan por el mismo reemplazo: un
+    // Replace posterior gana, en vez de quedar pisado sin aviso por un registro aparte.
+    [Fact]
+    public async Task OnAnOwnHostAReplaceWinsOverTheConstructorExternalApis()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), FakeExternalApis.WithAnnexA());
+        Assert.Equal(2, (await ExternalApisAsync(factory)).Count);
+
+        factory.Replace<IAutomationExternalApis>(new FakeExternalApis());
+
+        Assert.Empty(await ExternalApisAsync(factory));
+    }
+
     // Las pruebas cierran el host con using (using var factory = FactoryFor(…), el Dispose de un fixture): el del pool no se cierra, y
     // el par sigue sirviendo al préstamo siguiente.
     [Fact]

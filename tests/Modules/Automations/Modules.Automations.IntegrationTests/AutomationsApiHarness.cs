@@ -316,7 +316,8 @@ internal static class AutomationsApiHarness
     /// <summary>Los servicios que una prueba puede cambiar por préstamo (<see cref="QepApiFactory.Replace{T}"/>,
     /// <see cref="QepApiFactory.Decorate{T}"/>) en vez de derivar el host con <c>WithWebHostBuilder</c>: el notificador en vivo, las
     /// conexiones «API externa» que ve el editor, el directorio de clientes de Mensajería y las dos entradas del bloque CRM. Todos son
-    /// scoped en la aplicación.</summary>
+    /// scoped en la aplicación. Costo: al registrarse con una fábrica, <c>ValidateOnBuild</c> ya no recorre sus dependencias en estos
+    /// hosts; una que falte se ve en la primera resolución y no al arrancar.</summary>
     private static readonly Type[] SwitchableServices =
     [
         typeof(IMessagingNotifier), typeof(IAutomationExternalApis), typeof(IMessagingCustomerDirectory), typeof(IChatbotCustomerTags),
@@ -336,7 +337,8 @@ internal static class AutomationsApiHarness
         : WebApplicationFactory<Program>
     {
         private readonly ConcurrentDictionary<Type, IHostedService> _workers = new();
-        private readonly ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>> _overrides = new();
+        // Las conexiones «API externa» del constructor (sólo hosts propios) son un reemplazo más: un Replace posterior las pisa.
+        private readonly ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>> _overrides = InitialOverrides(externalApis);
         private int _handedOut;
         private bool _disposingAsync;
 
@@ -400,6 +402,17 @@ internal static class AutomationsApiHarness
             }
 
             base.Dispose(disposing);
+        }
+
+        private static ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>> InitialOverrides(FakeExternalApis? apis)
+        {
+            var overrides = new ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>>();
+            if (apis is not null)
+            {
+                overrides[typeof(IAutomationExternalApis)] = (_, _) => apis;
+            }
+
+            return overrides;
         }
 
         private void SetOverride<T>(Func<IServiceProvider, Func<object>, object> resolve)
@@ -484,15 +497,6 @@ internal static class AutomationsApiHarness
                 {
                     services.RemoveAll<IClock>();
                     services.AddSingleton<IClock>(clock);
-                });
-            }
-
-            if (externalApis is not null)
-            {
-                builder.ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<IAutomationExternalApis>();
-                    services.AddSingleton<IAutomationExternalApis>(externalApis);
                 });
             }
 
