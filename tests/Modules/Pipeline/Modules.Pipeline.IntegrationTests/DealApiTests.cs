@@ -49,8 +49,9 @@ public sealed class DealApiTests
     [Fact]
     public async Task CreatingADealReturnsTheFullDetailInTheFirstStageAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
 
@@ -70,8 +71,9 @@ public sealed class DealApiTests
     [Fact]
     public async Task ADealCanBeCreatedWithoutAmount()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
 
@@ -83,9 +85,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task ABadCreateIs422WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (foreignCustomer, _) = await SeedCustomerAsync(factory, Guid.CreateVersion7(), "Otro");
@@ -107,9 +110,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task CreatingADealForAMergedCustomerCreatesItForTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (merged, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura G");
@@ -130,9 +134,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task AForeignDealIs404AndAnotherTenantsRouteIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setupA = await SetupAsync(factory, connectionString);
         var setupB = await SetupAsync(factory, connectionString);
         using var a = setupA.Client;
@@ -153,9 +158,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task MoveLoseReopenAndWinWalkTheDealAndKeepTheHistory()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup);
@@ -187,8 +193,9 @@ public sealed class DealApiTests
     [Fact]
     public async Task MovingToAClosingStageIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
         var deal = await CreateAsync(setup);
@@ -203,9 +210,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task AStaleVersionIs412AndNothingChanges()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup);
@@ -224,9 +232,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task PatchReplacesTheEditableFields()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup);
@@ -251,9 +260,10 @@ public sealed class DealApiTests
     [InlineData("Expired")]
     public async Task ANonActiveMembershipCannotOwnADealOnCreateNorOnPatch(string state)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup);
@@ -276,9 +286,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task PatchKeepingAnInactiveOwnerIsAllowedButReassigningToAnInactiveOneIsNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (advisor, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Marta Ruiz");
@@ -306,9 +317,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task AnActiveMemberWithoutNameOrEmailCanOwnADeal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (unnamed, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, displayName: null);
@@ -323,9 +335,10 @@ public sealed class DealApiTests
     [Fact]
     public async Task WithoutManageTheWritesAre403AndWithoutTheCapabilityModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using var reader = CreateClient(factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, ReadPermissions);

@@ -45,9 +45,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task TheSheetShowsTheOpenDealsAndTheLastClosedAsContext()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var lost = await CreateAsync(setup, "Perdido antes");
@@ -77,9 +78,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task AnOpenDealShowsThePrimaryQuotationNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var owner = await OwnerMembershipIdAsync(connectionString, setup.Tenant);
@@ -101,9 +103,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task TheLastClosedDealCanBeWon()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup, "Ganado antes");
@@ -121,9 +124,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task AnOpenDealWithoutRecentActivityIsStalled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup, "Quieto");
@@ -143,9 +147,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task TheTriageStateFollowsTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using var reader = CreateClient(factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, ReadPermissions);
@@ -175,9 +180,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task WithoutMessagingTheTriageIsNotApplicable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString, messaging: false);
         using var _ = setup.Client;
         var conversationId = await SeedConversationAsync(factory, connectionString, setup.Tenant.TenantId, setup.CustomerId, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
@@ -191,9 +197,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task AConversationOfAnotherCustomerIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (otherCustomer, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Pedro");
@@ -209,9 +216,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task AForeignCustomerIs404AndAnotherTenantsRouteIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setupA = await SetupAsync(factory, connectionString);
         var setupB = await SetupAsync(factory, connectionString);
         using var a = setupA.Client;
@@ -245,9 +253,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task TheCompanySummaryFromItsContactsConversationIs200WithBothSets()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var contact = await ArrangeContactAsync(setup);
@@ -265,9 +274,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task AnUnrelatedCustomerIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var contact = await ArrangeContactAsync(setup);
@@ -282,9 +292,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task ThePersonsOwnSummaryIsUnchanged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var contact = await ArrangeContactAsync(setup);
@@ -301,9 +312,10 @@ public sealed class CustomerSummaryApiTests
     [Fact]
     public async Task WithoutTheCapabilityOrThePermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using var noPermission = CreateClient(factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, "customers.customer.read");

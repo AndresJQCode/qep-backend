@@ -37,9 +37,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task CreatingADealFromTheChatTakesItOutOfTheQueue()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (customerId, customerName) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -63,9 +64,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task TriageOnAContactsConversationCreatesTheDealOnTheCompany()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (personId, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -87,9 +89,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task ACompanysOpenDealDoesNotBlockTriageAndTheDealCanBeBornOnTheContact()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (personId, personName) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -112,9 +115,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task TriageRejectsAnInactiveReceiverAndACustomerOutsideTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (personId, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -140,9 +144,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task TwoConcurrentDecisionsLeaveOneDeal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using var second = CreateClient(factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, ManagePermissions);
@@ -164,9 +169,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task ADismissalHidesItUntilTheCustomerWritesAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (customerId, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -194,9 +200,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task WithoutMessagingDecisionsAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString, messaging: false);
         using var _ = setup.Client;
         var (customerId, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Laura");
@@ -212,9 +219,10 @@ public sealed class TriageApiTests
     [Fact]
     public async Task AForeignConversationIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var otherTenant = Guid.CreateVersion7();
