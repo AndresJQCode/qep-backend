@@ -4,8 +4,10 @@ using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -73,6 +75,11 @@ internal static class CustomersApiHarness
 
         return new TestDatabase(server, name);
     }
+
+    /// <summary>Un par base + host prestado del pool (<see cref="CustomersTestPool"/>): la forma normal de una prueba que corre con
+    /// la configuración por defecto. El host no corre <c>IHostedService</c>; una prueba que espera el efecto de un worker sigue con
+    /// <see cref="StartDatabaseAsync"/> y su propio <see cref="QepApiFactory"/>.</summary>
+    public static Task<PooledLease> RentAsync() => CustomersTestPool.RentAsync();
 
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas de migración, que suben
     /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
@@ -731,8 +738,13 @@ internal static class CustomersApiHarness
     /// que lo que registre acá gana. Lo usa la exportacion para reemplazar el puerto que sube a R2:
     /// no hay bucket en las pruebas, y el doble ademas deja capturar los bytes del Excel generado.
     /// </param>
+    /// <param name="hostedServices">
+    /// Con <c>false</c> el host no registra ningun <c>IHostedService</c> (los workers de fondo). Es como arrancan los hosts del
+    /// pool (<see cref="CustomersTestPool"/>): con 16 hosts vivos, los workers de todos consultaban el mismo Postgres sin que
+    /// ninguna prueba los pidiera.
+    /// </param>
     public sealed class QepApiFactory(
-        string connectionString, Action<IServiceCollection>? configureServices = null)
+        string connectionString, Action<IServiceCollection>? configureServices = null, bool hostedServices = true)
         : WebApplicationFactory<Program>
     {
         // host-start: WebApplicationFactory construye el host una sola vez, en la primera resolucion de
@@ -798,6 +810,11 @@ internal static class CustomersApiHarness
             if (configureServices is not null)
             {
                 builder.ConfigureServices(configureServices);
+            }
+
+            if (!hostedServices)
+            {
+                builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
             }
         }
     }

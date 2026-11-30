@@ -1,0 +1,259 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+using static Modules.Customers.IntegrationTests.CustomersApiHarness;
+
+namespace Modules.Customers.IntegrationTests;
+
+/// <summary>
+/// Las pruebas del propio pool corren solas (<see cref="CustomersTestPoolRunsAlone"/>): cuentan pares y esperan prestamos, y con
+/// otras clases pidiendo pares a la vez esas cuentas dependerian de lo que este corriendo al lado.
+/// </summary>
+[CollectionDefinition(nameof(CustomersTestPoolRunsAlone), DisableParallelization = true)]
+public sealed class CustomersTestPoolRunsAlone;
+
+[Collection(nameof(CustomersTestPoolRunsAlone))]
+public sealed class CustomersTestPoolTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ALeaseDoesNotSeeTheCustomersOfThePrevious()
+    {
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            using var client = CreateManager(lease.Factory);
+            var city = await EnsureCityAsync(client);
+            var classification = await CreateClassificationAsync(client);
+            await CreateCustomerAsync(client, city.CityId, classification.Id);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        using var nextClient = CreateManager(next.Factory);
+        var customers = await ListAsync(nextClient, string.Empty);
+
+        Assert.Equal(0, customers.Total);
+    }
+
+    [Fact]
+    public async Task ASecondLeaseStartsTheSequencesAgain()
+    {
+        string? firstCuc;
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            using var client = CreateManager(lease.Factory);
+            var city = await EnsureCityAsync(client);
+            var classification = await CreateClassificationAsync(client);
+            firstCuc = (await CreateCustomerAsync(client, city.CityId, classification.Id, identificationNumber: "900.123.456-1")).Cuc;
+            await CreateCustomerAsync(client, city.CityId, classification.Id, name: "Otro", identificationNumber: "900.654.321-1");
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        using var nextClient = CreateManager(next.Factory);
+        var nextCity = await EnsureCityAsync(nextClient);
+        var nextClassification = await CreateClassificationAsync(nextClient);
+        var again = await CreateCustomerAsync(nextClient, nextCity.CityId, nextClassification.Id, identificationNumber: "900.123.456-1");
+
+        Assert.NotNull(firstCuc);
+        Assert.Equal(firstCuc, again.Cuc);
+    }
+
+    [Fact]
+    public async Task TheSeededRowsSurviveTheCleanup()
+    {
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            using var client = CreateManager(lease.Factory);
+            await EnsureCityAsync(client);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        using var nextClient = CreateManager(next.Factory);
+        var city = await EnsureCityAsync(nextClient);
+
+        Assert.NotEqual(Guid.Empty, city.CityId);
+    }
+
+    // La politica por defecto exige el documento al guardar (TheDefaultPolicyStillRequiresTheDocument). Un prestamo la relaja;
+    // si la fila del tenant sobreviviera a la limpieza, el siguiente guardaria sin documento.
+    [Fact]
+    public async Task ATenantSettingFromOneLeaseIsNotSeenByTheNext()
+    {
+        CustomersApiHarness.TestDatabase used;
+        await using (var lease = await RentAsync())
+        {
+            used = lease.Database;
+            await SeedTenantAsync(lease.Factory);
+            await SetTenantCustomerFieldPolicyAsync(
+                lease.Factory, documentOnSave: false, documentOnBilling: true, cityOnSave: false, cityOnBilling: true);
+            using var client = CreateManager(lease.Factory);
+            var city = await EnsureCityAsync(client);
+            var classification = await CreateClassificationAsync(client);
+
+            var relaxed = await client.PostAsJsonAsync(CustomersUrl(), BodyWithoutDocument(city.CityId, classification.Id), Ct);
+            Assert.Equal(HttpStatusCode.Created, relaxed.StatusCode);
+        }
+
+        await using var next = await RentTheSamePairAsync(used);
+        await SeedTenantAsync(next.Factory);
+        using var nextClient = CreateManager(next.Factory);
+        var nextCity = await EnsureCityAsync(nextClient);
+        var nextClassification = await CreateClassificationAsync(nextClient);
+
+        var response = await nextClient.PostAsJsonAsync(
+            CustomersUrl(), BodyWithoutDocument(nextCity.CityId, nextClassification.Id), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("customers.customer.identification_required", await ProblemCodeAsync(response));
+    }
+
+    [Fact]
+    public async Task ALeaseReturnedAfterAThrowingTestIsCleanForTheNext()
+    {
+        CustomersApiHarness.TestDatabase? used = null;
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var lease = await RentAsync();
+            used = lease.Database;
+            using var client = CreateManager(lease.Factory);
+            var city = await EnsureCityAsync(client);
+            var classification = await CreateClassificationAsync(client);
+            await CreateCustomerAsync(client, city.CityId, classification.Id);
+            throw new InvalidOperationException("The test failed after writing.");
+        });
+
+        Assert.NotNull(used);
+        await using var next = await RentTheSamePairAsync(used);
+        using var nextClient = CreateManager(next.Factory);
+        var customers = await ListAsync(nextClient, string.Empty);
+
+        Assert.Equal(0, customers.Total);
+    }
+
+    [Fact]
+    public async Task TheSeventeenthRentWaitsForAReturn()
+    {
+        var held = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
+        try
+        {
+            var created = CustomersTestPool.CreatedPairs;
+
+            var seventeenth = RentAsync();
+            Assert.NotSame(seventeenth, await Task.WhenAny(seventeenth, Task.Delay(TimeSpan.FromSeconds(2), Ct)));
+
+            await held[0].DisposeAsync();
+            held.RemoveAt(0);
+            Assert.Same(seventeenth, await Task.WhenAny(seventeenth, Task.Delay(TimeSpan.FromSeconds(60), Ct)));
+            held.Add(await seventeenth);
+
+            Assert.Equal(created, CustomersTestPool.CreatedPairs);
+        }
+        finally
+        {
+            foreach (var lease in held)
+            {
+                await lease.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task APooledHostRunsNoHostedService()
+    {
+        await using var lease = await RentAsync();
+
+        // Queda uno solo, el servidor web mismo: WebApplicationBuilder agrega GenericWebHostService al construir el host, despues de
+        // ConfigureTestServices, y sin el TestServer no arranca. Ningun worker de la aplicacion.
+        Assert.Equal(
+            ["Microsoft.AspNetCore.Hosting.GenericWebHostService"],
+            lease.Factory.Services.GetServices<IHostedService>().Select(service => service.GetType().FullName));
+    }
+
+    [Fact]
+    public async Task ALeaseWhoseCleanupFailsIsNotReturned()
+    {
+        CustomersApiHarness.TestDatabase discarded;
+        int created;
+        await using (var lease = await RentAsync())
+        {
+            discarded = lease.Database;
+            created = CustomersTestPool.CreatedPairs;
+            CustomersTestPool.FailNextCleanupForTests();
+        }
+
+        // Con el par descartado quedan a lo sumo Capacity - 1 pares: pedir Capacity obliga a crear uno, y ninguno es el roto.
+        var held = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
+        try
+        {
+            Assert.DoesNotContain(held, lease => ReferenceEquals(lease.Database, discarded));
+            Assert.True(CustomersTestPool.CreatedPairs > created);
+        }
+        finally
+        {
+            foreach (var lease in held)
+            {
+                await lease.DisposeAsync();
+            }
+        }
+    }
+
+    // Respawn borra filas, no deshace DDL: una funcion o un trigger que una prueba deja puesto lo detecta la huella del esquema al
+    // prestar, y falla la prueba que pide el par, nombrando a la que lo dejo.
+    [Fact]
+    public async Task ASchemaChangeLeftByATestFailsTheNextRent()
+    {
+        await using (var lease = await RentAsync())
+        {
+            await using var connection = new NpgsqlConnection(lease.Database.GetConnectionString());
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(
+                "CREATE FUNCTION public.left_by_a_test() RETURNS integer LANGUAGE sql AS 'SELECT 1'", connection);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RentAsync);
+        Assert.Contains("schema:functions", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(ASchemaChangeLeftByATestFailsTheNextRent), failure.Message, StringComparison.Ordinal);
+
+        // El par se descarto: el siguiente prestamo es otro, en su linea base.
+        await using var next = await RentAsync();
+    }
+
+    // Los libres se prestan en LIFO y estas pruebas corren solas: el siguiente prestamo es el mismo par, ya limpio. Si fuera otro,
+    // la limpieza fallo y el par se descarto, y la prueba no estaria mirando lo que dejo el anterior.
+    private static async Task<PooledLease> RentTheSamePairAsync(CustomersApiHarness.TestDatabase used)
+    {
+        var lease = await RentAsync();
+        if (!ReferenceEquals(used, lease.Database))
+        {
+            await lease.DisposeAsync();
+            Assert.Fail("The next lease got another pair: the cleanup of the previous one failed and the pair was discarded.");
+        }
+
+        return lease;
+    }
+
+    private static object BodyWithoutDocument(Guid cityId, Guid classificationId) =>
+        new
+        {
+            name = "Sin Documento S.A.S.",
+            identificationType = (string?)null,
+            identificationNumber = (string?)null,
+            phone = "310 935 2187",
+            email = "compras@verde.co",
+            address = "Calle 10 # 45-12",
+            country = "CO",
+            cityId,
+            classificationId,
+            withRetention = false,
+            vatSurplus = false
+        };
+}
