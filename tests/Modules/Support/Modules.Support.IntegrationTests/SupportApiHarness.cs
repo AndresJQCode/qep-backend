@@ -1,4 +1,3 @@
-using Qep.Testing;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -15,6 +14,7 @@ using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Support.IntegrationTests;
@@ -46,6 +46,19 @@ internal static class SupportApiHarness
                 _ = factory.Services;
             },
             TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas que suben sólo Support hasta una versión vieja y siembran filas de entonces:
+    /// la imagen migrada ya trae la última versión y el esquema de Companies.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
+    {
+        var database = new PostgreSqlBuilder("postgres:18-alpine")
+            .WithDatabase("qep")
+            .WithUsername("qep")
+            .WithPassword("qep-integration")
+            .Build();
+        await database.StartAsync(TestContext.Current.CancellationToken);
+        return database;
     }
 
     /// <summary>
