@@ -35,7 +35,7 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
     private static readonly string[] SupervisorPermissions =
     [
         "wms.document.read", "wms.stock.read", "wms.task.manage", "wms.discrepancy.resolve",
-        "wms.adjustment.approve", "wms.count.approve",
+        "wms.adjustment.approve", "wms.count.approve", "wms.outbound.manage",
     ];
 
     // T4 D-7: el operario cuenta en el muelle, así que lleva wms.receipt.perform.
