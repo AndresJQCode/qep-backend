@@ -16,7 +16,7 @@ public sealed class IdentityMigrationTests
     [Fact]
     public async Task EmailVerifiedAtIsBackfilledFromTheFirstProviderLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         var connectionString = database.GetConnectionString();
         await using var context = NewIdentityContext(connectionString);
         var migrator = context.GetService<IMigrator>();
