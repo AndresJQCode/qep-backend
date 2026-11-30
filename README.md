@@ -3289,6 +3289,7 @@ El cliente de Valkey (spec 2026-11-13) publica tres métricas en el meter `Qep.P
 | `qep.valkey.connected`          | `qep_valkey_connected`                               | —                 | 1 si el cliente del pod está conectado; 0 si está apagado (`Valkey:Enabled`), sin cadena o caído                                                                                                                                                                                                                                                                                                                                                                            |
 | `qep.valkey.fallbacks`          | `qep_valkey_fallbacks_total{area,reason}`            | `area`, `reason`  | Operaciones que no llegaron a Valkey (sin conexión, tope de `OperationTimeoutMs` o error) y usaron el respaldo del área: `presence`, `rate_limiting`, `sessions`, `permissions`, `send_budget`, `doorbells`, `api_key_touch`. `reason` es `NotConnected` (el multiplexer no estaba conectado), `TimeoutException` (pasó `OperationTimeoutMs`, 100 ms por defecto) o el tipo de la excepción (`RedisConnectionException`, `RedisServerException` con un `NOPERM` de la ACL…) |
 | `qep.valkey.operation.duration` | `qep_valkey_operation_duration_seconds` (histograma) | `area`, `outcome` | Cuánto tarda cada operación pedida con `ValkeyGateway.TryAsync`, medida desde el pod. `outcome`: `ok`, `error`, `late` (pasó el tope y después respondió; se mide al terminar) y `late_error` (pasó el tope y después falló). No mide `Publish` ni `Subscribe`, y sin conexión no hay operación que medir                                                                                                                                                                   |
+| `qep.valkey.operation.gc_pause` | `qep_valkey_operation_gc_pause_seconds` (histograma) | `area`, `outcome` | La pausa de GC del pod que cayó dentro de cada operación (`GC.GetTotalPauseDuration()` al terminar menos al empezar), registrada junto con su duración y con los mismos buckets. Separa un pod frenado por el GC de un Valkey lento |
 
 La alerta sobre las dos primeras no vive en este repo: está en `migracion-k8s`, con las demás reglas de la plataforma.
 
@@ -3358,7 +3359,18 @@ histogram_quantile(0.999, sum by (le, area) (rate(qep_valkey_operation_duration_
 ```
 
 Si las `late` caben casi todas bajo `le="0.15"` o `le="0.25"`, el tope está corto; si caen en segundos, el problema no se
-arregla subiéndolo. La segunda consulta da la proporción real de operaciones que se pierden. Para confirmar qué áreas están prendidas, en PowerShell (el ConfigMap no lleva
+arregla subiéndolo. La segunda consulta da la proporción real de operaciones que se pierden.
+
+Cuánto de cada operación fue pausa de GC del pod, con los mismos buckets que la duración:
+
+```promql
+sum by (le, area) (increase(qep_valkey_operation_gc_pause_seconds_bucket{outcome=~"late.*"}[24h]))
+sum by (area) (increase(qep_valkey_operation_gc_pause_seconds_sum{outcome=~"late.*"}[24h]))
+  / sum by (area) (increase(qep_valkey_operation_duration_seconds_sum{outcome=~"late.*"}[24h]))
+```
+
+Si las `late` llevan una pausa que cubre lo que pasaron del tope, la causa es el GC del pod, no Valkey; si la pausa es
+casi cero, el GC queda descartado. La segunda consulta da qué fracción del tiempo de las `late` fue GC. Para confirmar qué áreas están prendidas, en PowerShell (el ConfigMap no lleva
 secretos; nunca `get secret -o yaml` ni `-o json`):
 
 ```powershell
