@@ -18,9 +18,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task AnAdminConnectsZenviaAndTheCatalogCountsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -70,9 +71,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task CreatesAnExternalApiConnectionAndTheCatalogShowsItForAutomations()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterAutomationsTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -109,9 +111,10 @@ public sealed class ConnectionsApiTests
     [InlineData("COOKIE")]
     public async Task AReservedAuthHeaderIs422OnTheField(string authHeader)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterAutomationsTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -126,9 +129,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task AnHttpBaseUrlIs422OnTheField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterAutomationsTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -142,9 +146,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task WithoutTheAutomationsModuleTheProviderIsHidden()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         // El signup no trae automations: es el caso de un tenant real sin el módulo.
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -162,8 +167,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task RejectedCredentialsAnswer422OnTheSecretFieldAndSaveNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         factory.ZenviaHandler.Status = HttpStatusCode.Unauthorized;
@@ -181,8 +187,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task AnUnreachableProviderAnswers422WithoutAFieldAndSavesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         factory.ZenviaHandler.Throw = new TaskCanceledException("timed out", new TimeoutException());
@@ -201,8 +208,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ValidationIsPerFieldWithExactKeysAndNeverAServerError()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -234,8 +242,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ANameRepeatedWithOtherCaseIsNameTakenOnlyInsideTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         var other = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -255,8 +264,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task TheTwentyFirstConnectionIsLimitReached()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         for (var index = 1; index <= 20; index++)
@@ -274,8 +284,9 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task AnotherTenantIs403TheIdIs404InsideItsOwnRouteAndAReaderCannotWrite()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var a = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         var b = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var ownerA = CreateClient(factory, a.OwnerUserId, a.TenantId, ManagePermissions);
@@ -301,9 +312,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task TurningOffTheConsumingModuleHidesTheConnectionAndTurningItOnBringsItBackIntact()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -338,6 +350,7 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task TheCatalogShowsWhatsAppCloudWithItsOnboardingOnlyWithMetaApp()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithoutMetaApp), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

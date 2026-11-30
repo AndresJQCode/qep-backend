@@ -31,9 +31,10 @@ public sealed class ConnectionLifecycleApiTests
     [Fact]
     public async Task PauseResumeTestAndDeleteFollowTheirContract()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -104,9 +105,10 @@ public sealed class ConnectionLifecycleApiTests
     [Fact]
     public async Task AFailedTestAnswers200WithTheFailureAndNeedsNoIfMatch()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -141,8 +143,9 @@ public sealed class ConnectionLifecycleApiTests
     [Fact]
     public async Task PutKeepsAnAbsentOrBlankSecretAndOnlyTestsWhenSomethingThatMattersChanged()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -194,6 +197,7 @@ public sealed class ConnectionLifecycleApiTests
     [Fact]
     public async Task WithoutAnActiveKeyWritesAre503AndReadsStillWork()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithSecretProtection), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var tenant = await RegisterZenviaTenantAsync(factory, database.GetConnectionString());

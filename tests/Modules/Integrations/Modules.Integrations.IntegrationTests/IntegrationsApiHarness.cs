@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
@@ -14,6 +16,7 @@ using Modules.Integrations.Infrastructure.Meta;
 using Modules.Integrations.Infrastructure.Shopify;
 using Modules.Integrations.Infrastructure.Zenvia;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -94,7 +97,11 @@ internal static class IntegrationsApiHarness
     // prueba clona la plantilla (CREATE DATABASE … TEMPLATE, decenas de milisegundos) y el arranque
     // de su host sólo comprueba que no hay migraciones pendientes. El aislamiento es el mismo: una
     // base por prueba, que se borra al terminar.
-    private static readonly Lazy<Task<TestServer>> SharedServer = new(StartServerAsync);
+    // Sin Lazy<Task>: un Lazy guarda también la falla, y un arranque que falló por una falla pasajera de Docker tumbaba la corrida
+    // entera (Customers, 571 de 572 rojas en un minuto, 2026-11-30). Sólo se guarda el servidor arrancado; si falla, quien llega
+    // después lo vuelve a intentar.
+    private static readonly SemaphoreSlim ServerGate = new(1, 1);
+    private static TestServer? _sharedServer;
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla ("source database
     // is being accessed by other users"): los clones van de a uno.
@@ -103,7 +110,7 @@ internal static class IntegrationsApiHarness
     /// <summary>Una base limpia y migrada para esta prueba. Se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -118,11 +125,60 @@ internal static class IntegrationsApiHarness
         return new TestDatabase(server, name);
     }
 
+    /// <summary>Un par base + host prestado del pool (<see cref="IntegrationsTestPool"/>): la forma normal de una prueba que corre
+    /// con la configuración por defecto. El host no corre <c>IHostedService</c>; una prueba que espera un worker, que deriva el host
+    /// (<c>WithCapturedLogs</c>, <c>WithSecretProtection</c>, <c>WithWebHostBuilder</c>…) o que deja DDL sigue con
+    /// <see cref="StartDatabaseAsync"/> y su propio <see cref="QepApiFactory"/>. La fábrica prestada no se dispone: es del pool.</summary>
+    public static Task<PooledLease> RentAsync() => IntegrationsTestPool.RentAsync();
+
+    private static async Task<TestServer> SharedServerAsync()
+    {
+        if (Volatile.Read(ref _sharedServer) is { } started)
+        {
+            return started;
+        }
+
+        await ServerGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (_sharedServer is null)
+            {
+                Volatile.Write(ref _sharedServer, await StartServerAsync());
+            }
+
+            return _sharedServer!;
+        }
+        finally
+        {
+            ServerGate.Release();
+        }
+    }
+
     private static async Task<TestServer> StartServerAsync()
     {
         // Sin Docker (QEP_TEST_POSTGRES con la cadena de admin de un servidor ya levantado) se usa ese servidor: la
         // plantilla se recrea en cada corrida para que no herede migraciones viejas.
-        var server = await StartContainerOrExternalAsync();
+        var server = await DockerTransientRetry.RunAsync(StartContainerOrExternalAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            if (server.Container is { } container)
+            {
+                await DisposeQuietlyAsync(container);
+            }
+
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task CreateTemplateAsync(TestServer server)
+    {
         if (server.Container is null)
         {
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{TemplateDatabase}\" WITH (FORCE)");
@@ -141,7 +197,6 @@ internal static class IntegrationsApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     /// <summary>El servidor de las pruebas: el contenedor de Testcontainers o, con <c>QEP_TEST_POSTGRES</c> (la cadena
@@ -165,8 +220,35 @@ internal static class IntegrationsApiHarness
             // Clases en paralelo, cada una con su host y su pool: el límite por defecto (100) se agota (53300).
             .WithCommand("-c", "max_connections=400")
             .Build();
-        await container.StartAsync(CancellationToken.None);
+        try
+        {
+            await container.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // Un intento: el contenedor que no llegó a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+            TestContext.Current.SendDiagnosticMessage(
+                $"integrations-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(container);
+            throw;
+        }
+
         return new TestServer(container.GetConnectionString(), container);
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer container)
+    {
+        try
+        {
+            await container.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"integrations-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
     }
 
     private static string ConnectionStringFor(TestServer server, string database) =>
@@ -184,17 +266,38 @@ internal static class IntegrationsApiHarness
     /// <summary>La base de una prueba. Expone lo mismo que las pruebas le pedían al contenedor.</summary>
     public sealed class TestDatabase(TestServer server, string name) : IAsyncDisposable
     {
+        /// <summary>La base es de un par del pool (<see cref="IntegrationsTestPool"/>): la borra el pool al descartar el par, y
+        /// <see cref="DisposeAsync"/> no hace nada. Así las pruebas que pasaron al pool siguen recibiendo un <c>TestDatabase</c>
+        /// (<c>var database = lease.Database;</c>) y sus ayudantes no cambian.</summary>
+        internal bool OwnedByPool { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
         {
+            if (OwnedByPool)
+            {
+                return;
+            }
+
             NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
             // FORCE: un worker del host que todavía no soltó su conexión no puede dejar la base viva.
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         }
     }
 
-    public sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 80 (un host no puede acaparar las
+    /// conexiones del contenedor compartido). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
+    public static string HostConnectionString(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString;
+
+    /// <param name="hostedServices">
+    /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo). Es como arrancan los hosts del
+    /// pool (<see cref="IntegrationsTestPool"/>): con un host vivo por hilo, los workers de todos consultaban el mismo Postgres sin
+    /// que ninguna prueba los pidiera.
+    /// </param>
+    public sealed class QepApiFactory(string connectionString, bool hostedServices = true) : WebApplicationFactory<Program>
     {
         /// <summary>Lo que sale hacia Zenvia lo ve este handler; las pruebas cambian su respuesta.</summary>
         public FakeZenviaHandler ZenviaHandler { get; } = new();
@@ -215,11 +318,22 @@ internal static class IntegrationsApiHarness
         /// sale a la red. Reemplaza al handler con la política anti-SSRF, que se prueba aparte (<c>ExternalApiUrlPolicyTests</c>).</summary>
         public FakeExternalApiHandler ExternalApiHandler { get; } = new();
 
+        /// <summary>Deja los cinco dobles como nuevos: lo llama el pool al devolver el par, para que lo que una prueba les programó
+        /// o lo que anotaron no llegue a la siguiente.</summary>
+        public void ResetTestDoubles()
+        {
+            ZenviaHandler.Clear();
+            MetaHandler.Clear();
+            InstagramHandler.Clear();
+            ShopifyHandler.Clear();
+            ExternalApiHandler.Clear();
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
             // Pool acotado sólo en pruebas: un host no puede acaparar las conexiones del contenedor compartido.
-            builder.UseSetting("ConnectionStrings:QepDatabase", new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString);
+            builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.
             builder.UseSetting("Seed:Enabled", "false");
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
@@ -277,6 +391,11 @@ internal static class IntegrationsApiHarness
                 services.AddHttpClient(ExternalApiConnectionTester.HttpClientName)
                     .ConfigurePrimaryHttpMessageHandler(() => ExternalApiHandler);
             });
+
+            if (!hostedServices)
+            {
+                builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+            }
         }
     }
 
@@ -303,10 +422,12 @@ internal static class IntegrationsApiHarness
 
     internal sealed record RegisteredTenant(Guid TenantId, Guid OwnerUserId, string Email);
 
+    // Sin que la fábrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes sólo
+    // crecería. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(
         WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
         if (permissions.Length > 0)
@@ -653,6 +774,15 @@ internal sealed class FakeZenviaHandler : HttpMessageHandler
 
     public ConcurrentQueue<ZenviaRequest> Requests { get; } = new();
 
+    /// <summary>Como nuevo: status, cuerpo y falla de fábrica, y sin requests anotados. Lo usa el pool al devolver el par.</summary>
+    public void Clear()
+    {
+        Status = HttpStatusCode.OK;
+        Body = "[]";
+        Throw = null;
+        Requests.Clear();
+    }
+
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests.Enqueue(new ZenviaRequest(
@@ -680,6 +810,14 @@ internal sealed class FakeExternalApiHandler : HttpMessageHandler
     public string Body { get; set; } = "{}";
 
     public ConcurrentQueue<ExternalApiRequest> Requests { get; } = new();
+
+    /// <summary>Como nuevo: status y cuerpo de fábrica, y sin requests anotados. Lo usa el pool al devolver el par.</summary>
+    public void Clear()
+    {
+        Status = HttpStatusCode.OK;
+        Body = "{}";
+        Requests.Clear();
+    }
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
