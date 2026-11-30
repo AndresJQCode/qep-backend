@@ -32,7 +32,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task TheSchemaHasTheSevenTables()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
 
         var tables = await ListAsync(connectionString,
@@ -47,7 +48,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task TheChecksAndIndexesHaveTheSpecNames()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
 
         var checks = await ListAsync(connectionString,
@@ -73,7 +75,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task TheEngineReadsHaveTheirIndexes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
 
         var latest = await ScalarAsync<string>(connectionString,
@@ -89,7 +92,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task RunUnitsHasItsTwoIndexes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
 
         var inbound = await ScalarAsync<string>(connectionString,
@@ -110,7 +114,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task TheExhaustedRuleRejectsAnUnknownActionAndAMemberWithRestart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
         var id = await InsertChatbotAsync(connectionString, Guid.CreateVersion7(), "Ventas");
 
@@ -136,7 +141,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task OnlyOneActiveChatbotPerConnection()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
@@ -157,7 +163,8 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task OnlyOneLiveRunPerConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
@@ -177,9 +184,10 @@ public sealed class AutomationsSchemaTests
     [Fact]
     public async Task TheChatbotsRouteWithoutTheModuleIs403AndAnUnknownRouteIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
 

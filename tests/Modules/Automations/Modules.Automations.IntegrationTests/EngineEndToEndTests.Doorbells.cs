@@ -14,6 +14,7 @@ public sealed partial class EngineEndToEndTests
     public async Task AnInboundMessageWakesTheBotBeforeTheSafetyNet()
     {
         await using var valkey = await ValkeyTestServer.StartAsync(Ct);
+        // Host propio, fuera del pool: espera al worker real del motor, que corre solo con los timbres de Valkey.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database, settings: new Dictionary<string, string>
         {

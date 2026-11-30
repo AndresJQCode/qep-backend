@@ -39,8 +39,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ARunRoundTripsThroughTheRepository()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         var run = NewRun(tenantId, conversationId, RunStatus.Waiting, Now);
@@ -60,8 +61,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task FindLiveForUpdateBlocksASecondTransaction()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         await SeedAsync(factory, NewRun(tenantId, conversationId, RunStatus.Waiting, Now));
@@ -88,8 +90,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task TryLockConversationFailsWhileAnotherUnitHoldsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var conversationId = Guid.CreateVersion7();
 
         using var firstScope = factory.Services.CreateScope();
@@ -116,8 +119,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task TryLockConversationWithoutATransactionThrows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         using var scope = factory.Services.CreateScope();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -127,8 +131,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task DisposingTheTransactionWithoutSavingRollsBack()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         await SeedAsync(factory, NewRun(tenantId, conversationId, RunStatus.Waiting, Now));
@@ -151,8 +156,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ClaimAbandonedTakesOnlyWaitingOlderThanTheCutoff()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var old = NewRun(tenantId, Guid.CreateVersion7(), RunStatus.Waiting, Now.AddHours(-25));
         await SeedAsync(
@@ -172,8 +178,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ClaimAbandonedWithoutATransactionThrows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         using var scope = factory.Services.CreateScope();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -183,8 +190,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ASecondLiveRunIsRejectedByTheIndex()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         await SeedAsync(factory, NewRun(tenantId, conversationId, RunStatus.Waiting, Now));
@@ -198,8 +206,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task FindLiveForUpdateWithoutATransactionThrows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         using var scope = factory.Services.CreateScope();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -210,8 +219,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ClaimAbandonedRejectsANonPositiveLimit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         using var scope = factory.Services.CreateScope();
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
@@ -221,8 +231,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task VariablesAndTraceSurviveTheDatabase()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         var trace = new[] { new TraceEntry(Now, "ask", "openQuestion", TraceOutcomes.Waiting) };
@@ -248,8 +259,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task ASecondLiveRunInsideATransactionIsRejectedByTheIndex()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         await SeedAsync(factory, NewRun(tenantId, conversationId, RunStatus.Waiting, Now));
@@ -269,8 +281,9 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task AfterTheFirstTransactionFinishesTheRunTheSecondFindsNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         await SeedAsync(factory, NewRun(tenantId, conversationId, RunStatus.Waiting, Now));
@@ -300,6 +313,7 @@ public sealed class RunsPersistenceTests
     [Fact]
     public async Task OneFailingAbandonCandidateDoesNotStopTheOthers()
     {
+        // Host propio, fuera del pool: deriva el host (WithWebHostBuilder) con un servicio que el pool no cambia por préstamo.
         await using var database = await StartDatabaseAsync();
         var conversations = new FailingEndConversations();
         using var factory = new QepApiFactory(database.GetConnectionString());

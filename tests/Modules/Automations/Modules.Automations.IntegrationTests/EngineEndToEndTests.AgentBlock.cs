@@ -1,9 +1,9 @@
 using System.Net;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Ai.Application;
 using Modules.Messaging.Application;
+using Qep.Testing;
 using static Modules.Automations.IntegrationTests.AutomationsApiHarness;
 
 namespace Modules.Automations.IntegrationTests;
@@ -33,24 +33,23 @@ public sealed partial class EngineEndToEndTests
     private static readonly IReadOnlyDictionary<string, string> AiWorkersOff = new Dictionary<string, string> { ["Ai:Workers:Enabled"] = "false" };
 
     /// <summary>Como <c>ArrangeAsync</c>, con el módulo <c>ai</c> prendido y un agente publicado antes de publicar el chatbot (el validador
-    /// exige el agente <c>Active</c>, §5.2).</summary>
+    /// exige el agente <c>Active</c>, §5.2). Los workers de Ai no corren: el host del pool no registra ninguno, y un host propio los apaga
+    /// con <c>Ai:Workers:Enabled=false</c>, que sólo leen esos dos workers.</summary>
     private static async Task<(Fixture Fixture, Guid AgentId)> ArrangeAgentBlockAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var notifier = new RecordingNotifier();
-        var host = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureTestServices(services =>
+        factory.Replace<IMessagingNotifier>(notifier);
+        WebApplicationFactory<Program> host = factory.Pooled
+            ? factory
+            : factory.WithWebHostBuilder(builder =>
             {
-                services.RemoveAll<IMessagingNotifier>();
-                services.AddSingleton<IMessagingNotifier>(notifier);
+                foreach (var (key, value) in AiWorkersOff)
+                {
+                    builder.UseSetting(key, value);
+                }
             });
-            foreach (var (key, value) in AiWorkersOff)
-            {
-                builder.UseSetting(key, value);
-            }
-        });
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         await EnableAiAsync(connectionString, tenant.TenantId);
@@ -59,7 +58,7 @@ public sealed partial class EngineEndToEndTests
         using var admin = CreateClient(host, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var chatbotId = await PublishChatbotAsync(
             admin, tenant.TenantId, AgentBlockFlow.Replace("{agentId}", agentId.ToString(), StringComparison.Ordinal), connectionId);
-        return (new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateClient(), notifier, new BotMeta(factory.MetaHandler)), agentId);
+        return (new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateUntrackedClient(), notifier, new BotMeta(factory.MetaHandler)), agentId);
     }
 
     /// <summary>Lo que hace Ai con sus filas del inbox (<c>bot_kind = 2</c>): la <c>Delegated</c> abre la sesión y la <c>ReleaseRun</c> de la toma
@@ -87,7 +86,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnInboundReachesTheBlockTheAgentFinishesAndTheNextBlockSends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, agentId) = await ArrangeAgentBlockAsync(database);
         using var fixture = f;
 
@@ -121,7 +121,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TakingOverDuringTheDelegationEndsSessionAndRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, _) = await ArrangeAgentBlockAsync(database);
         using var fixture = f;
         await InboundAsync(f, "w1", "Hola");
@@ -143,7 +144,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheAbandonSweepSkipsADelegatedRunOlderThan24Hours()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, _) = await ArrangeAgentBlockAsync(database);
         using var fixture = f;
         await InboundAsync(f, "w1", "Hola");
@@ -161,7 +163,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task WithAutomationsOffTheReturnStandsTheConversationDown()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, _) = await ArrangeAgentBlockAsync(database);
         using var fixture = f;
         await InboundAsync(f, "w1", "Hola");

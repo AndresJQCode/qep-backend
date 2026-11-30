@@ -2,9 +2,7 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Automations.Application;
 using Modules.Automations.Domain.Engine;
 using Modules.Messaging.Application;
@@ -36,19 +34,13 @@ public sealed class AutomationDataConsentsAdapterTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string? userId = UserId)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var notifier = new RecordingNotifier();
         var failure = new EnsureFailure();
-        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IMessagingNotifier>();
-            services.AddSingleton<IMessagingNotifier>(notifier);
-            // El directorio real, salvo cuando la prueba pide que EnsureAsync falle.
-            var directory = services.Single(descriptor => descriptor.ServiceType == typeof(IMessagingCustomerDirectory));
-            services.Remove(directory);
-            services.AddScoped(provider => FailingEnsureDirectory.Wrap(
-                (IMessagingCustomerDirectory)ActivatorUtilities.CreateInstance(provider, directory.ImplementationType!), failure));
-        }));
+        factory.Replace<IMessagingNotifier>(notifier);
+        // El directorio real, salvo cuando la prueba pide que EnsureAsync falle.
+        factory.Decorate<IMessagingCustomerDirectory>((_, directory) => FailingEnsureDirectory.Wrap(directory, failure));
+        var host = factory;
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Ventas", "111", "222");
@@ -114,7 +106,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task ACheckWithoutCustomerCreatesAndLinksOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -142,7 +135,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task ACheckWithAnAcceptedCustomerSaysAccepted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.A1");
@@ -157,7 +151,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task AConversationWithoutChannelIdentityIsUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, userId: null);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.U1");
@@ -174,7 +169,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task AConversationOfAnotherTenantIsUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -188,7 +184,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task ARecordStoresChannelIdentityAndTheReplyWamid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.R1");
@@ -216,7 +213,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task ARecordStoresTheQuotedMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var prompt = await SeedInboundAsync(f, "wamid.P1");
@@ -237,7 +235,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task AReplyFromAnotherConversationCannotBeRecorded()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await SeedConversationAsync(f.ConnectionString, f.TenantId, f.ConnectionId, "CO.marta2", "573009876543", "Marta Ruiz");
@@ -252,7 +251,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task ARejectionIsRecordedAsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.N1");
@@ -267,7 +267,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task RecordingTheSameReplyTwiceKeepsOneRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.D1");
@@ -282,7 +283,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task TheReplyIsRecordedForTheCustomerTheConversationHasWhenReplying()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await SeedConversationAsync(f.ConnectionString, f.TenantId, f.ConnectionId, "CO.marta2", "573009876543", "Marta Ruiz");
@@ -306,7 +308,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task AnUnknownReplyCannotBeRecorded()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -322,7 +325,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [Fact]
     public async Task AFailedEnsureLeavesTheCheckUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reply = await SeedInboundAsync(f, "wamid.E1");
@@ -344,7 +348,8 @@ public sealed class AutomationDataConsentsAdapterTests
     [InlineData("transient", typeof(InvalidOperationException))]
     public async Task ARetryableFailureWhileEnsuringPropagates(string kind, Type expected)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.EnsureFailure.Next = () => kind switch

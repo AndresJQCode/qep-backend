@@ -1,8 +1,6 @@
 using BuildingBlocks.Domain;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Automations.Application;
 using Modules.Automations.Application.Engine;
 using Modules.Messaging.Application;
@@ -27,13 +25,10 @@ public sealed class AutomationConversationsAdapterTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var notifier = new RecordingNotifier();
-        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IMessagingNotifier>();
-            services.AddSingleton<IMessagingNotifier>(notifier);
-        }));
+        factory.Replace<IMessagingNotifier>(notifier);
+        var host = factory;
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Ventas", "111", "222");
@@ -73,7 +68,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task StartWritesActiveChatbotAndStep()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var chatbotId = Guid.CreateVersion7();
@@ -88,7 +84,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task StartOnAnAssignedConversationThrowsNotAvailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET assigned_member_id = @m, assigned_at = now()", ("m", Guid.CreateVersion7()));
@@ -105,7 +102,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task HandoffPausesWithASystemActorAndAnEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedInboundAsync(f, "primero", 10);
@@ -131,7 +129,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task AHandoffToAMemberWhoCanReplyAssignsAndRingsOnlyThem()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var advisor = (await SeedMemberAsync(f.ConnectionString, f.TenantId, "Ana Asesora")).MembershipId;
@@ -156,7 +155,8 @@ public sealed class AutomationConversationsAdapterTests
     [InlineData(true)]
     public async Task AHandoffToAMemberWhoCannotReplyFallsUnassigned(bool suspended)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var member = suspended
@@ -179,7 +179,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task HandoffWritesTheCauseInTheEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await WithAdapterAsync(f, adapter => adapter.StartAsync(f.TenantId, f.ConversationId, Guid.CreateVersion7(), "Menú", Ct));
@@ -207,7 +208,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task AnUntidyCauseIsCleanedBeforeItIsStored()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await WithAdapterAsync(f, adapter => adapter.StartAsync(f.TenantId, f.ConversationId, Guid.CreateVersion7(), "Menú", Ct));
@@ -230,7 +232,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task AFailedNotifyAfterTheCommitDoesNotThrow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedInboundAsync(f, "hola", 5);
@@ -246,7 +249,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task HandoffWithoutInboundsOnlyNotifiesTheChange()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await WithAdapterAsync(f, adapter => adapter.StartAsync(f.TenantId, f.ConversationId, Guid.CreateVersion7(), null, Ct));
@@ -261,7 +265,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task TwoChangesInOneScopeSurviveAVersionBumpInBetween()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -279,7 +284,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task ResolveWritesResolvedBySystem()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var chatbotId = Guid.CreateVersion7();
@@ -302,7 +308,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task ResolveKeepsAnActiveReasonAndDropsOneThatIsNotOfTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var reasonId = Guid.CreateVersion7();
@@ -331,7 +338,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task EndLeavesNoneAndIsIdempotent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await WithAdapterAsync(f, adapter => adapter.StartAsync(f.TenantId, f.ConversationId, Guid.CreateVersion7(), "Menú", Ct));
@@ -350,7 +358,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task EndDoesNotTouchAnAssistantThatAPersonPaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString,
@@ -366,7 +375,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task SetStepWritesTheStepWithoutMovingTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -387,7 +397,8 @@ public sealed class AutomationConversationsAdapterTests
     [Fact]
     public async Task GetReadsTheStateTheEngineNeeds()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var chatbotId = Guid.CreateVersion7();
