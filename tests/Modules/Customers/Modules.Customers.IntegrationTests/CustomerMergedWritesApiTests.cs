@@ -40,8 +40,9 @@ public sealed class CustomerMergedWritesApiTests
     [Fact]
     public async Task EveryWriteOnAMergedCustomerIs422Merged()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (_, mergedId, client, setup) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
         var url = $"{CustomersUrl()}/{mergedId}";
@@ -62,8 +63,9 @@ public sealed class CustomerMergedWritesApiTests
     [Fact]
     public async Task AMergedCustomerStillReads()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (_, mergedId, client, _) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
         var url = $"{CustomersUrl()}/{mergedId}";
@@ -77,8 +79,9 @@ public sealed class CustomerMergedWritesApiTests
     [Fact]
     public async Task TheSurvivorCanTakeTheMergedDocument()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (survivorId, _, client, setup) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
 
@@ -93,8 +96,9 @@ public sealed class CustomerMergedWritesApiTests
     [Fact]
     public async Task TwoOwnersOfTheSameDocumentOneMergedDoNotBreakTheLookup()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (survivorId, _, client, setup) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
         var ct = TestContext.Current.CancellationToken;

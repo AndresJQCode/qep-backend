@@ -107,8 +107,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ThePreviewCarriesBothPartiesTheVersionAndEveryMoveEvenAtZero()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         await PostNoteAsync(client, arranged.Merged, "primera");
@@ -148,8 +149,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ThePreviewCountsBillingProfiles()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         foreach (var (customer, name) in new[]
@@ -181,8 +183,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task FilledFieldsSaysWhatTheSurvivorGains()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var response = await client.PutAsJsonAsync(
@@ -200,8 +203,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task DocumentsDifferIsFalseForTheSameNumberAndTrueForAnother()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var other = await CreateAsync(client, arranged.CityId, arranged.ClassificationId, "OTRO", "CC", "1.020.304");
@@ -217,8 +221,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ThePreviewWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         await PostNoteAsync(client, arranged.Merged, "una");
@@ -235,8 +240,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task EachRuleIs422WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var ct = TestContext.Current.CancellationToken;
@@ -272,8 +278,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task AMergedIdFromAnotherTenantIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         using var stranger = CreateClient(
@@ -300,8 +307,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task AnUnknownSurvivorIs404()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
 
@@ -315,8 +323,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task BadIdsAre422ValidationFailedOnMergedCustomerIds()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
 
@@ -331,8 +340,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task AnotherTenantIs403AndWithoutMergeIs403()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         using var withoutMerge = CreateClient(
@@ -349,8 +359,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ThePreviewCountsTheChainAndTheTagsWithinTheCap()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
 
@@ -401,8 +412,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ThePreviewReportsContactsAndConflictAnd200()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, company, _) = await ArrangeConflictAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
 
@@ -420,8 +432,9 @@ public sealed class CustomerMergePreviewApiTests
     [Fact]
     public async Task ConfirmingAFlaggedSelectionIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, company, contact) = await ArrangeConflictAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var preview = await PreviewAsync(client, arranged.Survivor, company);

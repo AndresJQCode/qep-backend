@@ -23,8 +23,9 @@ public sealed class CustomerDuplicateIdentificationApiTests
     [Fact]
     public async Task CreateWithAnotherCustomersDocumentReturnsTheOwnerAsExisting()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -49,8 +50,9 @@ public sealed class CustomerDuplicateIdentificationApiTests
     [Fact]
     public async Task UpdateToAnotherCustomersDocumentReturnsTheOwnerAsExisting()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -71,8 +73,9 @@ public sealed class CustomerDuplicateIdentificationApiTests
     [Fact]
     public async Task AnInactiveOwnerComesBackWithIsActiveFalse()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -93,8 +96,9 @@ public sealed class CustomerDuplicateIdentificationApiTests
     [Fact]
     public async Task AnIncompleteOwnerWithDocumentComesBackWithoutCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -127,8 +131,9 @@ public sealed class CustomerDuplicateIdentificationApiTests
     [Fact]
     public async Task TheProblemKeepsCodeAndTraceIdAndHasNoErrors()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);

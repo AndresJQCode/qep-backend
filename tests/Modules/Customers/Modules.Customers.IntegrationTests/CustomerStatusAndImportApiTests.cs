@@ -28,8 +28,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task DeactivateReturnsTheUpdatedCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -47,8 +48,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task DeactivatingTwiceIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -66,8 +68,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AnInactiveCustomerCannotBeEdited()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -93,8 +96,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ActivateRestoresEditability()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -119,8 +123,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task DeactivatingDoesNotFreeTheIdentification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -139,8 +144,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task DeactivateWithOnlyTheReadPermissionIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var reader = CreateClient(
             factory, SubjectId, TenantId, CustomersPermissions.CustomerRead);
@@ -176,8 +182,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportCustomersWithAllValidRowsCreatesEveryCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         // El importador solo tiene CustomerRead + CustomerImport: crear la clasificacion de
         // referencia necesita ClassificationManage, que es del manager, no del importador — los
         // dos permisos son deliberadamente distintos (CustomersPermissions.CustomerImport).
@@ -246,8 +253,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AnImportWithTwoRowsWithoutDocumentCreatesBothWhenAllowed()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var client = CreateImporter(factory);
@@ -288,8 +296,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingARowWithoutClassificationCreatesTheCustomerWithAnUnprefixedCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
 
@@ -327,8 +336,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingARowWithAnUnknownClassificationStillFails()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
 
@@ -363,8 +373,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportCustomersWithAMixOfValidAndInvalidRowsKeepsTheValidOnes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         // El setup (crear la clasificacion y el cliente preexistente) necesita ClassificationManage
         // y CustomerManage, que el importador no tiene — solo CustomerRead + CustomerImport.
         using var manager = CreateManager(factory);
@@ -496,8 +507,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRowWithAnExistingCucUpdatesThatCustomerInsteadOfCreatingANewOne()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -545,8 +557,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AnUpdateRowWithBlankDocumentAndCityKeepsTheStoredOnes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
@@ -591,8 +604,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AnUpdateRowForALegacyCustomerWithoutDocumentOrCityPassesUnderTheDefaultPolicy()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var manager = CreateManager(factory);
@@ -651,8 +665,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRowWithAnExistingCucAndNoClassificationKeepsTheCustomersClassificationAndCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -694,8 +709,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRowWithACucThatMatchesNoCustomerFailsWithoutCreatingAnything()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -734,8 +750,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRowUpdatingACustomerWithItsOwnIdentificationDoesNotFailAsTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -772,8 +789,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ARowWithTheCucOfAMergedFailsWithCustomerMergedAndTheSurvivorsCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -826,8 +844,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ARowWithTheCucOfAMergedAndTheSurvivorsDocumentStillFailsWithCustomerMerged()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -865,8 +884,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRowWithoutAnAddressCreatesTheCustomerWithoutAddressOrBook()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         using var manager = CreateManager(factory);
         var here = await EnsureCityAsync(manager);
@@ -917,8 +937,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportCreatesMissingTagsInSentenceCaseKeepsExistingOnesAndNeverRemoves()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         using var manager = CreateManager(factory);
         var here = await EnsureCityAsync(manager);
@@ -969,8 +990,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ARowThatWouldExceedTwentyTagsIsRejectedAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         using var manager = CreateManager(factory);
         var here = await EnsureCityAsync(manager);
@@ -1016,8 +1038,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportRejectsRowsWithoutPhoneAndAcceptsRowsWithoutEmail()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         using var manager = CreateManager(factory);
         var here = await EnsureCityAsync(manager);
@@ -1173,8 +1196,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AFileWithoutTheCompanyColumnIsStillValid()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
 
@@ -1201,8 +1225,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingLinksContactsToTheirCompany()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1243,8 +1268,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ACompanyErrorComesBackWithFieldAndRowData()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
 
@@ -1376,8 +1402,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportMatchesACitySynonym()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var classification = await CreateClassificationAsync(manager);
@@ -1458,8 +1485,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingAJuridicaCustomerWithANitKeepsItsPersonType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1494,8 +1522,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingAJuridicaCustomerWithACcIsARowErrorAndTheRestImports()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1542,8 +1571,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportingANaturalCustomerKeepsNatural()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1579,8 +1609,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportIgnoresOnCustomerSave()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1635,8 +1666,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportAssignsRatesByNamePerType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
         var retefuente = await InsertTaxRateAsync(database.GetConnectionString(), "Retefuente servicios", "Retefuente", 4m);
@@ -1659,8 +1691,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportWithoutReteIcaColumnWorks()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
         var retefuente = await InsertTaxRateAsync(database.GetConnectionString(), "Retefuente servicios", "Retefuente", 4m);
@@ -1680,8 +1713,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task OldFileWithReteIcaColumnIsImportedIgnoringIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
         await InsertTaxRateAsync(database.GetConnectionString(), "ReteICA Medellin", "ReteICA", 0.966m);
@@ -1702,8 +1736,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [InlineData("Retefuente que no existe")]
     public async Task UnknownOrWrongTypeNameIsARowError(string cell)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
         await InsertTaxRateAsync(database.GetConnectionString(), "IVA 19", "IVA", 19m);
@@ -1729,8 +1764,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task AnInactiveRateIsARowError()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
         await InsertTaxRateAsync(database.GetConnectionString(), "Retefuente vieja", "Retefuente", 1m, isActive: false);
@@ -1749,8 +1785,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task EmptyCellMeansNoRate()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1781,8 +1818,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task ImportUpdateAddsRateToExistingCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);
@@ -1809,8 +1847,9 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
     [Fact]
     public async Task OldFileWithConRetencionIsReadIgnoringIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         using var client = CreateImporter(factory);
         var city = await EnsureCityAsync(client);

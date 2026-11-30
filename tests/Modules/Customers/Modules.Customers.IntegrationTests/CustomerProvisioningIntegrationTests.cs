@@ -31,8 +31,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task FindIdByEmailIgnoresCaseAndOtherTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -57,8 +58,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CreateCompletePersistsWithCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -85,8 +87,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CreateCompleteWithAnAddressLabelNamesTheFirstAddressWithIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -107,8 +110,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CreateIncompletePersistsIncomplete()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
 
         var created = await InScopeAsync<ProvisionedCustomer, ICustomerProvisioning>(factory, provisioning =>
@@ -130,8 +134,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CreateCompleteLostRaceLeavesTheScopeUsable()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -166,8 +171,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CompleteExternalSalePersistsCucAddressAndAudit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -208,8 +214,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CorrectCityPersistsTheCustomerAndItsPrincipalAddress()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
@@ -234,8 +241,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task TheAuditPayloadCarriesTheGivenSourceAndDefaultsToCustomers()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var actor = Guid.CreateVersion7();
 
@@ -268,8 +276,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CreateCompleteWithoutClassificationHasACucWithoutPrefix()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -294,8 +303,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CompleteFromStoreFillsOnlyBlankFields()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -320,8 +330,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CompleteFromStoreNeverOverwritesAnExistingValue()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -340,8 +351,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CompleteFromStoreRejectsMergedAndInactive()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -375,8 +387,9 @@ public sealed class CustomerProvisioningIntegrationTests
     [Fact]
     public async Task CompleteFromStoreOnACompleteCustomerChangesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);

@@ -61,8 +61,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task AMergedCustomerIsNotListedNorSearched()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString(), shareDocument: false);
         using var client = pair.Client;
 
@@ -81,8 +82,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task TheRepositoryReadsLeaveTheMergedOut()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString(), shareDocument: false);
         using var client = pair.Client;
         await using var scope = factory.Services.CreateAsyncScope();
@@ -101,8 +103,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task AMergedCustomerIsNotInACampaignAudience()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
         var tag = Guid.NewGuid();
@@ -135,8 +138,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task AMergedCustomerLeavesTheAnomaliesAndTheMatches()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
         var ct = TestContext.Current.CancellationToken;
@@ -157,8 +161,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task AMergedCustomerIsNotASharedPhoneCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
         await using var scope = factory.Services.CreateAsyncScope();
@@ -172,8 +177,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task TheDetailOfAMergedCustomerSaysWhereItWent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString(), shareDocument: false);
         using var client = pair.Client;
 
@@ -189,8 +195,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task ANotMergedDetailCarriesMergedIntoNull()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString(), shareDocument: false);
         using var client = pair.Client;
 
@@ -204,8 +211,9 @@ public sealed class CustomerMergeExclusionTests
     [Fact]
     public async Task TheListItemCarriesCreatedAt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString(), shareDocument: false);
         using var client = pair.Client;
         var detail = await GetAsync(client, pair.Survivor);

@@ -65,8 +65,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task ContactsAreHiddenByDefaultAndTheTotalAgrees()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -83,8 +84,9 @@ public sealed class CustomerContactsListApiTests
     [InlineData("?phone=3201112233")]
     public async Task ASearchBringsThemBack(string query)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, contact) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -97,8 +99,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task TheCucBoxBringsThemBack()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, contact) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -113,8 +116,9 @@ public sealed class CustomerContactsListApiTests
     [InlineData("?phone=abc")]
     public async Task ABlankSearchIsNotASearchAndTheContactsStayHidden(string query)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -127,8 +131,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task ContactsExcludeWinsOverASearch()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -141,8 +146,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task ContactsIncludeShowsThemWithoutASearch()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, contact) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -156,8 +162,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task AnUnknownContactsValueIs422WithItsKey()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, _, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -172,8 +179,9 @@ public sealed class CustomerContactsListApiTests
     [InlineData("?name=acme")]
     public async Task SearchFindsACompanyByItsBusinessName(string query)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -189,8 +197,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task ItemsCarryBusinessNamePersonTypeCompanyAndContactCount()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, contact) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -210,8 +219,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task TheCompanyDetailCarriesItsContactsOrderedByNameAndAContactCarriesItsCompany()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, contact) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
         var first = await CreateAsync(arranged, "Ana Gómez", 3);
@@ -231,8 +241,9 @@ public sealed class CustomerContactsListApiTests
     public async Task AWriteAnsweringTheCompanyKeepsItsContacts()
     {
         // Ruling P4: la respuesta de una escritura sobre la empresa trae lo mismo que un GET.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (arranged, company, _) = await CompanyWithContactAsync(factory);
         using var client = arranged.Client;
 
@@ -248,8 +259,9 @@ public sealed class CustomerContactsListApiTests
     [Fact]
     public async Task TheDetailCapsContactsAndStillCountsThemAll()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory);
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 1);
@@ -270,8 +282,9 @@ public sealed class CustomerContactsListApiTests
     {
         // No hay forma de contar las consultas desde aquí; lo observable es que, con 20 filas, cada una trae su empresa y su
         // conteo correctos. Que la resolución sea una llamada en lote por página lo prueba ListCustomersContactsTests.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory);
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 1);

@@ -63,8 +63,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task TheIndexIsTheNormalizedExpressionPartialOnTheNumber()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
 
         var definition = await ColumnAsync(
@@ -79,8 +80,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task TheMatchQueryUsesTheNormalizedIndex()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         await InsertAsync(connection, Tenant, Guid.NewGuid(), "Uno", "Nit", "92-1396892", DateTimeOffset.UtcNow);
@@ -112,8 +114,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task AMatchIgnoresPunctuationAndCaseAndKeepsTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var now = DateTimeOffset.UtcNow;
@@ -131,8 +134,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task TheExcludedCustomerAndRowsWithoutDocumentDoNotCome()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var now = DateTimeOffset.UtcNow;
@@ -151,8 +155,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task InactiveAndIncompleteOwnersCome()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var inactive = Guid.NewGuid();
@@ -166,8 +171,9 @@ public sealed class CustomerDuplicateQueriesTests
     [Fact]
     public async Task TheTakeCapsTheRows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var now = DateTimeOffset.UtcNow;

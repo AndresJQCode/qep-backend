@@ -198,8 +198,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task MoveOwnedMovesNotesAndAddressesAndKeepsTheSurvivorsPrincipal()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -234,8 +235,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task MoveOwnedMovesTheDataConsents()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -264,8 +266,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task MoveOwnedNeverTouchesAnotherTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -285,8 +288,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task RepointRewritesTheChainOnlyInTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("A Quien Queda");
@@ -325,8 +329,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task RepointContactsMovesThemToTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -350,8 +355,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task RepointContactsSkipsTheSurvivorItself()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -372,8 +378,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task CountContactsMovedExcludesTheSurvivorAndMergedOnes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -397,8 +404,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task CountOwnedCountsNotesAndAddresses()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var first = await fixture.CreateCustomerAsync("Primero");
@@ -427,8 +435,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task FindSurvivorIdFollowsTheMergeAndIsNullOtherwise()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
@@ -452,8 +461,9 @@ public sealed class CustomerMergeStoreTests
     public async Task FindSurvivorIdByIdentificationUsesTheOldestMerged()
     {
         const string Number = "830111111";
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         // Arranca el host, que migra la base.
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
@@ -482,8 +492,9 @@ public sealed class CustomerMergeStoreTests
     [Fact]
     public async Task ARolledBackTransactionLeavesEverythingAsItWas()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var fixture = await StartAsync(factory, database.GetConnectionString());
         using var _client = fixture.Client;
         var survivor = await fixture.CreateCustomerAsync("Quien Queda");
