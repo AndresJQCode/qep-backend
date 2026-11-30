@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
@@ -53,10 +54,17 @@ internal static class CustomersApiHarness
     {
         var server = await SharedServer.Value;
         var name = $"t_{Guid.CreateVersion7():N}";
-        await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
+        using (TestPhaseTiming.Measure("clone-wait"))
+        {
+            await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
+        }
+
         try
         {
-            await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\" TEMPLATE \"{TemplateDatabase}\"");
+            using (TestPhaseTiming.Measure("clone"))
+            {
+                await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\" TEMPLATE \"{TemplateDatabase}\"");
+            }
         }
         finally
         {
@@ -140,6 +148,7 @@ internal static class CustomersApiHarness
 
         public async ValueTask DisposeAsync()
         {
+            using var phase = TestPhaseTiming.Measure("drop");
             NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         }
@@ -726,6 +735,46 @@ internal static class CustomersApiHarness
         string connectionString, Action<IServiceCollection>? configureServices = null)
         : WebApplicationFactory<Program>
     {
+        // host-start: WebApplicationFactory construye el host una sola vez, en la primera resolucion de
+        // Services o CreateClient, y lo hace por CreateHost: ahi se mide, sin tocar las pruebas.
+        protected override IHost CreateHost(IHostBuilder builder)
+        {
+            using var phase = TestPhaseTiming.Measure("host-start");
+            return base.CreateHost(builder);
+        }
+
+        // host-dispose: Dispose (sincrono) o DisposeAsync, segun como cierre la prueba el factory.
+        // Una sola medicion aunque DisposeAsync llame a Dispose por dentro.
+        private bool _disposeMeasured;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (_disposeMeasured)
+            {
+                base.Dispose(disposing);
+                return;
+            }
+
+            _disposeMeasured = true;
+            using var phase = TestPhaseTiming.Measure("host-dispose");
+            base.Dispose(disposing);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            if (_disposeMeasured)
+            {
+                await base.DisposeAsync();
+                return;
+            }
+
+            _disposeMeasured = true;
+            using (TestPhaseTiming.Measure("host-dispose"))
+            {
+                await base.DisposeAsync();
+            }
+        }
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
