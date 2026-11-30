@@ -1,10 +1,10 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 using Modules.Catalog.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -14,14 +14,16 @@ namespace Modules.Catalog.IntegrationTests;
 /// </summary>
 public sealed class ProductStoreReadsTests
 {
-    private static readonly Guid TenantId = Guid.Parse("01900000-0000-7000-8000-00000000f001");
+    // Fijo entre pruebas: el pool lo declara (CatalogTestPool.FixedTenants).
+    internal static readonly Guid TenantId = Guid.Parse("01900000-0000-7000-8000-00000000f001");
     private static readonly DateTimeOffset Now = new(2026, 11, 3, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task StoreSearchSkipsHiddenInactiveAndUnpricedProducts()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var visible = Build("Visible", "V-1", ["COP"], visible: true);
         var hidden = Build("Oculto", "H-1", ["COP"], visible: false);
         var inactive = Build("Inactivo", "I-1", ["COP"], visible: true);
@@ -38,8 +40,9 @@ public sealed class ProductStoreReadsTests
     [Fact]
     public async Task StoreSearchSkipsAProductWhoseOnlyPricedVariantIsInactive()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var talla = OptionDefinition.Create(TenantId, "Talla", ["M", "L"], isActive: true, Now);
         var product = Product.Create(
             ProductId.New(),
@@ -72,8 +75,9 @@ public sealed class ProductStoreReadsTests
     [Fact]
     public async Task StoreCategoryCountsUseTheSamePredicate()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var category = await SaveCategoryAsync(factory);
         var counted = Build("A", "A-1", ["COP"], visible: true, category.Id);
         var hidden = Build("B", "B-1", ["COP"], visible: false, category.Id);
@@ -92,8 +96,9 @@ public sealed class ProductStoreReadsTests
     [Fact]
     public async Task StoreReadsArePerCurrency()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var category = await SaveCategoryAsync(factory);
         var a = Build("A", "A-1", ["COP", "EUR"], visible: true, category.Id);
         var b = Build("B", "B-1", ["COP"], visible: true, category.Id);
@@ -175,26 +180,5 @@ public sealed class ProductStoreReadsTests
             .SearchStoreVisibleAsync(
                 TenantId, currency, search: null, categoryIds: null, page: 1, pageSize: 50,
                 TestContext.Current.CancellationToken);
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

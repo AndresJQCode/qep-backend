@@ -1,15 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
 using BuildingBlocks.Application;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 using Modules.Catalog.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -34,7 +34,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task FirstListSeedsTallaAndColorInactive()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         var options = await ListAsync(client, TenantId);
@@ -54,8 +54,9 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task SecondListDoesNotDuplicateSeed()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         await ListAsync(client, TenantId);
@@ -71,7 +72,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task ADeletedSeedDoesNotComeBack()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         var talla = (await ListAsync(client, TenantId)).Items.Single(option => option.Name == "Talla");
@@ -85,7 +86,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task CreateReturnsAnActiveOptionWithItsValuesInOrder()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         var response = await CreateAsync(client, TenantId, " Material ", ["Algodón", " Lino "]);
@@ -100,7 +101,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task CreateRejectsDuplicateNameInTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, Manage);
         await ListAsync(client, TenantId);
@@ -116,7 +117,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task CreateWithBlankValueReturnsTheErrorsMap()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         var response = await CreateAsync(client, TenantId, "Material", ["Algodón", " "]);
@@ -131,7 +132,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task UpdateReplacesNameStateAndValuesInOrder()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var talla = (await ListAsync(client, TenantId)).Items.Single(option => option.Name == "Talla");
         var small = talla.Values.Single(value => value.Name == "S");
@@ -165,7 +166,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task UpdateWithoutIsActiveIsRejectedWithTheErrorsMapAndChangesNothing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var created = await ReadAsync<OptionResponse>(await CreateAsync(client, TenantId, "Material", ["Algodón"]));
         var cotton = created.Values.Single();
@@ -189,7 +190,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task DeleteUnusedOptionSucceeds()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var created = await ReadAsync<OptionResponse>(await CreateAsync(client, TenantId, "Material", ["Algodón"]));
@@ -204,7 +205,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task DeleteOptionUsedByVariantReturnsInUse()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var created = await ReadAsync<OptionResponse>(await CreateAsync(client, TenantId, "Material", ["Algodón", "Lino"]));
@@ -226,7 +227,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task UpdateThatDropsAValueInUseReturnsInUseAndAnUnusedOneIsDeleted()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var created = await ReadAsync<OptionResponse>(await CreateAsync(client, TenantId, "Material", ["Algodón", "Lino"]));
@@ -258,8 +259,9 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task ForeignKeyViolationOnDeleteSaysInUse()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
         var created = await ReadAsync<OptionResponse>(await CreateAsync(client, TenantId, "Material", ["Algodón"]));
 
@@ -280,7 +282,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task UnknownOptionIsNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, Manage);
 
         var response = await DeleteAsync(client, TenantId, Guid.CreateVersion7());
@@ -292,7 +294,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task OtherTenantGets403()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var owner = CreateClient(factory, SubjectId, TenantId, Manage);
         using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, Manage);
@@ -313,7 +315,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     [Fact]
     public async Task ReadWithoutManagePermissionCanList()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var reader = CreateClient(factory, SubjectId, TenantId, ReadOnly);
 
         var list = await reader.GetAsync(OptionsPath(TenantId), TestContext.Current.CancellationToken);
@@ -406,33 +408,10 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
     private static HttpClient CreateClient(
         QepApiFactory factory, string subjectId, string tenantId, string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

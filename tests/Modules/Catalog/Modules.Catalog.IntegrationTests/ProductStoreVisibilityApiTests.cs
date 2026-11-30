@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -25,7 +25,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task PutWithoutVisibleInStoreKeepsIt()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId);
 
         var created = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela", "V-1"));
@@ -46,7 +46,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task TheBatchFlipsEveryProductAndBumpsTheirVersions()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId);
         var first = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela uno", "V-1"));
         var second = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela dos", "V-2"));
@@ -66,7 +66,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task TheBatchIsAllOrNothingWithAnotherTenantsProduct()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var mine = CreateClient(factory, SubjectId, TenantId);
         using var theirs = CreateClient(factory, OtherSubjectId, OtherTenantId);
@@ -92,7 +92,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task TheBatchRejectsMoreThan200Ids()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId);
 
         var response = await client.PostAsJsonAsync(
@@ -110,7 +110,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task TheListFiltersByVisibleInStore()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId);
         var shown = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela uno", "V-1"));
         var hidden = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela dos", "V-2"));
@@ -132,7 +132,7 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
     [Fact]
     public async Task AnEditorWithTheOldVersionGets412AfterTheBatch()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId);
         var loaded = await ReadProductAsync(await CreateProductAsync(client, TenantId, "Vela", "V-1"));
 
@@ -195,31 +195,10 @@ public sealed class ProductStoreVisibilityApiTests(SharedCatalogHost sharedHost)
 
     private static HttpClient CreateClient(QepApiFactory factory, string subjectId, string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', ManagePermissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }
