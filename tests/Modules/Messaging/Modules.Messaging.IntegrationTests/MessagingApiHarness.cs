@@ -323,8 +323,7 @@ internal static class MessagingApiHarness
     }
 
     /// <param name="pooled">
-    /// El host de un par del pool (<see cref="MessagingTestPool"/>): sin <c>IHostedService</c> (salvo <see cref="RateLimiterRelease"/>,
-    /// que sólo actúa al apagarse), con los workers que las pruebas drenan a mano creados aparte (<see cref="Worker{T}"/>), y dueño
+    /// El host de un par del pool (<see cref="MessagingTestPool"/>): sin <c>IHostedService</c>, con los workers que las pruebas drenan a mano creados aparte (<see cref="Worker{T}"/>), y dueño
     /// del pool: el <c>Dispose()</c> de una prueba (<c>using var host = f.Factory</c>, el <c>Dispose</c> de un fixture) no lo cierra;
     /// sólo el <c>DisposeAsync</c> del pool.
     /// </param>
@@ -457,8 +456,6 @@ internal static class MessagingApiHarness
 
             builder.ConfigureTestServices(services =>
             {
-                // Last registered, first stopped: frees the rate limiter that would otherwise keep this host alive (see the class).
-                services.AddHostedService<RateLimiterRelease>();
                 services.RemoveAll<IMessagingTemplateImageStore>();
                 services.AddSingleton<IMessagingTemplateImageStore>(TemplateImages);
                 services.AddHttpClient(IntegrationsGraphClientName)
@@ -490,10 +487,9 @@ internal static class MessagingApiHarness
                 if (pooled)
                 {
                     // Un host del pool vive todo el ensamblado y pasa de una prueba a otra: un worker reclamaría las filas de la prueba
-                    // siguiente. Queda RateLimiterRelease, que no hace nada hasta que el host se apaga.
+                    // siguiente. El limitador lo libera RateLimiterRelease (tests/Shared), que no es un IHostedService.
                     foreach (var descriptor in services
-                        .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
-                            && d.ImplementationType != typeof(RateLimiterRelease)).ToList())
+                        .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)).ToList())
                     {
                         services.Remove(descriptor);
                     }

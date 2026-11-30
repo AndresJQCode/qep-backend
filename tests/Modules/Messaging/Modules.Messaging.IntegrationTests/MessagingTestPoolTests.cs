@@ -115,10 +115,10 @@ public sealed class MessagingTestPoolTests
     {
         await using var lease = await RentAsync();
 
-        // Queda el servidor web mismo (WebApplicationBuilder agrega GenericWebHostService después de ConfigureTestServices) y
-        // RateLimiterRelease, que no hace nada hasta que el host se apaga. Ningún worker de la aplicación.
+        // Queda el servidor web mismo (WebApplicationBuilder agrega GenericWebHostService después de ConfigureTestServices).
+        // Ningún worker de la aplicación; el limitador lo libera RateLimiterRelease (tests/Shared), que no es un IHostedService.
         Assert.Equal(
-            ["Microsoft.AspNetCore.Hosting.GenericWebHostService", typeof(RateLimiterRelease).FullName],
+            ["Microsoft.AspNetCore.Hosting.GenericWebHostService"],
             lease.Factory.Services.GetServices<IHostedService>().Select(service => service.GetType().FullName).Order(StringComparer.Ordinal));
 
         // Las pruebas drenan los workers a mano: en el host del pool también, aunque no estén registrados.
