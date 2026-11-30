@@ -51,9 +51,10 @@ public sealed class ShopifyProductSyncFlowTests
     [Fact]
     public async Task AWebhookAndTheImportOfTheSameProductLeaveOneProduct()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenantId, connectionId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var context = Context(tenantId, connectionId);
 
@@ -72,9 +73,10 @@ public sealed class ShopifyProductSyncFlowTests
     [Fact]
     public async Task StaleLinksToADeletedProductAreReplaced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenantId, connectionId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var context = Context(tenantId, connectionId);
         await ApplyAsync(factory, context, Product(UpdatedAt));

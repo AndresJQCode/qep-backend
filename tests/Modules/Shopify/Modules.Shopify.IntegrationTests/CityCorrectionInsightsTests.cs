@@ -19,8 +19,9 @@ public sealed class CityCorrectionInsightsTests
     [Fact]
     public async Task EveryQueryRunsAgainstTheMigratedSchema()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var insights = scope.ServiceProvider.GetRequiredService<ICityCorrectionInsights>();
         var (tenantId, id) = (Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -94,8 +95,9 @@ public sealed class CityCorrectionInsightsTests
     [Fact]
     public async Task CountsComeBackInZeroForASynonymWithoutCorrections()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var synonymId = new CitySynonymId(Guid.CreateVersion7());
 
@@ -110,9 +112,10 @@ public sealed class CityCorrectionInsightsTests
     [Fact]
     public async Task CountsTakeBothOriginsAndOnlyPendingAndFailedJobs()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (synonym, other, untouched) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         await InsertCorrectionAsync(connectionString, synonym, "Correction", "Order");
         await InsertCorrectionAsync(connectionString, synonym, "Import", "Order");
