@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -18,13 +19,13 @@ internal static class ApiAccessApiHarness
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
     }
 
     /// <summary>Abre base y fábrica: el arranque que repiten todas las pruebas.</summary>

@@ -18,6 +18,7 @@ using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
 using Modules.Notifications.Application;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Identity.IntegrationTests;
@@ -29,6 +30,19 @@ namespace Modules.Identity.IntegrationTests;
 internal static class PasswordAuthApiHarness
 {
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
+    {
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new PasswordAuthApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas que bajan y suben migraciones con datos propios: la imagen migrada trae la
+    /// base entera que deja el arranque del host.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")

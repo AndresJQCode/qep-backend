@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-30 — Mergeado a `develop`, sin push: **20 proyectos más arrancan Postgres desde la imagen ya migrada**. Las pruebas de
+  migración y de semillas siguen sobre base vacía (rama `perf/postgres-migrada-harness`, tarjeta `mWTnie2K`).
 - 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en Customers.IntegrationTests**, que pasa de 1 h 47 min a 7,5 min,
   580/580 tres veces seguidas y sin `499` (merge `9b05caa29`, tarjeta `EnVoTFea`).
 - 2026-11-30 — Mergeado a `develop`, sin push: la suite completa sólo aborta por la API de su propio checkout y no se cae si alguien lee

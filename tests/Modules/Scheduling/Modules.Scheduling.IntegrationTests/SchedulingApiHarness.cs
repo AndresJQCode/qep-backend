@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -46,13 +47,13 @@ internal static class SchedulingApiHarness
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(Ct);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            Ct);
     }
 
     /// <summary>Un tenant nuevo con la Agenda prendida, su propio id y un cliente con todos los permisos de la Agenda.</summary>

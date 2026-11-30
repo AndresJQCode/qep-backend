@@ -109,7 +109,7 @@ public sealed class ServiceContractsPriceAdjustmentMigrationTests
 
     private static async Task<PostgreSqlContainer> OpenAtThePreviousVersionAsync()
     {
-        var database = await StartDatabaseAsync();
+        var database = await StartEmptyDatabaseAsync();
         await using var context = CreateContext(database);
         await context.GetService<IMigrator>().MigrateAsync(PreviousMigration, Ct);
         return database;
