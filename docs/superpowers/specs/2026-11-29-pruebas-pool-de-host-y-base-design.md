@@ -1,6 +1,6 @@
 # Pruebas de integración: pool de host y base reutilizables (piloto en Customers)
 
-Fecha: 2026-11-29 · Estado: borrador para aprobación del owner · Tarjeta: https://trello.com/c/EnVoTFea
+Fecha: 2026-11-29 · Estado: aprobado por el owner el 2026-11-29 · Tarjeta: https://trello.com/c/EnVoTFea
 
 ## Pedido (copia literal)
 
@@ -172,6 +172,19 @@ Las tomó la sesión al revisar el spec; el owner puede corregirlas al aprobar:
 
 Verificado por el revisor: el sembrado de Geography y las migraciones corren al arrancar (`GeographyDatabaseInitializer`), no como
 `IHostedService`, así que quitar los workers no los afecta.
+
+## Resultado medido (2026-11-30)
+
+- Medición por fase antes del cambio (`CustomerWriteApiTests` sola, 59 pruebas): la prueba tarda 5,5 s, de los cuales
+  2,9 s son el arranque del host, 0,05 s el clon (sin espera en la fila) y 0,13 s el borrado. El montaje es el 56 %,
+  así que se siguió.
+- La causa de los 113-125 s por prueba en la corrida completa era la contención: ~16 clases a la vez, cada prueba
+  con un host y sus 64 `IHostedService` contra el mismo Postgres. El clon en fila no era el problema.
+- Proyecto completo con el pool, sobre el código final (`a6b2253bb`): 580/580 en 7,8 min, 7,7 min y la tercera
+  corrida (ver tarjeta). Ninguna con un `499` ni un `TaskCanceledException`. Antes tardaba 1 h 47 min (28-29 nov) y
+  1 h 57 min (29 nov), con 142 `499`.
+- Una corrida intermedia cayó entera en 1 min: Docker borró el contenedor del servidor compartido mientras arrancaba,
+  y el `Lazy` guardó la falla. Se corrigió con reintento ante esos errores transitorios.
 
 ## Siguiente paso tras el piloto
 

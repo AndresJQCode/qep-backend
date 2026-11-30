@@ -23,7 +23,8 @@ namespace Modules.Customers.IntegrationTests;
 /// <para><b>Fixtures de clase.</b> <see cref="RentForClassAsync"/> (<c>SharedCustomersHost</c>) toma su par fuera del cupo: la
 /// clase lo tiene durante toda su corrida, y si contara, diez fixtures dejarian 6 pares para las pruebas, y dieciseis trabarian el
 /// pool (cada clase necesita el suyo mas el de la prueba en curso). Son los mismos hosts que habia antes del pool: uno por
-/// fixture. Al devolverlo el par queda libre para cualquiera.</para>
+/// fixture. Al devolverlo, el par queda libre para cualquiera si el pool tiene menos de <see cref="Capacity"/> pares para las
+/// pruebas; si no, sobra y se cierra (se dispone el host y se borra la base), asi el tope vuelve a valer.</para>
 ///
 /// <para><b>Limpieza al devolver</b>, en este orden: (1) <c>NpgsqlConnection.ClearPool</c> de la base; (2) Respawn borra todas
 /// las tablas de todos los esquemas menos las sembradas (ver <see cref="PoolSchema"/>), con <c>DELETE</c> en el orden de las FK y
@@ -63,7 +64,8 @@ namespace Modules.Customers.IntegrationTests;
 /// </summary>
 internal static class CustomersTestPool
 {
-    /// <summary>El tope de pares vivos: el <c>MaxParallelThreads</c> del ensamblado (CustomersApiHarness.cs).</summary>
+    /// <summary>El tope de pares vivos para las pruebas, sin contar los que tienen prestados los fixtures de clase: el
+    /// <c>MaxParallelThreads</c> del ensamblado (CustomersApiHarness.cs).</summary>
     public const int Capacity = 16;
 
     private static readonly Lock Gate = new();
@@ -141,6 +143,7 @@ internal static class CustomersTestPool
             return;
         }
 
+        var surplus = false;
         lock (Gate)
         {
             if (heldByClass)
@@ -156,10 +159,26 @@ internal static class CustomersTestPool
 
             if (!handed)
             {
-                Free.Push(pair);
+                // Un par que una clase creo fuera del cupo deja al pool con mas de Capacity pares de pruebas cuando vuelve: ese
+                // sobrante se cierra, o el tope dejaria de valer para siempre.
+                surplus = _live - _heldByClasses > Capacity;
+                if (surplus)
+                {
+                    _live--;
+                }
+                else
+                {
+                    Free.Push(pair);
+                }
             }
 
             GrantSlotsLocked();
+        }
+
+        if (surplus)
+        {
+            // No es un descarte: el par estaba sano, solo sobraba.
+            await DisposeQuietlyAsync(pair, "a surplus pair");
         }
     }
 

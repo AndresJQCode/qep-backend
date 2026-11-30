@@ -165,6 +165,31 @@ public sealed class CustomersTestPoolTests
                 await lease.DisposeAsync();
             }
         }
+
+        // Devuelto todo, el par de mas que creo la clase no se queda: el pool vuelve a su tope y un prestamo 17 espera otra vez.
+        var again = (await Task.WhenAll(Enumerable.Range(0, CustomersTestPool.Capacity).Select(_ => RentAsync()))).ToList();
+        try
+        {
+            var seventeenth = RentAsync();
+            var servedAtOnce = ReferenceEquals(
+                seventeenth, await Task.WhenAny(seventeenth, Task.Delay(TimeSpan.FromSeconds(2), Ct)));
+            if (!servedAtOnce)
+            {
+                // Que no quede esperando al terminar la prueba: se le devuelve uno.
+                await again[0].DisposeAsync();
+                again.RemoveAt(0);
+            }
+
+            again.Add(await seventeenth);
+            Assert.False(servedAtOnce, "A 17th rent was served at once: the pool kept more than Capacity free pairs.");
+        }
+        finally
+        {
+            foreach (var lease in again)
+            {
+                await lease.DisposeAsync();
+            }
+        }
     }
 
     [Fact]
