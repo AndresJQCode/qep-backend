@@ -283,6 +283,65 @@ public sealed class Tenant
     }
 
     /// <summary>
+    /// La card «Identidad» de <c>/settings</c> (spec 2026-11-30): sólo el nombre. Las demás secciones pasan con lo
+    /// guardado, así que el evento y la auditoría llevan sólo <c>displayName</c>. `false` sin cambios.
+    /// </summary>
+    public bool UpdateIdentity(string displayName, DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            displayName,
+            DefaultCulture,
+            TimeZone,
+            DateFormat,
+            DefaultCurrency,
+            NumberFormat,
+            Country,
+            PersonTypeRequirement,
+            occurredAt);
+
+    /// <summary>
+    /// La card «Región y formato» (spec 2026-11-30). <paramref name="language"/> nulo conserva el guardado.
+    /// <c>DefaultCulture</c> no es de ninguna sección: conserva su valor.
+    /// </summary>
+    public bool UpdateRegional(
+        string country,
+        string timeZone,
+        string dateFormat,
+        string defaultCurrency,
+        string numberFormat,
+        string? language,
+        DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            DisplayName,
+            DefaultCulture,
+            timeZone,
+            dateFormat,
+            defaultCurrency,
+            numberFormat,
+            country,
+            PersonTypeRequirement,
+            occurredAt,
+            language: language);
+
+    /// <summary>
+    /// La card «Clientes» (spec 2026-11-30). Cada valor nulo conserva el guardado.
+    /// </summary>
+    public bool UpdateCustomerRequirements(
+        PersonTypeRequirement? personTypeRequirement,
+        CustomerFieldPolicy? customerFieldPolicy,
+        DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            DisplayName,
+            DefaultCulture,
+            TimeZone,
+            DateFormat,
+            DefaultCurrency,
+            NumberFormat,
+            Country,
+            personTypeRequirement ?? PersonTypeRequirement,
+            occurredAt,
+            customerFieldPolicy);
+
+    /// <summary>
     /// Asigna el logo. `false` sin cambios (mismo `fileId` ya vigente) — el caller no sube
     /// `Version` ni escribe auditoría en ese caso. `publicKey` vacía es un error del adaptador, no
     /// de la persona que sube el archivo: por eso `ArgumentException` y no un código de dominio.
