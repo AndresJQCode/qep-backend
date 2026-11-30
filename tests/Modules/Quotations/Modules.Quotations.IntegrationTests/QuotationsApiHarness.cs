@@ -209,7 +209,11 @@ internal static class QuotationsApiHarness
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
     // (CREATE DATABASE … TEMPLATE) y su host sólo comprueba que no hay migraciones pendientes. Copia de
     // AutomationsApiHarness/MessagingApiHarness: no hay un proyecto de pruebas compartido donde ponerlo.
-    private static readonly Lazy<Task<PostgreSqlContainer>> SharedServer = new(StartServerAsync);
+    // Sin Lazy<Task>: un Lazy guarda también la falla, y un arranque que falló por una falla pasajera de Docker tumbaba la corrida
+    // entera (Customers, 571 de 572 rojas en un minuto, 2026-11-30). Sólo se guarda el servidor arrancado; si falla, quien llega
+    // después lo vuelve a intentar.
+    private static readonly SemaphoreSlim ServerGate = new(1, 1);
+    private static PostgreSqlContainer? _sharedServer;
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
@@ -218,7 +222,7 @@ internal static class QuotationsApiHarness
     /// <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -243,13 +247,54 @@ internal static class QuotationsApiHarness
     /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"e_{Guid.CreateVersion7():N}";
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
         return new TestDatabase(server, name);
     }
 
+    private static async Task<PostgreSqlContainer> SharedServerAsync()
+    {
+        if (Volatile.Read(ref _sharedServer) is { } started)
+        {
+            return started;
+        }
+
+        await ServerGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (_sharedServer is null)
+            {
+                Volatile.Write(ref _sharedServer, await StartServerAsync());
+            }
+
+            return _sharedServer!;
+        }
+        finally
+        {
+            ServerGate.Release();
+        }
+    }
+
     private static async Task<PostgreSqlContainer> StartServerAsync()
+    {
+        var server = await DockerTransientRetry.RunAsync(StartServerContainerAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    // Un intento: un contenedor que no llega a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+    private static async Task<PostgreSqlContainer> StartServerContainerAsync()
     {
         // Sin el token de una prueba: el servidor es de todas, y cancelar la primera no puede dejar a las
         // demás sin base.
@@ -267,7 +312,38 @@ internal static class QuotationsApiHarness
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"quotations-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer server)
+    {
+        try
+        {
+            await server.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"quotations-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
+    }
+
+    private static async Task CreateTemplateAsync(PostgreSqlContainer server)
+    {
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{TemplateDatabase}\"");
 
         // El host migra al arrancar: arrancarlo una vez contra la plantilla la deja con todo.
@@ -279,7 +355,6 @@ internal static class QuotationsApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     private static string ConnectionStringFor(PostgreSqlContainer server, string database) =>
