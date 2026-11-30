@@ -78,7 +78,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TaggingFlowTagsTheCustomerAndLeavesByOk()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var tagId = Guid.Empty;
         using var f = await ArrangeAsync(database, flowOf: async (host, tenant) =>
         {
@@ -103,7 +104,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task MoveDealMovesTheDealFromTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var target = Guid.Empty;
         using var f = await ArrangeAsync(database, flowOf: async (host, tenant) =>
         {
@@ -132,7 +134,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task DeletedTagAfterPublishLeavesByError()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var tagId = Guid.Empty;
         using var f = await ArrangeAsync(database, flowOf: async (host, tenant) =>
         {
@@ -154,7 +157,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task LimitLeavesByErrorWithTagLimit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var tagId = Guid.Empty;
         using var f = await ArrangeAsync(database, flowOf: async (host, tenant) =>
         {
@@ -191,7 +195,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task SeveralOpenDealsLeavesBySkipped()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var target = Guid.Empty;
         using var f = await ArrangeAsync(database, flowOf: async (host, tenant) =>
         {

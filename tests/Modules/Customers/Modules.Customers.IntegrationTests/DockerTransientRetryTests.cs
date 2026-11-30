@@ -1,5 +1,6 @@
 using System.Net;
 using Docker.DotNet;
+using Qep.Testing;
 
 namespace Modules.Customers.IntegrationTests;
 

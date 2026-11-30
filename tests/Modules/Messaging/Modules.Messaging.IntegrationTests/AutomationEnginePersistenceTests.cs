@@ -18,7 +18,7 @@ public sealed class AutomationEnginePersistenceTests
     private static async Task<(string ConnectionString, Guid ConversationId, Guid TenantId, Guid ConnectionId)> SeedAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -39,7 +39,8 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task AChatbotMessageWithoutChatbotIdIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, tenantId, connectionId) = await SeedAsync(database);
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -51,7 +52,8 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task AChatbotMessageCannotAlsoHaveAMember()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, tenantId, connectionId) = await SeedAsync(database);
 
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -63,7 +65,8 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task AnActiveConversationNeedsAChatbotId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, _, _) = await SeedAsync(database);
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(connectionString,
@@ -76,7 +79,8 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task TheInboxKeysByMessageId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, tenantId, connectionId) = await SeedAsync(database);
         var messageId = Guid.CreateVersion7();
         await InsertInboxAsync(connectionString, messageId, conversationId, tenantId, connectionId);
@@ -90,7 +94,8 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task ExistingMessagesDefaultToMemberKind()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, tenantId, connectionId) = await SeedAsync(database);
         var messageId = await SeedOutboundAsync(connectionString, conversationId, tenantId, connectionId, "wamid.1");
 
@@ -100,9 +105,11 @@ public sealed class AutomationEnginePersistenceTests
     [Fact]
     public async Task LinkCustomerFillsOnlyAnEmptyCustomerAndWritesTheEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (connectionString, conversationId, tenantId, _) = await SeedAsync(database);
-        using var factory = new QepApiFactory(connectionString);
+        // El mismo host que ya sembró SeedAsync: un préstamo da uno solo (pedir otro con FactoryFor lanza).
+        var factory = lease.Factory;
         // Clientes reales: colgar una conversación toma el candado del cliente y exige que exista (final review I-2a).
         var otherTenant = Guid.CreateVersion7();
         var first = await InsertCustomerAsync(connectionString, tenantId);

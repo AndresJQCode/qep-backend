@@ -18,8 +18,9 @@ public sealed class ConnectionRoutesApiTests
     [Fact]
     public async Task TheSameNumberCannotBeRoutedToTwoConnections()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var first = await SeedWhatsAppConnectionAsync(factory, Guid.CreateVersion7(), "Ventas", phoneNumberId: "111", wabaId: "222");
 
         var error = await Assert.ThrowsAsync<IntegrationsDomainException>(() =>
@@ -40,9 +41,10 @@ public sealed class ConnectionRoutesApiTests
     [Fact]
     public async Task DeletingTheConnectionFreesTheRoute()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var id = await SeedWhatsAppConnectionAsync(factory, tenantId, "Ventas", phoneNumberId: "111", wabaId: "222");
 
@@ -62,8 +64,9 @@ public sealed class ConnectionRoutesApiTests
     [Fact]
     public async Task ListByProviderReturnsEveryStatusOfTheTenantOnly()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var active = await SeedWhatsAppConnectionAsync(factory, tenantId, "Ventas", "111", "222");
         var paused = await SeedWhatsAppConnectionAsync(factory, tenantId, "Soporte", "333", "222");
@@ -89,8 +92,9 @@ public sealed class ConnectionRoutesApiTests
     [Fact]
     public async Task ListByProviderReturnsTheRoutesOfEveryTenantWithTheirStatus()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var firstTenant = Guid.CreateVersion7();
         var secondTenant = Guid.CreateVersion7();
         var first = await SeedWhatsAppConnectionAsync(factory, firstTenant, "Ventas", "111", "222");

@@ -29,6 +29,7 @@ public sealed class ScheduledMessageAuditTests
     [Fact]
     public async Task EveryHumanActionLeavesItsEntryWithTheActor()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var first = await f.CreateTextAsync();
@@ -73,6 +74,7 @@ public sealed class ScheduledMessageAuditTests
     [Fact]
     public async Task TheWorkerLeavesSentAndFailedAsSystem()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var sent = (await f.CreateTextAsync()).GetProperty("id").GetGuid();
@@ -130,6 +132,7 @@ public sealed class ScheduledMessageAuditTests
     [Fact]
     public async Task ACreateThatLosesTheRaceWith409WritesNoCreatedAudit()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var gate = new RaceGate();
         using var f = await ArrangeRacingAsync(database, gate);
@@ -151,6 +154,7 @@ public sealed class ScheduledMessageAuditTests
     [Fact]
     public async Task ACreateThatLosesTheSameClientIdRaceAnswersTheWinnerWithoutASecondCreatedAudit()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var gate = new RaceGate();
         using var f = await ArrangeRacingAsync(database, gate);

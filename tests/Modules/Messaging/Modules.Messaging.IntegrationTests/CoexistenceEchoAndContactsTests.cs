@@ -22,7 +22,7 @@ public sealed class CoexistenceEchoAndContactsTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool paused = false)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
@@ -58,7 +58,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoIsAnOutboundSentMessageThatDoesNotTouchTheWindow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.1", WaId, "wamid.live", f.ConnectedAt + 60, "Hola"));
         var before = await ScalarAsync<string>(f.ConnectionString,
@@ -80,7 +81,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoToAnUnknownPhoneCreatesAResolvedLegacyConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, "wamid.echo", "Hola, te escribo desde el celular", f.ConnectedAt + 60));
@@ -100,7 +102,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoToAUsernameOnlyContactCreatesAResolvedConversationByBsuidWithItsAudio()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.SmbEchoToUsername(PhoneNumberId, "CO.9001", "wamid.voice", f.ConnectedAt + 60));
@@ -121,7 +124,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoByBsuidLandsInTheConversationTheContactAlreadyHas()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.9001", WaId, "wamid.live", f.ConnectedAt + 60, "Hola"));
 
@@ -135,7 +139,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoWithoutPhoneNorBsuidCreatesNothingAndFinishesTheDelivery()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.SmbEchoToUsername(PhoneNumberId, null, "wamid.voice", f.ConnectedAt + 60));
@@ -149,7 +154,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task ALiveInboundReopensTheConversationAnEchoCreated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, "wamid.echo", "Hola, te escribo desde el celular", f.ConnectedAt + 60));
 
@@ -165,7 +171,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AnEchoStopsTheImportRuleOfAnImportedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.History(PhoneNumberId, 0, 1, 50, (WaId, [("wamid.i", "¿Y el precio?", HoursBefore(f, 1), false)])));
         Assert.Equal("Open|1|True", await RowAsync(f));
@@ -185,7 +192,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task AContactCreatesAnIncompleteCustomerWithoutBsuid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.ContactsSync(PhoneNumberId, "+" + WaId, "Ana Pérez", "Ana"));
@@ -202,7 +210,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task ARemovedContactLeavesTheCustomerUntouched()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.ContactsSync(PhoneNumberId, "+" + WaId, "Ana Pérez", "Ana"));
         var before = await ScalarAsync<string>(f.ConnectionString,
@@ -220,7 +229,8 @@ public sealed class CoexistenceEchoAndContactsTests
     [Fact]
     public async Task EchoesAndContactsAreProcessedWithThePausedConnection()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, paused: true);
 
         await PostAsync(f, MetaPayloads.SmbEchoes(PhoneNumberId, WaId, "wamid.echo", "Desde el celular", f.ConnectedAt + 60));

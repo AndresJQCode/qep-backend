@@ -47,6 +47,7 @@ public sealed class QuickReplyVariableMigrationTests
     [Fact]
     public async Task UpRenamesTheVariableAndTouchesNothingElse()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -75,6 +76,7 @@ public sealed class QuickReplyVariableMigrationTests
     [Fact]
     public async Task ABodyThatWouldNotFitKeepsTheOldVariableInsteadOfAbortingTheMigration()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -100,6 +102,7 @@ public sealed class QuickReplyVariableMigrationTests
     [Fact]
     public async Task ABodyWithEmojisIsMeasuredInTheUnitsTheAggregateValidates()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -128,6 +131,7 @@ public sealed class QuickReplyVariableMigrationTests
     [Fact]
     public async Task DownPutsTheOldVariableBack()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

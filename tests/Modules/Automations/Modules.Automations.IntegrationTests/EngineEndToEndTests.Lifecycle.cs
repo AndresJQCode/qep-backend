@@ -45,7 +45,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task DeletingWhileTheBotAttendsIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -63,7 +64,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ADeleteRefusedForLiveRunsWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -86,7 +88,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task DeletingAfterAnAdvisorTookItIs204()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -104,7 +107,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnAdvisorResolvingReleasesTheBotWithoutTheCustomerWriting()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -127,7 +131,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task DeletingWithAManualPauseIs204()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -145,6 +150,7 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TwoInboundsAreProcessedInOrderOnePerPass()
     {
+        // Host propio, fuera del pool: otra configuración del host (Automations:Workers:InboxBatchSize).
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database, inboxBatchSize: 1);
         await InboundAsync(f, "w1", "Hola");
@@ -168,7 +174,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AClosedWindowEndsWindowClosedAndReturnsToNone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -190,7 +197,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheRestartKeywordRestartsTheRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -213,7 +221,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ThreeInvalidAnswersRestart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -239,7 +248,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AWaitingRunOlderThanADayIsAbandoned()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: ["hola"]);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -268,7 +278,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheSweepDoesNotUndoAHumanResume()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -298,7 +309,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheSweepPurgesProcessedInboxRowsPastTheRetention()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -321,7 +333,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AResolvedConversationReopenedByTheCustomerStartsAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -347,7 +360,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheBotResolvingOrHandingOffQueuesNoReleaseRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -365,7 +379,8 @@ public sealed partial class EngineEndToEndTests
     public async Task ALiveRunOfTheFormerChatbotFinishesWithItAfterATakeOver()
     {
         const string secondWaId = "573009998877";
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -420,7 +435,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnUnpublishedChatbotOnAnActiveConversationEndsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: ["hola"]);
         await InboundAsync(f, "w1", "buenas tardes");
         await DrainAutomationsAsync(f.Host);
@@ -443,7 +459,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AGraphRejectionFailsTheRunAndHandsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -467,7 +484,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task WithTheModuleOffTheBotStaysSilent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         Assert.Equal(1, await DisableModuleAsync(f.ConnectionString, f.Tenant.TenantId, "automations"));
 
@@ -486,7 +504,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TurningTheModuleOffInterruptsALiveRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);

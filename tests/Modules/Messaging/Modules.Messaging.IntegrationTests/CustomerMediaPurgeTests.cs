@@ -21,6 +21,7 @@ public sealed class CustomerMediaPurgeTests
     [Fact]
     public async Task EveryKeyOfTheEventIsDeleted()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -45,6 +46,7 @@ public sealed class CustomerMediaPurgeTests
     [Fact]
     public async Task AFailedDeleteIsRetried()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -70,6 +72,7 @@ public sealed class CustomerMediaPurgeTests
     [Fact]
     public async Task AMissingKeyIsNotAnError()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -88,6 +91,7 @@ public sealed class CustomerMediaPurgeTests
     [Fact]
     public async Task AKeyOutsideTheTenantPrefixesIsSkipped()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -116,6 +120,7 @@ public sealed class CustomerMediaPurgeTests
     [Fact]
     public async Task AnEmptyKeyIsSkippedWhileTheValidOnesAreDeleted()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

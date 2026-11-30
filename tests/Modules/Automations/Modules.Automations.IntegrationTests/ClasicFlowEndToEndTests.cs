@@ -23,6 +23,7 @@ namespace Modules.Automations.IntegrationTests;
 /// de mentira (<see cref="FakeExternalApiHandler"/>) que responde con la forma real de su contrato (Anexo C). Los entrantes entran por el
 /// webhook de Meta, como en <see cref="EngineEndToEndTests"/>.
 /// </summary>
+// Host propio en toda la clase, fuera del pool: su ArrangeAsync deriva el host (WithWebHostBuilder) con otro almacén de medios y captura de logs.
 public sealed class ClasicFlowEndToEndTests
 {
     private const string PhoneNumberId = "311";

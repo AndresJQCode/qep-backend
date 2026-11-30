@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -15,10 +16,18 @@ using Modules.Automations.Api;
 using Modules.Automations.Application;
 using Modules.Automations.Infrastructure.Engine;
 using Modules.Automations.Infrastructure.Http;
+using Modules.Customers.Application;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
+using Modules.Messaging.Application;
+using Modules.Pipeline.Application;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
+
+// Un tope explícito de hilos: cada host propio llena su pool de Npgsql al arrancar y el servidor compartido tiene que aguantar
+// el peor caso (AutomationsTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Automations.IntegrationTests.AutomationsApiHarness.MaxParallelThreads)]
 
 namespace Modules.Automations.IntegrationTests;
 
@@ -31,6 +40,18 @@ namespace Modules.Automations.IntegrationTests;
 /// </summary>
 internal static class AutomationsApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool. Sin tope eran una por
+    /// procesador (32 en la máquina del owner), y con hosts propios de 42 conexiones el servidor respondía 53300 (Shopify,
+    /// 2026-11-30).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada
+    /// módulo corren a la vez: 45 a 47 conexiones medidas sin un tope menor) y lo tiene hasta que se cierra.</summary>
+    public const int HostMaxPoolSize = 40;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: su pool lleno y dos más (medido: 42 con 40).</summary>
+    public const int OwnHostConnections = HostMaxPoolSize + 2;
+
     /// <summary>Centinelas inventados, los mismos de <c>MessagingApiHarness</c>: una prueba de fugas los persigue por
     /// respuestas y logs.</summary>
     public const string SentinelMetaAccessToken = "meta-access-token-SENTINEL-m3";
@@ -76,17 +97,54 @@ internal static class AutomationsApiHarness
     public static string TestSecretProtectionKey { get; } =
         Convert.ToBase64String(Enumerable.Range(0, 32).Select(index => (byte)index).ToArray());
 
-    private static readonly Lazy<Task<PostgreSqlContainer>> SharedServer = new(StartServerAsync);
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<PostgreSqlContainer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
 
     public static string AutomationsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/automations";
 
+    /// <summary>Un par base + host prestado del pool (<see cref="AutomationsTestPool"/>): la forma normal de una prueba que corre con la
+    /// configuración por defecto. Sus ayudantes siguen recibiendo <c>lease.Database</c> y piden el host con <see cref="FactoryFor"/>, que
+    /// les da el del par. El host no corre <c>IHostedService</c> (los <c>Drain*Async</c> y los barridos igual funcionan); una prueba que
+    /// espera el efecto de un worker que corre solo, que deriva el host (<c>WithWebHostBuilder</c>), que cambia su configuración o que
+    /// deja DDL sigue con <see cref="StartDatabaseAsync"/>. El <c>Dispose()</c> del host prestado no lo cierra, pero su
+    /// <c>DisposeAsync</c> sí: ninguna prueba hace <c>await using</c> sobre él, o el par se descartaría.</summary>
+    public static Task<PooledLease> RentAsync() => AutomationsTestPool.RentAsync();
+
+    /// <summary>El host de las pruebas sobre <paramref name="connectionString"/>: el del par si la base es de un préstamo del pool, uno
+    /// nuevo si no (y ese lo dispone la prueba). Un préstamo da un solo host: pedir un segundo sobre la misma base lanza, porque la prueba
+    /// esperaría dos hosts y recibiría el mismo. En el del par, <paramref name="externalApis"/> se instala como reemplazo del préstamo
+    /// (<see cref="QepApiFactory.Replace{T}"/>), y otra configuración (<paramref name="enqueueAutomation"/> apagado) lanza: ese host ya
+    /// está armado con la de siempre.</summary>
+    public static QepApiFactory FactoryFor(string connectionString, FakeExternalApis? externalApis = null, bool enqueueAutomation = true)
+    {
+        if (AutomationsTestPool.HandOutFactory(connectionString) is not { } pooled)
+        {
+            return new QepApiFactory(connectionString, externalApis, enqueueAutomation: enqueueAutomation);
+        }
+
+        if (!enqueueAutomation)
+        {
+            throw new InvalidOperationException(
+                "This test asks for another host configuration over a pooled database. Keep it on its own host (StartDatabaseAsync) "
+                + "with a comment saying why.");
+        }
+
+        if (externalApis is not null)
+        {
+            pooled.Replace<IAutomationExternalApis>(externalApis);
+        }
+
+        return pooled;
+    }
+
     /// <summary>Una base limpia y migrada para esta prueba. Se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -101,8 +159,29 @@ internal static class AutomationsApiHarness
         return new TestDatabase(server, name);
     }
 
+    private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
+
     private static async Task<PostgreSqlContainer> StartServerAsync()
     {
+        var server = await DockerTransientRetry.RunAsync(StartServerContainerAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    // Un intento: un contenedor que no llega a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+    private static async Task<PostgreSqlContainer> StartServerContainerAsync()
+    {
+        // Sin el token de una prueba: el servidor es de todas, y cancelar la primera no puede dejar a las demás sin base.
         var server = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")
             .WithUsername("qep")
@@ -110,12 +189,43 @@ internal static class AutomationsApiHarness
             // fsync, synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la lógica,
             // no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=400",
+                "-c", "max_connections=800",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"automations-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer server)
+    {
+        try
+        {
+            await server.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"automations-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
+    }
+
+    private static async Task CreateTemplateAsync(PostgreSqlContainer server)
+    {
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{TemplateDatabase}\"");
 
         // El host migra al arrancar: arrancarlo una vez contra la plantilla la deja con todo.
@@ -127,7 +237,6 @@ internal static class AutomationsApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     private static string ConnectionStringFor(PostgreSqlContainer server, string database) =>
@@ -144,10 +253,20 @@ internal static class AutomationsApiHarness
     /// <summary>La base de una prueba.</summary>
     public sealed class TestDatabase(PostgreSqlContainer server, string name) : IAsyncDisposable
     {
+        /// <summary>La base es de un par del pool (<see cref="AutomationsTestPool"/>): la borra el pool al descartar el par, y
+        /// <see cref="DisposeAsync"/> no hace nada. Así las pruebas que pasaron al pool siguen recibiendo un <c>TestDatabase</c>
+        /// (<c>var database = lease.Database;</c>) y sus ayudantes no cambian.</summary>
+        internal bool OwnedByPool { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
         {
+            if (OwnedByPool)
+            {
+                return;
+            }
+
             NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         }
@@ -181,12 +300,147 @@ internal static class AutomationsApiHarness
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
     }
 
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (cada host tiene su pool de Npgsql y
+    /// el servidor acepta 800 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
+    public static string HostConnectionString(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
+
+    /// <summary>Los servicios que una prueba puede cambiar por préstamo (<see cref="QepApiFactory.Replace{T}"/>,
+    /// <see cref="QepApiFactory.Decorate{T}"/>) en vez de derivar el host con <c>WithWebHostBuilder</c>: el notificador en vivo, las
+    /// conexiones «API externa» que ve el editor, el directorio de clientes de Mensajería y las dos entradas del bloque CRM. Todos son
+    /// scoped en la aplicación. Costo: al registrarse con una fábrica, <c>ValidateOnBuild</c> ya no recorre sus dependencias en estos
+    /// hosts; una que falte se ve en la primera resolución y no al arrancar.</summary>
+    private static readonly Type[] SwitchableServices =
+    [
+        typeof(IMessagingNotifier), typeof(IAutomationExternalApis), typeof(IMessagingCustomerDirectory), typeof(IChatbotCustomerTags),
+        typeof(IChatbotDealMover),
+    ];
+
     /// <param name="enqueueAutomation">Spec 2026-10-21 D-M1: <c>Messaging:Automation:Enqueue</c>, fijado siempre (nunca heredado);
     /// prendido por defecto como en producción desde que el motor existe.</param>
+    /// <param name="pooled">
+    /// El host de un par del pool (<see cref="AutomationsTestPool"/>): sin <c>IHostedService</c>, con los workers que las pruebas drenan
+    /// a mano creados aparte (<see cref="Worker{T}"/>), y dueño del pool: el <c>Dispose()</c> de una prueba (<c>using var factory</c>, el
+    /// <c>Dispose</c> de un fixture) no lo cierra; sólo el <c>DisposeAsync</c> del pool.
+    /// </param>
     public sealed class QepApiFactory(
-        string connectionString, FakeExternalApis? externalApis = null, TestClock? clock = null, bool enqueueAutomation = true)
+        string connectionString, FakeExternalApis? externalApis = null, TestClock? clock = null, bool enqueueAutomation = true,
+        bool pooled = false)
         : WebApplicationFactory<Program>
     {
+        private readonly ConcurrentDictionary<Type, IHostedService> _workers = new();
+        // Las conexiones «API externa» del constructor (sólo hosts propios) son un reemplazo más: un Replace posterior las pisa.
+        private readonly ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>> _overrides = InitialOverrides(externalApis);
+        private int _handedOut;
+        private bool _disposingAsync;
+
+        internal bool Pooled => pooled;
+
+        /// <summary>El worker <typeparamref name="T"/> para drenarlo a mano. En un host propio es el <c>IHostedService</c> registrado; en
+        /// uno del pool, que no los registra, una instancia creada con los servicios del host, la misma durante todo el préstamo y nueva
+        /// en el siguiente (<see cref="ResetTestDoubles"/>).</summary>
+        internal T Worker<T>()
+            where T : class, IHostedService =>
+            pooled
+                ? (T)_workers.GetOrAdd(typeof(T), _ => ActivatorUtilities.CreateInstance<T>(Services))
+                : Services.GetServices<IHostedService>().OfType<T>().Single();
+
+        /// <summary>Lo entrega <see cref="FactoryFor"/> una vez por préstamo: <c>false</c> si ya lo entregó.</summary>
+        internal bool TryHandOut() => Interlocked.Exchange(ref _handedOut, 1) == 0;
+
+        /// <summary>Desde ahora el host resuelve <paramref name="instance"/> como <typeparamref name="T"/>, hasta que el par vuelva al pool
+        /// (en un host propio, hasta que se cierre). Es lo que antes hacía un host derivado con <c>RemoveAll</c> + <c>AddSingleton</c>.
+        /// Sólo para <see cref="SwitchableServices"/>.</summary>
+        internal void Replace<T>(T instance)
+            where T : class =>
+            SetOverride<T>((_, _) => instance);
+
+        /// <summary>Desde ahora el host envuelve el <typeparamref name="T"/> real con <paramref name="decorate"/>, hasta que el par vuelva
+        /// al pool. Sólo para <see cref="SwitchableServices"/>.</summary>
+        internal void Decorate<T>(Func<IServiceProvider, T, T> decorate)
+            where T : class =>
+            SetOverride<T>((provider, real) => decorate(provider, (T)real()));
+
+        /// <summary>Deja los dobles, los reemplazos y los workers como recién creados, para el préstamo siguiente del mismo par: sin esto,
+        /// la prueba siguiente vería las requests, las reglas, los archivos o el notificador que armó la anterior.</summary>
+        internal void ResetTestDoubles()
+        {
+            MetaHandler.Clear();
+            ExternalApi.Clear();
+            Media.Clear();
+            _overrides.Clear();
+            foreach (var worker in _workers.Values)
+            {
+                (worker as IDisposable)?.Dispose();
+            }
+
+            _workers.Clear();
+            Volatile.Write(ref _handedOut, 0);
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            _disposingAsync = true;
+            await base.DisposeAsync();
+        }
+
+        // El Dispose() de una prueba sobre el host del pool no lo cierra (ver «pooled»): el par vuelve al pool y lo usa la siguiente.
+        // WebApplicationFactory.DisposeAsync termina llamando a Dispose(true), y ese sí pasa.
+        protected override void Dispose(bool disposing)
+        {
+            if (pooled && !_disposingAsync)
+            {
+                return;
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private static ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>> InitialOverrides(FakeExternalApis? apis)
+        {
+            var overrides = new ConcurrentDictionary<Type, Func<IServiceProvider, Func<object>, object>>();
+            if (apis is not null)
+            {
+                overrides[typeof(IAutomationExternalApis)] = (_, _) => apis;
+            }
+
+            return overrides;
+        }
+
+        private void SetOverride<T>(Func<IServiceProvider, Func<object>, object> resolve)
+        {
+            if (!SwitchableServices.Contains(typeof(T)))
+            {
+                throw new InvalidOperationException(
+                    $"{typeof(T).Name} cannot be replaced per lease: add it to SwitchableServices, or derive the host on its own database.");
+            }
+
+            _overrides[typeof(T)] = resolve;
+        }
+
+        // Cada servicio cambiable se registra de nuevo con su misma vida (scoped): sin reemplazo del préstamo resuelve el original tal
+        // como lo registró la aplicación; con reemplazo, lo que dijo la prueba.
+        private void RegisterSwitchable(IServiceCollection services, Type serviceType)
+        {
+            var original = services.Single(descriptor => descriptor.ServiceType == serviceType && !descriptor.IsKeyedService);
+            if (original.Lifetime != ServiceLifetime.Scoped)
+            {
+                throw new InvalidOperationException($"{serviceType.Name} is not scoped any more: review SwitchableServices.");
+            }
+
+            services.Remove(original);
+            services.Add(ServiceDescriptor.Scoped(serviceType, provider =>
+            {
+                object Real() =>
+                    original.ImplementationInstance
+                    ?? original.ImplementationFactory?.Invoke(provider)
+                    ?? ActivatorUtilities.CreateInstance(provider, original.ImplementationType!);
+
+                return _overrides.TryGetValue(serviceType, out var resolve) ? resolve(provider, Real) : Real();
+            }));
+        }
+
         /// <summary>Lo que sale hacia Graph —desde Integrations y desde Mensajería— lo ve este handler.</summary>
         public FakeMetaGraphHandler MetaHandler { get; } = new();
 
@@ -216,6 +470,17 @@ internal static class AutomationsApiHarness
                 // Spec 2026-10-21 D-H3: el probador real de external-api corre al crear la conexión; su API la responde este doble.
                 services.AddHttpClient(ExternalApiClientName).ConfigurePrimaryHttpMessageHandler(() => ExternalApiHandler);
                 services.AddHttpClient(HttpBlockExecutor.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => ExternalApi);
+
+                foreach (var serviceType in SwitchableServices)
+                {
+                    RegisterSwitchable(services, serviceType);
+                }
+
+                if (pooled)
+                {
+                    // Ningún worker corre solo con un host vivo por hilo: las pruebas drenan los suyos a mano (Worker<T>).
+                    services.RemoveAll<IHostedService>();
+                }
             });
 
             if (clock is not null)
@@ -228,19 +493,10 @@ internal static class AutomationsApiHarness
                 });
             }
 
-            if (externalApis is not null)
-            {
-                builder.ConfigureTestServices(services =>
-                {
-                    services.RemoveAll<IAutomationExternalApis>();
-                    services.AddSingleton<IAutomationExternalApis>(externalApis);
-                });
-            }
-
             builder.UseEnvironment("Development");
             // Sin vigilar archivos de configuración (MessagingApiHarness explica el límite de FSEvents de macOS).
             builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
-            builder.UseSetting("ConnectionStrings:QepDatabase", new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 40 }.ConnectionString);
+            builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.
             builder.UseSetting("Seed:Enabled", "false");
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
@@ -284,7 +540,8 @@ internal static class AutomationsApiHarness
 
     public static HttpClient CreateClient(WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        // Sin quedar en la lista de la fábrica: el host del pool vive todo el ensamblado y no soltaría los clientes hasta cerrarse.
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
         if (permissions.Length > 0)
@@ -540,8 +797,12 @@ internal static class AutomationsApiHarness
     public static Task SweepSimulationsAsync(WebApplicationFactory<Program> host, DateTimeOffset now) =>
         HostedService<AutomationInboxWorker>(host).SweepSimulationsAsync(now, TestContext.Current.CancellationToken);
 
-    private static T HostedService<T>(WebApplicationFactory<Program> host) =>
-        host.Services.GetServices<IHostedService>().OfType<T>().Single();
+    // El worker del host del pool (creado aparte, ese host no registra ninguno) o, en un host propio o derivado, el registrado.
+    private static T HostedService<T>(WebApplicationFactory<Program> host)
+        where T : class, IHostedService =>
+        host is QepApiFactory { Pooled: true } pooled
+            ? pooled.Worker<T>()
+            : host.Services.GetServices<IHostedService>().OfType<T>().Single();
 
     /// <summary>Responder manda el acuse de leído por la misma ruta de Graph que el envío; las pruebas que cuentan envíos lo descartan.
     /// Copia de <c>MessagingApiHarness.IsReadReceipt</c>.</summary>

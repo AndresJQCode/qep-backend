@@ -14,7 +14,7 @@ public sealed class MarketingOptOutButtonTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -58,7 +58,8 @@ public sealed class MarketingOptOutButtonTests
     [Fact]
     public async Task TheConfiguredQuickReplyButtonMarksTheOptOutWithTheButtonSource()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -71,7 +72,8 @@ public sealed class MarketingOptOutButtonTests
     [Fact]
     public async Task ReceivingTheButtonTwiceKeepsTheOriginalRecord()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -86,7 +88,8 @@ public sealed class MarketingOptOutButtonTests
     [Fact]
     public async Task APlainTextWithTheSameWordsDoesNotMarkAnything()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -98,7 +101,8 @@ public sealed class MarketingOptOutButtonTests
     [Fact]
     public async Task AnotherQuickReplyButtonLeavesTheCustomerAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 

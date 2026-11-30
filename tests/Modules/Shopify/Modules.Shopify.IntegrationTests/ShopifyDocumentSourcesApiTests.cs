@@ -23,9 +23,10 @@ public sealed class ShopifyDocumentSourcesApiTests
     [Fact]
     public async Task DocumentSourcesOfAStoreWithoutOrdersOfferOnlyTheAddressCompanies()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, connectionId) = await LinkedStoreAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, IntegrationsPermissions.ConnectionRead);
 
@@ -42,9 +43,10 @@ public sealed class ShopifyDocumentSourcesApiTests
     [Fact]
     public async Task DocumentSourcesListTheDistinctAttributeKeysOfThisStoreOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, connectionId) = await LinkedStoreAsync(factory, connectionString);
         var (otherConnection, otherTenant) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await SeedAsync(factory, tenant.TenantId, connectionId, 5_550_000_000_301L, attributes: null);
@@ -63,9 +65,10 @@ public sealed class ShopifyDocumentSourcesApiTests
     [Fact]
     public async Task TheScanReadsOnlyTheMostRecentOrders()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, connectionId) = await LinkedStoreAsync(factory, connectionString);
         var now = DateTimeOffset.UtcNow;
         await SeedAsync(factory, tenant.TenantId, connectionId, 5_550_000_000_311L, Attributes(("vieja", "1")), now.AddDays(-2));
@@ -84,9 +87,10 @@ public sealed class ShopifyDocumentSourcesApiTests
     [Fact]
     public async Task DocumentSourcesOfAnotherTenantOrWithoutPermissionReturn403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (owner, connectionId) = await LinkedStoreAsync(factory, connectionString);
         await SeedAsync(factory, owner.TenantId, connectionId, 5_550_000_000_321L, Attributes(("secreto", "1")));
         var intruder = await RegisterTenantAsync(factory);

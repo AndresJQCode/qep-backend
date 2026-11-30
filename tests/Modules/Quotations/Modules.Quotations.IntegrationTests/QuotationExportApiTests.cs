@@ -80,8 +80,9 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task ExportWithNoMatchingRowsIsUnprocessableAndEnqueuesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
 
@@ -97,8 +98,9 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task AFourthPendingExportIsUnprocessable()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -168,6 +170,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
     [Fact]
     public async Task TheWorkerTurnsTheRequestIntoTheWorkbookTheEventAndTheEmail()
     {
+        // Host propio, fuera del pool: la prueba espera el correo que manda el worker de Notifications, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);

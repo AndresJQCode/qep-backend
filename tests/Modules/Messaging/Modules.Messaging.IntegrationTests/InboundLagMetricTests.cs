@@ -68,7 +68,7 @@ public sealed class InboundLagMetricTests
     private static async Task<Fixture> ArrangeWhatsAppAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -78,7 +78,7 @@ public sealed class InboundLagMetricTests
     private static async Task<Fixture> ArrangeInstagramAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
@@ -95,7 +95,8 @@ public sealed class InboundLagMetricTests
     [Fact]
     public async Task ANewInboundRecordsItsLag()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -110,7 +111,8 @@ public sealed class InboundLagMetricTests
     [Fact]
     public async Task AMetaRetryDoesNotRecordAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -126,7 +128,8 @@ public sealed class InboundLagMetricTests
     [Fact]
     public async Task AFutureTimestampRecordsZero()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -139,7 +142,8 @@ public sealed class InboundLagMetricTests
     [Fact]
     public async Task InstagramRecordsWithItsChannel()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeInstagramAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;

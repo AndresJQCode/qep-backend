@@ -2,14 +2,14 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -31,7 +31,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task InviteProvisionsUserMembershipAuditAndOutboxEvent()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -98,7 +98,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteToAnotherTenantIsForbidden()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         // Autenticado como OtherTenant, intentando invitar al tenant sembrado.
         using var client = CreateClient(factory, OtherSubjectId, OtherTenantId);
@@ -112,7 +112,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task InvitingSameEmailTwiceIsIdempotent()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -143,7 +143,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListReturnsInvitedMembersForTheirTenantOnly()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -179,7 +179,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ListFiltersByDerivedStateAndCountsEachOne()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var live = await InviteAsync(client, TenantId, NewEmail());
@@ -212,7 +212,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListFiltersBySearchOnEmail()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var wanted = NewEmail();
@@ -245,7 +245,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListRejectsAnUnknownStateFilter()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -264,7 +264,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListFiltersByRoleWhenRequested()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var advisorEmail = NewEmail();
@@ -297,7 +297,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListExcludesRemovedMembersFromItemsAndCounts()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var kept = await InviteAsync(client, TenantId, NewEmail());
@@ -337,7 +337,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListForAnotherTenantIsForbidden()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, OtherSubjectId, OtherTenantId);
 
@@ -351,7 +351,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task AuthorizationCatalogReturnsRolesAndPermissions()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -395,7 +395,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithUnknownRoleIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -426,7 +426,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithAdminRoleIsAccepted()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -442,7 +442,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithBillingRoleSucceeds()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -465,7 +465,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingALapsedInvitationIssuesAFreshOne()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -512,7 +512,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingALapsedInvitationEmitsTheInvitedEventAgain()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -556,7 +556,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ReinvitingALiveInvitationRemainsAnIdempotentNoOp()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -592,7 +592,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingAnActiveMemberIsAnIdempotentNoOp()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -628,7 +628,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingASuspendedMemberIsRefusedWithoutRestoringThem()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -662,7 +662,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReactivateReturnsASuspendedMemberToActive()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -692,7 +692,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReactivateWritesAuditEntryAndOutboxEvent()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -740,7 +740,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ReactivateRejectsAMemberThatIsNotSuspended()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -759,7 +759,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReactivateRequiresTheManagePermission()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -783,7 +783,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithoutADisplayNameMarksTheField()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -802,7 +802,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithADisplayNameLongerThanTheColumnMarksTheField()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -817,7 +817,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task InviteReturnsAndStoresTheTrimmedDisplayName()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -843,7 +843,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InvitingAgainWhileTheInvitationIsLiveKeepsTheFirstName()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -862,7 +862,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingALapsedInvitationOverwritesTheName()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -884,7 +884,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListShowsEachMembersDisplayName()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var invited = await InviteAsync(
@@ -908,7 +908,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task SearchFindsAMemberByName()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var wanted = await InviteAsync(
@@ -934,7 +934,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReactivateReturnsTheRowWithItsDisplayName()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var invited = await InviteAsync(
@@ -955,7 +955,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task InviteWithAnAdvisorCodeReturnsAndStoresIt()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -979,7 +979,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithoutAnAdvisorCodeLeavesItNull()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -1001,7 +1001,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [InlineData(99999999999L)]
     public async Task InviteWithAnAdvisorCodeThatIsNotAPositiveIntegerMarksTheField(object advisorCode)
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -1016,7 +1016,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithTheAdvisorCodeAsANumericStringIsAccepted()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -1032,7 +1032,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InviteWithAnAdvisorCodeTakenInTheTenantIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         await InviteAsync(client, TenantId, NewEmail(), advisorCode: 7);
@@ -1051,7 +1051,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ARemovedMembershipKeepsBlockingItsCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1074,7 +1074,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ReinvitingARemovedMemberWithItsOwnCodeIsAccepted()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1100,7 +1100,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ReinvitingARemovedMemberWithoutACodeKeepsIt()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1128,7 +1128,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingALapsedInvitationAppliesTheNewCode()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1152,7 +1152,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     public async Task ReinvitingALapsedInvitationWithACodeTakenByAnotherIsRejected()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1184,7 +1184,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task InvitingAgainWhileTheInvitationIsLiveIgnoresEvenATakenCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -1202,7 +1202,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     [Fact]
     public async Task ListShowsEachMembersAdvisorCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var invited = await InviteAsync(client, TenantId, NewEmail(), advisorCode: 12);
@@ -1401,7 +1401,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         string subjectId,
         string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -1468,32 +1468,4 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         string Description,
         string Category,
         string RiskLevel);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra. Con "infobip" y las claves de Infobip ausentes —CI,
-            // un clon nuevo— NotificationsOptionsValidator falla al arrancar y todas las pruebas
-            // del archivo mueren antes de llegar a su aserción.
-            // El canal de log es el default de desarrollo (SDD-CT-03). SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
-    }
 }

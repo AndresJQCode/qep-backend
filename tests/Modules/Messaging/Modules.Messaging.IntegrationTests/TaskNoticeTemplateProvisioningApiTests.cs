@@ -31,7 +31,7 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string listing = """{"data":[]}""")
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -68,7 +68,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningCreatesTheBodyOnlyTemplateAndTheScreenShowsItPending()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -103,7 +104,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningTwiceIsTaskNoticeExistsWithoutTouchingMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         // La de «Aviso de respuesta» viva en la misma conexión: su índice único parcial no cuenta la del aviso, ni al revés.
@@ -135,7 +137,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task ARejectedOneIsRecreatedAsTheNextVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, NoticeUrl(f))).StatusCode);
@@ -155,7 +158,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task AnExternalWithTheSameBodyIsAdoptedAndWithAnotherBodyIsConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ExternalNotice());
         using var host = f.Factory;
         var screen = await f.Admin.GetFromJsonAsync<JsonElement>(TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId), Ct);
@@ -182,7 +186,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task TheDraftRouteAnswersTheBaseTextWithItsSixVariables()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -205,7 +210,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task WithoutThePermissionTheRoutesAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -233,7 +239,8 @@ public sealed class TaskNoticeTemplateProvisioningApiTests
     [Fact]
     public async Task TheReadinessPortReturnsTheApprovedRowOfThatConnectionOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var otherConnectionId = Guid.CreateVersion7();

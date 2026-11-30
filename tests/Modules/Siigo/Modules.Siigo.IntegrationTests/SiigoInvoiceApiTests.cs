@@ -43,7 +43,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheSynchronousIssueRouteNoLongerExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var response = await world.Client.PostAsync(world.BaseRoute, null, Ct);
@@ -55,7 +56,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AReadyOrderIsCreatedAndMarkedInvoicedWithTheSiigoNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var rows = await IssueRowsThroughBatchAsync(world);
@@ -75,7 +77,8 @@ public sealed class SiigoInvoiceApiTests
     [InlineData(true)]
     public async Task WithDianOffStampSendIsFalseAndWithDianOnItIsTrue(bool dian)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, sendToDian: dian);
 
         await IssueRowsThroughBatchAsync(world);
@@ -87,7 +90,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AnUnreadyOrderIsSkippedWithWhatItLacksAndNothingReachesSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, linkProduct: false);
 
         var item = await IssueThroughBatchAsync(world);
@@ -102,7 +106,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task InvalidTotalPaymentsLeavesItRejectedWithTheExpectedTotalAndTheOrderUnmarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
             HttpStatusCode.BadRequest, """{"Errors":[{"Code":"invalid_total_payments","Message":"El total de pagos debe ser 288490.5"}]}"""));
@@ -129,7 +134,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ARoundingMismatchIsResentOnceAndTheRowKeepsWhatWasSentLast()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var attempts = 0;
         world.Siigo.OnRequest("/v1/invoices", _ => ++attempts == 1
@@ -155,7 +161,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ATimeoutLeavesItPendingAndTheRetrySendsTheSameBytesAndKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
 
@@ -179,7 +186,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task RetryingAPendingInvoiceWithoutConnectionLeavesItPending()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
@@ -201,7 +209,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TwoConcurrentIssuesCreateOneInvoice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ =>
         {
@@ -225,7 +234,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AMissingCustomerIsCreatedBeforeTheInvoiceAndAnExistingOneIsNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/customers", call => call.Method == HttpMethod.Get
             ? FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""")
@@ -250,7 +260,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task WithFreightSeparateTwoInvoicesAreCreatedAndAFreightRejectionKeepsTheOrderMarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         var calls = 0;
@@ -274,7 +285,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AnUnknownResolvedAsMissingFreesTheOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
@@ -304,7 +316,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AnUnknownResolvedAsExistsMarksTheOrderWithThatNumberAndOnlyAnUnknownCanBeResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
 
@@ -343,7 +356,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task APendingAwaitingConfirmationIsResolvedAsExistsWithoutWaitingADay()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await LeaveAwaitingConfirmationAsync(world);
 
@@ -360,7 +374,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task MissingBeforeTenMinutesIs422WithAvailableAtAndAfterThemFreesTheOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await LeaveAwaitingConfirmationAsync(world);
 
@@ -387,7 +402,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task APendingBeingSentCannotBeResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await LeaveAwaitingConfirmationAsync(world);
         await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET sending_since = now()");
@@ -403,7 +419,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ResolvingTheOrderAsMissingDiscardsTheFreightThatNeverLeft()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         var rows = await LeaveAwaitingConfirmationAsync(world);
@@ -429,7 +446,8 @@ public sealed class SiigoInvoiceApiTests
     [InlineData("exists")]
     public async Task TheFreightCannotBeResolvedWhileTheOrderInvoiceIsOpen(string outcome)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         await LeaveAwaitingConfirmationAsync(world);
@@ -455,7 +473,8 @@ public sealed class SiigoInvoiceApiTests
     [InlineData(true)]
     public async Task ResolvingTheOrderAsMissingDiscardsAFreightMarkedUnanswered(bool expired)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         await LeaveAwaitingConfirmationAsync(world);
@@ -485,7 +504,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheListSaysWhichPendingAwaitsConfirmationAndWhatCanBeDone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await LeaveAwaitingConfirmationAsync(world);
 
@@ -508,7 +528,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheResolutionAuditCarriesWhereItCameFrom()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await LeaveAwaitingConfirmationAsync(world);
 
@@ -524,7 +545,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task StampRetryMovesCreatedToStamped()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
         world.Siigo.OnRequest("/v1/invoices/d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f/stamp", _ => FakeSiigoApi.Respond(HttpStatusCode.OK, """{"stamp":{"status":"Accepted","cufe":"cufe-1"}}"""));
@@ -543,7 +565,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ACreatedInvoiceOffersItsPdfAndTheDownloadReturnsTheSiigoFile()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var rows = await IssueRowsThroughBatchAsync(world);
         Assert.True(rows[0].GetProperty("hasPdf").GetBoolean());
@@ -561,7 +584,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ARejectedInvoiceHasNoPdfAndItsDownloadIs404WithoutCallingSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.BadRequest, """{"Errors":[{"Code":"invalid_item","Message":"x"}]}"""));
         await IssueThroughBatchAsync(world);
@@ -578,7 +602,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ThePdfOfAnotherOrdersInvoiceIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
 
@@ -590,7 +615,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task WithoutTheInvoicePermissionThePdfIs403AndSiigoIsNotCalled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
         var id = await InvoiceIdAsync(world);
@@ -605,7 +631,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ThePreviewReportsAnUnlinkedAdvisorWithoutCallingSiigoUsers()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, advisorLinked: false);
 
         var preview = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/preview", Ct));
@@ -620,7 +647,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task IssuingWithAnUnlinkedAdvisorIsRefused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, advisorLinked: false);
 
         var item = await IssueThroughBatchAsync(world);
@@ -634,7 +662,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheIssuedInvoiceCarriesTheAdvisorAsSeller()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         await IssueRowsThroughBatchAsync(world);
@@ -646,7 +675,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ThePreviewShowsDraftsAndPaymentsWithoutWritingOrCallingSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var preview = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/preview", Ct));
@@ -664,7 +694,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AvailabilityIsTrueWhenTheConnectionOfTheOrderCompanyIsActive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var availability = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
@@ -677,7 +708,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AvailabilityIsFalseWithConnectionUnavailableWhenTheConnectionOfTheOrderCompanyIsPaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ExecuteAsync(world.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
 
@@ -691,7 +723,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AvailabilityIsFalseWithNoConnectionWhenNoConnectionInvoicesForTheOrderCompany()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ExecuteAsync(world.ConnectionString, "UPDATE siigo.settings SET company_id = NULL");
 
@@ -706,7 +739,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheAvailabilityPointsToTheOpenBatchOfTheOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         // Un rechazo termina la tanda y deja el pedido sin facturar: con él facturado, availability responde el 422 de la marca.
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
@@ -714,7 +748,7 @@ public sealed class SiigoInvoiceApiTests
         var batch = await ReadAsync(await PostBatchAsync(world, world.Client, world.TenantId));
 
         var queued = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
-        await world.Factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().Single().DrainAsync(Ct);
+        await BatchWorkerOf(world.Factory).DrainAsync(Ct);
         var settled = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
 
         Assert.Equal(batch.GetProperty("id").GetGuid(), queued.GetProperty("queuedBatchId").GetGuid());
@@ -725,7 +759,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheOpenBatchOfAnotherTenantNeitherShowsNorBlocks()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var other = await RegisterTenantAsync(world.Factory);
         await EnableSiigoAsync(world.ConnectionString, other.TenantId);
@@ -745,7 +780,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheRealStatusAdapterSeesOpenInvoices()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
@@ -759,7 +795,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ADocumentsServiceOnTheFirstAttemptBlocksTheManualMarkUntilResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(
             HttpStatusCode.BadRequest, """{"Errors":[{"Code":"documents_service","Message":"Your request could not be completed"}]}"""));
@@ -776,7 +813,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task WithTheModuleOffALiveSiigoInvoiceNoLongerBlocksTheManualMark()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
@@ -792,7 +830,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task AnOrderMarkedByHandAfterTheSendStaysInvoicedWithAWarningAndNeverFails()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ =>
         {
@@ -823,7 +862,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheOrderRowsSayWhenTheInvoiceWasNeverMarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, freightSeparate: true, freight: true);
         world.Siigo.AddProduct("p-f", "FLETE", "Flete");
         await IssueRowsThroughBatchAsync(world);
@@ -839,7 +879,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheStampResponseSaysWhenTheInvoiceWasNeverMarked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
         await RemoveTheOrderMarkAsync(world);
@@ -857,7 +898,8 @@ public sealed class SiigoInvoiceApiTests
     [InlineData("Sending")]
     public async Task TheOrderRowsDoNotWarnAboutTheMarkWhileABatchHoldsTheOrder(string itemStatus)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
         await RemoveTheOrderMarkAsync(world);
@@ -876,6 +918,7 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task TheOrderRowsWarnWhenTheMarkCannotBeRead()
     {
+        // Host propio, fuera del pool: la prueba renombra una columna de quotations.orders (DDL), y la limpieza del pool no lo deshace.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);
@@ -905,7 +948,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task WithoutThePermissionTheInvoiceEndpointsAre403AndNothingIsCreatedOrCalled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         using var other = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.SettingsManage);
 
@@ -923,7 +967,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task WithTheModuleOffTheInvoiceEndpointsAre403AndNothingIsCreatedOrCalled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await ExecuteAsync(world.ConnectionString, "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE module_key = 'siigo'");
 
@@ -936,7 +981,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task ARouteOfAnotherTenantIs403AndAForeignOrderIsNeverServed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var intruder = await RegisterTenantAsync(world.Factory);
         await EnableSiigoAsync(world.ConnectionString, intruder.TenantId);
@@ -963,7 +1009,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task APendingWhoseSendLeaseExpiredIsResentWithTheSameBytesAndKeyAndOneInsideTheLeaseIsNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
@@ -995,7 +1042,8 @@ public sealed class SiigoInvoiceApiTests
     [Fact]
     public async Task LockOrderOutsideATransactionThrowsAndInsideItTakesTheAdvisoryLock()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         await using var scope = world.Factory.Services.CreateAsyncScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<Modules.Siigo.Application.ISiigoUnitOfWork>();

@@ -39,7 +39,7 @@ public sealed class ExternalSendRulesApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -91,7 +91,8 @@ public sealed class ExternalSendRulesApiTests
     [InlineData(Marketing)]
     public async Task ABlockedConversationIs422ForEveryCategory(string template)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -108,7 +109,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task AnInactiveCustomerOnlyStopsMarketing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -126,7 +128,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task AnOptedOutNumberOnlyStopsMarketing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -143,7 +146,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task ANumberWithoutCustomerGoesOutInBothCategories()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -160,7 +164,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task SeveralMatchesWithAnOptOutStopMarketing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -181,7 +186,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task ALinkedCustomerWithAnotherPhoneStillStopsMarketing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -201,7 +207,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task ANonMarketingOptedOutSendStaysInTheInbox()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -222,7 +229,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task ACertainRejectionIs422AndTheSameIdempotencyKeyResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132001));
@@ -241,7 +249,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task AnUnconfirmedSendIs502AndNeverResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.InternalServerError, "{}");
@@ -257,7 +266,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task ATimeoutIsAlso502()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         // La plantilla ya viene del catálogo cacheado cuando se llega al envío; sólo /111/messages se cae.
@@ -273,7 +283,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task AMetaWithoutWamidIsAlso502()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[]}""");
@@ -288,7 +299,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task AnUnconfirmedRowCorrectedByTheStatusWebhookReplays200()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.InternalServerError, "{}");
@@ -312,7 +324,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task MetaRateLimitIs429WithRetryAfterAndResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(130429));
@@ -333,7 +346,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task MetaOptOutIs422AndMarksTheCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var customer = await CreateCustomerAsync(f.Factory, f.Tenant, "Droguería Central", "300 123 4567");
@@ -348,7 +362,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task MetaOptOutWithoutCustomerMarksNobody()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         // Un cliente de otro número no se toca.
@@ -364,7 +379,8 @@ public sealed class ExternalSendRulesApiTests
     [Fact]
     public async Task RejectedCredentialsAre422AndLeaveNoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.Unauthorized, FakeMetaGraphHandler.GraphError(190));

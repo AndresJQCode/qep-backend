@@ -55,9 +55,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task TheStateComesComputed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var connectedAt = NowToTheSecond().AddHours(-1);
@@ -90,9 +91,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task AnExpiredSyncAsksToReconnect()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SeedSyncAsync(connectionString, tenantId, connectionId, NowToTheSecond().AddHours(-25));
@@ -109,9 +111,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task RetryMovesFailedToPendingAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = Guid.CreateVersion7();
         var connectedAt = NowToTheSecond().AddHours(-1);
@@ -140,9 +143,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task RetryKeepsAnUnexpiredClaim()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = Guid.CreateVersion7();
         var claimedUntil = NowToTheSecond().AddMinutes(2);
@@ -160,9 +164,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantUnderMyRouteIs404AndUntouched()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantA = Guid.CreateVersion7();
         var connectionOfB = Guid.CreateVersion7();
         // Sin tipos Pending: el worker del host no la toca, así la versión sólo puede cambiar por el reintento.
@@ -187,9 +192,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task RetryAfterTheDeadlineIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SeedSyncAsync(connectionString, tenantId, connectionId, NowToTheSecond().AddHours(-25), historyState: "Failed", historyErrorCode: "graph:100");
@@ -205,8 +211,9 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task AConnectionWithoutImportIs404()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         using var client = CreateClient(factory, Guid.CreateVersion7(), tenantId, ReadPermission, ManagePermission);
 
@@ -222,9 +229,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task AnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantA = Guid.CreateVersion7();
         var tenantB = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
@@ -245,9 +253,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task WithoutConnectionReadIs403Not500()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SeedSyncAsync(connectionString, tenantId, connectionId, NowToTheSecond().AddHours(-1));
@@ -261,9 +270,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task RetryNeedsConnectionManage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SeedSyncAsync(connectionString, tenantId, connectionId, NowToTheSecond().AddHours(-1), historyState: "Failed", historyErrorCode: "graph:100");
@@ -281,9 +291,10 @@ public sealed class HistorySyncApiTests
     [Fact]
     public async Task TheStateIsReadableWithMessagingOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         Assert.Equal(0L, await CountAsync(connectionString,
             "SELECT count(*) FROM tenancy.tenant_modules WHERE tenant_id = @t AND module_key = 'messaging' AND status = 'active'",

@@ -101,8 +101,9 @@ public sealed class OptionalBillingAccountMigrationTests
     [Fact]
     public async Task AnOrderWithoutVatKeepsItAfterReload()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         var cityId = await EnsureCityIdAsync(client);
         var productId = await CreateProductWithScalesAsync(client, tenantId);

@@ -20,7 +20,7 @@ public sealed class ResolutionReasonApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -64,7 +64,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task NoBodyAnEmptyObjectAndABlankNameResolveWithoutAReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -81,7 +82,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task ANewNameCreatesTheReasonWithTheResolveAndItsAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -101,7 +103,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task AnExistingNameIsReusedIgnoringCaseAndSurroundingSpaces()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -118,7 +121,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task AReasonIdMustBeActiveInThisTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var version = await ResolveOkAsync(f, f.Version, new { reasonName = "Spam" });
@@ -148,7 +152,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task BothFieldsOrALongNameAreValidationErrorsOnReasonName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -171,7 +176,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task TheHundredAndFirstNewReasonIsRejectedButReusingStillWorks()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString,
@@ -191,7 +197,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task AFailedResolveLeavesNoReasonBehind()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -209,7 +216,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task AnAlreadyResolvedConversationSaysSoBeforeLookingAtTheReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -233,7 +241,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task TheSummaryAndTheThreadEventCarryTheReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -257,7 +266,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task WithoutAReasonBothAreNull()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -271,7 +281,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task ReopeningByApiOrByAnInboundClearsTheCurrentReasonButNotTheOldEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var version = await ResolveOkAsync(f, f.Version, new { reasonName = "Spam" });
@@ -297,7 +308,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task AnArchivedReasonIsStillNamedWhereItWasUsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ResolveOkAsync(f, f.Version, new { reasonName = "Spam" });
@@ -324,7 +336,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task TheListHasOnlyActiveReasonsByName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedReasonAsync(f, "Venta cerrada");
@@ -341,7 +354,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task RenameNeedsIfMatchChecksTheVersionAndRejectsAnotherActiveName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CatalogPermissions);
@@ -375,7 +389,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task RenamingToItsOwnNameInAnotherCaseOrToAnArchivedNameIsAllowed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CatalogPermissions);
@@ -394,7 +409,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task ARenameShowsInPastResolutions()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CatalogPermissions);
@@ -409,7 +425,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task DeleteArchivesOnceThenIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, CatalogPermissions);
@@ -433,7 +450,8 @@ public sealed class ResolutionReasonApiTests
     [Fact]
     public async Task ManagingNeedsThePermissionTheTenantAndTheModule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var spam = await SeedReasonAsync(f, "Spam");

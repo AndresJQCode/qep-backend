@@ -1,9 +1,9 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -15,15 +15,17 @@ namespace Modules.Catalog.IntegrationTests;
 /// </summary>
 public sealed class ProductCategoryPersistenceTests
 {
-    private static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-00000000c001");
-    private static readonly Guid OtherTenant = Guid.Parse("01900000-0000-7000-8000-00000000c002");
+    // Fijos entre pruebas: el pool los declara (CatalogTestPool.FixedTenants).
+    internal static readonly Guid Tenant = Guid.Parse("01900000-0000-7000-8000-00000000c001");
+    internal static readonly Guid OtherTenant = Guid.Parse("01900000-0000-7000-8000-00000000c002");
     private static readonly DateTimeOffset Now = new(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
     public async Task ACategoryRoundTripsWithItsParentAndStaysInItsTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var root = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var child = await SaveCategoryAsync(factory, Tenant, "Gaseosas", root.Id);
@@ -42,8 +44,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task TwoRootsWithTheSameNameIgnoringCaseAreNameTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
 
@@ -55,8 +58,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task SiblingsClashButCousinsDoNot()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var footwear = await SaveCategoryAsync(factory, Tenant, "Calzado", null);
         var clothes = await SaveCategoryAsync(factory, Tenant, "Ropa", null);
@@ -72,8 +76,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task ListAsyncCountsDirectProductsAndOnlyActiveOnesWhenAsked()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var sodas = await SaveCategoryAsync(factory, Tenant, "Gaseosas", drinks.Id);
@@ -97,8 +102,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task ListIdsWithDescendantsAsyncWalksTheTreeAndIgnoresAForeignRoot()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var sodas = await SaveCategoryAsync(factory, Tenant, "Gaseosas", drinks.Id);
@@ -122,8 +128,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task AProductPointingAtAMissingCategoryIsCategoryNotFoundOnSave()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var error = await Assert.ThrowsAsync<CatalogDomainException>(
             () => SaveProductAsync(factory, NewProduct("X-1", ProductCategoryId.New())));
@@ -135,8 +142,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task QuickAccessPositionsAreSavedThroughTheTrackedListWithoutBumpingTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var shoes = await SaveCategoryAsync(factory, Tenant, "Calzado", null);
@@ -163,8 +171,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task CountProductsAsyncCountsDirectActiveAndInactiveProductsOfTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var sodas = await SaveCategoryAsync(factory, Tenant, "Gaseosas", drinks.Id);
@@ -188,8 +197,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task DeletingACategoryThatAProductUsesIsHasProductsOnSave()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         await SaveProductAsync(factory, NewProduct("X-1", drinks.Id));
@@ -206,8 +216,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task DeletingAParentThatHasAChildIsHasChildrenOnSave()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         await using var scope = factory.Services.CreateAsyncScope();
@@ -228,8 +239,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task DeletingAParentWhoseChildIsTrackedIsHasChildrenAndKeepsTheChild()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var drinks = await SaveCategoryAsync(factory, Tenant, "Bebidas", null);
         var sodas = await SaveCategoryAsync(factory, Tenant, "Gaseosas", drinks.Id);
@@ -249,8 +261,9 @@ public sealed class ProductCategoryPersistenceTests
     [Fact]
     public async Task SavingAChildOfAMissingParentIsParentNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
 
         var error = await Assert.ThrowsAsync<CatalogDomainException>(
             () => SaveCategoryAsync(factory, Tenant, "Huérfana", ProductCategoryId.New()));
@@ -304,26 +317,5 @@ public sealed class ProductCategoryPersistenceTests
         scope.ServiceProvider.GetRequiredService<IProductRepository>().Add(product);
         await scope.ServiceProvider.GetRequiredService<ICatalogUnitOfWork>()
             .SaveChangesAsync(TestContext.Current.CancellationToken);
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

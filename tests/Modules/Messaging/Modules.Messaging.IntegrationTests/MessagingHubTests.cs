@@ -25,7 +25,7 @@ public sealed class MessagingHubTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool enableMessaging = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         if (enableMessaging)
         {
@@ -93,6 +93,7 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task AConnectedMemberReceivesTheEventsOfItsTenantAndNotTheOthers()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var factory = f.Factory;
@@ -119,6 +120,7 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task NotifyGoesToTheAssigneeOnlyAndToEveryoneWhenNobodyHasIt()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var factory = f.Factory;
@@ -149,7 +151,8 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task WithoutThePermissionTheConnectionIsRefused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var factory = f.Factory;
         await using var connection = Connect(factory, f.Tenant.TenantId, f.Tenant.OwnerUserId, "messaging.quick_reply.manage");
@@ -161,7 +164,8 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task WithTheModuleOffOrWithoutMembershipTheConnectionIsClosedAtOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, enableMessaging: false);
         using var factory = f.Factory;
         await using var moduleOff = Connect(factory, f.Tenant.TenantId, f.Tenant.OwnerUserId, MessagingPermissions.ConversationRead);
@@ -181,6 +185,7 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task AConnectedMemberAppearsInPresenceAndLeavesOnStop()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var factory = f.Factory;
@@ -201,7 +206,8 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task ARejectedConnectionIsNotRegistered()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, enableMessaging: false);
         using var factory = f.Factory;
         var presence = factory.Services.GetRequiredService<IMessagingPresence>();
@@ -223,6 +229,7 @@ public sealed class MessagingHubTests
     [Fact]
     public async Task TheHubAcceptsAWebSocketWithoutNegotiate()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var signingKey = RandomNumberGenerator.GetBytes(32);

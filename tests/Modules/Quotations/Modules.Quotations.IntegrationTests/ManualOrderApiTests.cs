@@ -120,8 +120,9 @@ public sealed class ManualOrderApiTests(SharedQuotationsHost sharedHost) : IClas
     [Fact]
     public async Task PreviewWithoutABillingAccountPricesInTheTenantDefaultCurrency()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         await SetTenantDefaultCurrencyAsync(database.GetConnectionString(), tenantId, "USD");

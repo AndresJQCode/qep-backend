@@ -63,7 +63,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AReclaimedRowWhoseUnitCommittedIsADuplicate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -88,7 +89,8 @@ public sealed partial class EngineEndToEndTests
     [InlineData(true)]
     public async Task AJustEndedRunReprocessedIsADuplicate(bool completed)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ResolveAtOnceFlow);
         if (completed)
         {
@@ -114,7 +116,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ATakeAndResumeInterruptsTheLiveRunAndStartsOver()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -137,7 +140,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AResumeUnderAnotherChatbotUpdatesTheConversationsChatbot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: ["hola"]);
         await InboundAsync(f, "w1", "buenas tardes");
         await DrainAutomationsAsync(f.Host);
@@ -156,7 +160,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AClosedWindowEndsTheRunAndReturnsTheConversationToNone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await InboundAsync(f, "w1", "Hola", DateTimeOffset.UtcNow.AddHours(-25).ToUnixTimeSeconds());
@@ -171,7 +176,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ALoopEndsTheRunFailedAndHandsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: LoopFlow);
 
         await InboundAsync(f, "w1", "Hola");
@@ -187,7 +193,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AMissingTargetEndsTheRunFailedAndHandsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ExecuteAsync(f.ConnectionString, """UPDATE automations.chatbot_versions SET flow = jsonb_set(flow, '{start,firstNodeId}', '"nx"')""");
 
@@ -205,7 +212,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AHandoffThatAPersonBeatIsInterrupted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -230,7 +238,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ALiveRunKeepsItsVersionAfterARepublish()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -252,7 +261,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ARetriedUnitOfAWaitingRunDoesNotDuplicate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -287,7 +297,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ARowWhoseConversationIsLockedIsRetriedWithoutBlocking()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         var conversationId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT id FROM messaging.conversations");

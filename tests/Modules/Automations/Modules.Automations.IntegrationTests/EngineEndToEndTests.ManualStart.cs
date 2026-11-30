@@ -76,7 +76,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartAnswersTheSummaryWithTheEventAndTheAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
 
@@ -99,7 +100,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task WithoutIfMatchIs428AndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         var version = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -116,7 +118,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AnotherTenantAndAMissingPermissionAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         var other = await RegisterTenantAsync(f.Host);
         using var foreign = CreateClient(f.Host, other.OwnerUserId, other.TenantId, MessagingManage);
@@ -135,7 +138,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AnInboundAfterTheReadAnswers412AndEnqueuesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         var read = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -159,7 +163,8 @@ public sealed partial class EngineEndToEndTests
     [InlineData("window", "messaging.window_closed")]
     public async Task ARejectionNamesItsCodeAndSendsNothing(string scenario, string expectedCode)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
         switch (scenario)
@@ -203,7 +208,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TheBotAttendingIsRejectedWithoutAMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -221,7 +227,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TheAutomationsModuleOffIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
         await DisableModuleAsync(f.ConnectionString, f.Tenant.TenantId, "automations");
 
@@ -240,7 +247,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartWhilePendingIsRejectedAndTheResponseOffersNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeNoneAsync(database);
 
         var first = await StartAsync(f);
@@ -261,7 +269,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TheSummaryMatchesTheEngineOnAttendance()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: [PrecioKeyword]);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
         await InboundAsync(f, "w1", "hola");
@@ -338,7 +347,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartSendsTheFirstMessageFromTheWorker()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
 
         var response = await StartAsync(f);
@@ -362,7 +372,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TheCustomerReplyContinuesTheStartedRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
         Assert.Equal(HttpStatusCode.OK, (await StartAsync(f)).StatusCode);
         await DrainAutomationsAsync(f.Host);
@@ -389,7 +400,8 @@ public sealed partial class EngineEndToEndTests
     [InlineData("AdvisorTook", true)]
     public async Task AStartOverAPauseClearsItAndClosesTheOldRun(string reason, bool withRun)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = withRun ? await ArrangeAsync(database, trigger: "Keyword", keywords: [PrecioKeyword]) : await ArrangeStartableAsync(database);
         if (withRun)
         {
@@ -426,7 +438,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartAfterResumeClosesTheOldRunAndTheNextInboundFollowsTheNew()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: [PrecioKeyword]);
         await InboundAsync(f, "w1", PrecioKeyword);
         await DrainAutomationsAsync(f.Host);
@@ -453,7 +466,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task APendingReleaseRowIsNotAPendingManualStart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: [PrecioKeyword]);
         await InboundAsync(f, "w1", PrecioKeyword);
         await DrainAutomationsAsync(f.Host);
@@ -472,7 +486,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartOnActiveWithoutARunStarts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
         await ExecuteAsync(f.ConnectionString,
             "UPDATE messaging.conversations SET automation_status = 'Active', automation_started_at = now(), automation_chatbot_id = @c, automation_bot_kind = 1, version = version + 1",
@@ -493,7 +508,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AStartAfterACompletedRunStartsAndTheTriggerStillDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ResolveAtOnceFlow);
         // El validador no publica una salida obligatoria sin conectar: la corrida Completed sale de una versión a la que se le corta.
         await ExecuteAsync(f.ConnectionString, "UPDATE automations.chatbot_versions SET flow = jsonb_set(flow, '{nodes,0,outputs,next}', 'null')");
@@ -519,7 +535,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TwoStartsInARowSendOneFlow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
 
         var first = await StartAsync(f);
@@ -541,7 +558,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task TwoSimultaneousStartsSendOneFlow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
         var version = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -562,7 +580,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AnInboundQueuedBeforeTheStartRunsOneFlow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: [PrecioKeyword]);
         await InboundAsync(f, "w1", PrecioKeyword);
 
@@ -584,7 +603,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "ManualStart")]
     public async Task AReclaimedStartRowIsDuplicate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
         Assert.Equal(HttpStatusCode.OK, (await StartAsync(f)).StatusCode);
         await DrainAutomationsAsync(f.Host);

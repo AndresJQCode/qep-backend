@@ -19,9 +19,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheSchemaHasTheIndexesExtensionsAndConfigurationOfTheSpec()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
 
         var indexes = await ScalarAsync<string>(connectionString,
@@ -60,9 +61,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheIndexesHaveTheMethodsOrderIncludeAndPredicatesOfTheSpec()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
 
         foreach (var (name, expected) in new[]
@@ -108,6 +110,7 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheSearchConfigurationBlockIsIdempotent()
     {
+        // Host propio, fuera del pool: la prueba vuelve a correr el bloque de búsqueda de la migración (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -122,9 +125,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheChecksRejectAnInboundFailedAndAnUnknownKind()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -139,9 +143,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheNewChecksHoldIdentityAssignmentAndEventShape()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedBsuidConversationAsync(factory, connectionString, tenantId, connectionId, "CO.1", null);
@@ -183,9 +188,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheAutomationChecksHoldStatusPauseStartedAssignmentAndResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -215,9 +221,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task MarkRepliedSubtractsWhatWasSeenAndLeavesVersionAndUpdatedAtAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -242,9 +249,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task MarkRepliedLeavesACounterBelowWhatWasSeenAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, Guid.CreateVersion7(), "573001234567");
         await ExecuteAsync(connectionString, "UPDATE messaging.conversations SET unread_count = 1 WHERE id = @c", ("c", conversationId));
@@ -259,9 +267,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task MarkRepliedWithNothingSeenNeverTouchesTheRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, Guid.CreateVersion7(), "573001234567");
         await ExecuteAsync(connectionString, "UPDATE messaging.conversations SET unread_count = 2 WHERE id = @c", ("c", conversationId));
@@ -280,6 +289,7 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheDownOfAddBsuidAssignmentAndEventsRestoresWaIdWithoutDefault()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -297,6 +307,7 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheDownOfAddBillingTemplateKindsDropsTheBillingTemplatesAndKeepsTheRest()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -322,9 +333,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task TheWamidIsUniquePerConnectionAndTheConversationCascades()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -342,9 +354,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task ResolveWithAStaleVersionIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, Guid.CreateVersion7(), "573001234567");
 
@@ -368,9 +381,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task MarkReadIsOneAtomicUpdateThatBumpsTheVersionOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -403,9 +417,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task ABlockRoundTripsAndTheRowCarriesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, Guid.CreateVersion7(), "573001234567");
         var memberId = Guid.CreateVersion7();
@@ -431,9 +446,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task AHalfWrittenBlockIsRejectedByTheCheck()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var conversationId = await SeedConversationAsync(factory, Guid.CreateVersion7(), Guid.CreateVersion7(), "573001234567");
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(connectionString,
@@ -447,9 +463,10 @@ public sealed class MessagingPersistenceTests
     [Fact]
     public async Task DiscardPendingChangesDropsWhatTheHandlerTracked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");

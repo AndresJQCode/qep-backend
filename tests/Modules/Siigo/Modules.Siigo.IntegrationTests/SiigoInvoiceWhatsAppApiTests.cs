@@ -13,6 +13,7 @@ namespace Modules.Siigo.IntegrationTests;
 /// Spec 2026-11-21: <c>POST …/siigo-invoice/{invoiceId}/send-whatsapp</c> de punta a punta con el host entero. Siigo, los canales, el sender
 /// y R2 son dobles; el envío, el canal y el teléfono son de Quotations y acá sólo se ve el contrato HTTP y que nada se guarde.
 /// </summary>
+// Host propio, fuera del pool: casi todas las pruebas derivan el host del mundo con los dobles de WhatsApp (InvoiceWhatsAppHarness.Host, con WithWebHostBuilder), y la fábrica del pool guardaría esos hosts derivados todo el ensamblado.
 public sealed class SiigoInvoiceWhatsAppApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

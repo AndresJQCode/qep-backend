@@ -33,7 +33,7 @@ public sealed class SharedContactCustomerApiTests
         TestDatabase database, Action<IServiceCollection>? configure = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var host = configure is null ? factory : factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(configure));
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -73,6 +73,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task ACardWhoseNumberIsAnActiveCustomerCarriesTheCustomer()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Host;
@@ -90,6 +91,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task ANumberOnlyAnInactiveCustomerHasCarriesNoCustomer()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Host;
@@ -106,6 +108,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task ANumberOnlyAMergedCustomerHasCarriesNoCustomer()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Host;
@@ -124,6 +127,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task AnOldInactiveAndANewActiveCarryTheActive()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Host;
@@ -141,6 +145,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task AfterCreatingTheCustomerTheNextReadCarriesIt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Host;
@@ -157,6 +162,7 @@ public sealed class SharedContactCustomerApiTests
     [Fact]
     public async Task ThePageResolvesEveryCardInOneCall()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var calls = new SharedPhoneCalls();
         var f = await ArrangeAsync(database, services =>

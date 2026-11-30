@@ -81,7 +81,7 @@ public sealed class WebhookDiscardMetricTests
     private static async Task<Fixture> ArrangeWhatsAppAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -97,7 +97,8 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AnInboundForAnUnknownNumberCountsAsUnknownRoute()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -110,7 +111,8 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AnInboundWithoutUserIdCountsAsWithoutUserId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -123,7 +125,8 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AStatusOfAnUnknownMessageCountsAsForeignStatus()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -136,7 +139,8 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AnIngestedInboundCountsNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -150,7 +154,8 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AHistoryMessageWithoutIdCountsAsHistoryInvalid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeWhatsAppAsync(database);
         using var _ = f.Factory;
         using var __ = f.Recorder;
@@ -164,8 +169,9 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AnIgnoredInstagramEventForAnUnknownAccountCountsOnlyAsIgnored()
     {
-        await using var database = await StartDatabaseAsync();
-        var f = Watch(new QepApiFactory(database.GetConnectionString()));
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = Watch(FactoryFor(database.GetConnectionString()));
         using var _ = f.Factory;
         using var __ = f.Recorder;
 
@@ -178,8 +184,9 @@ public sealed class WebhookDiscardMetricTests
     [Fact]
     public async Task AnInstagramEventForAnUnknownAccountCountsAsUnknownRoute()
     {
-        await using var database = await StartDatabaseAsync();
-        var f = Watch(new QepApiFactory(database.GetConnectionString()));
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = Watch(FactoryFor(database.GetConnectionString()));
         using var _ = f.Factory;
         using var __ = f.Recorder;
 

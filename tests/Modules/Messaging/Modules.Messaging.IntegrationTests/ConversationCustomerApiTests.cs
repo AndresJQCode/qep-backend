@@ -25,7 +25,7 @@ public sealed class ConversationCustomerApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool withConversation = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -63,7 +63,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task TheDetailListsTheOtherCustomerOfTheNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -79,7 +80,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task WithoutOtherCustomersTheListIsEmptyAndTheInboxAlwaysSendsItEmpty()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -95,7 +97,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task TakingKeepsTheSharedPhoneCustomersInTheAnswer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -111,7 +114,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task ResolvingAndReopeningKeepThemToo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -133,7 +137,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task StartingAConversationAnswersTheSummaryWithTheOtherCustomerOfTheNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, withConversation: false);
         using var host = f.Factory;
 
@@ -164,7 +169,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task ChangingTheCustomerAnswersTheSummaryWithTheNewCustomerAndVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -186,7 +192,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task ChangingToAMergedCustomerLeavesTheConversationOnTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -212,7 +219,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task TheChangeIsInTheThreadAndInTheAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -235,7 +243,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task TheSameCustomerIs200WithoutEventOrNewVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -255,7 +264,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task WithoutIfMatchIs428AndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -272,7 +282,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task ACustomerOfAnotherTenantIs422CustomerNotFound()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -294,7 +305,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task WithoutCustomerIdIs422OnCustomerId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -310,7 +322,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task AnotherTenantIs403AndWithoutManageIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -327,7 +340,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task ALaterInboundDoesNotOverwriteTheChosenCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var detail = await DetailAsync(f);
@@ -345,7 +359,8 @@ public sealed class ConversationCustomerApiTests
     [Fact]
     public async Task AnotherConnectionStillResolvesTheBsuidToItsOwner()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "444");

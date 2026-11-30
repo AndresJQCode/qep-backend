@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -21,7 +21,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task ListReturnsAnEmptyListForANewTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, CatalogPermissions.ProductRead);
 
         Assert.Empty(await ListAsync(client, TenantId));
@@ -30,7 +30,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateARootReturnsCreatedWithLocationAndListsItWithZeroProducts()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateCategoryAsync(client, TenantId, "  Bebidas ", null);
@@ -54,7 +54,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateAChildCarriesItsParentAndTheListIsFlatSortedByName()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         await CreateCategoryAsync(client, TenantId, "Zapatos", null);
@@ -71,7 +71,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task AnUnknownOrForeignParentIsParentNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
 
@@ -88,7 +88,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task SiblingNamesClashIgnoringCaseAndEdgeSpaces()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var bebidas = await ReadCategoryAsync(await CreateCategoryAsync(client, TenantId, "Bebidas", null));
@@ -107,7 +107,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task TheSameNameUnderAnotherParentIsAccepted()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var calzado = await ReadCategoryAsync(await CreateCategoryAsync(client, TenantId, "Calzado", null));
@@ -124,7 +124,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task TheTenthLevelIsAllowedAndTheEleventhIsTooDeep()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         Guid? parentId = null;
@@ -144,7 +144,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateWithABlankOrLongNameReturnsTheFieldMap()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         foreach (var name in new[] { "   ", new string('a', 81) })
@@ -162,7 +162,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateForAnotherTenantIsForbiddenAndNotNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
 
         var response = await CreateCategoryAsync(intruder, TenantId, "Bebidas", null);
@@ -173,7 +173,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task ListForAnotherTenantIsForbiddenAndNotNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, CatalogPermissions.ProductRead);
 
         var response = await intruder.GetAsync(
@@ -186,7 +186,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task ListWithoutTheReadPermissionIsForbidden()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, CatalogPermissions.TaxRateRead);
 
         var response = await client.GetAsync(
@@ -199,7 +199,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateWithOnlyTheReadPermissionIsForbiddenAndPersistsNothing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var reader = CreateClient(factory, SubjectId, TenantId, CatalogPermissions.ProductRead);
 
         var response = await CreateCategoryAsync(reader, TenantId, "Bebidas", null);
@@ -211,8 +211,9 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task CreateWritesExactlyOneAuditEventToTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadCategoryAsync(await CreateCategoryAsync(client, TenantId, "Bebidas", null));
@@ -230,7 +231,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
     [Fact]
     public async Task ProductCountCountsDirectProductsActiveAndInactive()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var bebidas = await ReadCategoryAsync(await CreateCategoryAsync(client, TenantId, "Bebidas", null));
@@ -331,7 +332,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -340,27 +341,5 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

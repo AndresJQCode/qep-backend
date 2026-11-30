@@ -150,7 +150,7 @@ public sealed class HistoryDirectionRepairTests
     private static async Task<Fixture> SeedAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
         var f = new Fixture(connectionString, tenant.TenantId, connectionId);
@@ -209,7 +209,8 @@ public sealed class HistoryDirectionRepairTests
     [Fact]
     public async Task TheScriptFixesTheImportedMessagesAndTheSummaryOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await SeedAsync(database);
 
         var results = await RunAsync(f.ConnectionString, CommittingScript());
@@ -246,7 +247,8 @@ public sealed class HistoryDirectionRepairTests
     [Fact]
     public async Task ASecondRunChangesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await SeedAsync(database);
         await RunAsync(f.ConnectionString, CommittingScript());
         var before = await SnapshotAsync(f);
@@ -262,7 +264,8 @@ public sealed class HistoryDirectionRepairTests
     [Fact]
     public async Task AsWrittenTheScriptRollsBack()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await SeedAsync(database);
         var before = await SnapshotAsync(f);
 

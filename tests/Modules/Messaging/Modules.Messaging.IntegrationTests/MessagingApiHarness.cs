@@ -20,13 +20,14 @@ using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
-// The connection budget below (max_connections=800) only holds for a bounded number of live hosts, and xUnit runs one class
+// The connection budget below (max_connections=900) only holds for a bounded number of live hosts, and xUnit runs one class
 // per logical processor by default. Each host keeps about 17-24 pooled connections idle, one per worker that ticked, so on a
 // 32-thread machine 32 hosts sat at ~530 idle connections, and the bursts on top hit 53300 (too many clients). An arrange
 // that fails that way used to leak its host and snowball. Fixed here so the suite does not depend on the machine's core count.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Messaging.IntegrationTests.MessagingApiHarness.MaxParallelThreads)]
 
 namespace Modules.Messaging.IntegrationTests;
 
@@ -38,6 +39,18 @@ namespace Modules.Messaging.IntegrationTests;
 /// </summary>
 internal static class MessagingApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 80. La cadena del par del pool es la
+    /// de la base (la usan las pruebas); ésta la suelta aparte <see cref="MessagingTestPool"/> al devolver el par.</summary>
+    public static string HostConnectionString(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString;
+
     /// <summary>Centinelas inventados: una prueba de fugas los persigue por respuestas y logs.</summary>
     public const string TestAppSecret = "meta-app-secret-SENTINEL-m1";
 
@@ -117,7 +130,9 @@ internal static class MessagingApiHarness
 
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
     // (CREATE DATABASE … TEMPLATE) y su host sólo comprueba que no hay migraciones pendientes.
-    private static readonly Lazy<Task<TestServer>> SharedServer = new(StartServerAsync);
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<TestServer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
@@ -125,7 +140,7 @@ internal static class MessagingApiHarness
     /// <summary>Una base limpia y migrada para esta prueba. Se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -140,11 +155,47 @@ internal static class MessagingApiHarness
         return new TestDatabase(server, name);
     }
 
+    /// <summary>Un par base + host prestado del pool (<see cref="MessagingTestPool"/>): la forma normal de una prueba que corre con
+    /// la configuración por defecto. Sus ayudantes siguen recibiendo <c>lease.Database</c> y piden el host con
+    /// <see cref="FactoryFor"/>, que les da el del par. El host no corre <c>IHostedService</c> (los <c>Drain*Async</c> igual
+    /// funcionan); una prueba que espera el efecto de un worker, que deriva el host (<c>WithWebHostBuilder</c>), que cambia su
+    /// configuración o que deja DDL sigue con <see cref="StartDatabaseAsync"/>. El <c>Dispose()</c> del host prestado no lo cierra,
+    /// pero su <c>DisposeAsync</c> sí: ninguna prueba hace <c>await using</c> sobre él, o el par se descartaría.</summary>
+    public static Task<PooledLease> RentAsync() => MessagingTestPool.RentAsync();
+
+    /// <summary>El host de las pruebas sobre <paramref name="connectionString"/>, con la configuración por defecto: el del par si la
+    /// base es de un préstamo del pool, uno nuevo si no (y ese lo dispone la prueba). Un préstamo da un solo host: pedir un
+    /// segundo sobre la misma base lanza, porque la prueba esperaría dos hosts y recibiría el mismo.</summary>
+    public static QepApiFactory FactoryFor(string connectionString) =>
+        MessagingTestPool.HandOutFactory(connectionString) ?? new QepApiFactory(connectionString);
+
+    private static Task<TestServer> SharedServerAsync() => SharedServer.GetAsync();
+
     private static async Task<TestServer> StartServerAsync()
     {
         // Sin Docker (QEP_TEST_POSTGRES con la cadena de admin de un servidor ya levantado) se usa ese servidor: la
         // plantilla se recrea en cada corrida para que no herede migraciones viejas.
-        var server = await StartContainerOrExternalAsync();
+        var server = await DockerTransientRetry.RunAsync(StartContainerOrExternalAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            if (server.Container is { } container)
+            {
+                await DisposeQuietlyAsync(container);
+            }
+
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task CreateTemplateAsync(TestServer server)
+    {
         if (server.Container is null)
         {
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{TemplateDatabase}\" WITH (FORCE)");
@@ -162,7 +213,6 @@ internal static class MessagingApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     /// <summary>El servidor de las pruebas: el contenedor de Testcontainers o, con <c>QEP_TEST_POSTGRES</c> (la cadena
@@ -191,13 +241,40 @@ internal static class MessagingApiHarness
             // fsync, synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la lógica,
             // no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
             .Build();
-        await container.StartAsync(CancellationToken.None);
+        try
+        {
+            await container.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            // Un intento: el contenedor que no llegó a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+            TestContext.Current.SendDiagnosticMessage(
+                $"messaging-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(container);
+            throw;
+        }
+
         return new TestServer(container.GetConnectionString(), container);
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer container)
+    {
+        try
+        {
+            await container.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"messaging-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
     }
 
     private static string ConnectionStringFor(TestServer server, string database) =>
@@ -223,8 +300,17 @@ internal static class MessagingApiHarness
     {
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
+        /// <summary>La base de un par del pool (<see cref="MessagingTestPool"/>): la borra el pool al descartar el par, nunca la
+        /// prueba, así que <see cref="DisposeAsync"/> no hace nada.</summary>
+        internal bool OwnedByPool { get; set; }
+
         public async ValueTask DisposeAsync()
         {
+            if (OwnedByPool)
+            {
+                return;
+            }
+
             foreach (var host in StartedHosts.Where(entry => entry.Value == name).Select(entry => entry.Key).ToList())
             {
                 await host.DisposeAsync();
@@ -236,19 +322,73 @@ internal static class MessagingApiHarness
         }
     }
 
-    public sealed class QepApiFactory(string connectionString, bool enqueueAutomation = false, Guid? operatorTenantId = null)
+    /// <param name="pooled">
+    /// El host de un par del pool (<see cref="MessagingTestPool"/>): sin <c>IHostedService</c> (salvo <see cref="RateLimiterRelease"/>,
+    /// que sólo actúa al apagarse), con los workers que las pruebas drenan a mano creados aparte (<see cref="Worker{T}"/>), y dueño
+    /// del pool: el <c>Dispose()</c> de una prueba (<c>using var host = f.Factory</c>, el <c>Dispose</c> de un fixture) no lo cierra;
+    /// sólo el <c>DisposeAsync</c> del pool.
+    /// </param>
+    public sealed class QepApiFactory(
+        string connectionString, bool enqueueAutomation = false, Guid? operatorTenantId = null, bool pooled = false)
         : WebApplicationFactory<Program>
     {
+        private readonly ConcurrentDictionary<Type, Microsoft.Extensions.Hosting.IHostedService> _workers = new();
+        private int _handedOut;
+        private bool _disposingAsync;
+
         /// <summary>Lo que sale hacia Graph —desde Integrations y desde Messaging— lo ve este handler.</summary>
         public FakeMetaGraphHandler MetaHandler { get; } = new();
 
         /// <summary>Spec 2026-11-17: la imagen del encabezado de plantilla no pasa por Storage ni por R2 en estas pruebas.</summary>
         public FakeTemplateImageStore TemplateImages { get; } = new();
 
+        internal bool Pooled => pooled;
+
+        /// <summary>El worker <typeparamref name="T"/> para drenarlo a mano (<c>DrainAsync</c>). En un host propio es el
+        /// <c>IHostedService</c> registrado; en uno del pool, que no los registra, una instancia creada con los servicios del host,
+        /// la misma durante todo el préstamo y nueva en el siguiente (<see cref="ResetTestDoubles"/>): un worker guarda estado entre
+        /// pasadas (<c>ScheduledMessageWorker</c> recuerda su última purga).</summary>
+        internal T Worker<T>()
+            where T : class, Microsoft.Extensions.Hosting.IHostedService =>
+            pooled
+                ? (T)_workers.GetOrAdd(typeof(T), _ => ActivatorUtilities.CreateInstance<T>(Services))
+                : Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<T>().Single();
+
+        /// <summary>Lo entrega <see cref="FactoryFor"/> una vez por préstamo: <c>false</c> si ya lo entregó.</summary>
+        internal bool TryHandOut() => Interlocked.Exchange(ref _handedOut, 1) == 0;
+
+        /// <summary>Deja los dobles y los workers como recién creados, para el préstamo siguiente del mismo par: sin esto, la prueba
+        /// siguiente vería las requests, las reglas o la falla que armó la anterior.</summary>
+        internal void ResetTestDoubles()
+        {
+            MetaHandler.Clear();
+            TemplateImages.Clear();
+            foreach (var worker in _workers.Values)
+            {
+                (worker as IDisposable)?.Dispose();
+            }
+
+            _workers.Clear();
+            Volatile.Write(ref _handedOut, 0);
+        }
+
         public override async ValueTask DisposeAsync()
         {
+            _disposingAsync = true;
             StartedHosts.TryRemove(this, out _);
             await base.DisposeAsync();
+        }
+
+        // El Dispose() de una prueba sobre el host del pool no lo cierra (ver «pooled»): el par vuelve al pool y lo usa la siguiente.
+        // WebApplicationFactory.DisposeAsync termina llamando a Dispose(true), y ese sí pasa.
+        protected override void Dispose(bool disposing)
+        {
+            if (pooled && !_disposingAsync)
+            {
+                return;
+            }
+
+            base.Dispose(disposing);
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -267,7 +407,7 @@ internal static class MessagingApiHarness
             // los UseSetting como argumentos de línea de comandos, así que CreateBuilder lo lee antes de agregar los archivos.
             builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
             // Pool acotado sólo en pruebas: un host no puede acaparar las conexiones del contenedor compartido.
-            builder.UseSetting("ConnectionStrings:QepDatabase", new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString);
+            builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.
             builder.UseSetting("Seed:Enabled", "false");
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
@@ -346,16 +486,30 @@ internal static class MessagingApiHarness
                 {
                     services.Remove(descriptor);
                 }
+
+                if (pooled)
+                {
+                    // Un host del pool vive todo el ensamblado y pasa de una prueba a otra: un worker reclamaría las filas de la prueba
+                    // siguiente. Queda RateLimiterRelease, que no hace nada hasta que el host se apaga.
+                    foreach (var descriptor in services
+                        .Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                            && d.ImplementationType != typeof(RateLimiterRelease)).ToList())
+                    {
+                        services.Remove(descriptor);
+                    }
+                }
             });
         }
     }
 
     internal sealed record RegisteredTenant(Guid TenantId, Guid OwnerUserId, string Email);
 
+    // Sin que la fábrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes sólo
+    // crecería. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(
         WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
         if (permissions.Length > 0)
@@ -707,19 +861,25 @@ internal static class MessagingApiHarness
         return (code, keys);
     }
 
+    /// <summary>El worker <typeparamref name="T"/> del host, para drenarlo a mano: el registrado en un host propio o uno derivado,
+    /// y en uno del pool el que crea <see cref="QepApiFactory.Worker{T}"/> (el host del pool no registra workers).</summary>
+    private static T WorkerOf<T>(WebApplicationFactory<Program> host)
+        where T : class, Microsoft.Extensions.Hosting.IHostedService =>
+        host is QepApiFactory factory
+            ? factory.Worker<T>()
+            : host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<T>().Single();
+
     /// <summary>Corre una pasada del worker de entregas (P10): reclama y procesa lo pendiente.</summary>
     public static async Task DrainDeliveriesAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Webhook.WebhookDeliveryWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Webhook.WebhookDeliveryWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Spec 2026-10-29: una pasada del consumidor del evento de coexistencia.</summary>
     public static async Task DrainCoexistenceEventsAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Coexistence.CoexistenceEventsWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Coexistence.CoexistenceEventsWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
@@ -731,32 +891,28 @@ internal static class MessagingApiHarness
     /// una sobrecarga: con la sobrecarga, xUnit1051 marca cada llamada de un solo argumento.</summary>
     public static async Task DrainHistorySyncRequestsWithTokenAsync(WebApplicationFactory<Program> host, CancellationToken cancellationToken)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker>(host);
         await worker.DrainAsync(cancellationToken);
     }
 
     /// <summary>Corre una pasada de la copia de medios (§8.6, P10): reclama y copia lo pendiente.</summary>
     public static async Task DrainMediaAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Media.MediaCopyWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Media.MediaCopyWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Una pasada del worker de campañas (spec 2026-10-11 §6.3): activa, congela, envía, recupera y cierra, como un tick suyo.</summary>
     public static async Task DrainCampaignsAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Campaigns.CampaignDispatchWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Campaigns.CampaignDispatchWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Spec 2026-11-09: una pasada del worker de programados (recupera, reclama, ejecuta y, si toca, purga), como un tick suyo.</summary>
     public static async Task DrainScheduledMessagesAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.ScheduledMessages.ScheduledMessageWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.ScheduledMessages.ScheduledMessageWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
@@ -782,8 +938,7 @@ internal static class MessagingApiHarness
     /// <summary>Corre una pasada de la purga de entregas (P10).</summary>
     public static async Task DrainPurgeAsync(WebApplicationFactory<Program> host)
     {
-        var worker = host.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
-            .OfType<Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker>().Single();
+        var worker = WorkerOf<Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker>(host);
         await worker.DrainAsync(TestContext.Current.CancellationToken);
     }
 
@@ -911,7 +1066,7 @@ internal static class MessagingApiHarness
     /// <summary>Un cliente que llama como un sistema externo: solo <c>X-Api-Key</c> (si se da), ningún header <c>X-*</c> del stub.</summary>
     public static HttpClient CreateExternalClient(WebApplicationFactory<Program> factory, string? plaintext)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         if (plaintext is not null)
         {
             client.DefaultRequestHeaders.Add("X-Api-Key", plaintext);

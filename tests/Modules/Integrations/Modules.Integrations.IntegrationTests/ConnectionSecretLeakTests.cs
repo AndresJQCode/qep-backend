@@ -19,6 +19,7 @@ namespace Modules.Integrations.IntegrationTests;
 /// activa y un 401 de Zenvia que repite el token en su cuerpo— y un ciclo de vida completo que además
 /// no puede dejar un valor de campo (ni <c>fromNumber</c>) en auditoría u outbox.
 /// </summary>
+// Host propio, fuera del pool: cada prueba deriva el host (WithCapturedLogs, WithSecretProtection, WithWebHostBuilder), y la fábrica del pool guardaría esos hosts derivados todo el ensamblado.
 public sealed class ConnectionSecretLeakTests
 {
     private const string SecondSentinel = "zenvia-token-SENTINEL-2b8e";

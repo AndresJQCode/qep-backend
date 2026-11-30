@@ -81,9 +81,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task TheCatalogListsSystemAndTenantTemplates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var editor = await CreateBlankAsync(setup);
@@ -109,9 +110,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task CreateFromASystemTemplateAppliesParameters()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var source = new ChatbotSourceRequest(
@@ -136,9 +138,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task CreateFromAnUnknownTemplateIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
 
@@ -158,9 +161,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task SaveAsTemplateAndCreateFromIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var editor = await CreateBlankAsync(setup);
@@ -189,9 +193,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task CreatingFromATemplateStartsWithRestart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var advisor = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Asesora Ana");
@@ -219,9 +224,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task SaveAsTemplateWithARepeatedNameIs409AndAnUnknownCategoryIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var editor = await CreateBlankAsync(setup);
@@ -244,9 +250,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task DuplicateAsSourceCopiesTheDraft()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var original = await CreateBlankAsync(setup);
@@ -271,9 +278,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task DeleteASystemTemplateIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
 
@@ -290,9 +298,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task DeleteATenantTemplateRemovesItOnlyFromItsTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         var other = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
@@ -316,9 +325,10 @@ public sealed class TemplatesApiTests
     [Fact]
     public async Task CreateFromAnotherTenantsTemplateOrChatbotIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         var other = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;

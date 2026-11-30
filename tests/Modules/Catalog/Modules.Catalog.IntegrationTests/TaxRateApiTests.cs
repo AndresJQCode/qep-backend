@@ -2,8 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
@@ -11,7 +9,9 @@ using Modules.Catalog.Domain;
 using Modules.Companies.Application;
 using Modules.Companies.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -29,7 +29,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListReturnsAnEmptyCatalogForANewTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory, SubjectId, TenantId, CatalogPermissions.TaxRateRead);
 
@@ -43,7 +43,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListReturnsOnlyTheTaxRatesOfTheAuthenticatedTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -65,7 +65,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task GetForAnotherTenantIsForbiddenAndNotNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var intruder = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -84,7 +84,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateWithOnlyTheReadPermissionIsForbiddenAndPersistsNothing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var reader = CreateClient(
             factory, SubjectId, TenantId, CatalogPermissions.TaxRateRead);
 
@@ -98,7 +98,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateReturnsCreatedAndTheTaxRateIsReadableAfterwards()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -123,8 +123,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateWritesExactlyOneAuditEventToTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadTaxRateAsync(
@@ -145,7 +146,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateWithABlankNameReturnsUnprocessableWithTheFieldMap()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, "   ", 19);
@@ -165,7 +166,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [InlineData(101)]
     public async Task CreateWithAPercentageOutOfRangeIsUnprocessable(int percentage)
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, "IVA raro", percentage);
@@ -184,7 +185,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [InlineData(100)]
     public async Task CreateAcceptsTheBoundaryPercentages(int percentage)
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, $"Tasa {percentage}", percentage);
@@ -197,7 +198,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task GetUpdateAndDeactivateReturnNotFoundForAnUnknownId()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var missing = Guid.CreateVersion7();
 
@@ -224,8 +225,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task DeactivateTurnsTheTaxRateInactiveAndRejectsASecondAttempt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadTaxRateAsync(
@@ -258,7 +260,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task DeactivateRejectsATaxRateInUseByAProductAndLeavesItActive()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         // Unica prueba del archivo que ademas crea un producto —es como se pone la tasa "en uso"—,
         // asi que suma ProductManage a los permisos de tasas. Sin el, el POST de producto responde
         // 403 y el 422 que se esta buscando nunca llega a evaluarse.
@@ -294,8 +296,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateChangesTheFieldsAndAdvancesUpdatedAt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadTaxRateAsync(
@@ -328,7 +331,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TaxRatePermissionsArePublishedAndTheirPoliciesResolve()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         // El catálogo de autorización está protegido por advisorship.read: tener los
         // permisos de catalog no alcanza para leer el catálogo que los publica.
         using var client = CreateClient(
@@ -363,7 +366,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreatingTheSameNameAndPercentageTwiceInATenantReturnsNameTaken()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var first = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -381,7 +384,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheSameNameWithAnotherPercentageIsAccepted()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var first = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -397,8 +400,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheMinimumBaseDistinguishesTwoRatesWithTheSameNameAndPercentage()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddTaxUnitValueAsync(factory, "CO", 2026, 49799m);
@@ -431,7 +435,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheSameNameIsAcceptedInADifferentTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -458,7 +462,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheTwoUniqueIndexesOfTheSchemaReturnTheirOwnDomainCode()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory,
             SubjectId,
@@ -509,8 +513,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task EditingATaxRateDeactivatedMidFlightIsRefusedInsteadOfOverwritingIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadTaxRateAsync(
@@ -556,7 +561,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task LegacyCreateWithoutTypeOrCountryIsIvaColombia()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -573,8 +578,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateReteIcaWithMinimumBaseReturnsUnit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddTaxUnitValueAsync(factory, "CO", 2026, 49799m);
@@ -595,8 +601,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task MinimumBaseWithoutAnyTaxUnitValueIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         var cityId = await FindSeededCityIdAsync(factory);
@@ -610,8 +617,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ExplicitCountryWithoutCompanyIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
 
@@ -624,8 +632,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListFiltersByRepeatedType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await PostTaxRateAsync(client, new { name = "IVA general", percentage = 19 });
@@ -643,8 +652,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateIgnoresTypeAndCountryAndKeepsAbsentMinimumBase()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddTaxUnitValueAsync(factory, "CO", 2026, 49799m);
@@ -667,8 +677,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateWithNullMinimumBaseClearsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddTaxUnitValueAsync(factory, "CO", 2026, 49799m);
@@ -688,7 +699,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateWithANonNumericMinimumBaseIsValidationFailed()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var created = await ReadTaxRateAsync(await CreateTaxRateAsync(client, TenantId, "IVA general", 19));
 
@@ -702,8 +713,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task OptionsListOnlyCountriesOfTheTenantCompanies()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
@@ -732,7 +744,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ValidationErrorsCarryTheField()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateTaxRateAsync(client, TenantId, "IVA general", 101);
@@ -746,8 +758,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreatingAMunicipalRateReturnsItsCity()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddTaxUnitValueAsync(factory, "CO", 2026, 49799m);
@@ -782,8 +795,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task MunicipalRateWithoutCityIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
 
@@ -796,8 +810,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task NationalRateWithCityIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         var cityId = await FindSeededCityIdAsync(factory);
@@ -811,8 +826,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UnknownCityIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
 
@@ -832,8 +848,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateIgnoresCityId()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         var cities = await FindSeededCitiesAsync(factory, 2);
@@ -858,8 +875,9 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task OptionsCarryTheScope()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
 
@@ -873,7 +891,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task NationalRatesHaveNullCity()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadTaxRateAsync(await CreateTaxRateAsync(client, TenantId, "IVA general", 19));
@@ -887,7 +905,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task CreateRetefuenteForServicesRoundTrips()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await PostTaxRateAsync(
@@ -908,7 +926,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateWithAnotherScopeIs422Immutable()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var created = await ReadTaxRateAsync(await PostTaxRateAsync(
             client, new { name = "Retefuente bienes", percentage = 2.5m, type = "Retefuente", appliesTo = "Goods" }));
@@ -926,7 +944,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task UpdateWithTheSameScopeOrWithoutItSucceeds()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var created = await ReadTaxRateAsync(await PostTaxRateAsync(
             client, new { name = "Retefuente servicios", percentage = 4m, type = "Retefuente", appliesTo = "Services" }));
@@ -949,7 +967,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheSameNameAndPercentageCanExistForGoodsAndServices()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var goods = await PostTaxRateAsync(
@@ -967,7 +985,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task AVatRateWithAScopeIs422()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await PostTaxRateAsync(client, new { name = "IVA bienes", percentage = 19, appliesTo = "Goods" });
@@ -1148,7 +1166,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -1157,28 +1175,5 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

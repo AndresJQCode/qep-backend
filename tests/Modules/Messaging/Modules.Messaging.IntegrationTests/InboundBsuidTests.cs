@@ -13,7 +13,7 @@ public sealed class InboundBsuidTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -29,7 +29,8 @@ public sealed class InboundBsuidTests
     [Fact]
     public async Task ABsuidOnlyInboundCreatesTheConversationWithoutPhone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -48,7 +49,8 @@ public sealed class InboundBsuidTests
     [Fact]
     public async Task TheFirstBsuidInboundAdoptsTheLegacyPhoneConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var legacy = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, "573001234567");
@@ -65,7 +67,8 @@ public sealed class InboundBsuidTests
     [Fact]
     public async Task ARecycledNumberWithAnotherBsuidIsAnotherConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -78,7 +81,8 @@ public sealed class InboundBsuidTests
     [Fact]
     public async Task ThePhoneAndUsernameThatArriveLaterAreFilledWithoutLosingThem()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -93,6 +97,7 @@ public sealed class InboundBsuidTests
     [Fact]
     public async Task AnInboundWithoutBsuidIsSkippedAndTheDeliveryIsDone()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

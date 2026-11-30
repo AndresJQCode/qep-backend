@@ -51,7 +51,7 @@ public sealed class ExternalSendApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, Func<QepApiFactory, RegisteredTenant, Task<Guid[]?>>? restrictKeyTo = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -168,7 +168,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task SendsIntoANewOpenUnassignedConversationAndSignsWithTheKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -198,7 +199,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnExistingConversationKeepsItsStatusAndAssignee()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -217,7 +219,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ACustomerIsLinkedOnlyWithASingleMatch()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         // Un wamid por envío: la columna es única.
@@ -241,7 +244,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ATemplateProblemLeavesNoEmptyThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -257,7 +261,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnUnusableConnectionIs422ConnectionUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -273,7 +278,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ANumberOutsideTheKeyIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         Guid other = default;
         var f = await ArrangeAsync(database, async (factory, tenant) =>
         {
@@ -291,7 +297,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnInstagramConnectionIs422ChannelUnsupported()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var instagram = await SeedInstagramConnectionAsync(f.Factory, f.Tenant.TenantId, "Instagram", "17841400000000000");
@@ -304,7 +311,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task MissingFieldsAre422WithTheirKeys()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -315,7 +323,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ANonUuidIdempotencyKeyIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -333,7 +342,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AValidationFailureReadsAsPlainSpanishAndKeepsItsContract()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -359,7 +369,8 @@ public sealed class ExternalSendApiTests
     [InlineData("0573001234567")]
     public async Task ANumberWithoutCountryCodeIs422OnTo(string to)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -369,7 +380,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ABadParameterValueIs422WithItsKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -381,7 +393,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ABrokenBodyIs422WithCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -391,7 +404,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AHeaderThatIsNotAnObjectIs422WithABodyErrorThatMentionsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -406,7 +420,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ANumericParameterIs422WithCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var json = $$"""
@@ -420,7 +435,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ATemplateWithoutVariablesNeedsNoParameters()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -438,7 +454,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task RepeatingTheSameRequestAnswers200WithoutCallingMetaAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -460,7 +477,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ReplayWinsOverEverythingThatChangedSince()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -481,7 +499,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ARotatedKeyReplaysToo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -500,7 +519,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnotherTenantCanUseTheSameIdempotencyKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -526,7 +546,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheSameIdempotencyKeyWithAnotherNumberIs409AndOpensNoThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -543,7 +564,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheSameIdempotencyKeyWithAnotherTemplateIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -559,7 +581,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheSameIdempotencyKeyWithOtherParametersIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -575,7 +598,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AParallelRequestWithAnotherNumberProducesOneSend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var held = HoldFirstSend(f, _ => FakeMetaGraphHandler.Json(HttpStatusCode.OK, MetaOk));
@@ -592,7 +616,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AParallelRepeatProducesOneSend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var held = HoldFirstSend(f, _ => FakeMetaGraphHandler.Json(HttpStatusCode.OK, MetaOk));
@@ -609,7 +634,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AParallelRepeatOfAnUnconfirmedSendDoesNotResend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var held = HoldFirstSend(f, _ => FakeMetaGraphHandler.Json(HttpStatusCode.InternalServerError, "{}"));
@@ -626,7 +652,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AParallelRepeatOfACertainRejectionResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var held = HoldFirstSend(f, call => call == 1
@@ -645,7 +672,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnIdempotencyKeyOfAnAdvisorMessageIs409NotAReplay()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -663,7 +691,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ACertainRejectionIs422AndTheSameIdempotencyKeyResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132015));
@@ -685,7 +714,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnUnconfirmedSendIs502AndARepeatNeverCallsMetaAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.InternalServerError, "{}");
@@ -704,7 +734,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AMetaLimitIs429WithRetryAfterAndTheSameIdempotencyKeyResends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(130429));
@@ -724,7 +755,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnOptOutFromMetaIs422OptedOutAndMarksTheLinkedCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var customer = await CreateCustomerAsync(f.Factory, f.Tenant, "Droguería Central", "300 123 4567");
@@ -762,7 +794,8 @@ public sealed class ExternalSendApiTests
             }
         }
 
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -785,7 +818,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AHeaderTypeIsReadIgnoringCase()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -798,7 +832,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ASendWithAnImageHeaderReachesMetaWithTheLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -821,7 +856,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ADocumentHeaderTravelsWithItsFilename()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -838,7 +874,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheQuotationSystemTemplateIsSentWithALink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -864,7 +901,8 @@ public sealed class ExternalSendApiTests
     [InlineData("aviso_despacho", "image", "La plantilla no tiene encabezado multimedia.")]
     public async Task AHeaderProblemIs422HeaderMismatchAndLeavesNoThread(string name, string? type, string detail)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -881,7 +919,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AnImageTemplateWithoutParametersMatchStillSaysParametersMismatch()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -895,7 +934,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task RepeatingAHeaderSendAnswers200WithoutCallingMetaAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -919,7 +959,8 @@ public sealed class ExternalSendApiTests
     [MemberData(nameof(OtherHeaders))]
     public async Task TheSameIdempotencyKeyWithAnotherHeaderIs409(string otherHeader)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -936,7 +977,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheSameIdempotencyKeyWithAnotherFilenameIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -953,7 +995,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheSameIdempotencyKeyAddingAHeaderToAPlainSendIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -970,7 +1013,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AFailedHeaderSendResendsWithTheNewLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132015));
@@ -1010,7 +1054,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheThreadShowsTheHeaderOfAnExternalSend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -1040,7 +1085,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task AStoredHttpLinkIsHiddenFromTheThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -1063,7 +1109,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task ASendWithoutHeaderHasANullHeaderInTheThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -1078,7 +1125,8 @@ public sealed class ExternalSendApiTests
     [Fact]
     public async Task TheExternalApiIgnoresTheStoredImage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);

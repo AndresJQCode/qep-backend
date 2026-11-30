@@ -51,7 +51,7 @@ public sealed class QuotationTemplateOutboundTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new MemoryBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingMediaStore>(bucket)));
         var tenant = await RegisterTenantAsync(host);
@@ -102,6 +102,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task SendsTheTemplateWithItsDocumentIntoANewOpenUnassignedConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -148,6 +149,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task UsesTheExistingConversationOfThatPhone()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -171,6 +173,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AResolvedConversationAssignedToOtherKeepsItsStateAssignmentAndUnread()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -197,6 +200,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task BillingIsLookedUpByPhoneOnlyAndCarriesNoCustomer()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -218,6 +222,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task ACustomerConversationOnAnotherNumberIsNotReused()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -239,6 +244,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AConnectionThatIsNotActiveReturnsConnectionUnavailableAndWritesNothing()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -259,6 +265,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task MetaRejectingTheTemplateLeavesAFailedMessageWithItsDocument()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -283,6 +290,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AFailedUploadToMetaSendsNothingAndLeavesNoRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -302,6 +310,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task ARejectedTokenOnTheUploadFlagsTheConnectionAndReturnsConnectionUnavailable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -319,6 +328,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task ARejectedTokenOnSendReturnsConnectionUnavailableAndLeavesNoRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -339,6 +349,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AnInvalidValueIsRejectedBeforeAnyCall()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -364,6 +375,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AnEditedTemplateSendsOnlyItsVariablesWithTheSendersNames()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -392,6 +404,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task ALegacyApprovedTemplateStillSendsItsFourVariablesAndShowsItsFooter()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -417,6 +430,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task ATemplateWithoutVariablesSendsThePdfAndNoBodyParameters()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -434,6 +448,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AReclassifiedTemplateStillSendsAndKeepsItsCategory()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -450,6 +465,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AValueTheRowDoesNotUseCannotBlockTheSend()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -463,6 +479,7 @@ public sealed class QuotationTemplateOutboundTests
     [Fact]
     public async Task AValueTheRowUsesThatMetaWouldRejectFailsBeforeAnyCall()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

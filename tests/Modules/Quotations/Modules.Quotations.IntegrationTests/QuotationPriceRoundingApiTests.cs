@@ -20,8 +20,9 @@ public sealed class QuotationPriceRoundingApiTests(SharedQuotationsHost sharedHo
     [Fact]
     public async Task TheAcceptanceExampleThroughTheApi()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         await PutRuleAsync(setup, "Up");
         var quotation = await CreateUsdQuotationAsync(setup);

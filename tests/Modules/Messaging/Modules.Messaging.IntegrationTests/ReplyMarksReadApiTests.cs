@@ -73,7 +73,7 @@ public sealed class ReplyMarksReadApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -107,6 +107,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task ATextReplyClearsTheMarkAndAcknowledgesTheLastInbound()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -128,6 +129,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task ATemplateReplyClearsTheMark()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -150,6 +152,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AVoiceNoteReplyClearsTheMark()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -171,6 +174,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AnAttachmentReplyClearsTheMark()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -193,9 +197,10 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task StartingAnExistingConversationWithATemplateClearsTheMark()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -230,9 +235,10 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AnInstagramReplyClearsTheMarkWithMarkSeen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
@@ -258,6 +264,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task ARejectedSendLeavesTheMarkAndSendsNoReceipt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -274,6 +281,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AnInboundDuringTheSendSurvivesAndNoReceiptGoesOut()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -294,6 +302,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task ACounterBelowWhatTheAdvisorSawIsLeftAlone()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -316,6 +325,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AFailingReceiptStillAnswersTheSendAs201()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -339,6 +349,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task ARetriedFailedSendClearsWhatTheRetrySaw()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -363,6 +374,7 @@ public sealed class ReplyMarksReadApiTests
     [Fact]
     public async Task AReplyWithNothingUnreadSendsNoReceipt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

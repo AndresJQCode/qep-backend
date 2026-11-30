@@ -47,6 +47,7 @@ public sealed class ShopifyInstallSweeperTests
     [Fact]
     public async Task SweepDeletesExpiredInstallsButKeepsAClaimedExchangeInFlight()
     {
+        // Host propio, fuera del pool: la prueba espera la primera vuelta del ShopifyInstallSweeper que corre solo, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

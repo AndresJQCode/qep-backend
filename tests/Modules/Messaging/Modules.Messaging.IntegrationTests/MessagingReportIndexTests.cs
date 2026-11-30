@@ -11,8 +11,9 @@ public sealed class MessagingReportIndexTests
     [InlineData("IX_conversations_tenant_created")]
     public async Task TheReportIndexesExist(string indexName)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         _ = factory.Services;
 
         var count = await CountAsync(

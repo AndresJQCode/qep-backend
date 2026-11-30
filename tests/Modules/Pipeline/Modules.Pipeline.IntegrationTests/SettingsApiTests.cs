@@ -29,9 +29,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task TheFirstReadSeedsTheDefaultLayout()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, ReadPermissions);
         using var _ = client;
 
@@ -47,9 +48,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task ReplacingTheStagesRenamesAddsBumpsTheVersionAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var stages = (await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct))!;
@@ -75,9 +77,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task AStaleVersionIs412AndNothingChanges()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var stages = (await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct))!;
@@ -97,9 +100,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task RemovingAStageWithDealsIs422AndTheLayoutStays()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var stages = (await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct))!;
@@ -129,9 +133,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task ARestrictViolationOnRemovingAStageSaysItHasDeals()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         Assert.NotNull(await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct));
@@ -163,9 +168,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task RemovingAnEmptyStageDeletesItAndBumpsTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var stages = (await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct))!;
@@ -185,9 +191,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task ABrokenLayoutIs422LayoutInvalidAndABlankNameIsValidationFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var stages = (await client.GetFromJsonAsync<PipelineStagesDto>(StagesUrl(tenant.TenantId), Ct))!;
@@ -211,9 +218,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task TheReasonCatalogsAreSeededAndReplacedIndependently()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenant, client) = await TenantAsync(factory, connectionString, AllPermissions);
         using var _ = client;
         var lossUrl = $"{PipelineUrl(tenant.TenantId)}/settings/loss-reasons";
@@ -237,9 +245,10 @@ public sealed class SettingsApiTests
     [Fact]
     public async Task WithoutTheCapabilityOrThePermissionOrFromAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         using var withoutCapability = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, AllPermissions);

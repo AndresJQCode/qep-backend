@@ -47,7 +47,7 @@ public sealed class SiigoSettingsApiTests
     private static async Task<World> ArrangeAsync(TestDatabase database, FakeSiigoApi siigo)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString, siigo);
+        var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
         await EnableSiigoAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
@@ -57,9 +57,10 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task WithoutTheModuleTheSettingsAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, new FakeSiigoApi());
+        using var factory = FactoryFor(connectionString, new FakeSiigoApi());
         var tenant = await RegisterTenantAsync(factory);
         // Sin EnableSiigoAsync: siigo no está en los módulos de fábrica.
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
@@ -73,7 +74,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         var other = await RegisterTenantAsync(factory);
@@ -90,7 +92,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheFirstGetCreatesEmptySettingsWithDianOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -123,7 +126,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TwoConnectionsCannotShareACompany()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -146,7 +150,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ACompanyHeldByADeletedConnectionCanBeTakenAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -170,7 +175,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ACompanyThatDoesNotExistIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -185,7 +191,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AStaleIfMatchIs412AndNoneIs428()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -205,7 +212,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheDocumentStepRoundTripsAndBumpsTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -246,7 +254,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ADocumentWithoutVoucherIs422WithTheFieldName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -266,7 +275,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheTaxesStepListsTheVatRatesInUseAndTheCompanyWithholdings()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -316,7 +326,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheTaxesStepOffersTheNationalWithholdingsEvenWhenTheCompanyHasNoneAssigned()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -354,7 +365,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ThePaymentsStepOffersTheCompanyAccountsAndKeepsTheLinks()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -395,7 +407,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task CreditDaysWithoutTheirPaymentTypeAre422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -417,7 +430,8 @@ public sealed class SiigoSettingsApiTests
     [InlineData("sellers", """{"sellers":[null]}""", "sellers[0]")]
     public async Task ANullElementOfAListIs422WithItsField(string step, string body, string field)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -434,7 +448,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task OptionsComeFromSiigoAndAreCachedForFiveMinutes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;
@@ -461,7 +476,8 @@ public sealed class SiigoSettingsApiTests
     [InlineData("taxes", "/v1/taxes")]
     public async Task EveryListOfTheWizardIsServed(string list, string siigoPath)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;
@@ -483,7 +499,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task APausedConnectionCanStillBeConfigured()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;
@@ -504,7 +521,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AnUnknownListIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -517,7 +535,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task RejectedCredentialsAreAConflictAndATransientSiigoIs503()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;
@@ -538,7 +557,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheAuditNamesTheStepButNotTheSiigoValues()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = Manager(factory, world.Tenant);
@@ -565,7 +585,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AUserWithoutThePermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         using var client = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, SiigoPermissions.InvoiceIssue);
@@ -588,7 +609,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task TheSettingsListEveryActiveMemberAsASeller()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
 
@@ -608,7 +630,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task SavingSellersLinksAndCompletesTheStep()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         var (client, settings) = await OpenSellersAsync(world);
@@ -633,7 +656,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ASellerOfAnotherTenantIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         var (client, _) = await OpenSellersAsync(world);
@@ -652,7 +676,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task ARepeatedMemberIs422WithTheField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeAsync(database, new FakeSiigoApi());
         using var factory = world.Factory;
         var (client, settings) = await OpenSellersAsync(world);
@@ -680,7 +705,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AutoLinkLinksMembersWhoseEmailMatches()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;
@@ -703,7 +729,8 @@ public sealed class SiigoSettingsApiTests
     [Fact]
     public async Task AutoLinkLeavesExistingLinksAloneAndMarksTheStepEvenWithoutMatches()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var siigo = new FakeSiigoApi();
         var world = await ArrangeAsync(database, siigo);
         using var factory = world.Factory;

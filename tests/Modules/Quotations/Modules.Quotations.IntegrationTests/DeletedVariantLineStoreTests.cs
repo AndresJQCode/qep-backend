@@ -86,8 +86,9 @@ public sealed class DeletedVariantLineStoreTests(SharedQuotationsHost sharedHost
     [Fact]
     public async Task BackfillFillsSentAndOrderLinesWithoutSnapshot()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -113,8 +114,9 @@ public sealed class DeletedVariantLineStoreTests(SharedQuotationsHost sharedHost
     [Fact]
     public async Task BackfillLeavesDraftsAndExistingSnapshotsAlone()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -142,8 +144,9 @@ public sealed class DeletedVariantLineStoreTests(SharedQuotationsHost sharedHost
     [Fact]
     public async Task BackfillNeverTouchesAnotherTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var (otherTenantId, _, otherClient) = await RegisterTenantAsync(factory, ManagerPermissions);
