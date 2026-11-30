@@ -89,8 +89,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingAColombianProfileReturnsTheCustomerWithResolvedCityAndLimit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -140,8 +141,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingASpanishProfileReturnsItsRegion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -169,8 +171,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task RepeatingThePostCreatesNoRowAndKeepsTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -194,8 +197,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task MunicipalInactiveAndRepeatedRatesAreRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -230,8 +234,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PutReplacesTheProfile()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -277,8 +282,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task DeletingThePrincipalIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -294,8 +300,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingPrincipalMovesIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -328,8 +335,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task WithoutPermissionOrFromAnotherTenantIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -358,8 +366,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AnUnknownCustomerIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
 
@@ -372,8 +381,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task ACustomerWithoutProfilesAnswersAnEmptyList()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -389,8 +399,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task ValidationErrorsCarryTheFieldMap()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -406,8 +417,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AProfileRegionOfAnotherCountryIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -439,8 +451,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AProfileRegionNameOfACountryWithoutCatalogRoundTripsAndPutWithoutItClearsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -458,8 +471,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AProfileRegionNameOfACountryWithCatalogIsRejectedOnRegionName()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -491,8 +505,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task CreatingACustomerWithTwoProfilesReturnsBothAndTheFirstIsPrincipal()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -513,8 +528,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task CreatingACustomerWithAnInvalidProfileLeavesNoCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);

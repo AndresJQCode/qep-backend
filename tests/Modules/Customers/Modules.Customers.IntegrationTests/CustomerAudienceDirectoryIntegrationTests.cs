@@ -91,8 +91,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task ABigAudienceIsReadInPostgresIdOrderWithoutSkippingOrRepeating()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var tag = Guid.NewGuid();
@@ -112,8 +113,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task ACustomerReachedByTwoTagsAndByIdAppearsOnce()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
@@ -133,8 +135,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task OnlyExplicitCustomersAndOnlyOfTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var tag = Guid.NewGuid();
@@ -154,8 +157,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task CountsSplitIntoExclusiveBucketsWithPrecedence()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var tag = Guid.NewGuid();
@@ -183,8 +187,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task MarkingTheOptOutIsIdempotentKeepsTheFirstRecordAndDoesNotBumpTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         await InsertCustomersAsync(connection, Tenant, 1, "Laura");
@@ -212,8 +217,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task FindContactIsScopedToTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         await InsertCustomersAsync(connection, Tenant, 1, "Laura");
@@ -235,8 +241,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     {
         // Spec 2026-10-24 §4.4 (D-M7): sin conversación, de dos clientes de una campaña con el mismo WhatsApp gana el más viejo, y la
         // fecha sale de la misma proyección que el opt-out por número.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var id = await InsertWithPhoneAsync(connection, Tenant, "Ana Vieja", "+573001112222", optOut: false);
@@ -255,8 +262,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task AnOptOutOnANumberCoversEveryCustomerWithThatNumber()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var a = await InsertWithPhoneAsync(connection, Tenant, "A", "+573001112233", true);
@@ -279,8 +287,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task AnOptOutOfAnotherTenantWithTheSameNumberDoesNotCount()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         await InsertWithPhoneAsync(connection, OtherTenant, "Ajeno", "+573001112233", true);
@@ -297,8 +306,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task ACustomerWithoutPhoneOnlyLooksAtItsOwnFlag()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         // Dos sin teléfono: que no tengan número no los vuelve «el mismo número» (NULL no es igual a NULL).
@@ -317,8 +327,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task TheMetaOptOutOfAMergedLandsOnTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var survivor = await InsertWithPhoneAsync(connection, Tenant, "Quien Queda", "+573001112233", false);
@@ -344,8 +355,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task AnAudienceThatStillListsAMergedReachesTheSurvivorOnce()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var survivor = await InsertWithPhoneAsync(connection, Tenant, "Quien Queda", "+573001112233", false);
@@ -368,8 +380,9 @@ public sealed class CustomerAudienceDirectoryIntegrationTests
     [Fact]
     public async Task MarkingTheOptOutStillMarksOnlyThatCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var connection = database.GetConnectionString();
         var a = await InsertWithPhoneAsync(connection, Tenant, "A", "+573001112233", false);

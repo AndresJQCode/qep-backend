@@ -73,8 +73,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchSkipsTheNewestWithoutDocument()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer =>
             [
@@ -92,8 +93,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchIncludesIncompleteWithoutDocumentOnlyWhenAsked()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer => [WithoutDocument(normalizer, "Laura Sin Documento", 1, Base)]);
 
@@ -107,8 +109,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchExcludesInactiveCustomers()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer =>
             [
@@ -127,8 +130,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchMatchesNameDocumentOrCucAndKeepsTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -152,8 +156,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchIncludesAnIncompleteWithDocument()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer => [WithDocument(normalizer, Tenant, "Mostrador Uno", "55667788", Base)]);
 
@@ -166,8 +171,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task SelectableSearchWithoutTextReturnsTheNewestFirstUpToTake()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer =>
             Enumerable.Range(1, 25).Select(n =>
@@ -185,8 +191,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task ThePosSearchStillIgnoresTheBusinessName()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer => [WithDocument(normalizer, Tenant, "Contacto Acme", "1020304050", Base)]);
         await ExecuteAsync(
@@ -203,8 +210,9 @@ public sealed class CustomerSelectableSearchTests
     [Fact]
     public async Task ThePosSearchStillReturnsContacts()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await AddAsync(factory, normalizer =>
             [

@@ -102,7 +102,8 @@ internal static class CustomersTestPool
 
     internal static async ValueTask ReturnAsync(Pair pair)
     {
-        pair.LastTest = TestContext.Current.Test?.TestDisplayName;
+        // Un fixture de clase (SharedCustomersHost) devuelve el par sin prueba en curso: queda el nombre de la clase.
+        pair.LastTest = TestContext.Current.Test?.TestDisplayName ?? TestContext.Current.TestClass?.TestClassName;
         try
         {
             if (Interlocked.Exchange(ref _failNextCleanup, 0) == 1)
