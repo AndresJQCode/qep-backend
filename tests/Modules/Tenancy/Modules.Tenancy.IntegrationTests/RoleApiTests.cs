@@ -20,6 +20,8 @@ namespace Modules.Tenancy.IntegrationTests;
 public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
 {
     private const string SubjectId = "01900000-0000-7000-8000-00000000a001";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string OtherTenantId = "01900000-0000-7000-8000-00000000a0ff";
     // Uno por prueba (xUnit crea una instancia por prueba): las pruebas de la clase comparten el host.
     private readonly string TenantId = Guid.CreateVersion7().ToString();
 
@@ -271,16 +273,15 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
         using var owner = Manager(factory);
         var role = await CreatedRoleAsync(owner, "ventas-junior");
 
-        const string OtherTenant = "01900000-0000-7000-8000-00000000a0ff";
         using var intruder = CreateClient(
             factory,
             "01900000-0000-7000-8000-00000000a0fe",
-            OtherTenant,
+            OtherTenantId,
             TenancyPermissions.AdvisorshipRead,
             TenancyPermissions.AdvisorshipRolesManage);
 
         var response = await intruder.DeleteAsync(
-            $"/api/v1/tenants/{OtherTenant}/authorization/roles/{role.Id}",
+            $"/api/v1/tenants/{OtherTenantId}/authorization/roles/{role.Id}",
             TestContext.Current.CancellationToken);
 
         // No encontrado, no prohibido: decir "existe pero no es tuyo" filtra que existe.

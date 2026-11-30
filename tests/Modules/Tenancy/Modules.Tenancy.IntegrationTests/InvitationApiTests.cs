@@ -24,7 +24,8 @@ namespace Modules.Tenancy.IntegrationTests;
 /// </summary>
 public sealed class InvitationApiTests
 {
-    private const string TenantId = "01900000-0000-7000-8000-000000000001";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string TenantId = "01900000-0000-7000-8000-000000000001";
     private const string SubjectId = "01900000-0000-7000-8000-000000000002";
     private static readonly string[] DefaultRoles = ["advisor"];
 

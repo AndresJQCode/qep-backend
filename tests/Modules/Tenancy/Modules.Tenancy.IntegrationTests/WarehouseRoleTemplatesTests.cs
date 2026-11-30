@@ -24,6 +24,7 @@ namespace Modules.Tenancy.IntegrationTests;
 /// </remarks>
 public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
+    // OwnTenancyHost y no el pool: esta fábrica fija operador y stub de auth, y un par del pool tiene un solo host.
     private static readonly Guid OperatorTenantId = Guid.Parse("01900000-0000-7000-8000-00000000c0de");
 
     private static readonly string[] OperatorConsolePermissions =

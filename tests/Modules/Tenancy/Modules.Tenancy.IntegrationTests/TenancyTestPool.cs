@@ -29,15 +29,13 @@ internal static class TenancyTestPool
 
     /// <summary>Los tenants constantes que repiten las pruebas que pasan por el pool: el pool les sube la versión de acceso al
     /// limpiar, para que la caché de permisos no sirva lo resuelto en otro préstamo.</summary>
-    public static readonly IReadOnlyList<Guid> FixedTenants =
-    [
-        // InvitationApiTests.TenantId y AuthSessionApiTests.SeededTenantId.
-        Guid.Parse("01900000-0000-7000-8000-000000000001"),
-        // MembershipLifecycleApiTests.OtherTenantId.
-        Guid.Parse("01900000-0000-7000-8000-0000000000ff"),
-        // RoleApiTests, el OtherTenant de la prueba de roles de otro tenant.
-        Guid.Parse("01900000-0000-7000-8000-00000000a0ff"),
-    ];
+    public static readonly IReadOnlyList<Guid> FixedTenants = new[]
+    {
+        InvitationApiTests.TenantId,
+        AuthSessionApiTests.SeededTenantId,
+        MembershipLifecycleApiTests.OtherTenantId,
+        RoleApiTests.OtherTenantId,
+    }.Select(Guid.Parse).Distinct().ToList();
 
     // La base de cada par, por su cadena de conexión: lease.Database devuelve el mismo TestDatabase (marcado OwnedByPool) que
     // creó el par.

@@ -15,7 +15,8 @@ namespace Modules.Tenancy.IntegrationTests;
 
 public sealed class AuthSessionApiTests
 {
-    private const string SeededTenantId = "01900000-0000-7000-8000-000000000001";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string SeededTenantId = "01900000-0000-7000-8000-000000000001";
     private const string AdminSubjectId = "01900000-0000-7000-8000-000000000002";
     private const string CustomRoleKey = "supervisor-ventas";
     private static readonly string[] DefaultRoles = ["advisor"];

@@ -18,6 +18,7 @@ namespace Modules.Tenancy.IntegrationTests;
 /// </summary>
 public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
+    // OwnTenancyHost y no el pool: esta fábrica fija operador y stub de auth, y un par del pool tiene un solo host.
     // Es la prueba de que EF ordena el INSERT de tenants antes que el de tenant_modules: los dos
     // salen del mismo SaveChangesAsync de TenantRegistrationService, y sin la FK en el modelo el
     // orden no estaría garantizado (23503).

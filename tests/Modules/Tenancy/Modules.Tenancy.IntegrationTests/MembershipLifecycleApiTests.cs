@@ -12,7 +12,8 @@ namespace Modules.Tenancy.IntegrationTests;
 
 public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
 {
-    private const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
     private const string OtherSubjectId = "01900000-0000-7000-8000-0000000000fe";
 
     [Fact]
