@@ -16,6 +16,10 @@ using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 
+// Un tope explícito de hilos: cada host propio llena su pool de Npgsql al arrancar y el servidor compartido tiene que aguantar
+// el peor caso (SiigoTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Siigo.IntegrationTests.SiigoApiHarness.MaxParallelThreads)]
+
 namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
@@ -25,6 +29,18 @@ namespace Modules.Siigo.IntegrationTests;
 /// </summary>
 internal static class SiigoApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool. Sin tope eran una por
+    /// procesador (32 en la máquina del owner), y con hosts propios de 42 conexiones el servidor respondía 53300 (Shopify,
+    /// 2026-11-30).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada
+    /// módulo corren a la vez: 45 a 47 conexiones medidas sin un tope menor) y lo tiene hasta que se cierra.</summary>
+    public const int HostMaxPoolSize = 40;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: su pool lleno y dos más (medido: 42 con 40).</summary>
+    public const int OwnHostConnections = HostMaxPoolSize + 2;
+
     /// <summary>El <c>Partner-Id</c> de las pruebas.</summary>
     public const string PartnerId = "qepTest";
 
@@ -332,7 +348,7 @@ internal static class SiigoApiHarness
             .WithDatabase("qep")
             .WithUsername("qep")
             .WithPassword("qep-integration")
-            .WithCommand("-c", "max_connections=400")
+            .WithCommand("-c", "max_connections=800")
             .Build();
         try
         {
@@ -413,10 +429,10 @@ internal static class SiigoApiHarness
     }
 
     /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (cada host tiene su pool de
-    /// Npgsql y el servidor acepta 400 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// Npgsql y el servidor acepta 800 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
     /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
     public static string HostConnectionString(string connectionString) =>
-        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 40 }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
 
     /// <param name="siigo">Si viene, es el handler primario del cliente nombrado <c>siigo</c>: ninguna prueba llama a Siigo.</param>
     /// <param name="pooled">

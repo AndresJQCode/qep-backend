@@ -19,6 +19,10 @@ using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 
+// Un tope explícito de hilos: cada host propio llena su pool de Npgsql al arrancar y el servidor compartido tiene que aguantar
+// el peor caso (IntegrationsTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Integrations.IntegrationTests.IntegrationsApiHarness.MaxParallelThreads)]
+
 namespace Modules.Integrations.IntegrationTests;
 
 /// <summary>
@@ -29,6 +33,18 @@ namespace Modules.Integrations.IntegrationTests;
 /// </summary>
 internal static class IntegrationsApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool. Sin tope eran una por
+    /// procesador (32 en la máquina del owner), y con hosts propios de 42 conexiones el servidor respondía 53300 (Shopify,
+    /// 2026-11-30).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada
+    /// módulo corren a la vez: 45 a 47 conexiones medidas sin un tope menor) y lo tiene hasta que se cierra.</summary>
+    public const int HostMaxPoolSize = 40;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: su pool lleno y dos más (medido: 42 con 40).</summary>
+    public const int OwnHostConnections = HostMaxPoolSize + 2;
+
     /// <summary>Un token inventado y fácil de buscar: la prueba de fugas lo persigue por respuestas,
     /// logs, auditoría, outbox y <c>platform.request_failures</c>. ASCII visible, sin espacios.</summary>
     public const string SentinelApiToken = "zenvia-token-SENTINEL-7f3a9c";
@@ -195,7 +211,7 @@ internal static class IntegrationsApiHarness
             .WithUsername("qep")
             .WithPassword("qep-integration")
             // Clases en paralelo, cada una con su host y su pool: el límite por defecto (100) se agota (53300).
-            .WithCommand("-c", "max_connections=400")
+            .WithCommand("-c", "max_connections=800")
             .Build();
         try
         {
@@ -263,11 +279,11 @@ internal static class IntegrationsApiHarness
         }
     }
 
-    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 80 (un host no puede acaparar las
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (un host no puede acaparar las
     /// conexiones del contenedor compartido). El pool del ensamblado usa ésta como cadena del par, para que su
     /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
     public static string HostConnectionString(string connectionString) =>
-        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
 
     /// <param name="hostedServices">
     /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo). Es como arrancan los hosts del

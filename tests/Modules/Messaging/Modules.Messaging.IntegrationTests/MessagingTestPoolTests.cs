@@ -19,6 +19,52 @@ public sealed class MessagingTestPoolRunsAlone;
 [Collection(nameof(MessagingTestPoolRunsAlone))]
 public sealed class MessagingTestPoolTests
 {
+    // 53300 en Shopify (2026-11-30): un host propio llena su pool de Npgsql al arrancar y lo tiene hasta que se cierra. El peor caso
+    // es un host propio por hilo más los pares del pool (hasta 4 cada uno: el host sin workers y la conexión de la prueba), y
+    // tiene que caber en el servidor compartido del ensamblado.
+    [Fact]
+    public async Task TheSharedServerFitsTheWorstCaseOfTheAssembly()
+    {
+        await using var lease = await MessagingTestPool.RentAsync();
+        const int PairConnections = 4;
+        var worstCase = (MessagingApiHarness.MaxParallelThreads * MessagingApiHarness.OwnHostConnections) + (MessagingTestPool.Capacity * PairConnections);
+
+        await using var connection = new Npgsql.NpgsqlConnection(lease.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT setting::bigint FROM pg_settings WHERE name = 'max_connections'", connection);
+        var maxConnections = (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+
+        Assert.True(maxConnections >= worstCase, $"max_connections={maxConnections}, worst case={worstCase}");
+        Assert.Equal(MessagingApiHarness.MaxParallelThreads, MessagingTestPool.Capacity);
+    }
+
+    // Al devolver el par se sueltan las dos cadenas: la del host y la que la prueba usa para su SQL (otro pool de Npgsql, ocioso
+    // hasta 300 s). Si no, cada par dejaba conexiones del servidor compartido abiertas sin que nadie las usara.
+    [Fact]
+    public async Task AReturnedPairKeepsNoConnectionOpen()
+    {
+        string used;
+        string database;
+        await using (var lease = await MessagingTestPool.RentAsync())
+        {
+            used = lease.ConnectionString;
+            database = lease.Database.GetConnectionString();
+            await using var connection = new Npgsql.NpgsqlConnection(database);
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var next = await MessagingTestPool.RentAsync();
+        Assert.Equal(used, next.ConnectionString);
+
+        var probe = new Npgsql.NpgsqlConnectionStringBuilder(database) { Pooling = false }.ConnectionString;
+        await using var counter = new Npgsql.NpgsqlConnection(probe);
+        await counter.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()", counter);
+        Assert.Equal(0L, (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!);
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]

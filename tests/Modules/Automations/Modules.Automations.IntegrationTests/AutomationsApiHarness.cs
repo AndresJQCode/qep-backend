@@ -25,6 +25,10 @@ using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 
+// Un tope explícito de hilos: cada host propio llena su pool de Npgsql al arrancar y el servidor compartido tiene que aguantar
+// el peor caso (AutomationsTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Automations.IntegrationTests.AutomationsApiHarness.MaxParallelThreads)]
+
 namespace Modules.Automations.IntegrationTests;
 
 /// <summary>
@@ -36,6 +40,18 @@ namespace Modules.Automations.IntegrationTests;
 /// </summary>
 internal static class AutomationsApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool. Sin tope eran una por
+    /// procesador (32 en la máquina del owner), y con hosts propios de 42 conexiones el servidor respondía 53300 (Shopify,
+    /// 2026-11-30).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada
+    /// módulo corren a la vez: 45 a 47 conexiones medidas sin un tope menor) y lo tiene hasta que se cierra.</summary>
+    public const int HostMaxPoolSize = 40;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: su pool lleno y dos más (medido: 42 con 40).</summary>
+    public const int OwnHostConnections = HostMaxPoolSize + 2;
+
     /// <summary>Centinelas inventados, los mismos de <c>MessagingApiHarness</c>: una prueba de fugas los persigue por
     /// respuestas y logs.</summary>
     public const string SentinelMetaAccessToken = "meta-access-token-SENTINEL-m3";
@@ -173,7 +189,7 @@ internal static class AutomationsApiHarness
             // fsync, synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la lógica,
             // no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=400",
+                "-c", "max_connections=800",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
@@ -285,10 +301,10 @@ internal static class AutomationsApiHarness
     }
 
     /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (cada host tiene su pool de Npgsql y
-    /// el servidor acepta 400 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// el servidor acepta 800 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
     /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
     public static string HostConnectionString(string connectionString) =>
-        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 40 }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
 
     /// <summary>Los servicios que una prueba puede cambiar por préstamo (<see cref="QepApiFactory.Replace{T}"/>,
     /// <see cref="QepApiFactory.Decorate{T}"/>) en vez de derivar el host con <c>WithWebHostBuilder</c>: el notificador en vivo, las

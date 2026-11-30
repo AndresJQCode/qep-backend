@@ -6,7 +6,7 @@ using Testcontainers.PostgreSql;
 
 // Las clases comparten un servidor de Postgres (ver StartServerAsync): este tope es el que dimensiona su
 // max_connections. Mismo valor que QuotationsApiHarness.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Tenancy.IntegrationTests.TenancyTestDatabase.MaxParallelThreads)]
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -19,6 +19,13 @@ namespace Modules.Tenancy.IntegrationTests;
 /// </summary>
 internal static class TenancyTestDatabase
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
     private const string TemplateDatabase = "qep_template_tenancy";
 
     // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
@@ -96,7 +103,7 @@ internal static class TenancyTestDatabase
             // synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la
             // lógica, no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")

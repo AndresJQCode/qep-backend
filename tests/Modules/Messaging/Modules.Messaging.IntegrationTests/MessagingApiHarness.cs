@@ -23,11 +23,11 @@ using Npgsql;
 using Qep.Testing;
 using Testcontainers.PostgreSql;
 
-// The connection budget below (max_connections=800) only holds for a bounded number of live hosts, and xUnit runs one class
+// The connection budget below (max_connections=900) only holds for a bounded number of live hosts, and xUnit runs one class
 // per logical processor by default. Each host keeps about 17-24 pooled connections idle, one per worker that ticked, so on a
 // 32-thread machine 32 hosts sat at ~530 idle connections, and the bursts on top hit 53300 (too many clients). An arrange
 // that fails that way used to leak its host and snowball. Fixed here so the suite does not depend on the machine's core count.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Messaging.IntegrationTests.MessagingApiHarness.MaxParallelThreads)]
 
 namespace Modules.Messaging.IntegrationTests;
 
@@ -39,6 +39,18 @@ namespace Modules.Messaging.IntegrationTests;
 /// </summary>
 internal static class MessagingApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 80. La cadena del par del pool es la
+    /// de la base (la usan las pruebas); ésta la suelta aparte <see cref="MessagingTestPool"/> al devolver el par.</summary>
+    public static string HostConnectionString(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString;
+
     /// <summary>Centinelas inventados: una prueba de fugas los persigue por respuestas y logs.</summary>
     public const string TestAppSecret = "meta-app-secret-SENTINEL-m1";
 
@@ -229,7 +241,7 @@ internal static class MessagingApiHarness
             // fsync, synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la lógica,
             // no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
@@ -395,7 +407,7 @@ internal static class MessagingApiHarness
             // los UseSetting como argumentos de línea de comandos, así que CreateBuilder lo lee antes de agregar los archivos.
             builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
             // Pool acotado sólo en pruebas: un host no puede acaparar las conexiones del contenedor compartido.
-            builder.UseSetting("ConnectionStrings:QepDatabase", new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 80 }.ConnectionString);
+            builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.
             builder.UseSetting("Seed:Enabled", "false");
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);

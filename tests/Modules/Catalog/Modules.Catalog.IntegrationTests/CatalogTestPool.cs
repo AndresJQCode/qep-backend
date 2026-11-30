@@ -21,7 +21,7 @@ internal static class CatalogTestPool
 {
     /// <summary>El tope de pares vivos para las pruebas, sin contar los que tienen prestados los fixtures de clase: el
     /// <c>MaxParallelThreads</c> del ensamblado (CatalogTestDatabase.cs).</summary>
-    public const int Capacity = 16;
+    public const int Capacity = CatalogTestDatabase.MaxParallelThreads;
 
     /// <summary>Los tenants constantes que repiten las pruebas que pasan por el pool: el pool les sube la versión de acceso al
     /// limpiar, para que la caché de permisos no sirva lo resuelto en otro préstamo.</summary>

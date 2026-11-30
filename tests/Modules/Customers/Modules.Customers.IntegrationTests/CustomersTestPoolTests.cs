@@ -20,6 +20,26 @@ public sealed class CustomersTestPoolRunsAlone;
 [Collection(nameof(CustomersTestPoolRunsAlone))]
 public sealed class CustomersTestPoolTests
 {
+    // 53300 en Shopify (2026-11-30): un host propio llena su pool de Npgsql al arrancar y lo tiene hasta que se cierra. El peor caso
+    // es un host propio por hilo más los pares del pool (hasta 4 cada uno: el host sin workers y la conexión de la prueba), y
+    // tiene que caber en el servidor compartido del ensamblado.
+    [Fact]
+    public async Task TheSharedServerFitsTheWorstCaseOfTheAssembly()
+    {
+        await using var lease = await CustomersTestPool.RentAsync();
+        const int PairConnections = 4;
+        var worstCase = (CustomersApiHarness.MaxParallelThreads * CustomersApiHarness.OwnHostConnections) + (CustomersTestPool.Capacity * PairConnections);
+
+        await using var connection = new Npgsql.NpgsqlConnection(lease.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new Npgsql.NpgsqlCommand(
+            "SELECT setting::bigint FROM pg_settings WHERE name = 'max_connections'", connection);
+        var maxConnections = (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+
+        Assert.True(maxConnections >= worstCase, $"max_connections={maxConnections}, worst case={worstCase}");
+        Assert.Equal(CustomersApiHarness.MaxParallelThreads, CustomersTestPool.Capacity);
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]

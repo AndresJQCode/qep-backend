@@ -13,7 +13,7 @@ internal static class CustomersTestPool
 {
     /// <summary>El tope de pares vivos para las pruebas, sin contar los que tienen prestados los fixtures de clase: el
     /// <c>MaxParallelThreads</c> del ensamblado (CustomersApiHarness.cs).</summary>
-    public const int Capacity = 16;
+    public const int Capacity = CustomersApiHarness.MaxParallelThreads;
 
     private static readonly TestHostPool<CustomersApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,

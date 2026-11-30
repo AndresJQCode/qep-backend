@@ -17,7 +17,7 @@ using Testcontainers.PostgreSql;
 
 // Las clases comparten un servidor de Postgres (ver StartServerAsync): este tope es el que dimensiona su
 // max_connections. Mismo valor que QuotationsApiHarness.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Customers.IntegrationTests.CustomersApiHarness.MaxParallelThreads)]
 
 namespace Modules.Customers.IntegrationTests;
 
@@ -30,6 +30,13 @@ namespace Modules.Customers.IntegrationTests;
 /// </summary>
 internal static class CustomersApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
     public const string TenantId = "01900000-0000-7000-8000-000000000001";
     public const string SubjectId = "01900000-0000-7000-8000-000000000002";
     public const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
@@ -140,7 +147,7 @@ internal static class CustomersApiHarness
             // margen que QuotationsApiHarness. fsync, synchronous_commit y full_page_writes apagados: la base
             // es desechable y lo que se mide es la lógica, no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")

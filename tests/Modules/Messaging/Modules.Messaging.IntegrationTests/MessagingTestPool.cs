@@ -1,5 +1,6 @@
 global using PooledLease = Qep.Testing.PooledLease<Modules.Messaging.IntegrationTests.MessagingApiHarness.QepApiFactory>;
 using System.Collections.Concurrent;
+using Npgsql;
 using Qep.Testing;
 
 namespace Modules.Messaging.IntegrationTests;
@@ -26,17 +27,22 @@ namespace Modules.Messaging.IntegrationTests;
 internal static class MessagingTestPool
 {
     /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado (MessagingApiHarness.cs).</summary>
-    public const int Capacity = 16;
+    public const int Capacity = MessagingApiHarness.MaxParallelThreads;
 
     // Las bases de los pares, por cadena de conexión: lease.Database y FactoryFor las reconocen por ahí.
     private static readonly ConcurrentDictionary<string, (MessagingApiHarness.TestDatabase Database, MessagingApiHarness.QepApiFactory Factory)> Pairs =
         new(StringComparer.Ordinal);
+
+    // La otra cadena de cada par: la cadena del par la suelta el pool al devolverlo, y ésta (la de las pruebas, o la del host) quedaba
+    // ociosa hasta 300 s con conexiones del servidor compartido que nadie usaba. La suelta invalidateCaches.
+    private static readonly ConcurrentDictionary<MessagingApiHarness.QepApiFactory, string> OtherConnections = new();
 
     private static readonly TestHostPool<MessagingApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,
         [],
         invalidateCaches: factory =>
         {
+            ReleaseOtherConnections(factory);
             factory.ResetTestDoubles();
             return Task.CompletedTask;
         },
@@ -44,6 +50,14 @@ internal static class MessagingTestPool
         TimeSpan.FromMinutes(5));
 
     public static Task<PooledLease> RentAsync() => Pool.RentAsync();
+
+    private static void ReleaseOtherConnections(MessagingApiHarness.QepApiFactory factory)
+    {
+        if (OtherConnections.TryGetValue(factory, out var connectionString))
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+        }
+    }
 
     /// <summary>El host del par si <paramref name="connectionString"/> es la base de un par del pool; <c>null</c> si no. Lanza si ya
     /// se entregó en este préstamo: un préstamo da un solo host.</summary>
@@ -75,6 +89,7 @@ internal static class MessagingTestPool
         database.OwnedByPool = true;
         var connectionString = database.GetConnectionString();
         var factory = new MessagingApiHarness.QepApiFactory(connectionString, pooled: true);
+        OtherConnections[factory] = MessagingApiHarness.HostConnectionString(connectionString);
         Pairs[connectionString] = (database, factory);
         return (connectionString, factory);
     }

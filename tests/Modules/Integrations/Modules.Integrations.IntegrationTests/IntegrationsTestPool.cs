@@ -1,5 +1,6 @@
 global using PooledLease = Qep.Testing.PooledLease<Modules.Integrations.IntegrationTests.IntegrationsApiHarness.QepApiFactory>;
 using System.Collections.Concurrent;
+using Npgsql;
 using Qep.Testing;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -23,19 +24,24 @@ namespace Modules.Integrations.IntegrationTests;
 /// </summary>
 internal static class IntegrationsTestPool
 {
-    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado. Este proyecto no lo fija, así
-    /// que es el de xUnit por defecto, un hilo por procesador.</summary>
-    public static readonly int Capacity = Environment.ProcessorCount;
+    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado
+    /// (<see cref="IntegrationsApiHarness.MaxParallelThreads"/>).</summary>
+    public const int Capacity = IntegrationsApiHarness.MaxParallelThreads;
 
     // La base de cada par, por la cadena del par: lease.Database devuelve el mismo TestDatabase (marcado OwnedByPool) que creó el
     // par.
     private static readonly ConcurrentDictionary<string, IntegrationsApiHarness.TestDatabase> Databases = new(StringComparer.Ordinal);
+
+    // La otra cadena de cada par: la cadena del par la suelta el pool al devolverlo, y ésta (la de las pruebas, o la del host) quedaba
+    // ociosa hasta 300 s con conexiones del servidor compartido que nadie usaba. La suelta invalidateCaches.
+    private static readonly ConcurrentDictionary<IntegrationsApiHarness.QepApiFactory, string> OtherConnections = new();
 
     private static readonly TestHostPool<IntegrationsApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,
         [],
         factory =>
         {
+            ReleaseOtherConnections(factory);
             factory.ResetTestDoubles();
             return Task.CompletedTask;
         },
@@ -43,6 +49,14 @@ internal static class IntegrationsTestPool
         TimeSpan.FromMinutes(5));
 
     public static Task<PooledLease> RentAsync() => Pool.RentAsync();
+
+    private static void ReleaseOtherConnections(IntegrationsApiHarness.QepApiFactory factory)
+    {
+        if (OtherConnections.TryGetValue(factory, out var connectionString))
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+        }
+    }
 
     internal static IntegrationsApiHarness.TestDatabase DatabaseOf(string connectionString) =>
         Databases.TryGetValue(connectionString, out var database)
@@ -57,7 +71,9 @@ internal static class IntegrationsTestPool
         database.OwnedByPool = true;
         var connectionString = IntegrationsApiHarness.HostConnectionString(database.GetConnectionString());
         Databases[connectionString] = database;
-        return (connectionString, new IntegrationsApiHarness.QepApiFactory(connectionString, hostedServices: false));
+        var factory = new IntegrationsApiHarness.QepApiFactory(connectionString, hostedServices: false);
+        OtherConnections[factory] = database.GetConnectionString();
+        return (connectionString, factory);
     }
 }
 

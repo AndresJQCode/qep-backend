@@ -1,5 +1,6 @@
 global using PooledLease = Qep.Testing.PooledLease<Modules.Siigo.IntegrationTests.SiigoApiHarness.QepApiFactory>;
 using System.Collections.Concurrent;
+using Npgsql;
 using Qep.Testing;
 
 namespace Modules.Siigo.IntegrationTests;
@@ -27,9 +28,9 @@ namespace Modules.Siigo.IntegrationTests;
 /// </summary>
 internal static class SiigoTestPool
 {
-    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado. Este proyecto no lo fija, así
-    /// que es el de xUnit por defecto, un hilo por procesador.</summary>
-    public static readonly int Capacity = Environment.ProcessorCount;
+    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado
+    /// (<see cref="SiigoApiHarness.MaxParallelThreads"/>).</summary>
+    public const int Capacity = SiigoApiHarness.MaxParallelThreads;
 
     // Los pares por la cadena de su base (la que usan las pruebas, GetConnectionString()): FactoryFor los reconoce por ahí.
     private static readonly ConcurrentDictionary<string, (SiigoApiHarness.TestDatabase Database, SiigoApiHarness.QepApiFactory Factory)> Pairs =
@@ -38,11 +39,16 @@ internal static class SiigoTestPool
     // La base de cada par por la cadena del par (la del host): lease.Database la reconoce por ahí.
     private static readonly ConcurrentDictionary<string, SiigoApiHarness.TestDatabase> Databases = new(StringComparer.Ordinal);
 
+    // La otra cadena de cada par: la cadena del par la suelta el pool al devolverlo, y ésta (la de las pruebas, o la del host) quedaba
+    // ociosa hasta 300 s con conexiones del servidor compartido que nadie usaba. La suelta invalidateCaches.
+    private static readonly ConcurrentDictionary<SiigoApiHarness.QepApiFactory, string> OtherConnections = new();
+
     private static readonly TestHostPool<SiigoApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,
         [],
         factory =>
         {
+            ReleaseOtherConnections(factory);
             factory.ResetTestDoubles();
             return Task.CompletedTask;
         },
@@ -50,6 +56,14 @@ internal static class SiigoTestPool
         TimeSpan.FromMinutes(5));
 
     public static Task<PooledLease> RentAsync() => Pool.RentAsync();
+
+    private static void ReleaseOtherConnections(SiigoApiHarness.QepApiFactory factory)
+    {
+        if (OtherConnections.TryGetValue(factory, out var connectionString))
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+        }
+    }
 
     /// <summary>El host del par si <paramref name="connectionString"/> es la base de un préstamo, con su cliente de Siigo apuntando a
     /// <paramref name="siigo"/>; <c>null</c> si la base no es del pool. Un préstamo da un solo host: pedir un segundo lanza.</summary>
@@ -85,6 +99,7 @@ internal static class SiigoTestPool
         var databaseConnectionString = database.GetConnectionString();
         var connectionString = SiigoApiHarness.HostConnectionString(databaseConnectionString);
         var factory = new SiigoApiHarness.QepApiFactory(connectionString, new FakeSiigoApi(), pooled: true);
+        OtherConnections[factory] = databaseConnectionString;
         Pairs[databaseConnectionString] = (database, factory);
         Databases[connectionString] = database;
         return (connectionString, factory);

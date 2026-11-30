@@ -23,7 +23,7 @@ internal static class QuotationsTestPool
 {
     /// <summary>El tope de pares vivos para las pruebas, sin contar los que tienen prestados los fixtures de clase: el
     /// <c>MaxParallelThreads</c> del ensamblado (QuotationsApiHarness.cs).</summary>
-    public const int Capacity = 16;
+    public const int Capacity = QuotationsApiHarness.MaxParallelThreads;
 
     private static readonly TestHostPool<QuotationsApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,

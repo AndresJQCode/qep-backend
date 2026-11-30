@@ -219,7 +219,7 @@ internal static class ShopifyApiHarness
     }
 
     /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (cada host tiene su pool de
-    /// Npgsql y el servidor acepta 400 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// Npgsql y el servidor acepta 800 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
     /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
     public static string HostConnectionString(string connectionString) =>
         new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;

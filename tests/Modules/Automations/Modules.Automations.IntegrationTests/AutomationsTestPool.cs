@@ -29,19 +29,24 @@ namespace Modules.Automations.IntegrationTests;
 /// </summary>
 internal static class AutomationsTestPool
 {
-    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado. Este proyecto no lo fija, así que
-    /// es el de xUnit por defecto, un hilo por procesador.</summary>
-    public static readonly int Capacity = Environment.ProcessorCount;
+    /// <summary>El tope de pares vivos para las pruebas: el <c>MaxParallelThreads</c> del ensamblado
+    /// (<see cref="AutomationsApiHarness.MaxParallelThreads"/>).</summary>
+    public const int Capacity = AutomationsApiHarness.MaxParallelThreads;
 
     // Los pares por nombre de base: lease.Database y FactoryFor los reconocen por ahí, con o sin el MaxPoolSize del host en la cadena.
     private static readonly ConcurrentDictionary<string, (AutomationsApiHarness.TestDatabase Database, AutomationsApiHarness.QepApiFactory Factory)> Pairs =
         new(StringComparer.Ordinal);
+
+    // La otra cadena de cada par: la cadena del par la suelta el pool al devolverlo, y ésta (la de las pruebas, o la del host) quedaba
+    // ociosa hasta 300 s con conexiones del servidor compartido que nadie usaba. La suelta invalidateCaches.
+    private static readonly ConcurrentDictionary<AutomationsApiHarness.QepApiFactory, string> OtherConnections = new();
 
     private static readonly TestHostPool<AutomationsApiHarness.QepApiFactory> Pool = new(
         CreatePairAsync,
         [],
         invalidateCaches: factory =>
         {
+            ReleaseOtherConnections(factory);
             factory.ResetTestDoubles();
             return Task.CompletedTask;
         },
@@ -49,6 +54,14 @@ internal static class AutomationsTestPool
         TimeSpan.FromMinutes(5));
 
     public static Task<PooledLease> RentAsync() => Pool.RentAsync();
+
+    private static void ReleaseOtherConnections(AutomationsApiHarness.QepApiFactory factory)
+    {
+        if (OtherConnections.TryGetValue(factory, out var connectionString))
+        {
+            NpgsqlConnection.ClearPool(new NpgsqlConnection(connectionString));
+        }
+    }
 
     /// <summary>El host del par si <paramref name="connectionString"/> es la base de un par del pool; <c>null</c> si no. Lanza si ya se
     /// entregó en este préstamo: un préstamo da un solo host.</summary>
@@ -85,6 +98,7 @@ internal static class AutomationsTestPool
         database.OwnedByPool = true;
         var connectionString = AutomationsApiHarness.HostConnectionString(database.GetConnectionString());
         var factory = new AutomationsApiHarness.QepApiFactory(connectionString, pooled: true);
+        OtherConnections[factory] = database.GetConnectionString();
         Pairs[DatabaseName(connectionString)] = (database, factory);
         return (connectionString, factory);
     }
