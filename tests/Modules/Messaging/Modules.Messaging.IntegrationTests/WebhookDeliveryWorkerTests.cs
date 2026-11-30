@@ -9,6 +9,7 @@ public sealed class WebhookDeliveryWorkerTests
     [Fact]
     public async Task OneTickDrainsMoreThanOneFullBatch()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         // Reloj quieto: lo reclamado y no procesado no vuelve a salir en la misma pasada.

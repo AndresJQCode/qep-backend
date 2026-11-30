@@ -22,6 +22,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task CreatingATextReturns201WithTheContractShape()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var clientId = Guid.CreateVersion7();
@@ -55,6 +56,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task RepeatingTheClientIdReturns200()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var clientId = Guid.CreateVersion7();
@@ -71,6 +73,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task ASecondActiveScheduleIs409AlreadyExists()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         await f.CreateTextAsync();
@@ -84,6 +87,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AnotherTenantIs403()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -103,6 +107,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task OnlyReadingIsNotEnoughToScheduleOrManage()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -119,6 +124,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AnUnknownIdIs404NotFound()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var unknown = Guid.CreateVersion7();
@@ -140,6 +146,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AnUnknownConversationKeeps404ConversationNotFound()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
 
@@ -153,6 +160,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task TheGetIsAnEnvelopeWithNullWhenNothingIsScheduled()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
 
@@ -167,6 +175,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task SendNowIs202AndTheGetIsEmptyAfterTheWorkerSends()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -189,6 +198,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AVoiceNoteMultipartIs201()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var clientId = Guid.CreateVersion7();
@@ -209,6 +219,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AVoiceNoteWithoutFileOrTimeIs422WithFieldKeys()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
 
@@ -221,6 +232,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task TheMediaRouteServesTheStoredFileWithRanges()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateDocumentAsync();
@@ -245,6 +257,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task TheMediaRouteIs404ForATextAnUnknownIdAndAnotherConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var text = await f.CreateTextAsync();
@@ -258,6 +271,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AStaleVersionIs412()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -275,6 +289,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AMissingExpectedVersionIs422()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var id = (await f.CreateTextAsync()).GetProperty("id").GetGuid();
@@ -288,6 +303,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task APutWithoutScheduledAtKeepsTheStoredTime()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateDocumentAsync(caption: "El contrato");
@@ -307,6 +323,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task AnEditAfterTheClaimIsNotEditable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -330,6 +347,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task RetryingAScheduledOneIs409NotRetriable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var scheduled = await f.CreateTextAsync();
@@ -345,6 +363,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task RetryingWithABlockedContactIs422()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
         var id = (await f.CreateTextAsync()).GetProperty("id").GetGuid();
@@ -363,6 +382,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task CreatingOutsideTheWindowOrTooSoonIs422WithTheSpecCodes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
 
@@ -377,6 +397,7 @@ public sealed class ScheduledMessageApiTests
     [Fact]
     public async Task EveryRouteIsRegisteredAndAnswersItsStatus()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ScheduledFixture.ArrangeAsync(database);
 

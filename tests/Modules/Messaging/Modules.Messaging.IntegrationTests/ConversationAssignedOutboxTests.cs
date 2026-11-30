@@ -14,7 +14,7 @@ public sealed class ConversationAssignedOutboxTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -44,7 +44,8 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task TransferWritesTheAssignedEventInTheSameTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var conversationId = await IngestFirstConversationAsync(f, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60);
@@ -79,6 +80,7 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task AFailedSaveLeavesNoAssignedEvent()
     {
+        // Host propio, fuera del pool: la prueba crea un trigger y una función (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -114,7 +116,8 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task ATransferToOneselfWritesNoEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var conversationId = await IngestFirstConversationAsync(f, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60);
@@ -130,7 +133,8 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task InheritedIngestionWritesTheAssignedEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "222");
@@ -157,7 +161,8 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task ACustomerWithoutAnAssigneeWritesNoEvent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "222");
@@ -173,7 +178,8 @@ public sealed class ConversationAssignedOutboxTests
     [Fact]
     public async Task ALateMetaRedeliveryStampsTheOutboxRowWithNow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "222");

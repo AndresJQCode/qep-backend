@@ -14,8 +14,9 @@ public sealed class WebhookApiTests
     [Fact]
     public async Task TheVerificationAnswersTheChallengeOnlyWithTheRightToken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         using var client = factory.CreateClient();
 
         var ok = await client.GetAsync($"{WebhookUrl}?hub.mode=subscribe&hub.verify_token={Uri.EscapeDataString(TestVerifyToken)}&hub.challenge=123456", Ct);
@@ -33,9 +34,10 @@ public sealed class WebhookApiTests
     [Fact]
     public async Task ASignedPostIsStoredOnceAndAnsweredEmpty()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         using var client = factory.CreateClient();
         var json = MetaPayloads.InboundText("111", "573001234567", "wamid.1", 1760000000, "hola");
 
@@ -55,9 +57,10 @@ public sealed class WebhookApiTests
     [InlineData("sha256=zz")]
     public async Task AMissingOrInvalidSignatureIs401WithoutTouchingTheDatabase(string? signature)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         using var client = factory.CreateClient();
 
         HttpResponseMessage response;
@@ -83,6 +86,7 @@ public sealed class WebhookApiTests
     [Fact]
     public async Task ABodyOverTheCapIs413()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -101,6 +105,7 @@ public sealed class WebhookApiTests
     [Fact]
     public async Task WithoutMetaAppTheWebhookRejectsEverything()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var host = factory.WithWebHostBuilder(builder =>

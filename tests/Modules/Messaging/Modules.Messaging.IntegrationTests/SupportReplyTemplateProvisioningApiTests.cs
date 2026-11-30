@@ -30,7 +30,7 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string listing = """{"data":[]}""")
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -67,7 +67,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningCreatesTheBodyOnlyTemplateAndStoresAPendingRowThatTheScreenShows()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -102,7 +103,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningTwiceIsSupportReplyExistsWithoutTouchingMetaAndDoesNotCollideWithTheOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         // La de pedido viva en la misma conexión: su índice único parcial no cuenta la de Soporte, ni al revés.
@@ -133,7 +135,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ARejectedSupportReplyTemplateIsRecreatedAsTheNextVersionAndTheOldOneDeleted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, SupportReplyUrl(f))).StatusCode);
@@ -153,7 +156,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task AnExternalSupportReplyWithTheSameBodyIsAdoptedAndWithAnotherBodyIsSupportReplyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ExternalSupportReply());
         using var host = f.Factory;
         var screen = await f.Admin.GetFromJsonAsync<JsonElement>(TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId), Ct);
@@ -177,7 +181,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task TheDraftRouteAnswersTheBaseTextWithTheSupportVariablesAndAVariableOutsideTheListIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -199,7 +204,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task WithoutThePermissionTheRoutesAre403AndAFreeTemplateCannotTakeTheReservedName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -226,7 +232,8 @@ public sealed class SupportReplyTemplateProvisioningApiTests
     [Fact]
     public async Task TheReadinessPortReturnsTheApprovedSupportReplyTemplateOfThatConnectionOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 

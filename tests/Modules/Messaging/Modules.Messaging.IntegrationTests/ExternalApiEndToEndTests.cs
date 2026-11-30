@@ -43,7 +43,7 @@ public sealed class ExternalApiEndToEndTests
     {
         var connectionString = database.GetConnectionString();
         var logs = new CapturedLogs();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         WebApplicationFactory<Program> host = factory.WithCapturedLogs(logs);
         if (traceLogs)
         {
@@ -97,6 +97,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task TheSecretNeverAppearsInLogsAuditOrRequestFailures()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, traceLogs: true);
         using var _ = f.Host;
@@ -149,6 +150,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task AHeaderLinkNeverAppearsInLogsOrFailureTables()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, traceLogs: true);
         using var _ = f.Host;
@@ -187,6 +189,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task AKeyCreatedInTheAdminWorksEndToEnd()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Host;
@@ -216,6 +219,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task AKeyOfTenantACannotTouchTenantB()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Host;
@@ -257,6 +261,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task TurningMessagingOffAndOnKeepsTheKeyWorking()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Host;
@@ -277,6 +282,7 @@ public sealed class ExternalApiEndToEndTests
     [Fact]
     public async Task OpenApiDescribesTheExternalRoutes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Host;

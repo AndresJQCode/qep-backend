@@ -23,7 +23,7 @@ public sealed class ContactBlockApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string? waId = WaId)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -83,7 +83,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task BlockingCallsMetaAndMarksTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         const string untouched = "SELECT status || '|' || coalesce(assigned_member_id::text, '-') || '|' || unread_count || '|' || automation_status FROM messaging.conversations";
@@ -111,7 +112,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task BlockingAgainAnswersTheStateWithoutMetaEvenWithTheWindowClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await BlockAsync(f);
@@ -129,7 +131,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task UnblockingSendsTheBlockedNumberAfterANumberChange()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await BlockAsync(f);
@@ -150,7 +153,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task UnblockingIgnoresTheWindow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await BlockAsync(f);
@@ -166,7 +170,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task UnblockingWhatIsNotBlockedAnswersWithoutMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         Script(f, HttpStatusCode.OK, Removed);
@@ -185,7 +190,8 @@ public sealed class ContactBlockApiTests
     [InlineData("connection-paused", "messaging.connection_unavailable")]
     public async Task TheChecksBeforeMetaHaveTheirCodes(string scenario, string expectedCode)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, scenario == "no-wa-id" ? null : WaId);
         using var _ = f.Factory;
         Script(f, HttpStatusCode.OK, Added);
@@ -215,7 +221,8 @@ public sealed class ContactBlockApiTests
     [InlineData(400, "error:190", 422, "messaging.connection_unavailable", "NeedsAttention|token_expired")]
     public async Task MetaAnswersHaveTheirCodes(int status, string answer, int expectedStatus, string expectedCode, string expectedConnection)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var body = answer.Split(':') switch
@@ -241,7 +248,8 @@ public sealed class ContactBlockApiTests
     [InlineData("unblock")]
     public async Task AnUnrecognizedMetaCodeIs502BlockFailed(string action)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         if (action == "unblock")
@@ -267,7 +275,8 @@ public sealed class ContactBlockApiTests
     [InlineData(400)]
     public async Task UnblockingRejectedByMetaIsUnblockRejected(int status)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await BlockAsync(f);
@@ -300,7 +309,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task AConflictAfterMetaAcceptedIsRetriedAndBlocksOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptWithConcurrentWrite(f, "UPDATE messaging.conversations SET version = version + 1", HttpStatusCode.OK, Added);
@@ -319,7 +329,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task ARetryAfterANumberChangeKeepsTheNumberSentToMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptWithConcurrentWrite(
@@ -340,7 +351,8 @@ public sealed class ContactBlockApiTests
     [InlineData("unblock")]
     public async Task AMetaRefusalAfterAnotherAdvisorSettledItAnswersTheState(string action)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         string sql;
@@ -374,7 +386,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task TheListAndDetailCarryBlockedAsAnExplicitNull()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -390,7 +403,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task WithoutManageItIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         Script(f, HttpStatusCode.OK, Added);
@@ -407,7 +421,8 @@ public sealed class ContactBlockApiTests
     [Fact]
     public async Task AnUnknownConversationIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 

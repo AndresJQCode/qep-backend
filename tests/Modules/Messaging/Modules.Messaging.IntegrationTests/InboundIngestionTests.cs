@@ -14,7 +14,7 @@ public sealed class InboundIngestionTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string phoneNumberId = "111", bool enableModule = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         if (enableModule)
         {
@@ -28,7 +28,8 @@ public sealed class InboundIngestionTests
     [Fact]
     public async Task AnInboundTextCreatesTheConversationAndTheMessageOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var json = MetaPayloads.InboundText("111", "573001234567", "wamid.1", 1760000000, "¿Tienen disponible?");
@@ -53,7 +54,8 @@ public sealed class InboundIngestionTests
     [Fact]
     public async Task ANewInboundReopensAResolvedConversationButAnOldResendDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await PostWebhookAsync(f.Client, MetaPayloads.InboundText("111", "573001234567", "wamid.1", 1760000000, "hola"));
@@ -73,7 +75,8 @@ public sealed class InboundIngestionTests
     [Fact]
     public async Task OutOfOrderMessagesKeepTheNewestSnapshot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -89,7 +92,8 @@ public sealed class InboundIngestionTests
     [Fact]
     public async Task AnImageCreatesTheMediaRowWithTheCaptionOnTheMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -107,7 +111,8 @@ public sealed class InboundIngestionTests
     [InlineData("unknown-route")]
     public async Task PausedModuleOffAndUnknownRoutesDiscardTheInboundAndFinishTheDelivery(string scenario)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, enableModule: scenario != "module-off");
         using var _ = f.Factory;
         if (scenario == "paused")
@@ -131,7 +136,8 @@ public sealed class InboundIngestionTests
     [InlineData("""{"object":"whatsapp_business_account"}""")]
     public async Task AMalformedDeliveryIsProcessedWithoutRetries(string json)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 

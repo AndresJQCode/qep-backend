@@ -22,7 +22,7 @@ public sealed class StatusIngestionTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -50,7 +50,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task StatusesNeverGoBackwardsAndFailedOnlyOverridesSent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, "wamid.out");
@@ -76,7 +77,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task PlayedIsReadAndAnUnconfirmedSendIsCorrectedByAnyRealStatus()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var unconfirmed = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, "wamid.u", status: 4, failureCode: -1);
@@ -90,7 +92,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task ACallbackThatArrivesBeforeTheWamidIsRetriedAndThenApplied()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var messageId = Guid.CreateVersion7();
@@ -114,7 +117,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AForeignStatusWithoutCallbackIsDiscardedAtOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -126,7 +130,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AfterEightAttemptsTheDeliveryIsGivenUpWithAnError()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ApplyAsync(f, "wamid.never", "sent", 1760000100, callback: $"qep:{Guid.CreateVersion7()}");
@@ -147,7 +152,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task EightAttemptsInAFewSecondsDoNotGiveUpBeforeTheLeaseCurveHasElapsed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ApplyAsync(f, "wamid.soon", "sent", 1760000100, callback: $"qep:{Guid.CreateVersion7()}");
@@ -165,7 +171,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task ConcurrentDeliveredAndReadLeaveTheSnapshotAtRead()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -194,7 +201,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task StatusesApplyEvenWhenTheConnectionIsPaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, "wamid.p");
@@ -209,7 +217,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task StatusesApplyEvenWhenTheModuleIsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, "wamid.off");
@@ -242,7 +251,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task ALateFailedOfTheFirstAttemptDoesNotOverwriteAnAcceptedRetry()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -254,7 +264,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AStaleStatusEndsAsProcessedAndIsNotRetried()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -266,7 +277,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AnUnconfirmedRetryIsResolvedByTheAckOfTheCurrentAttempt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, "wamid.x", status: 4, failureCode: 131042);
@@ -296,7 +308,8 @@ public sealed class StatusIngestionTests
     [InlineData(131042)]
     public async Task AnAckDuringTheRetryWaitsForItAndAppliesOverItsResult(int failureCode)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, null, status: 4, failureCode: failureCode);
@@ -309,7 +322,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AFailedOfTheNewAttemptDuringTheRetryEndsTheRowFailedWithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, null, status: 4, failureCode: 131042);
@@ -348,7 +362,8 @@ public sealed class StatusIngestionTests
     [Fact]
     public async Task AnUnconfirmedRowWithoutAPreviousAttemptIsStillResolvedByCallback()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.TenantId, f.ConnectionId, null, status: 4, failureCode: -1);

@@ -25,9 +25,10 @@ public sealed class ResolutionReasonPersistenceTests
     [Fact]
     public async Task TheIndexIsUniquePartialAndByLowerName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
 
         var definition = await ScalarAsync<string>(connectionString,
@@ -43,9 +44,10 @@ public sealed class ResolutionReasonPersistenceTests
     [Fact]
     public async Task ANameTakenInTheSameTenantIsAConflictButNotInAnotherOrAfterArchiving()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var first = await SaveAsync(factory, tenantId, "Venta cerrada");
 
@@ -62,9 +64,10 @@ public sealed class ResolutionReasonPersistenceTests
     [Fact]
     public async Task FindByNameIgnoresCaseWithAccentsAndSkipsArchived()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var atencion = await SaveAsync(factory, tenantId, "Atención");
         var spam = await SaveAsync(factory, tenantId, "Spam");
@@ -87,9 +90,10 @@ public sealed class ResolutionReasonPersistenceTests
     [Fact]
     public async Task NamesForReadingIncludeArchivedAndStayInTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var spam = await SaveAsync(factory, tenantId, "Spam");
         var foreign = await SaveAsync(factory, Guid.CreateVersion7(), "Ajeno");
@@ -105,9 +109,10 @@ public sealed class ResolutionReasonPersistenceTests
     [Fact]
     public async Task TheListIsOrderedByNameIgnoringCase()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         await SaveAsync(factory, tenantId, "spam");
         await SaveAsync(factory, tenantId, "Atención");

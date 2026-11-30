@@ -22,7 +22,7 @@ public sealed class CampaignRecipientWithoutCustomerTests
         ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var pod = new QepApiFactory(connectionString);
+        var pod = FactoryFor(connectionString);
         var host = pod.WithWebHostBuilder(_ => { });
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -59,6 +59,7 @@ public sealed class CampaignRecipientWithoutCustomerTests
     [Fact]
     public async Task TwoRecipientsWithoutCustomerFitInOneCampaign()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var (pod, _, connectionString, tenant, campaignId) = await ArrangeAsync(database);
         using var _ = pod;
@@ -73,6 +74,7 @@ public sealed class CampaignRecipientWithoutCustomerTests
     [Fact]
     public async Task AClaimedRecipientWithoutCustomerIsSkippedAsUnreachable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var (pod, host, connectionString, tenant, campaignId) = await ArrangeAsync(database);
         using var _ = pod;

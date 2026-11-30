@@ -18,7 +18,7 @@ public sealed class TemplateManagementCreateApiTests
         TestDatabase database, Func<HttpRequestMessage, HttpResponseMessage>? onCreate = null, HttpStatusCode uploadStatus = HttpStatusCode.OK)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -71,7 +71,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task CreatingPostsToMetaStoresAPendingFreeTemplateAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -103,7 +104,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task ARepeatedNameIsNameTakenWithoutASecondCallToMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, TemplatesUrl(f), Body())).StatusCode);
@@ -118,7 +120,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AMetaRejectionIsRejectedByMetaWithItsTextAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, _ => FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest,
             """{"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"error_user_title":"Invalid Format","error_user_msg":"The body ends with a variable.","fbtrace_id":"t"}}"""));
         using var host = f.Factory;
@@ -135,7 +138,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task ANameMetaAlreadyHasIsNameTaken()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, _ => FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest,
             """{"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"error_user_title":"Message Template Name Already Exists","error_user_msg":"x","fbtrace_id":"t"}}"""));
         using var host = f.Factory;
@@ -148,7 +152,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task ValidationMarksEachFieldAndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -172,7 +177,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task ABodyWithoutVariablesAndWithoutExamplesIsCreated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -186,7 +192,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task WithoutThePermissionIs403AndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -200,7 +207,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task CreatingWithAnImagePostsAnImageHeaderAndStoresTheUrl()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[2048]);
@@ -227,7 +235,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AnImageOfAnotherTenantIsHeaderImageNotFoundOnTheField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(Guid.CreateVersion7(), new byte[2048]);
@@ -238,7 +247,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AnImageNotYetUploadedIsNotUploaded()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, [], state: TemplateImageState.NotUploaded, size: 2048);
@@ -249,7 +259,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AQuarantinedImageIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[2048], state: TemplateImageState.Rejected);
@@ -260,7 +271,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AGifIsUnsupported()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[2048], mimeType: "image/gif");
@@ -271,7 +283,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task ASixMegabyteImageIsTooLarge()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[16], size: 6L * 1024 * 1024);
@@ -282,7 +295,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AMetaRejectionReleasesThePublishedImage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, _ => FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest,
             """{"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"error_user_title":"Invalid Format","error_user_msg":"The image is too small.","fbtrace_id":"t"}}"""));
         using var host = f.Factory;
@@ -302,7 +316,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AFailedMetaUploadReleasesThePublishedImage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, uploadStatus: HttpStatusCode.InternalServerError);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[2048]);
@@ -321,7 +336,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AFailedSynchronousReleaseFallsBackToTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, _ => FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest,
             """{"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"error_user_title":"Invalid Format","error_user_msg":"The image is too small.","fbtrace_id":"t"}}"""));
         using var host = f.Factory;
@@ -341,7 +357,8 @@ public sealed class TemplateManagementCreateApiTests
     [Fact]
     public async Task AHeaderAndAHeaderImageTogetherAreValidationFailedOnHeader()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = f.Factory.TemplateImages.Seed(f.Tenant.TenantId, new byte[2048]);

@@ -27,6 +27,14 @@ internal sealed class FakeMetaGraphHandler : HttpMessageHandler
 
     public void Reset() => _rules.Clear();
 
+    /// <summary>Como recién creado: sin reglas, sin requests anotadas y sin falla armada. Lo usa el pool al devolver el par.</summary>
+    public void Clear()
+    {
+        _rules.Clear();
+        Requests.Clear();
+        Throw = null;
+    }
+
     public static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

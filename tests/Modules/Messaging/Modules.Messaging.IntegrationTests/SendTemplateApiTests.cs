@@ -28,7 +28,7 @@ public sealed class SendTemplateApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, Guid? customerId = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -55,7 +55,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task ATemplateGoesWithTheWindowClosedAndIsStoredWithItsRenderedTextAndDetail()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -97,7 +98,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task ARepeatedClientIdAnswersTheSameMessageWithItsTemplateAndMetaSeesOneCall()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -119,7 +121,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task TheTextEndpointStillRefusesWithTheWindowClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -132,7 +135,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task ParameterKeysThatAreNotExactlyTheTemplatesAre422AMismatchWithoutMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -151,7 +155,8 @@ public sealed class SendTemplateApiTests
     [InlineData("promo", "es")]
     public async Task ATemplateThatIsMissingOrNotSendableIs422NotAvailable(string name, string language)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -166,7 +171,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task AValueThatBreaksMetasRulesIs422OnItsExactKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -181,7 +187,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task AnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var intruder = CreateClient(f.Factory, f.Tenant.OwnerUserId, Guid.CreateVersion7(), ManagePermissions);
@@ -194,7 +201,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task AnUnassignedConversationIsTakenBySendingATemplate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -207,9 +215,10 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task AMarketingOptOutFromMetaIsKeptAsFailedAndMarksTheCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -231,7 +240,8 @@ public sealed class SendTemplateApiTests
     [Fact]
     public async Task SendingAnImageTemplateFromTheChatSendsTheStoredLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);

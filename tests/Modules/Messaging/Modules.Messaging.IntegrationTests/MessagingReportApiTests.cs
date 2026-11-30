@@ -38,7 +38,7 @@ public sealed class MessagingReportApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool enableMessaging = true, string[]? permissions = null, int line = 1)
     {
         var connectionString = database.GetConnectionString();
-        var baseFactory = new QepApiFactory(connectionString);
+        var baseFactory = FactoryFor(connectionString);
         var factory = baseFactory.WithTestClock(new TestClock { UtcNow = NowUtc });
         var tenant = await RegisterTenantAsync(factory);
         if (enableMessaging)
@@ -157,6 +157,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task TheScenarioProducesTheSpecNumbers()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
@@ -269,6 +270,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task AnApiMessageIsNotAFirstResponseButItsConversationIsASession()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
@@ -294,6 +296,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChatbotsShowTheirShareOfTheResolutionsOfEachChannelInThePeriod()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
@@ -345,6 +348,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChatbotsAreEmptyWhenOnlyMembersResolvedAndAMemberOnlyChannelHasNoRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
@@ -366,6 +370,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task DeletedChatbotsMergeIntoTheLastRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var ventas = await ChatbotAsync(f, "Ventas");
@@ -385,6 +390,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChatbotResolutionsDoNotLeakAcrossTenants()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var mine = await ArrangeAsync(database);
         using var other = await ArrangeAsync(database, line: 2);
@@ -405,6 +411,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataHasOnlyWhatsAppWhenThatIsAllThereIs()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await ConversationAsync(f, "573000000021", Bog(10, 5, 9));
@@ -415,6 +422,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataCountsInstagramFoundOnlyInThePreviousPeriod()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await ConversationAsync(f, "573000000022", Bog(10, 6, 9));
@@ -426,6 +434,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataIgnoresTheChannelFilter()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await ConversationAsync(f, "573000000023", Bog(10, 6, 9));
@@ -440,6 +449,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataCountsAReopenedSessionOfAnOlderConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var old = await ConversationAsync(f, "ig-old", Bog(8, 1, 9), instagram: true);
@@ -451,6 +461,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataIsEmptyWithoutData()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await ConversationAsync(f, "573000000024", Bog(8, 1, 9));
@@ -461,6 +472,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task ChannelsWithDataDoesNotLeakAcrossTenants()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var mine = await ArrangeAsync(database);
         using var other = await ArrangeAsync(database, line: 2);
@@ -474,6 +486,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task WithADefaultScheduleTheTimesCountOnlyBusinessHours()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
@@ -505,6 +518,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task WithoutThePermissionItIsForbiddenAndBadRangesAreUnprocessable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         using var noPermission = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId);
@@ -531,6 +545,7 @@ public sealed class MessagingReportApiTests
     [Fact]
     public async Task WithTheMessagingModuleOffItIsForbiddenWithTheModuleCode()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database, enableMessaging: false);
 

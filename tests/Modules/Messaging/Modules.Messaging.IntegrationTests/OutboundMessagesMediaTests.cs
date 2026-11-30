@@ -17,7 +17,7 @@ public sealed class OutboundMessagesMediaTests
     private static async Task<Seeded> SeedAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -31,7 +31,8 @@ public sealed class OutboundMessagesMediaTests
     [Fact]
     public async Task ASentDocumentKeepsItsCaptionFileNameAndNullHashAndTheCaptionIsThePreview()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;
@@ -55,7 +56,8 @@ public sealed class OutboundMessagesMediaTests
     [Fact]
     public async Task AnImageWithoutCaptionLeavesNullCaptionAndNullPreview()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;
@@ -77,7 +79,8 @@ public sealed class OutboundMessagesMediaTests
     [Fact]
     public async Task AFailedDocumentIsFoundByClientIdWithItsFileNameAndCaptionAndTheRetryOverwritesBoth()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;

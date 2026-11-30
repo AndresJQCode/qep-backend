@@ -24,9 +24,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task ADelegatedConversationRoundTripsWithItsDelegation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001112233");
@@ -72,9 +73,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task TwoLiveDelegationsOfOneConversationAreRejectedByTheIndex()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
@@ -116,9 +118,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task ASecondLiveDelegationIsTheDomainConflictAndInterruptingLiveOnesLetsTheNextIn()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
@@ -160,9 +163,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task TheOrphanSweepSignalsTheChatbotOfEachInterruptedDelegation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001112255");
@@ -194,9 +198,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task TheDelegationCheckRejectsADelegationOnAPausedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var conversationId = await SeedConversationAsync(factory, Guid.CreateVersion7(), Guid.CreateVersion7(), "573001112244");
         await ActivateAutomationAsync(connectionString, conversationId, Guid.CreateVersion7());
 
@@ -221,9 +226,10 @@ public sealed class BotDelegationPersistenceTests
     [Fact]
     public async Task AResultWithoutReturningIsRejectedByTheCheck()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var delegation = NewLive(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         using (var scope = factory.Services.CreateScope())
         {

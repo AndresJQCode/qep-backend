@@ -20,7 +20,7 @@ public sealed class SupportFormalReplyTemplateProvisioningApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -46,7 +46,8 @@ public sealed class SupportFormalReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisionsOnceAndUploadsTheExample()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -81,7 +82,8 @@ public sealed class SupportFormalReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ASecondProvisionIs422Exists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, FormalUrl(f))).StatusCode);
@@ -97,7 +99,8 @@ public sealed class SupportFormalReplyTemplateProvisioningApiTests
     [Fact]
     public async Task ReadinessReturnsTheApprovedRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -127,7 +130,8 @@ public sealed class SupportFormalReplyTemplateProvisioningApiTests
     [Fact]
     public async Task TheOverviewShowsBothSupportTemplates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var reply = await (await SendAsync(f.Admin, HttpMethod.Post, $"{TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId)}/support-reply"))

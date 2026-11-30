@@ -20,9 +20,10 @@ public sealed class TemplateImageReferencesTests
     [Fact]
     public async Task FindsOnlyTheTenantsReferencedIds()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantA = await RegisterTenantAsync(factory);
         var tenantB = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenantA.TenantId);
@@ -59,9 +60,10 @@ public sealed class TemplateImageReferencesTests
     [Fact]
     public async Task RetiredImagesCountAsReferenced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantA = await RegisterTenantAsync(factory);
         var tenantB = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenantA.TenantId);

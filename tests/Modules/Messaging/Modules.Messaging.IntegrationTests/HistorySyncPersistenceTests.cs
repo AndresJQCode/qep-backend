@@ -16,9 +16,10 @@ public sealed class HistorySyncPersistenceTests
     [Fact]
     public async Task ASyncRoundTripsWithItsStatesAndVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var connectedAt = new DateTimeOffset(2026, 10, 29, 12, 0, 0, TimeSpan.Zero);
@@ -61,9 +62,10 @@ public sealed class HistorySyncPersistenceTests
     [Fact]
     public async Task TheProgressCheckRejectsAValueAbove100()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var connectionId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         using (var scope = factory.Services.CreateScope())
@@ -83,9 +85,10 @@ public sealed class HistorySyncPersistenceTests
     [Fact]
     public async Task TheMigrationAddsTheInboxTheIndexesAndHistoryManaged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
 
         Assert.Contains("WHERE (((contacts_state)::text = 'Pending'::text) OR ((history_state)::text = 'Pending'::text))",

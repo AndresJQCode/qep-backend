@@ -39,7 +39,7 @@ public sealed class CustomerDeletionRaceTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
@@ -112,7 +112,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task AnInboundDuringDeletionLandsOnANewCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
         var conversationId = await SeedBsuidConversationAsync(
@@ -148,7 +149,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task ACoexistenceEchoDuringDeletionLandsOnANewCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
         var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);
@@ -180,7 +182,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task ChangingTheConversationCustomerToADeletedOneFails()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customers = await CreateCustomersAsync(f.Factory, f.Tenant, ("LAURA GÓMEZ", "300 111 2233"), ("ZIBA TIENDA", "301 222 3344"));
         var (current, target) = (customers[0], customers[1]);
@@ -226,7 +229,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task AdoptingALegacyConversationDuringDeletionWaitsWithoutHoldingItsRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         // El cliente de la conversación vieja tiene otro número: el entrante resuelve (y crea) otro cliente por su teléfono.
         var owner = await CreateCustomerAsync(f.Factory, f.Tenant, "CONSTRUCTORA SAS", "300 555 0101");
@@ -277,7 +281,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task LinkingAConversationToACustomerBeingDeletedFailsForARetry()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customers = await CreateCustomersAsync(f.Factory, f.Tenant, ("LAURA GÓMEZ", "300 111 2233"), ("ZIBA TIENDA", "301 222 3344"));
         var (customerId, warmUpCustomer) = (customers[0], customers[1]);
@@ -320,7 +325,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task ACampaignRecipientWhoseCustomerIsDeletedWhileOpeningIsSkippedAsUnreachable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, CampaignCatalog);
@@ -368,7 +374,8 @@ public sealed class CustomerDeletionRaceTests
     [Fact]
     public async Task ARetriedCampaignRecipientWhoseCustomerIsDeletedIsSkippedWithoutSending()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, "LAURA GÓMEZ", "300 111 2233");
         var conversationId = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, WaId);

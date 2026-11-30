@@ -15,6 +15,7 @@ public sealed class QepApiFactoryTests
     [Fact]
     public async Task TheHostDoesNotWatchItsConfigurationFiles()
     {
+        // Host propio, fuera del pool: la prueba mira la QepApiFactory misma (su configuración y su ciclo de vida).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
 
@@ -32,6 +33,7 @@ public sealed class QepApiFactoryTests
     [Fact]
     public async Task DroppingTheDatabaseStopsAHostTheTestNeverDisposed()
     {
+        // Host propio, fuera del pool: la prueba mira la QepApiFactory misma (su configuración y su ciclo de vida).
         var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var lifetime = factory.Services.GetRequiredService<IHostApplicationLifetime>();

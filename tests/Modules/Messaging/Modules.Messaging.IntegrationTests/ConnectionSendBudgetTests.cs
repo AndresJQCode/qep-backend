@@ -18,7 +18,7 @@ public sealed class ConnectionSendBudgetTests
     private static Fixture Arrange(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         using var started = factory.CreateClient();
         return new Fixture(factory, connectionString, Guid.CreateVersion7(), Guid.CreateVersion7());
     }
@@ -33,7 +33,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task TheFirstUseGrantsTheTargetAsABurstAndThenOnlyWhatHasAccrued()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);
@@ -52,7 +53,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task TheBucketNeverHoldsMoreThanOneSecondOfTokens()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);
@@ -67,7 +69,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task TwoPodsSharingTheConnectionNeverExceedTheRate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scopeA, podA) = Pod(f);
@@ -104,7 +107,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task A130429ReportedByOnePodHalvesTheRateForBothAndPausesTheGrantsFor30Seconds()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scopeA, podA) = Pod(f);
@@ -132,7 +136,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task SeveralAnswersOf130429InTheSameBurstHalveTheRateOnlyOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scopeA, podA) = Pod(f);
@@ -151,7 +156,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task TheRateNeverFallsBelowOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);
@@ -170,7 +176,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task WithoutNewAnswersOf130429TheRateClimbsOnePerThirtySecondsUpToTheTarget()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);
@@ -190,7 +197,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task EachConnectionHasItsOwnBucket()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);
@@ -208,7 +216,8 @@ public sealed class ConnectionSendBudgetTests
     [Fact]
     public async Task AThrottleOnAConnectionThatNeverSentStartsFromTheHalvedRate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = Arrange(database);
         using var host = f.Factory;
         var (scope, budget) = Pod(f);

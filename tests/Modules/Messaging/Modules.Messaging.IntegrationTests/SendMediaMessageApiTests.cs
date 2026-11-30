@@ -26,7 +26,7 @@ public sealed class SendMediaMessageApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeMessagingBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -137,6 +137,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task ADocumentAnswers201AsDocumentWithItsNameAndCaptionAndConsumesTheUpload()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -177,6 +178,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task AnImageIsRecompressedToJpegAndAnswers201AsImageWithTheReplyContext()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -212,6 +214,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task AVideoAnswers201AsVideoWithItsNameAndCaption()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -242,6 +245,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task AFileAudioAnswers201AsAudioWithItsNameWithoutVoiceAndACaptionIs422()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -274,6 +278,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task ARepeatedClientIdReturnsTheStoredMessageWithoutSendingAgain()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -297,6 +302,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task ABadBodyIs422WithTheFieldMapAndAnInvalidReplyToIs422OnReplyTo()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -324,6 +330,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task EveryContentFailureIs422WithItsDomainCodeAndNothingReachesMeta()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -367,6 +374,7 @@ public sealed class SendMediaMessageApiTests
     [Fact]
     public async Task ACallFromAnotherTenantOrWithoutManageIsForbiddenAndLeavesTheUploadUntouched()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
