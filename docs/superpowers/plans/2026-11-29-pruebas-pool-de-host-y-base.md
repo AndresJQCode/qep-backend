@@ -32,7 +32,7 @@
 
 ---
 
-### Tarea 1: medición por fase (punto de decisión)
+### Task 1: medición por fase (punto de decisión)
 
 **Files:**
 - Create: `tests/Modules/Customers/Modules.Customers.IntegrationTests/TestPhaseTiming.cs`
@@ -56,7 +56,7 @@
   - Si es **< 0,5**, se para: se comentan los números en la tarjeta y no se hacen las Tareas 2 a 4.
 - [ ] **Paso 5:** comentar los números en https://trello.com/c/EnVoTFea y hacer commit `test(customers): time the phases of an integration test`. El código de medición se queda: la Tarea 4 lo reusa.
 
-### Tarea 2: el pool y su limpieza
+### Task 2: el pool y su limpieza
 
 **Files:**
 - Create: `tests/Modules/Customers/Modules.Customers.IntegrationTests/CustomersTestPool.cs`
@@ -101,7 +101,7 @@ Pruebas, todas en `CustomersTestPoolTests`:
 - [ ] **Paso 5:** `--filter "FullyQualifiedName~CustomersTestPoolTests"` con las 8 en verde.
 - [ ] **Paso 6:** commit `test(customers): pool rented databases and hosts for integration tests`.
 
-### Tarea 3: las pruebas pasan a pedir un préstamo
+### Task 3: las pruebas pasan a pedir un préstamo
 
 **Files:**
 - Modify: los `.cs` de `tests/Modules/Customers/Modules.Customers.IntegrationTests/` que tienen la forma estándar (363 ocurrencias).
@@ -125,7 +125,7 @@ Pruebas, todas en `CustomersTestPoolTests`:
   - si depende de un worker, vuelve a su forma original (Paso 2).
 - [ ] **Paso 5:** commit `test(customers): rent pooled hosts in the integration tests`.
 
-### Tarea 4: verificación de la meta y documentación
+### Task 4: verificación de la meta y documentación
 
 **Files:**
 - Modify: `.claude/rules/pruebas-y-entorno-local.md` (una viñeta: el pool, qué limpia y cuándo una prueba se queda con host propio)
