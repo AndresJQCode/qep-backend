@@ -108,7 +108,8 @@ public sealed class AutomationEnginePersistenceTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         var (connectionString, conversationId, tenantId, _) = await SeedAsync(database);
-        using var factory = FactoryFor(connectionString);
+        // El mismo host que ya sembró SeedAsync: un préstamo da uno solo (pedir otro con FactoryFor lanza).
+        var factory = lease.Factory;
         // Clientes reales: colgar una conversación toma el candado del cliente y exige que exista (final review I-2a).
         var otherTenant = Guid.CreateVersion7();
         var first = await InsertCustomerAsync(connectionString, tenantId);

@@ -149,7 +149,8 @@ internal static class MessagingApiHarness
     /// la configuración por defecto. Sus ayudantes siguen recibiendo <c>lease.Database</c> y piden el host con
     /// <see cref="FactoryFor"/>, que les da el del par. El host no corre <c>IHostedService</c> (los <c>Drain*Async</c> igual
     /// funcionan); una prueba que espera el efecto de un worker, que deriva el host (<c>WithWebHostBuilder</c>), que cambia su
-    /// configuración o que deja DDL sigue con <see cref="StartDatabaseAsync"/>.</summary>
+    /// configuración o que deja DDL sigue con <see cref="StartDatabaseAsync"/>. El <c>Dispose()</c> del host prestado no lo cierra,
+    /// pero su <c>DisposeAsync</c> sí: ninguna prueba hace <c>await using</c> sobre él, o el par se descartaría.</summary>
     public static Task<PooledLease> RentAsync() => MessagingTestPool.RentAsync();
 
     /// <summary>El host de las pruebas sobre <paramref name="connectionString"/>, con la configuración por defecto: el del par si la
