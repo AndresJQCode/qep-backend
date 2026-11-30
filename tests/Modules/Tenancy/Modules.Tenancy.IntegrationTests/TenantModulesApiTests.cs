@@ -16,7 +16,7 @@ namespace Modules.Tenancy.IntegrationTests;
 /// stub sobre un tenant con fila y el endpoint <c>/modules</c>. Corre con el stub de desarrollo; la
 /// cookie real va en <c>RealAuthenticationApiTests</c>.
 /// </summary>
-public sealed class TenantModulesApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
+public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
     // Es la prueba de que EF ordena el INSERT de tenants antes que el de tenant_modules: los dos
     // salen del mismo SaveChangesAsync de TenantRegistrationService, y sin la FK en el modelo el

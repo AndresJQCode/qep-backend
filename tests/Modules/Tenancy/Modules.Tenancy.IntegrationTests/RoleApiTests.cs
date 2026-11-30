@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Application;
+using Qep.Testing;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -34,7 +34,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task ListReturnsTheSystemRolesMarkedAsSuch()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Reader(factory);
 
         var response = await client.GetAsync(RolesUrl(), TestContext.Current.CancellationToken);
@@ -54,7 +54,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     {
         // Leer no exige el permiso de escritura: quien asigna roles a una persona necesita ver
         // qué concede cada uno, y esa capacidad es `advisorship.manage`.
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = CreateClient(
             factory, SubjectId, TenantId, TenancyPermissions.AdvisorshipRead);
 
@@ -66,7 +66,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task CreateStoresTheRoleAndTheListShowsIt()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
 
         var created = await CreateAsync(client, "ventas-junior", "Ventas junior");
@@ -100,7 +100,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task ManagingMembersIsNotEnoughToDefineRoles()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = CreateClient(
             factory,
             SubjectId,
@@ -116,7 +116,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task CreateWithAPermissionOutsideTheCatalogIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
 
         var response = await CreateAsync(
@@ -131,7 +131,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task CreateWithASystemRoleKeyIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
 
         var response = await CreateAsync(client, "admin", "Mi admin");
@@ -147,7 +147,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task CreateWithASeededKeyIsTaken()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await using (var seeding = factory.Services.CreateAsyncScope())
         {
             await seeding.ServiceProvider.GetRequiredService<ITenantRoleSeeder>()
@@ -167,7 +167,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task CreateWithADuplicateKeyIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
         await CreateAsync(client, "ventas-junior", "Ventas junior");
 
@@ -182,7 +182,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task UpdateWithoutIfMatchIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
         var role = await CreatedRoleAsync(client, "ventas-junior");
 
@@ -206,7 +206,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task UpdateWithAStaleVersionConflicts()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
         var role = await CreatedRoleAsync(client, "ventas-junior");
 
@@ -218,7 +218,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task UpdateReplacesPermissionsAndReturnsTheNewVersion()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
         var role = await CreatedRoleAsync(client, "ventas-junior");
 
@@ -238,7 +238,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task DeleteRemovesARoleNobodyHas()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
         var role = await CreatedRoleAsync(client, "ventas-junior");
 
@@ -255,7 +255,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task AnUnknownRoleIsNotFound()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = Manager(factory);
 
         var response = await client.DeleteAsync(
@@ -267,7 +267,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     [Fact]
     public async Task ARoleOfAnotherTenantIsNotReachable()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var owner = Manager(factory);
         var role = await CreatedRoleAsync(owner, "ventas-junior");
 
@@ -351,7 +351,7 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -372,26 +372,4 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
         IReadOnlyCollection<string> Permissions,
         bool IsSystem,
         long Version);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
-    }
 }

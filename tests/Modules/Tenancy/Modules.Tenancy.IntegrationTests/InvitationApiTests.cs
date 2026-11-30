@@ -4,14 +4,14 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -31,8 +31,9 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task InviteStoresOnlyTheTokenHashAndTheOutboxCarriesThePlainToken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -58,8 +59,9 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task GetInvitationReturnsTenantNameEmailAndPendingStatus()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var email = NewEmail();
@@ -67,7 +69,7 @@ public sealed class InvitationApiTests
         var token = await GetTokenAsync(database, membership.Id);
 
         // Anónimo a propósito: quien abre el link todavía no tiene sesión.
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var response = await anonymous.GetAsync(
             $"/api/v1/invitations/{token}",
             TestContext.Current.CancellationToken);
@@ -92,11 +94,12 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task GetInvitationWithAnUnknownTokenIs404()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
 
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var response = await anonymous.GetAsync(
             "/api/v1/invitations/unknown-token",
             TestContext.Current.CancellationToken);
@@ -107,15 +110,16 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task GetInvitationForALapsedInvitationReportsExpired()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
         await LapseInvitationAsync(database, membership.Id);
 
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var response = await anonymous.GetAsync(
             $"/api/v1/invitations/{token}",
             TestContext.Current.CancellationToken);
@@ -129,14 +133,15 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task AcceptWithoutASessionIs401()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
 
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var response = await anonymous.PostAsync(
             $"/api/v1/invitations/{token}/accept",
             content: null,
@@ -148,8 +153,9 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task AcceptByTheInvitedUserActivatesWithAuditAndOutboxEventAndIsIdempotent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var membership = await InviteAsync(client, NewEmail());
@@ -204,7 +210,7 @@ public sealed class InvitationApiTests
         // El GET del mismo link ahora dice "accepted": es el vocabulario documentado del
         // contrato de invitaciones (pending/accepted/expired, lo que el frontend renderiza),
         // no el del filtro del roster, donde el mismo estado se llama "active".
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var lookup = await anonymous.GetAsync(
             $"/api/v1/invitations/{token}",
             TestContext.Current.CancellationToken);
@@ -217,8 +223,9 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task AcceptByAnotherUserIs403WithTheMismatchCode()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var membership = await InviteAsync(client, NewEmail());
@@ -250,8 +257,9 @@ public sealed class InvitationApiTests
     [Fact]
     public async Task AcceptALapsedInvitationIs422AndMarksItExpired()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var membership = await InviteAsync(client, NewEmail());
@@ -414,7 +422,7 @@ public sealed class InvitationApiTests
         string subjectId,
         string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -439,29 +447,4 @@ public sealed class InvitationApiTests
         DateTimeOffset? AcceptedAt,
         DateTimeOffset ExpiresAt,
         long Version);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra (SDD-CT-17).
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
-    }
 }

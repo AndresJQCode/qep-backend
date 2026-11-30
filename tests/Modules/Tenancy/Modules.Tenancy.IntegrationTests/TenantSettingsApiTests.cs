@@ -1,14 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -24,7 +24,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutChangesDefaultCurrencyAndNumberFormat()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -44,7 +44,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithoutCurrencyAndNumberFormatKeepsTheStoredValues()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -79,7 +79,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PersonTypeRequirementRoundTripsAndDefaultsToNever()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var settings = await client.GetFromJsonAsync<JsonElement>(
@@ -114,7 +114,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task CustomerFieldPolicyRoundTripsAndDefaultsToRequired()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var settings = await client.GetFromJsonAsync<JsonElement>(
@@ -142,7 +142,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithoutCustomerFieldPolicyKeepsTheStoredValue()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -162,7 +162,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithAnInconsistentPolicyIsA422WithTheDomainCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -186,8 +186,9 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutResendingTheStoredPolicyDoesNotBumpTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var displayName = NewDisplayName();
@@ -210,7 +211,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task TheRegionalSettingsCarryThePolicy()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -230,7 +231,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task GetReturnsColombiaAndPutChangesTheCountry()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var settings = await client.GetFromJsonAsync<JsonElement>(
@@ -251,7 +252,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithoutCountryKeepsTheStoredValue()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -285,7 +286,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task GetReturnsLatinAmericanSpanishAndPutChangesTheLanguage()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var settings = await client.GetFromJsonAsync<JsonElement>(
@@ -309,7 +310,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithoutLanguageKeepsTheStoredValue()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -327,7 +328,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithAnUnsupportedLanguageIsA422WithTheDomainCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -343,7 +344,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithAMalformedCountryIsA422WithTheDomainCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -359,7 +360,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutAcceptsEurNowThatTheCatalogueHasIt()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -374,7 +375,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task GetCurrenciesReturnsTheCatalogueToAnyAuthenticatedCaller()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -393,7 +394,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task PutWithUnsupportedCurrencyIsA422WithTheDomainCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         var etag = await GetEtagAsync(client, TenantId);
@@ -409,7 +410,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task GetAndPutWithCurrentEtagUpdatesSettings()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -425,7 +426,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task TenantCannotReadOrUpdateAnotherTenantSettings()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
 
         // Autenticado como OtherTenant, intentando alcanzar el tenant sembrado.
@@ -443,7 +444,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task MemberWithReadButWithoutUpdateCanReadButNotUpdate()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
 
         using var client = CreateClient(factory, SubjectId, TenantId);
@@ -465,7 +466,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task StaleEtagOnSecondUpdateYieldsPreconditionFailed()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -483,8 +484,9 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task UpdateWritesAuditEntryAndCorrelatedOutboxEvent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -596,7 +598,7 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
         string subjectId,
         string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -634,37 +636,5 @@ public sealed class TenantSettingsApiTests(SharedTenancyHost host) : IClassFixtu
         };
         request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            // UseSetting cae en builder.Configuration antes de que Program lea la cadena de
-            // conexión al momento de registrar servicios. ConfigureAppConfiguration corre
-            // demasiado tarde para esa lectura ansiosa y la app caería en silencio a
-            // appsettings.json.
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra. Con "infobip" y las claves de Infobip ausentes —CI,
-            // un clon nuevo— NotificationsOptionsValidator falla al arrancar y todas las pruebas
-            // del archivo mueren antes de llegar a su aserción.
-            // El canal de log es el default de desarrollo (SDD-CT-03). SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

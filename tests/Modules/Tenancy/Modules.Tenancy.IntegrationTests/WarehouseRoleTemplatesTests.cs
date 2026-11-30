@@ -22,7 +22,7 @@ namespace Modules.Tenancy.IntegrationTests;
 /// permisos efectivos de un miembro real con <see cref="IAuthorizationService"/> (rol sembrado más enmascarado por módulos) y esos
 /// son los que mandan en el header, que es lo que hace el esquema real de cookie.
 /// </remarks>
-public sealed class WarehouseRoleTemplatesTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
+public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
     private static readonly Guid OperatorTenantId = Guid.Parse("01900000-0000-7000-8000-00000000c0de");
 

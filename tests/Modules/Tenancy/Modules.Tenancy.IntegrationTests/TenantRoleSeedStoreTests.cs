@@ -1,11 +1,11 @@
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Authorization.Domain;
 using Modules.Tenancy.Application;
 using Npgsql;
+using Qep.Testing;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -105,7 +105,7 @@ public sealed class TenantRoleSeedStoreTests(SharedTenancyHost host) : IClassFix
 
     // ---- helpers ----
 
-    private QepApiFactory Factory() => host.Factory(connectionString => new QepApiFactory(connectionString));
+    private QepApiFactory Factory() => host.Factory();
 
     private Role NewRole(string key) =>
         Role.Create(RoleId.New(), _tenantId, key, key, string.Empty, ReadProducts, DateTimeOffset.UtcNow);
@@ -143,7 +143,7 @@ public sealed class TenantRoleSeedStoreTests(SharedTenancyHost host) : IClassFix
 
     private HttpClient Reader(QepApiFactory factory)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", Guid.CreateVersion7().ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", _tenantId.ToString());
         client.DefaultRequestHeaders.Add("X-Permissions", TenancyPermissions.AdvisorshipRead);
@@ -151,26 +151,4 @@ public sealed class TenantRoleSeedStoreTests(SharedTenancyHost host) : IClassFix
     }
 
     private sealed record RolePayload(string Role, bool IsSystem);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
-    }
 }
