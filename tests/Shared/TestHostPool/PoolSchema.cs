@@ -10,7 +10,7 @@ namespace Qep.Testing;
 /// Lo que la limpieza de <see cref="TestHostPool{TFactory}"/> necesita saber de la base, armado una vez sobre la base de un par
 /// recien creado: las tablas que la plantilla trae sembradas (geografia, parametros legales, historiales de migracion…), con sus
 /// filas; el <see cref="Respawner"/> que borra las demas; el SQL que devuelve las secuencias a su valor de la plantilla; y la huella
-/// del esquema (triggers, funciones, restricciones, relaciones y columnas), porque Respawn borra filas y no deshace un
+/// del esquema (un hash de las definiciones de relaciones, columnas, triggers, funciones, restricciones e indices), porque Respawn borra filas y no deshace un
 /// <c>CREATE TRIGGER</c> que una prueba deje puesto.
 /// </summary>
 internal sealed class PoolSchema(
@@ -20,25 +20,64 @@ internal sealed class PoolSchema(
     string restoreSequencesSql,
     string seededHashSql)
 {
-    // Las claves con «:» no son tablas: una tabla es esquema.tabla.
+    // Las claves con «:» no son tablas: una tabla es esquema.tabla. Cada clase de objeto da un hash (los primeros 64 bits del md5 de
+    // sus definiciones, ordenadas) y no su cuenta: un renombre de columna, un ALTER COLUMN … TYPE, un DISABLE TRIGGER o un CREATE OR
+    // REPLACE FUNCTION dejan la misma cuenta, y el par volvia roto sin descarte (Siigo, 2026-11-30: dos pruebas renombraban
+    // quotations.orders.invoice_number y las siguientes daban 500). Nada lleva OID: el mismo esquema da el mismo hash en cada clon.
+    // Columnas: nombre, tipo, nulabilidad y default. Triggers: estado (habilitado o no) y definicion. Funciones: firma y hash del
+    // cuerpo. Restricciones e indices: su definicion.
     private const string FingerprintSql =
         """
-        SELECT 'schema:triggers', count(*) FROM pg_trigger WHERE NOT tgisinternal
-        UNION ALL
-        SELECT 'schema:functions', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-        UNION ALL
-        SELECT 'schema:constraints', count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
-            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-        UNION ALL
-        SELECT 'schema:relations', count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        SELECT 'schema:relations', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || c.relname || ':' || c.relkind::text,
+                E'\n' ORDER BY n.nspname, c.relname), '')), 1, 16))::bit(64)::bigint
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%'
               AND n.nspname NOT LIKE 'pg\_temp%'
         UNION ALL
-        SELECT 'schema:columns', count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+        SELECT 'schema:columns', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod) || ':'
+                    || a.attnotnull::text || ':' || coalesce(pg_get_expr(d.adbin, d.adrelid), ''),
+                E'\n' ORDER BY n.nspname, c.relname, a.attnum), '')), 1, 16))::bit(64)::bigint
+            FROM pg_attribute a
+            JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE a.attnum > 0 AND NOT a.attisdropped AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-              AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE 'pg\_temp%'
+            LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+            WHERE a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%'
+              AND n.nspname NOT LIKE 'pg\_temp%'
+        UNION ALL
+        SELECT 'schema:triggers', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || c.relname || '.' || t.tgname || ':' || t.tgenabled::text || ':' || pg_get_triggerdef(t.oid),
+                E'\n' ORDER BY n.nspname, c.relname, t.tgname), '')), 1, 16))::bit(64)::bigint
+            FROM pg_trigger t
+            JOIN pg_class c ON c.oid = t.tgrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE NOT t.tgisinternal
+        UNION ALL
+        SELECT 'schema:functions', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || '):'
+                    || md5(coalesce(p.prosrc, '')),
+                E'\n' ORDER BY n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)), '')), 1, 16))::bit(64)::bigint
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
+        SELECT 'schema:constraints', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || coalesce(r.relname, '') || '.' || c.conname || ':' || pg_get_constraintdef(c.oid),
+                E'\n' ORDER BY n.nspname, r.relname, c.conname), '')), 1, 16))::bit(64)::bigint
+            FROM pg_constraint c
+            JOIN pg_namespace n ON n.oid = c.connamespace
+            LEFT JOIN pg_class r ON r.oid = c.conrelid
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+        UNION ALL
+        SELECT 'schema:indexes', ('x' || substr(md5(coalesce(string_agg(
+                n.nspname || '.' || c.relname || ':' || pg_get_indexdef(i.indexrelid),
+                E'\n' ORDER BY n.nspname, c.relname), '')), 1, 16))::bit(64)::bigint
+            FROM pg_index i
+            JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%'
+              AND n.nspname NOT LIKE 'pg\_temp%'
         """;
 
     public Respawner Respawner { get; } = respawner;

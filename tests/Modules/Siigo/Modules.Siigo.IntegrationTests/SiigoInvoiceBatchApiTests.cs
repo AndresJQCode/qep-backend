@@ -570,7 +570,7 @@ public sealed class SiigoInvoiceBatchApiTests
     [Fact]
     public async Task ARecoveredItemIsSettledEvenIfTheOrderMarkCannotBeRead()
     {
-        // Host propio, fuera del pool: la prueba renombra una columna de quotations.orders (DDL), y la limpieza del pool no lo deshace (la huella del esquema cuenta columnas, no ve un renombre).
+        // Host propio, fuera del pool: la prueba renombra una columna de quotations.orders (DDL), y la limpieza del pool no lo deshace.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         Assert.IsType<SiigoBatchItemOutcome.Invoiced>(await IssueWithoutBatchAsync(world));

@@ -447,7 +447,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
     [Fact]
     public async Task TheAnnulmentResponseCarriesTheFlagsWhenTheUnmarkThrows()
     {
-        // Host propio, fuera del pool: la prueba crea un trigger y una función (DDL), y la limpieza del pool no lo deshace (la huella del esquema cuenta columnas, no ve un renombre).
+        // Host propio, fuera del pool: la prueba crea una función y un trigger (DDL), sólo borra el trigger, y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         using var world = await ArrangeAsync(database);
         await IssueRowsThroughBatchAsync(world);

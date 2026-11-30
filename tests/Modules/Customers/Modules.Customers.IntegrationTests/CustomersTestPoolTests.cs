@@ -359,6 +359,43 @@ public sealed class CustomersTestPoolTests
         await using var next = await RentAsync();
     }
 
+    // Un renombre no cambia cuántas columnas hay: la huella compara nombre, tipo, nulabilidad y default de cada una. Pasó en Siigo
+    // (2026-11-30): dos pruebas renombraban quotations.orders.invoice_number y el par volvía así; las siguientes daban 500 (42703).
+    [Fact]
+    public async Task ARenamedColumnLeftByATestFailsTheNextRent()
+    {
+        await using (var lease = await RentAsync())
+        {
+            await ExecuteAsync(
+                lease.ConnectionString, "ALTER TABLE quotations.orders RENAME COLUMN invoice_number TO invoice_number_gone");
+        }
+
+        CustomersTestPool.ExpectDiscardForTests();
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RentAsync);
+        Assert.Contains("schema:columns", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(ARenamedColumnLeftByATestFailsTheNextRent), failure.Message, StringComparison.Ordinal);
+
+        await using var next = await RentAsync();
+    }
+
+    // Un trigger deshabilitado sigue existiendo: la huella compara también su estado (y su definición).
+    [Fact]
+    public async Task ADisabledTriggerLeftByATestFailsTheNextRent()
+    {
+        await using (var lease = await RentAsync())
+        {
+            await ExecuteAsync(
+                lease.ConnectionString, "ALTER TABLE wms.stock_movements DISABLE TRIGGER trg_stock_movements_immutable");
+        }
+
+        CustomersTestPool.ExpectDiscardForTests();
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(RentAsync);
+        Assert.Contains("schema:triggers", failure.Message, StringComparison.Ordinal);
+        Assert.Contains(nameof(ADisabledTriggerLeftByATestFailsTheNextRent), failure.Message, StringComparison.Ordinal);
+
+        await using var next = await RentAsync();
+    }
+
     // wms.stock_movements rechaza UPDATE y DELETE con un trigger (trg_stock_movements_immutable): sin apagarlo, el DELETE de la
     // limpieza fallaba y cada par que tocara el ledger se descartaba. La fila entra sin sus padres (dueno, ubicaciones): con
     // session_replication_role = replica no se revisan las FK, y al trigger le basta una fila cualquiera.
