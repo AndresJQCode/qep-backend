@@ -15,8 +15,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task MatchReturnsTheOldestCustomerPerPhoneAndOnlyWithinTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateOtherTenantManager(factory);
         var myCity = await EnsureCityAsync(mine);
@@ -61,8 +62,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task MatchNeverPicksAMergedAsTheOldest()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         var city = await EnsureCityAsync(mine);
         var classification = await CreateClassificationAsync(mine);
@@ -79,8 +81,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task AMatchOnlyAMergedHasResolvesToTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         var city = await EnsureCityAsync(mine);
         var classification = await CreateClassificationAsync(mine);
@@ -98,8 +101,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task MatchActiveFiltersBeforePickingTheOldest()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         var city = await EnsureCityAsync(mine);
         var classification = await CreateClassificationAsync(mine);
@@ -134,8 +138,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task MatchActiveStaysWithinTheTenantAndAnswersNothingForNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var theirs = CreateOtherTenantManager(factory);
         var theirCity = await EnsureCityAsync(theirs);
         var theirClassification = await CreateClassificationAsync(theirs, "Mediano", "CLI", OtherTenantId);
@@ -149,8 +154,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task ListByPhoneReturnsEveryCustomerOfTheNumberOldestFirstWithinTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateOtherTenantManager(factory);
         var myCity = await EnsureCityAsync(mine);
@@ -181,8 +187,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task ListByPhoneHonoursTheTake()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         var city = await EnsureCityAsync(mine);
         var classification = await CreateClassificationAsync(mine);
@@ -198,8 +205,9 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task FindPhonesByNameHonoursTheCapAndTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateOtherTenantManager(factory);
         var myCity = await EnsureCityAsync(mine);
@@ -230,6 +238,7 @@ public sealed class CustomerPhoneDirectoryTests
     [Fact]
     public async Task TheBackfillFillsOldRowsWithoutBumpingTheirVersion()
     {
+        // Host propio, fuera del pool: la prueba espera a CustomerPhoneBackfillWorker, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

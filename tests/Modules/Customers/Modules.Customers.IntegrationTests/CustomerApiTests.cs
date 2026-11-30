@@ -10,8 +10,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListReturnsTheEnvelopeWithItemsAndTotal()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -32,8 +33,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListWithNoFilterOrdersByCreationDateDescending()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -56,8 +58,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListResolvesTheCityAndTheClassificationOfEachItem()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client, "Mediano", "CLI");
@@ -80,8 +83,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListResolvesTheDepartmentOfEachItem()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -100,8 +104,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListFiltersByDepartmentIdsAndByCityIds()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -122,8 +127,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListCombinesDepartmentAndCityFiltersWithAnd()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -143,8 +149,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListFiltersByMultipleDepartmentIdsAtOnce()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -167,8 +174,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListShowsAndFiltersByTheCustomerCityNotByThePrincipalAddress()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -195,8 +203,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListResolvesDifferentCitiesAndClassificationsCorrectlyPerItem()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var retail = await CreateClassificationAsync(client, "Minorista", "MIN");
@@ -219,8 +228,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListMatchesByNameIdentificationAndCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -244,8 +254,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListStillSupportsTheCombinedSearchParameter()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -267,8 +278,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task TheCombinedSearchMatchesThePhoneIgnoringItsFormat()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -292,8 +304,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task TheCombinedSearchIgnoresThePhoneBelowSixDigits()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -318,8 +331,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ThePhoneFilterMatchesTheDigitsOfThePhoneInAnyFormat()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -344,8 +358,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ThePhoneFilterCombinesWithTheNameFilter()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -377,8 +392,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListCombinesTheThreeFiltersWithAnd()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -400,8 +416,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListEscapesTheLikeWildcards()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -425,8 +442,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListPaginatesAndCountsEveryMatch()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -454,8 +472,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task ListClampsAnOversizedPageSize()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -495,8 +514,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task GetReturnsTheDetail()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -516,8 +536,9 @@ public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFix
     [Fact]
     public async Task GetResolvesTheCityDepartmentAndClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client, "Mediano", "CLI");

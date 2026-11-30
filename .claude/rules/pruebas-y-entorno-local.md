@@ -13,6 +13,26 @@ paths:
 Reglas de `qep-backend` que no se deducen leyendo el código. Se cargan solas al leer o editar un
 archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAUDE.md`](../../CLAUDE.md).
 
+- **En Customers.IntegrationTests una prueba pide un par base + host prestado (`RentAsync()`), no crea uno** (spec
+  2026-11-29, pool de host y base). El costo no estaba en la prueba sino en la contención. Sola, una prueba tarda 5,5 s;
+  en la corrida completa tardaba 113-125 s, porque ~16 clases arrancaban a la vez un host con sus 64 `IHostedService`
+  contra el mismo Postgres. Hubo 142 `499` el 2026-11-29. Con el pool, el proyecto pasó de 1 h 47 min a 7,7 min.
+  - El par vuelve limpio al devolverlo: Respawn sobre todo salvo lo sembrado, secuencias a su valor de plantilla,
+    `MemoryCache` vaciado y `ITenantAccessVersion.BumpAsync` de `TenantId` y `OtherTenantId`.
+  - Al prestar se comprueba la línea base (filas y huella del esquema), así que lo que una prueba deja escrito falla
+    en la siguiente con el nombre de la tabla, en vez de pasar por suerte.
+  - Los hosts del pool arrancan **sin workers**. Una prueba que espera el efecto de un worker, que deja DDL (un
+    trigger) o que pasa `configureServices` se queda con `StartDatabaseAsync` + `new QepApiFactory`, con un
+    comentario del motivo. Aparte, ~15 pruebas con otras formas quedaron fuera del pool por alcance del piloto, no por
+    un motivo; se pueden pasar al pool: `connectionString` local o helpers `Start(...)` en `CustomerCompanyDirectoryTests`
+    (×8), `CustomerTaxRatePersistenceTests` (×2), `CustomerDataConsentPersistenceTests` (líneas 272 y 291),
+    `CustomerCompanyMigrationTests` (línea 83) y `CustomerWriteApiTests` (líneas 1016 y 1070).
+  - Un fixture de clase pide su par con `RentForClassAsync`, fuera del cupo de 16. Si no, 10 clases con fixture dejan
+    6 pares para el resto.
+  - El arranque del servidor compartido reintenta ante `DockerContainerNotFoundException` y no guarda la falla. Un
+    `Lazy` que la guarda deja rojo el proyecto entero en un minuto (pasó el 2026-11-30).
+  - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
+
 - **El stub de desarrollo concede sólo los permisos de tenancy por defecto.** Una prueba que
   necesita un permiso de otro módulo tiene que pedirlo por `X-Permissions`, o su 403 va a
   venir del permiso faltante y no de lo que cree estar probando.

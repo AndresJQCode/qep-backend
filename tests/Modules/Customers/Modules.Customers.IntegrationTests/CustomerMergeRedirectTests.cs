@@ -36,8 +36,9 @@ public sealed class CustomerMergeRedirectTests
     [Fact]
     public async Task TheCucOfAMergedFindsTheSurvivorsOrdersToo()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
 
@@ -56,8 +57,9 @@ public sealed class CustomerMergeRedirectTests
     [Fact]
     public async Task TheDocumentOfAMergedFindsTheSurvivorsQuotationsToo()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
 
@@ -75,8 +77,9 @@ public sealed class CustomerMergeRedirectTests
     [Fact]
     public async Task TheEmailLookupNeverPicksAMergedAsTheOldest()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString()); // los dos con compras@verde.co; el fusionado, más nuevo
         using var client = pair.Client;
         await using (var connection = new Npgsql.NpgsqlConnection(database.GetConnectionString()))
@@ -100,8 +103,9 @@ public sealed class CustomerMergeRedirectTests
     [Fact]
     public async Task ThePhoneLookupNeverPicksAMergedAsTheOldest()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString()); // los dos con el mismo teléfono; el fusionado, más nuevo
         using var client = pair.Client;
         string? phone;
@@ -140,8 +144,9 @@ public sealed class CustomerMergeRedirectTests
     [Fact]
     public async Task TheCucOfAMergedListsTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var pair = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = pair.Client;
 
