@@ -263,11 +263,15 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
     /// sin marca; <c>null</c> si no hay nada.</summary>
     public async Task<DateTimeOffset?> NextDueAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // Revisión M-2: el mismo filtro de tipos que ListExpiredOffersAsync; sin él, una oferta vencida de un tipo que este pod no conoce
+        // decía «vence ya» en cada pasada y el motor giraba sin pausa durante un despliegue.
+        var types = KnownTaskValues.TypeNames;
         var due = await dbContext.Database
             .SqlQuery<DateTimeOffset?>(
                 $"""
                 SELECT LEAST(
-                  (SELECT min(t.offer_expires_at) FROM wms.tasks t WHERE t.offer_expires_at IS NOT NULL AND t.status = 'Assigned'),
+                  (SELECT min(t.offer_expires_at) FROM wms.tasks t
+                    WHERE t.offer_expires_at IS NOT NULL AND t.status = 'Assigned' AND t.type = ANY({types})),
                   (SELECT min(COALESCE(w.claimed_until, {now})) FROM wms.assignment_wakeups w)) AS "Value"
                 """)
             .ToListAsync(cancellationToken);
