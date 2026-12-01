@@ -149,3 +149,36 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Una confirmación parcial de un `Replenish` parte la asignación y la línea tiene que seguir al resto**: el ledger conserva el id de la fila que viaja (con lo confirmado) y deja lo que falta como **otra** fila abierta en la reserva; `LedgerPosting.ReservationRests` dice cuál, y `ReplenishReservations.FollowTheRest` repunta `task_lines.reservation_id`. Sin eso, la segunda confirmación intentaría llevar una fila que ya está en picking y el ledger la rechazaría. Quien lee las asignaciones de una tarea que se acaba de confirmar usa `IOutboundReservations.GetManyAsync` (mira el rastreador): la fila nueva todavía no está en la base.
 - **`Blocked` y las dependencias (T5d, spec §5.7)**: `blocked_reason` (`WaitingReplenishment`, `WaitingPicks`) con `CK_tasks_blocked`; una bloqueada sale del pool (`IX_tasks_pool` sólo cubre `Ready` y `Assigned`) y no se publica, retiene, reclama ni asigna; sí se cancela y cambia de prioridad. `UnblockDependentsHook` es el **último** `ITaskClosedHook` (el del pedido, primero): el dependiente sale de `Blocked` sólo si **todas** las demás dependencias están `Done` (mira las otras rastreadas, con su estado en memoria, y excluye la que cierra); si alguna se canceló se queda `Blocked` con un evento «dependencia cancelada». El primer dependiente real es el `Pick` de T6; hoy lo prueba un movimiento que nace `Blocked` (`WarehouseTask.CreateBlocked`). `CatalogVariantUsageChecker` cuenta `Blocked` como abierta.
 - **Un `Replenish` cierra con `confirm` y `short` (declara `ShortMove` o `LocationMismatch`, como un movimiento) y su destino lo fija la estrategia**: `AllowsDestinationOverride` es falso. Lo que no llegó se **suelta** y vuelve a contar como demanda (`IDemandReservations.RestoreAsync`; una línea sin reserva de demanda, la de lote o serie del inventario básico, no la recupera). Un `SyncConflict` aceptado sobre una línea de `Replenish` repite el movimiento **sin** llevar la asignación y el ledger lo frena con `wms.stock.reserved`: sin resolver, es del corte que lo necesite.
+- **El estado del operario es una fila por membresía y `OperatorAvailability.Change` es la única puerta** (spec 2026-11-30 §4.3, R1):
+  `wms.operator_availability` (PK `tenant_id, member_id`), sin fila = `OffShift` con `version = 0`. Repetir el mismo estado, motivo y
+  bodega devuelve `null` y no sube la versión (el `PUT` responde 200 sin escribir); `OffShift` → `Paused` es 422
+  `wms.availability.invalid_transition`; con `OffShift` la bodega que llega se ignora y se conserva la anterior (el tablero de esa bodega
+  lo sigue mostrando). El historial (`wms.operator_availability_events`) recibe **una fila por cambio efectivo**, con dispositivo (nulo si
+  `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
+  `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no toca** la tarea en curso: no agregues ahí un `Unclaim`.
+- **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
+  mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
+  fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
+- **Lo en vivo de la disponibilidad sale de `WmsUnitOfWork`, como el de las tareas**: observa las filas `OperatorAvailability` rastreadas
+  (instantánea de la primera vez, en `WmsTaskNoticeBuffer`) y tras el commit manda `wmsAvailabilityChanged { version }` al miembro (todos
+  sus dispositivos, `IRealtimeMemberPublisher`) **sólo si la versión se movió**, y `wmsOperatorsChanged { warehouseId }` al tópico
+  `wms:operators:{id}` de la bodega de antes y la de ahora, uno por bodega y por commit, **sin** el coalescedor del tópico de la bodega.
+  También avisa al tablero cuando la «tarea en curso» de alguien cambia (`TaskNoticePlan.OperatorBoards`: tomarla, cerrarla, soltarla o
+  pasarla a otro; el avance de líneas no). Un camino que cambie la fila por SQL o por otro contexto queda mudo **sin error**.
+- **`wms:operators:{id}` pide `wms.task.manage`** (D-2), el módulo y una bodega del tenant; `WmsRealtimeAccess` lo distingue de
+  `wms:warehouse:{id}` (que sigue con `wms.document.read`) por la forma canónica del Guid (`TryParseOperators`). Separados a propósito: el
+  tópico de la bodega lo escuchan los operarios y el estado de sus compañeros no les toca. No los fusiones.
+- **`FK_operator_availability_warehouse` (RESTRICT) está escrita a mano en `AddOperatorAvailability`**: el dominio guarda la bodega como
+  `Guid` y la clave de `Warehouse` es un `WarehouseId`, así que EF no la declara y el snapshot no la conoce. Hoy las bodegas no se borran;
+  si algún día se borran, el 23001 de esta FK se traduce por nombre en `WmsUnitOfWork` o sale 500.
+- **La lectura de disponibilidad filtra por `KnownAvailabilityValues`** (estado, motivo y origen que este build conoce), como
+  `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
+  `FindForUpdateAsync` **no** filtra a propósito: si la saltara, el `PUT` la crearía otra vez y chocaría con la PK.
+- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Hasta R3 nadie
+  escribe `signal_lost_at`, así que `counts` trae `NoSignal = 0`; el contrato ya lo lleva para que la pantalla no cambie. Cualquier cambio
+  efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.
+- **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
+  `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. No
+  hay índice por miembro en `task_events`; si la consulta pesa, el índice va en una migración aparte.
+- **La disponibilidad del selector de asignado es la de la persona en la empresa, no en la bodega del selector** (spec §7.3): alguien
+  `Available` en otra bodega sale `Available`. Asignar a alguien en pausa se permite.
