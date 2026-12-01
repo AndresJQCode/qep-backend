@@ -19,7 +19,8 @@ public sealed record OperatorPendingOfferDto(Guid TaskId, string Number, string 
 /// <summary>
 /// Spec 2026-12-01 §7.5 (S2): el turno abierto del operario en el tablero. <see cref="ClosesAt"/> va calculado con la tolerancia del tenant
 /// (la pantalla no la conoce) y <see cref="OutOfSchedule"/> es la marca de la decisión 5 para el supervisor. <see cref="Name"/> es nulo fuera
-/// de horario. Las extensiones (cuántas) llegan con S3; <see cref="ExtendedMinutes"/> es 0 hasta entonces.
+/// de horario. <see cref="Extensions"/> (cuántas veces extendió) y <see cref="ExtendedMinutes"/> (cuánto suman) van los dos (S3): la tarjeta
+/// dibuja «extendido 2 veces (120 min)» sin pedir la lista del día ni conocer el paso de cada extensión.
 /// </summary>
 public sealed record WarehouseOperatorShiftDto(
     string? Name,
@@ -28,6 +29,7 @@ public sealed record WarehouseOperatorShiftDto(
     DateTimeOffset EndsAt,
     DateTimeOffset ClosesAt,
     bool OutOfSchedule,
+    int Extensions,
     int ExtendedMinutes);
 
 /// <summary>Un operario en el tablero. <see cref="Status"/> es lo que se dibuja y <see cref="State"/> lo guardado (difieren con
@@ -90,6 +92,7 @@ public sealed class ListWarehouseOperatorsHandler(
         int grace = open.Count == 0
             ? WmsSettings.DefaultShiftGraceMinutes
             : (await settings.FindAsync(query.TenantId, cancellationToken))?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
+        var extensions = await shifts.ListExtensionsAsync(query.TenantId, [.. open.Values.Select(shift => shift.Id)], cancellationToken);
 
         var operators = visible
             .Select(row => (Row: row, Status: OperatorAvailabilityStatuses.Derive(row.State, row.SignalLostAt)))
@@ -107,7 +110,8 @@ public sealed class ListWarehouseOperatorsHandler(
                     : null,
                 item.Row.State != OperatorAvailabilityState.OffShift && open.TryGetValue(item.Row.MemberId, out var shift)
                     ? new WarehouseOperatorShiftDto(
-                        shift.ShiftName, shift.BusinessDay, shift.StartedAt, shift.EndsAt, shift.ClosesAt(grace), shift.OutOfSchedule, shift.ExtendedMinutes)
+                        shift.ShiftName, shift.BusinessDay, shift.StartedAt, shift.EndsAt, shift.ClosesAt(grace), shift.OutOfSchedule,
+                        extensions.TryGetValue(shift.Id, out var made) ? made.Count : 0, shift.ExtendedMinutes)
                     : null))
             .OrderBy(item => Enum.Parse<OperatorAvailabilityStatus>(item.Status))
             .ThenBy(item => item.Name, StringComparer.InvariantCultureIgnoreCase)

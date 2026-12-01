@@ -1334,6 +1334,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ExtendMyShiftCommand, Modules.Wms.Application.MyAvailabilityDto>,
             Modules.Wms.Application.ExtendMyShiftHandler>();
+        // Spec 2026-12-01 §7.5 (S3): los turnos del día de una bodega, para el supervisor.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOperatorShiftsQuery, Modules.Wms.Application.OperatorShiftsOfDayDto>,
+            Modules.Wms.Application.ListOperatorShiftsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();

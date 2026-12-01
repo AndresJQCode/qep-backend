@@ -48,6 +48,12 @@ public sealed class ShiftRoutesTests
             Routes(route => route.StartsWith("/warehouses/", StringComparison.Ordinal) && route.Contains("/shifts", StringComparison.Ordinal)));
     }
 
+    [Fact]
+    public void TheDayListNeedsTaskManage() =>
+        Assert.Equal(
+            [("GET", "/warehouses/{warehouseId:guid}/operator-shifts", WmsPermissions.TaskManage)],
+            Routes(route => route.EndsWith("/operator-shifts", StringComparison.Ordinal)));
+
     // Spec §7.4 (S3): el operario extiende su turno con wms.document.read (el handler exige además un permiso de tipo).
     [Fact]
     public void ExtendingMyShiftNeedsDocumentRead() =>

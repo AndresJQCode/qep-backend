@@ -333,4 +333,17 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
   `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
   una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
+- **«Seguir trabajando» (`POST /me/shift/extensions`, S3) mira el `endsAt` viejo antes que la ventana** (`OperatorShift.Extend`): tras la
+  primera extensión el aviso se mueve una hora y el segundo toque (otro celular, doble toque) caería antes de él y respondería
+  `wms.shift.extension_not_due` en vez del 200 sin cambios del spec. Orden de las reglas: cerrado o `now >= closesAt` → `wms.shift.not_open`;
+  `endsAt` distinto (menos de 1 ms, la base guarda microsegundos) → `null`, nada se escribe; `now < warnAt` → `extension_not_due`. Toma
+  `task-member` → fila → turno, el mismo orden del cierre, así que el que gana el candado decide y el otro revalida. Sin auditoría aparte: la
+  fila de `operator_shift_extensions` es la traza (su `member_id` está en `WmsUserReferenceProbe`; FK en cascada al turno y sin navegación).
+- **Extender sólo sube la `version` de la disponibilidad** (`OperatorAvailability.TouchShift`, sin evento de historial ni `ChangedAt`): es lo
+  que hace que `WmsUnitOfWork` mande `wmsAvailabilityChanged` a los otros dispositivos y `wmsOperatorsChanged` al tablero. La instantánea de
+  `WmsTaskNoticeBuffer` ya compara la versión: no le agregues un caso para el turno. Si un día extender deja de subir la versión, la app no
+  reprograma la alarma de `warnAt` y nada falla.
+- **La lista del supervisor (`GET /warehouses/{id}/operator-shifts`) corta por `business_day` de la bodega donde se inició el turno**, no por
+  `started_at`: la Noche que empieza el martes es del martes aunque termine el miércoles. Sin `day`, el hoy de la zona efectiva (la del
+  horario o la del tenant). El tablero suma `extensions` (cuántas) además de `extendedMinutes`.
 - **La asignación nunca aparta un lote vencido** (owner, 2026-11-29): `PickAllocationStrategy.Plan` recibe `today` —la fecha del huso de la empresa, que `OutboundAllocator` saca de `WmsNumberingDay`, no de `DateTime.UtcNow`— y descarta el candidato con `ExpirationDate < today` (el que vence hoy sí se aparta; sin vencimiento siempre sirve), vigile o no la variante el vencimiento. Si sólo queda stock vencido la línea queda `Short`. El filtro vive **sólo en la estrategia**, no en el SQL de `PickCandidateReader`: el lector no conoce el huso. No hay margen de días mínimos de vida útil.

@@ -79,6 +79,10 @@ internal sealed class AvailabilityWorld
         new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Tasks.UnitOfWork(), Repository(), ShiftRepository(), SettingsRepository(),
             Composer(), Tasks.Clock(), new ExtendMyShiftValidator());
 
+    public ListOperatorShiftsHandler DayListHandler() =>
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Members(), ShiftRepository(), new FakeSchedules(this),
+            TaskWorld.TenantClock(), Tasks.Clock(), new ListOperatorShiftsValidator());
+
     public ShiftCloser Closer() =>
         new(Tasks.UnitOfWork(), Repository(), ShiftRepository(), SettingsRepository(), new OperatorStopsWorking(Tasks.Repository()));
 

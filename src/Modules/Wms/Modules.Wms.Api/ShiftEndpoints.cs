@@ -34,6 +34,13 @@ internal static class ShiftEndpoints
             .Produces<CurrentShiftDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // Spec §7.5 (S3): los turnos del día de la bodega, para el supervisor.
+        group.MapGet("/warehouses/{warehouseId:guid}/operator-shifts", OfDayAsync)
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Produces<OperatorShiftsOfDayDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Spec §7.4 (S3): «Seguir trabajando». El handler exige además algún permiso de tipo de tarea, como el PUT /me/availability.
         group.MapPost("/me/shift/extensions", ExtendAsync)
             .RequireAuthorization(WmsPermissions.DocumentRead)
@@ -42,6 +49,10 @@ internal static class ShiftEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> OfDayAsync(
+        Guid tenantId, Guid warehouseId, string? day, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListOperatorShiftsQuery(tenantId, warehouseId, day), cancellationToken));
 
     private static async Task<IResult> ExtendAsync(
         Guid tenantId, ExtendMyShiftRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

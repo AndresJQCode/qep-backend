@@ -104,6 +104,22 @@ public sealed class ExtendMyShiftHandlerTests
         Assert.Equal(WmsErrorCodes.ShiftNotOpen, error.Code);
     }
 
+    // Spec §7.5 (S3): el tablero dice cuántas veces extendió y cuánto suman.
+    [Fact]
+    public async Task TheBoardCountsTheExtensions()
+    {
+        var world = await OnShiftAsync();
+        world.Tasks.Now = MorningWarns.AddMinutes(1);
+        await world.ExtendHandler().HandleAsync(Command(MorningEnds), Ct);
+        world.Tasks.Now = MorningWarns.AddMinutes(61);
+        await world.ExtendHandler().HandleAsync(Command(MorningEnds.AddHours(1)), Ct);
+
+        var board = await world.BoardHandler().HandleAsync(new ListWarehouseOperatorsQuery(TaskWorld.Tenant, world.WarehouseId), Ct);
+
+        var shift = Assert.Single(board.Operators).Shift!;
+        Assert.Equal((2, 120, MorningEnds.AddHours(2)), (shift.Extensions, shift.ExtendedMinutes, shift.EndsAt));
+    }
+
     [Fact]
     public async Task AMissingEndsAtOrDeviceIsAValidationError()
     {
