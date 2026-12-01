@@ -34,6 +34,9 @@ public sealed class ForwardedHeadersApiTests
     // Mismo valor que la ventana fija de Program.cs: se agota con exactamente estas respuestas 200.
     private const int PublicPermitLimit = 120;
 
+    // La ventana fija de la política Public (Program.cs): el cupo tiene que agotarse bien adentro de ella.
+    private static readonly TimeSpan PublicWindow = TimeSpan.FromMinutes(1);
+
     private const string TrustedNetwork = "10.50.0.0/24";
 
     private static readonly IPAddress IngressNode = IPAddress.Parse("10.50.0.21");
@@ -56,10 +59,10 @@ public sealed class ForwardedHeadersApiTests
 
         Assert.Equal(
             StatusCodes.Status429TooManyRequests,
-            await GetOpenApiAsync(factory, IngressNode, ClientA, $"{ClientA}, {CloudflareEdge}"));
+            await GetVersionAsync(factory, IngressNode, ClientA, $"{ClientA}, {CloudflareEdge}"));
         Assert.Equal(
             StatusCodes.Status200OK,
-            await GetOpenApiAsync(factory, IngressNode, ClientB, $"{ClientB}, {CloudflareEdge}"));
+            await GetVersionAsync(factory, IngressNode, ClientB, $"{ClientB}, {CloudflareEdge}"));
     }
 
     // X-Forwarded-For lo puede escribir el cliente: rotarlo no le da un bucket nuevo, y poner ahí la
@@ -74,10 +77,10 @@ public sealed class ForwardedHeadersApiTests
 
         Assert.Equal(
             StatusCodes.Status429TooManyRequests,
-            await GetOpenApiAsync(factory, IngressNode, ClientA, "198.51.100.250"));
+            await GetVersionAsync(factory, IngressNode, ClientA, "198.51.100.250"));
         Assert.Equal(
             StatusCodes.Status200OK,
-            await GetOpenApiAsync(factory, IngressNode, ClientB, ClientA));
+            await GetVersionAsync(factory, IngressNode, ClientB, ClientA));
     }
 
     // Un par fuera de las redes de confianza no puede elegir su bucket mandando X-Real-IP.
@@ -91,7 +94,7 @@ public sealed class ForwardedHeadersApiTests
 
         Assert.Equal(
             StatusCodes.Status429TooManyRequests,
-            await GetOpenApiAsync(factory, UntrustedPeer, ClientB, ClientB));
+            await GetVersionAsync(factory, UntrustedPeer, ClientB, ClientB));
     }
 
     // Sin la clave configurada no se confía en nada más que en el loopback del framework: el
@@ -106,7 +109,7 @@ public sealed class ForwardedHeadersApiTests
 
         Assert.Equal(
             StatusCodes.Status429TooManyRequests,
-            await GetOpenApiAsync(factory, IngressNode, ClientB, ClientB));
+            await GetVersionAsync(factory, IngressNode, ClientB, ClientB));
     }
 
     // Una red mal escrita tumba el arranque: ignorarla dejaría todo internet en el bucket del nodo.
@@ -128,21 +131,30 @@ public sealed class ForwardedHeadersApiTests
         string realIp,
         Func<int, string> forwardedFor)
     {
-        // At once, not one by one: the window is one minute from the partition's first request, and 120 sequential OpenAPI
-        // documents took over a minute on a loaded machine, so the window rolled over and the next request got 200, not 429.
+        // At once, not one by one: the window is one minute from the partition's first request. Against the OpenAPI document
+        // (rebuilt on every request) 120 requests took over a minute on a loaded machine (2026-11-30, full suite: 2 to 3 min per
+        // test), so the window rolled over and the next request got 200, not 429. /api/v1/version is in the same Public policy and
+        // only reads the deployment info, so the window is spent in milliseconds.
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
         var statuses = await Task.WhenAll(
-            Enumerable.Range(0, PublicPermitLimit).Select(i => GetOpenApiAsync(factory, peer, realIp, forwardedFor(i))));
+            Enumerable.Range(0, PublicPermitLimit).Select(i => GetVersionAsync(factory, peer, realIp, forwardedFor(i))));
         Assert.All(statuses, status => Assert.Equal(StatusCodes.Status200OK, status));
+
+        // If spending the quota ever takes half the window again, say so: otherwise the next assertion fails as a 200 instead of a
+        // 429, which reads like a broken forwarded-headers middleware.
+        Assert.True(
+            elapsed.Elapsed < PublicWindow / 2,
+            $"Spending the {PublicPermitLimit} permits took {elapsed.Elapsed.TotalSeconds:0.0} s of a {PublicWindow.TotalSeconds:0} s window.");
     }
 
-    private static async Task<int> GetOpenApiAsync(
+    private static async Task<int> GetVersionAsync(
         ForwardedHeadersApiFactory factory, IPAddress peer, string realIp, string forwardedFor)
     {
         var context = await factory.Server.SendAsync(
             http =>
             {
                 http.Request.Method = HttpMethods.Get;
-                http.Request.Path = "/openapi/v1.json";
+                http.Request.Path = "/api/v1/version";
                 http.Request.Headers["X-Real-IP"] = realIp;
                 http.Request.Headers["X-Forwarded-For"] = forwardedFor;
                 http.Request.Headers["X-Forwarded-Proto"] = "https";
