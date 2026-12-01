@@ -60,9 +60,9 @@ internal sealed class AvailabilityWorld
         public Task<OperatorAvailability?> FindAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(tenantId == TaskWorld.Tenant ? world.Rows.GetValueOrDefault(memberId) : null);
 
-        public Task<OperatorAvailability?> FindForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+        public Task<OperatorAvailability?> LockForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
         {
-            world.Tasks.Log.Add("availability-row");
+            world.Tasks.Log.Add("lock-availability-row");
             return FindAsync(tenantId, memberId, cancellationToken);
         }
 

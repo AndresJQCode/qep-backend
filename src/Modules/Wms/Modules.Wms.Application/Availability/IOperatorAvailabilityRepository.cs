@@ -18,8 +18,13 @@ public interface IOperatorAvailabilityRepository
     /// <summary>Sin rastreo. <c>null</c> = sin fila (fuera de turno).</summary>
     Task<OperatorAvailability?> FindAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
-    /// <summary>Con rastreo, para cambiarla. Quien llama ya tomó el candado del operario.</summary>
-    Task<OperatorAvailability?> FindForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+    /// <summary>
+    /// Con rastreo, para cambiarla, y con <c>SELECT … FOR UPDATE</c> (exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>).
+    /// Revisión I-2: el barrido de señal toma la fila igual y escribe <c>signal_lost_at</c>; leída sin candado, quien la cambia veía la versión
+    /// de antes del barrido y EF no reescribía la columna que el dominio limpió, así que un operario conectado quedaba «Sin señal». Con el
+    /// candado espera al barrido y ve su commit. Orden: <c>task-member:{id}</c> (si quien llama lo toma) → esta fila → tareas.
+    /// </summary>
+    Task<OperatorAvailability?> LockForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
     void Add(OperatorAvailability availability);
 

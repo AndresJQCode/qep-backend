@@ -12,10 +12,20 @@ internal sealed class OperatorAvailabilityRepository(WmsDbContext dbContext) : I
 
     // Sin el filtro de valores conocidos, a propósito: una fila con un estado o motivo que este build no conoce (escrita por un pod más
     // nuevo) lanza al materializarse y el PUT responde 500, en vez de saltarla y crear otra (que chocaría con la PK). Se acepta porque un
-    // valor nuevo llega con su migración y su build.
-    public Task<OperatorAvailability?> FindForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
-        dbContext.Set<OperatorAvailability>()
-            .FirstOrDefaultAsync(row => row.TenantId == tenantId && row.MemberId == memberId, cancellationToken);
+    // valor nuevo llega con su migración y su build. Sin composición de EF encima (ToList y no FirstOrDefault), como
+    // WarehouseTaskRepository.LockAsync: el FOR UPDATE va tal cual.
+    public async Task<OperatorAvailability?> LockForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockForUpdateAsync requires the transaction from BeginTransactionAsync.");
+        }
+
+        var rows = await dbContext.Set<OperatorAvailability>()
+            .FromSql($"SELECT * FROM wms.operator_availability WHERE tenant_id = {tenantId} AND member_id = {memberId} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        return rows.Count == 0 ? null : rows[0];
+    }
 
     public void Add(OperatorAvailability availability) => dbContext.Set<OperatorAvailability>().Add(availability);
 

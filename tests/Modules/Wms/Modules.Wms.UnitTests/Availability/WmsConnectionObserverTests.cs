@@ -70,7 +70,21 @@ public sealed class WmsConnectionObserverTests
 
         await Observer(world).OnConnectedAsync(TaskWorld.Tenant, TaskWorld.Member, Later, Ct);
 
-        Assert.Equal(["availability-row"], world.Tasks.Log);
+        Assert.Equal(["begin", "lock-availability-row"], world.Tasks.Log);
+    }
+
+    // Revisión I-2: la fila se lee con FOR UPDATE dentro de una transacción, así que el observador espera al barrido que la tiene tomada y
+    // ve su signal_lost_at (EF lo vuelve a escribir en null); leída sin candado, el barrido confirmaba después y el operario conectado quedaba
+    // «Sin señal».
+    [Fact]
+    public async Task TheRowIsLockedInsideATransactionBeforeStamping()
+    {
+        var world = new AvailabilityWorld();
+        OnShift(world);
+
+        await Observer(world).OnConnectedAsync(TaskWorld.Tenant, TaskWorld.Member, Later, Ct);
+
+        Assert.Equal(["begin", "lock-availability-row", "save"], world.Tasks.Log);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Modules.Notifications.Infrastructure;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Workers;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
@@ -173,6 +174,70 @@ public sealed class OperatorSignalApiTests
         await hub.StartAsync(Ct);
 
         await WaitUntilAsync(async () => await SignalLostAtAsync(database, member) is null, "the recovered signal");
+    }
+
+    // Revisión I-2: el barrido tiene la fila tomada (FOR UPDATE) y marca «Sin señal»; un PUT o una conexión del hub a la vez esperan su
+    // commit y limpian la marca. Leída sin candado, la escritura no reescribía signal_lost_at y el operario conectado quedaba «Sin señal».
+    private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldTheRowAsync(PostgreSqlContainer database, Guid member)
+    {
+        var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var hold = new NpgsqlCommand(
+            "SELECT 1 FROM wms.operator_availability WHERE member_id = @m FOR UPDATE", connection, transaction);
+        hold.Parameters.AddWithValue("m", member);
+        await hold.ExecuteScalarAsync(Ct);
+        return (connection, transaction);
+    }
+
+    private static async Task MarkLostAndCommitAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, Guid member)
+    {
+        await using var mark = new NpgsqlCommand(
+            "UPDATE wms.operator_availability SET signal_lost_at = now() WHERE member_id = @m", connection, transaction);
+        mark.Parameters.AddWithValue("m", member);
+        await mark.ExecuteNonQueryAsync(Ct);
+        await transaction.CommitAsync(Ct);
+    }
+
+    [Fact]
+    public async Task APutWhileTheSweepHoldsTheRowClearsTheMarkItLeaves()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, member, client, _) = await OnShiftAsync(factory);
+        var (connection, transaction) = await HoldTheRowAsync(database, member);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var put = PutAsync(client, "Paused", warehouse, "Meal");
+        await Task.Delay(500, Ct);
+        Assert.False(put.IsCompleted);
+        await MarkLostAndCommitAsync(connection, transaction, member);
+        await put;
+
+        Assert.Null(await SignalLostAtAsync(database, member));
+    }
+
+    [Fact]
+    public async Task AConnectionWhileTheSweepHoldsTheRowClearsTheMarkItLeaves()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (_, member, _, _) = await OnShiftAsync(factory);
+        var (connection, transaction) = await HoldTheRowAsync(database, member);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var hub = Connect(factory, TenantId, OperatorSubject);
+        await using var _h = hub;
+        var started = hub.StartAsync(Ct);
+        await Task.Delay(500, Ct);
+        await MarkLostAndCommitAsync(connection, transaction, member);
+        await started;
+
+        await WaitUntilAsync(async () => await SignalLostAtAsync(database, member) is null, "the mark cleared after the sweep committed");
     }
 
     [Fact]

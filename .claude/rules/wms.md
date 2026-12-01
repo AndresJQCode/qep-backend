@@ -163,6 +163,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
   mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
   fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
+- **Toda escritura de la fila de disponibilidad la lee con `LockForUpdateAsync` (`SELECT … FOR UPDATE`, en transacción)** (revisión I-2):
+  el barrido de señal la toma igual y escribe `signal_lost_at` sin subir la `version`. Leída sin candado, el `PUT` o el observador del hub
+  veían la fila de antes del barrido y EF **no reescribía** la columna que el dominio limpió (coincidía con lo leído): el operario conectado
+  quedaba «Sin señal» para siempre. El observador toma sólo la fila (sin `task-member`), para no quedar detrás de un `next` largo; nadie
+  espera otra cosa con esa fila tomada, así que no hay ciclo. Prueba de la carrera: `OperatorSignalApiTests.*WhileTheSweepHoldsTheRow*`.
 - **Lo en vivo de la disponibilidad sale de `WmsUnitOfWork`, como el de las tareas**: observa las filas `OperatorAvailability` rastreadas
   (instantánea de la primera vez, en `WmsTaskNoticeBuffer`) y tras el commit manda `wmsAvailabilityChanged { version }` al miembro (todos
   sus dispositivos, `IRealtimeMemberPublisher`) **sólo si la versión se movió**, y `wmsOperatorsChanged { warehouseId }` al tópico
@@ -179,7 +184,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   si algún día se borran, el 23001 de esta FK se traduce por nombre en `WmsUnitOfWork` o sale 500.
 - **La lectura de disponibilidad filtra por `KnownAvailabilityValues`** (estado, motivo y origen que este build conoce), como
   `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
-  `FindForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
+  `LockForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
   crear otra; se acepta porque un valor nuevo llega con su migración y su build.
 - **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Cualquier cambio
   efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.

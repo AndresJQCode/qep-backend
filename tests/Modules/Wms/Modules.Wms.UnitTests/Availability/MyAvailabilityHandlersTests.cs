@@ -47,7 +47,7 @@ public sealed class MyAvailabilityHandlersTests
         Assert.Equal(TaskWorld.Device, entry.DeviceId);
         Assert.Equal(AvailabilitySource.Operator, entry.Source);
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "availability-row", "save"],
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-availability-row", "save"],
             world.Tasks.Log.Where(step => step != "warehouse-tree"));
     }
 
@@ -70,7 +70,7 @@ public sealed class MyAvailabilityHandlersTests
         Assert.Equal((TaskEventKind.Unassigned, (Guid?)TaskWorld.Member, AutoAssignmentPolicy.OfferReleased), (released.Kind, released.MemberId, released.Detail));
         Assert.Equal((WarehouseTaskStatus.Assigned, (Guid?)TaskWorld.Member), (assigned.Status, assigned.AssignedMemberId));
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "availability-row", "lock-task", "load-task", "save"],
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-availability-row", "lock-task", "load-task", "save"],
             world.Tasks.Log.Where(step => step != "warehouse-tree"));
     }
 

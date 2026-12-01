@@ -184,7 +184,7 @@ public sealed class ChangeMyAvailabilityHandler(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync(TaskMemberLocks.For(member), cancellationToken);
 
-        var row = await availability.FindForUpdateAsync(command.TenantId, member, cancellationToken);
+        var row = await availability.LockForUpdateAsync(command.TenantId, member, cancellationToken);
         if (row is null && state == OperatorAvailabilityState.OffShift)
         {
             // Salir sin haber entrado: nada que guardar (y nada que crear).
