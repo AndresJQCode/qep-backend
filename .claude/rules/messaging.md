@@ -39,6 +39,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `null` y dos conversaciones con BSUID pueden compartir número (reciclado). Un cuerpo de webhook de prueba
   sin `from_user_id` se descarta en silencio —la entrega queda procesada y no aparece nada—: es el síntoma,
   no un bug de la ingesta.
+- **En la ingesta en vivo, que la fila leída antes del candado ya no esté igual no es un borrado** (`InboundIngestion`, 2026-12-01).
+  `FindCandidateAsync` lee sin candados; entre esa lectura y la escritura otra entrega del mismo BSUID puede adoptar la fila vieja
+  o crear la del BSUID. Lanzar `CustomerVanishedException` ahí no pierde el mensaje, pero lo deja fuera hasta que vence el lease y
+  la carrera de `InboundRaceTests` falla a ratos (7 de 8). Antes de tratarlo como borrado, relee por BSUID en una sentencia
+  aparte (READ COMMITTED ve lo commiteado) y usa esa fila; `EnsureAttachedIsHeld` sigue cuidando que el cliente sea el del candado.
+  Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
+  el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
 - **El historial de coexistencia no pasa por `IngestOnceAsync`; `history_managed` decide si la regla de abiertas corre**
   (spec 2026-10-29). La apagan: el entrante en vivo (`InboundIngestion`), `Resolve` y `Reopen`, la respuesta desde QEP
   (`OutboundMessages`), toda asignación (`Conversation.Assign` —tomar, transferir—, el traspaso del bot y

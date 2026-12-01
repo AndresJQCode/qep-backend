@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-01 — Mergeado a `develop`, sin push: **carrera de adopción de conversación vieja en Messaging** — la entrega que pierde la adopción ya no lanza `CustomerVanishedException` ni espera al lease; relee y entra en la conversación adoptada (rama `fix/messaging-carrera-bsuid`, tarjeta `ykAsECav`).
 - 2026-12-01 — Mergeado a `develop`, sin push: la **asignación de salida no usa lotes vencidos** (merge `3331c949d`, tarjeta `20VaiNKf`).
 - 2026-12-01 — Mergeado a `develop`, sin push: **reclamo de tarea mantenido por SignalR (R1)**; el latido sigue respondiendo hasta R2 (merge `590b62e90`, tarjeta `mzyMC4M6`).
 - 2026-12-01 — Mergeado a `develop`, sin push: **flujo de pruebas** — la suite completa corre en el Mac del owner, el gate corre las unitarias en paralelo (9 proyectos en 35 s), regla de bloques y de pruebas unitarias versionadas, y `run-all-tests.ps1` sin CIM para pwsh en macOS (merge `79b0e52ac`, tarjeta `2hfjScVk`).
