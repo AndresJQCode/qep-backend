@@ -200,7 +200,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   la base (10 y 30), así que un pod viejo que inserta la fila sin ellas queda con los del owner. Un tipo sin fila puesto en su valor por
   defecto **no** escribe fila (ese caso no sube la versión y dos `PUT` a la vez chocarían). Un choque con `PK_task_assignment_modes` es 412
   (`WmsUnitOfWork`): pasa cuando otra petición escribió el mismo tipo entre la lectura y el guardado, y durante un despliegue cuando un
-  pod viejo intenta escribir un tipo cuya fila tiene un modo que no conoce (la salta al leer y la cree inexistente).
+  pod viejo intenta escribir un tipo cuya fila tiene un modo que no conoce (la salta al leer y la cree inexistente). En ese mismo
+  despliegue, el pod viejo **lee ese tipo como `Free`** (salta la fila y aplica el default): abre su pool en `next` y deja salir la urgente
+  libre hasta que termine el rollout. Se acepta porque dura sólo el despliegue; un modo nuevo llega con su migración y su build.
 - **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
   los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
   el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas
