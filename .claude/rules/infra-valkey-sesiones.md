@@ -37,7 +37,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   se espera y la lectura se cruzaría con ella, además de costar una ida a Valkey por pestaña cerrada; si otro pod sigue con una conexión,
   lo resuelve el módulo (WMS, en su barrido). Cada observador va en su `try` con log de ids y token propio (`ConnectionAborted` ya está
   cancelado al desconectar): nunca rechaza ni corta una conexión. Es una escritura en base por conexión de quien le importe al módulo; si
-  algún día se mide lento, pasa a una cola por pod.
+  algún día se mide lento, pasa a una cola por pod. Wms registra dos (spec WMS 2026-12-01 §4.2): `WmsConnectionObserver` (señal) y
+  `WmsClaimConnectionObserver` (plazo del reclamo de la tarea en curso, con `SKIP LOCKED` para no esperar a nadie); un observador que
+  tome candados bloqueantes deja colgado el `OnConnectedAsync` del hub detrás de una transacción ajena. Desde ese spec el reclamo de una
+  tarea depende de la presencia compartida: subir `replicas` sin `Valkey:Areas:Presence` vence reclamos de operarios conectados a otro pod.
 - **La presencia de la bandeja es compartida sólo con `Valkey:Areas:Presence`, y es condición para subir `replicas`** (spec 2026-11-13, D-2).
   `MessagingHub` escribe en `IMessagingPresence` y el reporte de uso lee por `IMessagingPresenceReader`; los registra `AddQepValkey`. Prendida,
   cada pod escribe a sus conectados en `qep:presence:{tenantId}` (sorted set, latido de 30 s en `PresenceHeartbeatWorker`, ventana de lectura de

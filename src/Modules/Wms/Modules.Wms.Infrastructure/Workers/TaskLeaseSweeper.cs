@@ -8,17 +8,17 @@ using Modules.Wms.Application;
 namespace Modules.Wms.Infrastructure.Workers;
 
 /// <summary>
-/// Devuelve al pool (o a su asignado) las tareas en curso con el lease vencido (spec 2026-11-26 §6.7). Cada lote es una transacción
-/// que toma las filas con <c>FOR UPDATE SKIP LOCKED</c> y aplica <c>WarehouseTask.ExpireLease</c>, así que dos réplicas se reparten
-/// las tareas y ninguna vence dos veces.
+/// El barrido de reclamos (spec 2026-11-26 §6.7, y 2026-12-01 §4.2 desde que la app no late): renueva el de los conectados y devuelve al pool
+/// (o a su asignado) las tareas en curso de los demás con el lease vencido. Cada lote (<see cref="TaskLeaseSweep"/>) es una transacción que toma
+/// las filas con <c>FOR UPDATE SKIP LOCKED</c>, así que dos réplicas se reparten las tareas y ninguna vence dos veces. «Conectado» con más de
+/// una réplica exige <c>Valkey:Areas:Presence</c>: sin ella pregunta la presencia de su pod y vencería el reclamo de un operario conectado a
+/// otro.
 /// </summary>
 internal sealed partial class TaskLeaseSweeper(
     IServiceScopeFactory scopeFactory,
     IOptions<WmsWorkerOptions> options,
     ILogger<TaskLeaseSweeper> logger) : BackgroundService
 {
-    private const int BatchSize = 100;
-
     [LoggerMessage(Level = LogLevel.Error, Message = "Wms task lease sweep failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
 
@@ -35,46 +35,23 @@ internal sealed partial class TaskLeaseSweeper(
             exception => LogTickFailed(logger, exception),
             stoppingToken);
 
-    /// <summary>Una pasada, lote por lote, hasta que no queda ninguna vencida a la hora <paramref name="now"/>. Devuelve cuántas
-    /// tareas venció.</summary>
+    /// <summary>Una pasada a la hora <paramref name="now"/>, lote por lote por keyset, hasta que un lote no viene lleno: las filas que no
+    /// cambian volverían en cada lote y un «mientras venza algo» no terminaría. Un scope por lote: nada queda rastreado de uno a otro; si
+    /// algo falla, la transacción se deshace y las tareas siguen ahí para la pasada siguiente. Devuelve cuántas tareas venció.</summary>
     public async Task<int> RunOnceAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         var total = 0;
-        int expired;
+        RenewableTaskLease? after = null;
+        TaskLeaseBatch batch;
         do
         {
-            expired = await SweepBatchAsync(now, cancellationToken);
-            total += expired;
+            await using var scope = scopeFactory.CreateAsyncScope();
+            batch = await scope.ServiceProvider.GetRequiredService<TaskLeaseSweep>().SweepBatchAsync(now, after, cancellationToken);
+            total += batch.Expired;
+            after = batch.Last;
         }
-        while (expired > 0);
+        while (batch.Locked == TaskLeaseSweep.BatchSize);
 
         return total;
-    }
-
-    // Un scope por lote: nada queda rastreado de uno a otro. Si algo falla, la transacción se deshace y las tareas siguen vencidas
-    // para la pasada siguiente.
-    private async Task<int> SweepBatchAsync(DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await using var scope = scopeFactory.CreateAsyncScope();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
-        var tasks = scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>();
-
-        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        var expired = 0;
-        foreach (var lease in await tasks.LockExpiredAsync(now, BatchSize, cancellationToken))
-        {
-            var task = await tasks.GetAsync(lease.TenantId, lease.TaskId, cancellationToken);
-            if (task?.ExpireLease(now) == true)
-            {
-                expired++;
-            }
-        }
-
-        if (expired > 0)
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-
-        return expired;
     }
 }

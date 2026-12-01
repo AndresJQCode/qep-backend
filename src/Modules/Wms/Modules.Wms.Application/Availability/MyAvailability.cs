@@ -143,7 +143,7 @@ public sealed class ChangeMyAvailabilityValidator : AbstractValidator<ChangeMyAv
 /// tarea (si no, 403). La bodega se comprueba sólo si el estado la usa (con <c>OffShift</c> se ignora): ajena o inexistente es 403, nunca
 /// 404. Toma el candado del operario (<c>task-member:{id}</c>, el mismo de las tareas: el motor de R4 lo revalida bajo él) antes de leer la
 /// fila, así que dos cambios de la misma persona se serializan y la fila no se crea dos veces. Repetir el mismo estado es 200 sin escribir.
-/// Pausar o salir con una tarea en curso no la toca. Lo en vivo (<c>wmsAvailabilityChanged</c>, <c>wmsOperatorsChanged</c>) lo publica
+/// Pausar o salir con una tarea en curso no la suelta, pero desde ese momento corre su plazo (spec 2026-12-01 §4.7). Lo en vivo (<c>wmsAvailabilityChanged</c>, <c>wmsOperatorsChanged</c>) lo publica
 /// <c>WmsUnitOfWork</c> tras el commit.
 /// </summary>
 public sealed class ChangeMyAvailabilityHandler(
@@ -202,12 +202,33 @@ public sealed class ChangeMyAvailabilityHandler(
             }
 
             availability.AddEvent(entry);
+            await StartTheLeaseAsync(command.TenantId, member, row, now, cancellationToken);
             await ReleaseOffersAsync(command.TenantId, member, row, now, cancellationToken);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         return await MyAvailabilityDto.ComposeAsync(availability, row, now, cancellationToken);
+    }
+
+    // Spec 2026-12-01 §4.7: con la app conectada en la pausa, el barrido renovaría el reclamo para siempre. Quien queda Paused u OffShift
+    // conserva su tarea en curso (no es un Unclaim: wms.md prohíbe soltarla), pero el plazo cuenta desde el cambio; el barrido no la renueva
+    // mientras siga así. Volver a Available no la toca: la renueva el barrido en su siguiente pasada. Orden de wms.md: operario → fila → tarea.
+    private async Task StartTheLeaseAsync(
+        Guid tenantId, Guid member, OperatorAvailability row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (row.State == OperatorAvailabilityState.Available
+            || await tasks.FindInProgressOfMemberAsync(tenantId, member, cancellationToken) is not { } current)
+        {
+            return;
+        }
+
+        if (await tasks.LockAsync(tenantId, current.Id, cancellationToken)
+            && await tasks.GetAsync(tenantId, current.Id, cancellationToken) is { } task
+            && task.ClaimedByMemberId == member)
+        {
+            task.ExtendLeaseTo(now);
+        }
     }
 
     // Spec 2026-11-30 §5.4 (R4): quien deja de estar disponible suelta en el acto su oferta automática (OfferReleased, sin enfriamiento). Va

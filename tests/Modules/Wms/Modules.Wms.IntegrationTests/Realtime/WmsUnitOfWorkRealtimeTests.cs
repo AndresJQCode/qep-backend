@@ -152,7 +152,7 @@ public sealed class WmsUnitOfWorkRealtimeTests
     }
 
     [Fact]
-    public async Task SweeperExpiringALeaseNeverNoticesTheAssignee()
+    public async Task SweeperExpiringALeaseTellsTheClaimantButIsNoAssignment()
     {
         var (database, factory) = await OpenAsync(configureServices: RecordMembers);
         await using var _ = database;
@@ -171,10 +171,13 @@ public sealed class WmsUnitOfWorkRealtimeTests
         var sweeper = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>()
             .OfType<Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper>().Single();
 
-        // InProgress vuelve a Assigned con el mismo asignado: sólo LeaseExpired, que es del tópico de la bodega.
+        // InProgress vuelve a Assigned con el mismo asignado: no es un «te asignaron». Desde el spec 2026-12-01 §6.2 el reclamante oye
+        // «LeaseExpired» en vivo (la app ya no late para enterarse), sin entrada de la campana.
         Assert.Equal(1, await sweeper.RunOnceAsync(claimedAt.AddMinutes(16), Ct));
 
-        Assert.Equal(liveBefore, spy.Published.Count);
+        Assert.Equal(
+            [(worker, "LeaseExpired")],
+            spy.Published.Skip(liveBefore).Select(value => (value.MemberId, value.Payload.GetProperty("kind").GetString())));
         Assert.Equal(
             bellBefore,
             await ScalarAsync<long>(database, "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'wms.task.notice.v1'"));

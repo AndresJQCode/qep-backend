@@ -267,6 +267,23 @@ internal static class WmsTaskNoticePlanner
             live.AddRange(involved.Select(member => new LiveTaskNotice(after.TenantId, after.TaskId, member, "LineCancelled")));
         }
 
+        // Spec 2026-12-01 §6.2: sin latido la app ya no pregunta si sigue teniendo la tarea, así que el reclamante oye que la perdió. Sólo en
+        // vivo (lo en curso no va a la campana). El barrido venció su lease: ExpireLease conserva al reclamante, la instantánea lo trae.
+        if (before is { Status: WarehouseTaskStatus.InProgress, ClaimedByMemberId: { } expired }
+            && after.Status != WarehouseTaskStatus.InProgress
+            && events.Any(value => value.Kind == TaskEventKind.LeaseExpired))
+        {
+            live.Add(new LiveTaskNotice(after.TenantId, after.TaskId, expired, "LeaseExpired"));
+        }
+
+        // Otra persona tomó la tarea cuyo reclamo vencido él conservaba: desde ahí ya no es reanudable.
+        if (before is { ClaimedByMemberId: { } former } && before.Status != WarehouseTaskStatus.InProgress
+            && after is { Status: WarehouseTaskStatus.InProgress } && after.ClaimedByMemberId != former
+            && events.Any(value => value.Kind == TaskEventKind.Claimed))
+        {
+            live.Add(new LiveTaskNotice(after.TenantId, after.TaskId, former, "Claimed"));
+        }
+
         // Sólo la transición de no urgente a urgente; una urgente libre no avisa a nadie por acá (el push de S4 la resuelve aparte).
         if (events.Any(value => value.Kind == TaskEventKind.PriorityChanged)
             && before is { Urgent: false }
