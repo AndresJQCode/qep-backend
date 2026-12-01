@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R3 a R5** (merge `f682ef3ea`, tarjeta `Sef5oi3J`): `NoSignal`, motor de asignación automática con ofertas y `next` exige `Available` tras un interruptor apagado; integración 90/90.
 - 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R1 y R2** (merges `779aa0d50` y `93f434377`, tarjeta `Sef5oi3J`; contratos
   en las tarjetas de Android y frontend) y **la causa de los 21,8 GB de RAM de Wms**: los `FileSystemWatcher` de configuración de cada host, apagados para
   todos los proyectos de integración con `NoConfigReload` (`4a5d04238`).
