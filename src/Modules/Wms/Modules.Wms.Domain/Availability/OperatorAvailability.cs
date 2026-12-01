@@ -117,6 +117,21 @@ public sealed class OperatorAvailability
     }
 
     /// <summary>
+    /// Spec 2026-12-01 §4.6 (S3): el turno se extendió. Sólo sube <see cref="Version"/>, sin evento de historial ni cambio de estado: así
+    /// <c>WmsUnitOfWork</c> manda <c>wmsAvailabilityChanged</c> a los otros dispositivos del operario (publica sólo si la versión se movió) y
+    /// <c>wmsOperatorsChanged</c> a su bodega, y la app reprograma la alarma de <c>warnAt</c>. Sólo en turno.
+    /// </summary>
+    public void TouchShift()
+    {
+        if (State == OperatorAvailabilityState.OffShift)
+        {
+            throw new InvalidOperationException("Only an operator on shift can extend it.");
+        }
+
+        Version++;
+    }
+
+    /// <summary>
     /// Spec 2026-11-30 §6.1 y §6.3 (R3): una señal (el hub conectó o desconectó, o el barrido lo vio conectado). Fija
     /// <see cref="SignalSeenAt"/> (nunca hacia atrás) y limpia <see cref="SignalLostAt"/>. Devuelve <c>true</c> si recuperó la señal. No sube
     /// la versión ni va al historial: no es un cambio de estado.

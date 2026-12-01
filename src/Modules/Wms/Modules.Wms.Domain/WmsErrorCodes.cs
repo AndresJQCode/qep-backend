@@ -203,4 +203,10 @@ public static class WmsErrorCodes
     /// <summary>422 (spec 2026-11-30 §7.7 y D-8, R5): «Siguiente tarea» sin estar <c>Available</c>, con
     /// <c>Wms:Availability:NextRequiresAvailable</c> prendido.</summary>
     public const string AvailabilityNotAvailable = "wms.availability.not_available";
+
+    /// <summary>422 (spec 2026-12-01 §7.7): extender el turno sin un turno abierto (fuera de turno, o el turno ya llegó a su cierre).</summary>
+    public const string ShiftNotOpen = "wms.shift.not_open";
+
+    /// <summary>422 (spec 2026-12-01 §7.7): extender el turno antes de <c>warnAt</c> (el aviso «Tu turno termina en 15 min»).</summary>
+    public const string ShiftExtensionNotDue = "wms.shift.extension_not_due";
 }

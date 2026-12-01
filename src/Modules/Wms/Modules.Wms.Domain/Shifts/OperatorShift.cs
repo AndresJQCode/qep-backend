@@ -22,6 +22,9 @@ public enum ShiftEndReason
 /// </summary>
 public sealed class OperatorShift
 {
+    /// <summary>D-1: lo que suma cada toque de «Seguir trabajando», sin tope de extensiones.</summary>
+    public const int ExtensionMinutes = 60;
+
     private OperatorShift()
     {
     }
@@ -51,7 +54,7 @@ public sealed class OperatorShift
     /// <summary>El fin al abrir, sin extensiones.</summary>
     public DateTimeOffset ScheduledEndsAt { get; private set; }
 
-    /// <summary>El fin vigente; sube con cada extensión (S3).</summary>
+    /// <summary>El fin vigente; sube con cada extensión (<see cref="Extend"/>).</summary>
     public DateTimeOffset EndsAt { get; private set; }
 
     public ShiftEndKind EndKind { get; private set; }
@@ -59,7 +62,7 @@ public sealed class OperatorShift
     /// <summary>La marca de la decisión 5: inició fuera del horario de una bodega que tiene turnos.</summary>
     public bool OutOfSchedule { get; private set; }
 
-    /// <summary>Suma de las extensiones (lectura barata para el tablero). Cero hasta S3.</summary>
+    /// <summary>Suma de las extensiones (lectura barata para el tablero).</summary>
     public int ExtendedMinutes { get; private set; }
 
     public DateTimeOffset? EndedAt { get; private set; }
@@ -104,6 +107,45 @@ public sealed class OperatorShift
     /// <summary>Abierto y ya en su cierre: lo que revalida el cierre automático bajo los candados.</summary>
     public bool IsDue(DateTimeOffset now, int graceMinutes) => IsOpen && now.ToUniversalTime() >= ClosesAt(graceMinutes);
 
+    /// <summary>
+    /// Spec §4.6 (S3, D-1): «Seguir trabajando» suma <see cref="ExtensionMinutes"/> al fin vigente y devuelve la extensión a guardar. Si
+    /// <paramref name="expectedEndsAt"/> no es el fin vigente (otro celular o un doble toque ya extendió) <b>no hace nada</b> y devuelve
+    /// <c>null</c>: idempotente por valor, sin 412. Se mira antes que la ventana, porque tras la primera extensión el aviso se mueve y el
+    /// segundo toque caería antes de él. Sólo con el turno abierto y antes de su cierre (si no, <see cref="WmsErrorCodes.ShiftNotOpen"/>) y
+    /// desde <c>warnAt</c> (si no, <see cref="WmsErrorCodes.ShiftExtensionNotDue"/>: un toque accidental a las 08:00 no regala horas). El
+    /// nuevo cierre vuelve a sumar la tolerancia si el turno es del horario, porque se calcula siempre desde <see cref="EndsAt"/>.
+    /// </summary>
+    public OperatorShiftExtension? Extend(DateTimeOffset expectedEndsAt, string deviceId, DateTimeOffset now, int graceMinutes)
+    {
+        var device = deviceId?.Trim() ?? string.Empty;
+        if (device.Length == 0)
+        {
+            throw new ArgumentException("An extension needs the device that asked for it.", nameof(deviceId));
+        }
+
+        var at = now.ToUniversalTime();
+        if (!IsOpen || at >= ClosesAt(graceMinutes))
+        {
+            throw new WmsDomainException(WmsErrorCodes.ShiftNotOpen, "Tu turno ya terminó. Inicia uno nuevo para seguir trabajando.");
+        }
+
+        if (!SameInstant(expectedEndsAt, EndsAt))
+        {
+            return null;
+        }
+
+        if (at < WarnAt(graceMinutes))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.ShiftExtensionNotDue, "Todavía no puedes extender tu turno: podrás hacerlo 15 minutos antes del cierre.");
+        }
+
+        var previous = EndsAt;
+        EndsAt = previous.AddMinutes(ExtensionMinutes);
+        ExtendedMinutes += ExtensionMinutes;
+        return OperatorShiftExtension.Record(this, at, ExtensionMinutes, previous, device);
+    }
+
     /// <summary>Cierra el turno con su motivo. Devuelve <c>false</c> y no cambia nada si ya estaba cerrado (gana el primer cierre).</summary>
     public bool Close(DateTimeOffset now, ShiftEndReason reason)
     {
@@ -116,4 +158,7 @@ public sealed class OperatorShift
         EndReason = reason;
         return true;
     }
+
+    // La base guarda microsegundos y el cliente devuelve el fin que leyó de ella: la comparación tolera menos de un milisegundo.
+    private static bool SameInstant(DateTimeOffset a, DateTimeOffset b) => (a - b).Duration() < TimeSpan.FromMilliseconds(1);
 }

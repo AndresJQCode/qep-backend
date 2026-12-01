@@ -31,6 +31,20 @@ public sealed class OperatorAvailabilityTests
         Assert.Equal(0, row.Version);
     }
 
+    // Spec 2026-12-01 §4.6 (S3): extender el turno sólo mueve la versión (para el aviso en vivo), sin cambiar el estado ni la hora del cambio.
+    [Fact]
+    public void TouchShiftOnlyBumpsTheVersion()
+    {
+        var row = New();
+        Change(row, OperatorAvailabilityState.Available);
+        var (state, changedAt, version) = (row.State, row.ChangedAt, row.Version);
+
+        row.TouchShift();
+
+        Assert.Equal((state, changedAt, version + 1), (row.State, row.ChangedAt, row.Version));
+        Assert.Throws<InvalidOperationException>(() => New().TouchShift());
+    }
+
     [Fact]
     public void OffShiftToPausedIsRejected()
     {

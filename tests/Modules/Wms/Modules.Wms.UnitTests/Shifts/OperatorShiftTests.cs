@@ -1,3 +1,4 @@
+using Modules.Wms.Domain;
 using Modules.Wms.Domain.Shifts;
 
 namespace Modules.Wms.UnitTests.Shifts;
@@ -68,6 +69,78 @@ public sealed class OperatorShiftTests
 
         Assert.False(shift.IsOpen);
         Assert.Equal(((DateTimeOffset?)at, (ShiftEndReason?)ShiftEndReason.ShiftEnd), (shift.EndedAt, shift.EndReason));
+    }
+
+    // Spec §4.6 (S3): «Seguir trabajando» sólo vale en la ventana del aviso; un toque accidental a las 08:00 no regala horas.
+    [Fact]
+    public void ExtensionBeforeWarnAtIsRejected()
+    {
+        var shift = OperatorShift.Open(Tenant, Member, Warehouse, Morning(), Start);
+        var warnAt = shift.WarnAt(30);
+
+        var error = Assert.Throws<WmsDomainException>(() => shift.Extend(shift.EndsAt, "device-1", warnAt.AddSeconds(-1), 30));
+
+        Assert.Equal(WmsErrorCodes.ShiftExtensionNotDue, error.Code);
+        Assert.Equal((shift.ScheduledEndsAt, 0), (shift.EndsAt, shift.ExtendedMinutes));
+    }
+
+    [Fact]
+    public void ExtensionAtOrAfterTheCloseIsNotOpen()
+    {
+        var shift = OperatorShift.Open(Tenant, Member, Warehouse, Morning(), Start);
+        var closed = OperatorShift.Open(Tenant, Member, Warehouse, Morning(), Start);
+        closed.Close(shift.WarnAt(30), ShiftEndReason.Operator);
+
+        Assert.Equal(
+            WmsErrorCodes.ShiftNotOpen,
+            Assert.Throws<WmsDomainException>(() => shift.Extend(shift.EndsAt, "device-1", shift.ClosesAt(30), 30)).Code);
+        Assert.Equal(
+            WmsErrorCodes.ShiftNotOpen,
+            Assert.Throws<WmsDomainException>(() => closed.Extend(closed.EndsAt, "device-1", closed.WarnAt(30), 30)).Code);
+    }
+
+    // Otro celular o un doble toque ya extendió: el endsAt que mostró la app ya no es el vigente y no se hace nada (sin 412, sin 422).
+    [Fact]
+    public void ExtensionWithAStaleEndsAtDoesNothing()
+    {
+        var shift = OperatorShift.Open(Tenant, Member, Warehouse, Morning(), Start);
+        var shown = shift.EndsAt;
+        var first = shift.Extend(shown, "device-1", shift.WarnAt(30), 30);
+
+        var second = shift.Extend(shown, "device-2", shift.WarnAt(30).AddSeconds(5), 30);
+
+        Assert.NotNull(first);
+        Assert.Null(second);
+        Assert.Equal((shown.AddMinutes(60), 60), (shift.EndsAt, shift.ExtendedMinutes));
+    }
+
+    // El nuevo cierre vuelve a sumar la tolerancia (turno del horario) y el aviso vuelve a 15 min antes; la extensión dice quién, cuándo y
+    // cuánto.
+    [Fact]
+    public void ExtensionAddsTheGraceAgain()
+    {
+        var shift = OperatorShift.Open(Tenant, Member, Warehouse, Morning(), Start);
+        var at = shift.WarnAt(30).AddMinutes(2);
+
+        var extension = shift.Extend(shift.EndsAt, " device-1 ", at, 30)!;
+
+        var newEnds = new DateTimeOffset(2026, 12, 1, 20, 0, 0, TimeSpan.Zero);
+        Assert.Equal((newEnds, newEnds.AddMinutes(30), newEnds.AddMinutes(15)), (shift.EndsAt, shift.ClosesAt(30), shift.WarnAt(30)));
+        Assert.Equal(new DateTimeOffset(2026, 12, 1, 19, 0, 0, TimeSpan.Zero), shift.ScheduledEndsAt);
+        Assert.Equal((shift.Id, Tenant, Member), (extension.OperatorShiftId, extension.TenantId, extension.MemberId));
+        Assert.Equal((at, 60, "device-1"), (extension.OccurredAt, extension.Minutes, extension.DeviceId));
+        Assert.Equal((shift.ScheduledEndsAt, newEnds), (extension.PreviousEndsAt, extension.NewEndsAt));
+        Assert.NotEqual(Guid.Empty, extension.Id);
+    }
+
+    [Fact]
+    public void ExtendingAMaxDurationShiftAddsNoGrace()
+    {
+        var shift = OperatorShift.Open(Tenant, Member, Warehouse, OutOfSchedule(), Start);
+
+        shift.Extend(shift.EndsAt, "device-1", shift.WarnAt(30), 30);
+
+        Assert.Equal((Start.AddHours(11), Start.AddHours(11)), (shift.EndsAt, shift.ClosesAt(30)));
     }
 
     [Fact]
