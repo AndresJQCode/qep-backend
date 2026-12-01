@@ -657,6 +657,24 @@ public sealed class WarehouseTask
         Renew(now);
     }
 
+    /// <summary>Spec 2026-12-01 §4.3: el servidor corre el lease solo, sin latido de la app. El hub lo llama al conectar y al cerrar la
+    /// última conexión del miembro (el plazo cuenta desde ahí), el barrido mientras sigue conectado y la pausa o el fin de turno (el plazo
+    /// cuenta desde el cambio). Nunca acorta (una confirmación pudo dejarlo más lejos), no sube la versión ni deja hecho (como el latido:
+    /// la pantalla del supervisor quedaría en 412) y no toca <see cref="LastActivityAt"/>: estar conectado no es actividad (D-5). Vale con
+    /// el lease vencido mientras el barrido no haya pasado, como <see cref="RenewClaim"/>. Fuera de <c>InProgress</c> llega tarde y no es
+    /// un error. Devuelve <c>true</c> si cambió algo.</summary>
+    public bool ExtendLeaseTo(DateTimeOffset at)
+    {
+        var expiresAt = at + TaskTypePolicy.LeaseDuration(Type);
+        if (Status != WarehouseTaskStatus.InProgress || LeaseExpiresAt >= expiresAt)
+        {
+            return false;
+        }
+
+        LeaseExpiresAt = expiresAt;
+        return true;
+    }
+
     /// <summary>Quien ya tiene la tarea en curso la vuelve a pedir («siguiente» o «reclamar»). Desde el mismo celular renueva el lease con
     /// el mismo token, sin evento ni versión, como el latido. Desde otro celular (dos celulares, opción A del owner, 2026-11-27) la tarea
     /// se mueve a ese celular: token nuevo, versión y un evento <c>Claimed</c> con el celular nuevo, y el primero queda con un token que
