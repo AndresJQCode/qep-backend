@@ -69,7 +69,10 @@ public sealed class WmsSettingsEndpointTests
         var dto = await ReadAsync(response);
         Assert.Equal((true, 1L), (dto.ReceivingEnabled, dto.Version));
         Assert.Equal((true, 1L), await RowAsync(f));
-        Assert.Equal(dto, await GetAsync(f.Manager));
+        // Campo a campo: desde R2 el DTO lleva una lista (assignmentModes) y la igualdad de un record la compara por referencia.
+        var read = await GetAsync(f.Manager);
+        Assert.Equal(dto with { AssignmentModes = [] }, read with { AssignmentModes = [] });
+        Assert.Equal(dto.AssignmentModes, read.AssignmentModes);
     }
 
     [Fact]
