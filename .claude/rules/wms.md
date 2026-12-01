@@ -197,9 +197,33 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   presencia del pod que lo corre y marcaría sin señal a un operario conectado a otro pod. El observador del hub sólo informa la última
   conexión **de su pod**; si otro pod sigue con una, la marca la corrige el barrido.
 - **`IWmsOperatorReachability.FindReachableAsync` cuenta un dispositivo push sólo con `Notifications:Push:Provider = fcm`** (con `off` o
-  `log` no sale ningún push): lo usará el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
+  `log` no sale ningún push): lo usa el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
   `notifications.push_devices (tenant_id, member_id)` por nombre de columna; su prueba corre contra el esquema migrado
   (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`).
+- **El motor de asignación automática despierta por `wms.assignment_wakeups`, nunca por un barrido de tareas** (spec 2026-11-30 §5.4, R4).
+  `WmsUnitOfWork` planea con las mismas instantáneas de los avisos (`WmsAssignmentWakeupPlanner`) y hace el upsert **dentro** de la
+  transacción, después de guardar: una tarea que **queda** `Ready` sin asignado (de un tipo `Automatic`), un operario que **queda** elegible
+  (pasa a `Available`, recupera la señal, cierra o suelta su tarea en curso) **o que deja de serlo** (para soltar su oferta), y un tipo que
+  pasa a `Automatic` (todas las bodegas activas del tenant). Sólo si el tenant tiene algún tipo `Automatic`. El `INSERT … ON CONFLICT` timbra
+  `wms_assignment` tras el commit (`QueueDoorbellInterceptor`). **Un camino que cambie una tarea o una fila de disponibilidad por SQL o por
+  otro contexto deja al motor dormido sin error** hasta la red de 15 s, y ni eso si no escribe el despertador: pasa por la unidad de trabajo.
+  Sin transacción explícita el cambio ya se confirmó: el despertador que falla se loguea y no lanza.
+- **`WmsAssignmentWorker` aplica cada par bajo `task-member:{id}` → `FOR UPDATE` de la tarea, y revalida** (tarea `Ready`, sin asignado, de
+  la bodega y de un tipo `Automatic`; operario disponible ahí, con señal, sin tarea en curso ni otra oferta). Lo que arma el plan
+  (`AutoAssignmentStore`) **no bloquea nada**: tomar la tarea antes que el operario invierte el orden de `next`/`claim` y se traba. Por eso
+  las ofertas vencidas también se leen sin candado y se retiran bajo los dos. Dos réplicas no corren la misma bodega (`FOR UPDATE SKIP LOCKED`
+  + `claimed_until` de 60 s en el despertador); al terminar borra el pedido sólo si `requested_at` no cambió, y si un par no se pudo aplicar
+  corre la marca 5 s. `TaskMemberLocks` es pública desde R4 por esto: no la dupliques con otra clave.
+- **La oferta es una asignación del sistema con plazo** (`WarehouseTask.OfferTo`, `offer_expires_at = now + 3 min`, D-4): sale sola la
+  campana, el `wmsTaskChanged` y el push de «te asignaron». Reclamarla (`next`/`claim`) la acepta; cualquier asignación, retención o cierre
+  limpia el plazo (gana el supervisor) y el motor **nunca** toca una tarea `Assigned` sin `offer_expires_at`. Sale por `WithdrawOffer` con
+  un `Unassigned` cuyo `member_id` es el operario y cuyo `detail` es `OfferExpired` (activa el enfriamiento de 15 min para él, que el
+  motor lee por nombre junto con `Unclaimed`/`Skipped`) u `OfferReleased` (pausa, salida, sin señal: sin enfriamiento). **No agregues un
+  `TaskEventKind`**: renombrar esos detalles compila y apaga el enfriamiento. El `PUT /me/availability` suelta la oferta en el acto; el
+  barrido de señal **no** (no puede bloquear tareas): despierta la bodega y la suelta el motor.
+- **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
+  la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
+  `Valkey:Areas:Presence`, como la señal.
 - **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
   `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
   sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):
