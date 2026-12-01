@@ -42,7 +42,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Los números de `TaskPriority` están repetidos en el SQL de `LockNextCandidateAsync`**; `TaskCandidateQueryTests` los amarra. Cambiar
   uno sin el otro lo pone en rojo. El mismo SQL excluye lo saltado leyendo `task_events` por nombre (`kind = 'Unclaimed'`,
   `detail = 'Skipped'`): renombrar un valor de `TaskEventKind` o de `TaskUnclaimReason` compila y rompe el filtro sin error.
-- **Un tipo de tarea nuevo necesita**: valor del enum, `CK_tasks_type` (migración), `TaskTypePermissions.For`, cada método de
+- **Un tipo de tarea nuevo necesita**: valor del enum, `CK_tasks_type` **y `CK_task_assignment_modes_type`** (migración),
+  `TaskTypePermissions.For`, `AssignmentModePolicy.Default` (su modo por defecto), cada método de
   `TaskTypePolicy` **y `ConfirmsByCount`** (con cuál de las dos acciones, `confirm`/`short` o `count`, cierra sus líneas; la otra
   responde `wms.task.invalid_transition`). **Un estado nuevo** entra en `CK_tasks_status`; si todavía puede confirmar, también en la
   lista de `CatalogVariantUsageChecker`, y si es terminal, en la exclusión de `CountOpenByTypeAsync`.
@@ -184,7 +185,32 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   escribe `signal_lost_at`, así que `counts` trae `NoSignal = 0`; el contrato ya lo lleva para que la pantalla no cambie. Cualquier cambio
   efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.
 - **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
-  `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. No
-  hay índice por miembro en `task_events`; si la consulta pesa, el índice va en una migración aparte.
+  `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
+  sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):
+  el mismo renombre lo deja sin uso, también sin error.
 - **La disponibilidad del selector de asignado es la de la persona en la empresa, no en la bodega del selector** (spec §7.3): alguien
   `Available` en otra bodega sale `Available`. Asignar a alguien en pausa se permite.
+- **El modo de asignación por tipo vive en `wms.task_assignment_modes` y no como colección de `WmsSettings`** (spec 2026-11-30 §4.4, R2):
+  `WmsSettings` es del área `Inbound` y no puede conocer `WarehouseTaskType` (`DomainAreasOnlyDependDownwards`), así que la fila
+  (`TaskAssignmentModeSetting`) es del área `Tasks` y cuelga de `wms.settings` con FK `Cascade`. **Los protege la `version` de la fila de
+  ajustes**: `PUT /settings/assignment` la sube una sola vez (`WmsSettings.MarkChanged`) si cambió un umbral o el modo **efectivo** de algún
+  tipo; un camino que escriba modos sin subirla deja a la consola sin 412. Un tipo sin fila vale `AssignmentModePolicy.Default` (`Free`), y
+  el `GET /settings` trae **todos** los tipos en el orden del enum. La lectura salta filas con un tipo o modo desconocido (como
+  `KnownTaskValues`). Los umbrales (`signal_lost_minutes` 2–60, `inactivity_minutes` 5–240) son columnas de `wms.settings` con default en
+  la base (10 y 30), así que un pod viejo que inserta la fila sin ellas queda con los del owner. Un tipo sin fila puesto en su valor por
+  defecto **no** escribe fila (ese caso no sube la versión y dos `PUT` a la vez chocarían). Un choque con `PK_task_assignment_modes` es 412
+  (`WmsUnitOfWork`): pasa cuando otra petición escribió el mismo tipo entre la lectura y el guardado, y durante un despliegue cuando un
+  pod viejo intenta escribir un tipo cuya fila tiene un modo que no conoce (la salta al leer y la cree inexistente). En ese mismo
+  despliegue, el pod viejo **lee ese tipo como `Free`** (salta la fila y aplica el default): abre su pool en `next` y deja salir la urgente
+  libre hasta que termine el rollout. Se acepta porque dura sólo el despliegue; un modo nuevo llega con su migración y su build.
+- **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
+  los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
+  el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas
+  solas; si un tenant lo prende antes, las tareas libres de ese tipo esperan a que un supervisor las asigne. Pasar un tipo a `Automatic`
+  todavía no despierta a nadie (el despertador llega con R4). **El push de la urgente libre va a quien puede actuar**
+  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01):
+  en `Free`, los operarios del tipo; en `Manual` (y en `Automatic` hasta R4), los supervisores (`wms.task.manage`), porque los operarios ya
+  no pueden pedirla. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de Notifications no
+  distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. **R4 cambia `Automatic`**: con el motor, la oferta ya
+  es el aviso. Reanudar una tarea que el barrido devolvió
+  a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.

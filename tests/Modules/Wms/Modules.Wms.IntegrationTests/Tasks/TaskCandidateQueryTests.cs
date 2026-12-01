@@ -73,9 +73,10 @@ public sealed class TaskCandidateQueryTests
             Guid warehouseId,
             Guid memberId,
             IReadOnlyCollection<WarehouseTaskType>? types = null,
-            CancellationToken? cancellationToken = null) =>
+            CancellationToken? cancellationToken = null,
+            IReadOnlyCollection<WarehouseTaskType>? assignedOnly = null) =>
             _scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>().LockNextCandidateAsync(
-                tenantId, warehouseId, memberId, types ?? [WarehouseTaskType.Move], Now, cancellationToken ?? Ct);
+                tenantId, warehouseId, memberId, types ?? [WarehouseTaskType.Move], assignedOnly ?? [], Now, cancellationToken ?? Ct);
 
         public async ValueTask DisposeAsync()
         {
@@ -109,6 +110,44 @@ public sealed class TaskCandidateQueryTests
 
         Assert.Equal(assigned.Id, await PickAsync(a, member));
         Assert.Equal(pool.Id, await PickAsync(a));
+    }
+
+    // Spec 2026-11-30 §5.1 (revisión M-2 de R2): un tipo «sólo asignado» (Manual o Automatic) no sale del pool aunque sea lo único, y
+    // lo suyo asignado gana sobre el pool de un tipo Free con más puntaje.
+    [Fact]
+    public async Task AnAssignedOnlyTypeNeverComesFromThePool()
+    {
+        await using var a = await ArrangeTasksAsync();
+        var member = Guid.CreateVersion7();
+        var free = a.Move(priority: 9);
+        await a.SaveAsync(free);
+
+        await using (var picker = await Picker.OpenAsync(a.Factory))
+        {
+            Assert.Null(await picker.NextAsync(a.Setup.TenantId, a.Setup.WarehouseId, member, [], assignedOnly: [WarehouseTaskType.Move]));
+        }
+
+        var mine = a.Move(priority: 1, assignTo: member);
+        await a.SaveAsync(mine);
+        await using var second = await Picker.OpenAsync(a.Factory);
+        Assert.Equal(mine.Id, await second.NextAsync(a.Setup.TenantId, a.Setup.WarehouseId, member, [], assignedOnly: [WarehouseTaskType.Move]));
+    }
+
+    [Fact]
+    public async Task AnAssignedOnlyTaskOfMineWinsOverAHigherScoredFreeTask()
+    {
+        await using var a = await ArrangeTasksAsync();
+        var member = Guid.CreateVersion7();
+        var count = NewCount(a.Setup, a.Setup.BinA, createdAt: Now);
+        var mine = a.Move(priority: 1, assignTo: member);
+        await a.SaveAsync(count, mine);
+        // El Count queda en el pool con el máximo puntaje y el Move asignado a mí es de un tipo «sólo asignado».
+        await ExecuteAsync(a.Database, "UPDATE wms.tasks SET priority = 9, urgent = true WHERE id = @id", ("id", count.Id));
+
+        await using var picker = await Picker.OpenAsync(a.Factory);
+        Assert.Equal(
+            mine.Id,
+            await picker.NextAsync(a.Setup.TenantId, a.Setup.WarehouseId, member, [WarehouseTaskType.Count], assignedOnly: [WarehouseTaskType.Move]));
     }
 
     [Fact]

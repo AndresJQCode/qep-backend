@@ -39,6 +39,8 @@ internal sealed partial class WmsUnitOfWork(
     /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
     internal const int MaxUrgentFreeRecipients = 200;
 
+    private static readonly TaskAssignmentMode[] KnownAssignmentModes = Enum.GetValues<TaskAssignmentMode>();
+
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
     /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
@@ -299,12 +301,23 @@ internal sealed partial class WmsUnitOfWork(
                 continue;
             }
 
-            // «Los operarios»: quien puede ejecutar ese tipo de tarea y ver documentos (no hay asignación de miembros a bodegas), sin quien
-            // hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no sale y la acción del supervisor sigue.
+            // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01): el aviso va a quien puede actuar. En Free, los operarios del
+            // tipo; en Manual (y en Automatic hasta que exista el motor, R4), los supervisores (wms.task.manage), porque «Siguiente tarea» ya
+            // no les ofrece la tarea a los operarios. Mismo evento, misma idempotencia: el consumidor sólo lee el memberId de cada mensaje.
+            var knownModes = KnownAssignmentModes;
+            var typeMode = await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
+                .Where(row => row.TenantId == notice.TenantId && row.TaskType == notice.Type && knownModes.Contains(row.Mode))
+                .Select(row => (TaskAssignmentMode?)row.Mode)
+                .SingleOrDefaultAsync(cancellationToken);
+            var audience = UrgentFreeAudience.PermissionFor(notice.Type, typeMode);
+
+            // «Quien puede actuar»: las membresías activas con ese permiso y con ver documentos (no hay asignación de miembros a bodegas:
+            // member_scopes está vacía y nadie la lee), sin quien hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no
+            // sale y la acción del supervisor sigue.
             IReadOnlyList<Guid> operators;
             try
             {
-                var performers = await members.ListWithPermissionAsync(notice.TenantId, TaskTypePermissions.For(notice.Type), cancellationToken);
+                var performers = await members.ListWithPermissionAsync(notice.TenantId, audience, cancellationToken);
                 var readers = await members.ListWithPermissionAsync(notice.TenantId, WmsPermissions.DocumentRead, cancellationToken);
                 var readable = readers.ToHashSet();
                 operators = [.. performers.Where(readable.Contains).Where(member => member != notice.ActorMemberId).Distinct().Order()];
@@ -517,6 +530,13 @@ internal sealed partial class WmsUnitOfWork(
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SettingsPrimaryKey))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The settings were created by another request.", exception);
+        }
+        // Spec 2026-11-30 §7.2 (revisión I-1 de R2): la fila del modo de un tipo ya la escribió otra petición entre la lectura y el guardado
+        // (el INSERT puede ir antes del UPDATE con la versión), o la escribió un pod más nuevo con un modo que este build salta al leer.
+        // Las dos son «recarga», el mismo 412 de una versión vieja, no un 500.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AssignmentModePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The assignment mode was written by another request.", exception);
         }
         // Dos peticiones que crean la regla de la misma fuente a la vez (las dos leyeron «sin fila», versión 0): la perdedora es el mismo 412.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.OutboundRulePrimaryKey))

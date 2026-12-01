@@ -35,6 +35,7 @@ public sealed class SettingsRoutesTests
         (string Method, string Route, string Policy)[] expected =
         [
             ("GET", "", WmsPermissions.DocumentRead),
+            ("PUT", "/assignment", WmsPermissions.TaskManage),
             ("PUT", "/receiving", WmsPermissions.WarehouseManage),
             ("PUT", "/task-push", WmsPermissions.TaskManage),
         ];

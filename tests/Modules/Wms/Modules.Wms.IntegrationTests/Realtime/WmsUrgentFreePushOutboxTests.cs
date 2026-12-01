@@ -106,6 +106,140 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(0, await CountAsync(database, NoticeEvent));
     }
 
+    // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01, «la mejor práctica»): el push de la urgente libre va a quien puede
+    // actuar. En Free, los operarios del tipo; en Manual (y en Automatic hasta que exista el motor), los supervisores (wms.task.manage),
+    // porque «Siguiente tarea» ya no les ofrece la tarea a los operarios. Siempre con wms.document.read y sin el actor.
+    private static async Task SetModeAsync(HttpClient manager, string mode, long version)
+    {
+        var response = await manager.PutAsJsonAsync(
+            $"{WmsUrl()}/settings/assignment", new { assignmentModes = new[] { new { type = "Move", mode } }, version }, Ct);
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task<Guid[]> RecipientsAfterRaisingAsync(
+        PostgreSqlContainer database, LedgerSetup s, TaskDto task, FixedDirectory members, string? mode)
+    {
+        await SetPushAsync(s.Manager, "WarehouseOperators", 0);
+        if (mode is not null)
+        {
+            await SetModeAsync(s.Manager, mode, 1);
+        }
+
+        await ActionAsync(s.Manager, task.Id, "priority", new { priority = 7, urgent = true, version = task.Version });
+        return [.. (await UrgentFreeAsync(database)).Select(message => message.MemberId).Order()];
+    }
+
+    [Fact]
+    public async Task ManualTypeUrgentFreeNoticesTheWarehouseSupervisorsNotTheOperators()
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        var (operatorMember, supervisor, supervisorWithoutRead) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        members.Grant(WmsPermissions.PutawayPerform, operatorMember, supervisor, actor);
+        members.Grant(WmsPermissions.TaskManage, supervisor, supervisorWithoutRead, actor);
+        members.Grant(WmsPermissions.DocumentRead, operatorMember, supervisor, actor);
+
+        var recipients = await RecipientsAfterRaisingAsync(database, s, task, members, "Manual");
+
+        Assert.Equal([supervisor], recipients);
+        Assert.DoesNotContain(WmsPermissions.PutawayPerform, members.Asked);
+        // Sin campana: una urgente libre sigue sin entrada, también para los supervisores.
+        Assert.Equal(0, await CountAsync(database, NoticeEvent));
+    }
+
+    [Fact]
+    public async Task AutomaticTypeUrgentFreeNoticesTheSupervisorsUntilTheEngineExists()
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        var (operatorMember, supervisor) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        members.Grant(WmsPermissions.PutawayPerform, operatorMember, actor);
+        members.Grant(WmsPermissions.TaskManage, supervisor, actor);
+        members.Grant(WmsPermissions.DocumentRead, operatorMember, supervisor, actor);
+
+        var recipients = await RecipientsAfterRaisingAsync(database, s, task, members, "Automatic");
+
+        Assert.Equal([supervisor], recipients);
+    }
+
+    [Fact]
+    public async Task FreeTypeUrgentFreeStillNoticesTheOperators()
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        var (operatorMember, supervisor) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        members.Grant(WmsPermissions.PutawayPerform, operatorMember, actor);
+        members.Grant(WmsPermissions.TaskManage, supervisor, actor);
+        members.Grant(WmsPermissions.DocumentRead, operatorMember, supervisor, actor);
+
+        var recipients = await RecipientsAfterRaisingAsync(database, s, task, members, "Free");
+
+        Assert.Equal([operatorMember], recipients);
+        Assert.DoesNotContain(WmsPermissions.TaskManage, members.Asked);
+    }
+
+    [Fact]
+    public async Task OffSettingNoticesNobody()
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        members.Grant(WmsPermissions.TaskManage, Guid.CreateVersion7(), actor);
+        members.Grant(WmsPermissions.DocumentRead, Guid.CreateVersion7(), actor);
+        await SetPushAsync(s.Manager, "Off", 0);
+        await SetModeAsync(s.Manager, "Manual", 1);
+
+        await ActionAsync(s.Manager, task.Id, "priority", new { priority = 7, urgent = true, version = task.Version });
+
+        Assert.Equal(0, await CountAsync(database, UrgentFreeEvent));
+        Assert.Empty(members.Asked);
+    }
+
+    [Fact]
+    public async Task ActorIsNeverNoticed()
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        members.Grant(WmsPermissions.TaskManage, actor);
+        members.Grant(WmsPermissions.DocumentRead, actor);
+
+        var recipients = await RecipientsAfterRaisingAsync(database, s, task, members, "Manual");
+
+        Assert.Empty(recipients);
+    }
+
+    // Con el directorio real: un supervisor suspendido no recibe nada. No hay asignación de miembros a bodegas (member_scopes está vacía y
+    // nadie la lee, regla de wms.md), así que «otra bodega» no se puede filtrar todavía: los supervisores del tenant son los de todas.
+    [Fact]
+    public async Task SuspendedSupervisorIsSkipped()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, _) = await ArrangeAsync2(database, factory);
+        var supervisor = await SeedCallerMembershipAsync(factory, subjectId: OperatorSubject);
+        var suspended = await SeedCallerMembershipAsync(factory, subjectId: SecondOperatorSubject);
+        await ExecuteAsync(database, "UPDATE tenancy.memberships SET state = 'Suspended' WHERE id = @id", ("id", suspended));
+
+        var recipients = await RecipientsAfterRaisingAsync(database, s, task, new FixedDirectory(), "Manual");
+
+        Assert.Equal([supervisor], recipients);
+    }
+
     [Fact]
     public async Task PushOnlyUrgentIsNotSentWhenTheSettingIsOff()
     {

@@ -157,12 +157,15 @@ public interface IWarehouseTaskRepository
     /// <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>); <c>null</c> si no hay ninguna. El orden es el de
     /// <see cref="TaskPriority"/> (spec §6.6) calculado en la base con <paramref name="now"/>: primero lo asignado a la membresía,
     /// luego el puntaje, el corte más próximo, la antigüedad en el pool y el id. No ofrece la que la membresía saltó hace menos de
-    /// <see cref="TaskTypePolicy.SkipCooldown"/>, salvo que la tenga asignada.</summary>
+    /// <see cref="TaskTypePolicy.SkipCooldown"/>, salvo que la tenga asignada. Spec 2026-11-30 §5.1: de <paramref name="poolTypes"/> ofrece
+    /// lo libre y lo asignado a la membresía; de <paramref name="assignedOnlyTypes"/> (modos <c>Manual</c> y <c>Automatic</c>), sólo lo
+    /// asignado a ella.</summary>
     Task<Guid?> LockNextCandidateAsync(
         Guid tenantId,
         Guid warehouseId,
         Guid memberId,
-        IReadOnlyCollection<WarehouseTaskType> types,
+        IReadOnlyCollection<WarehouseTaskType> poolTypes,
+        IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
         DateTimeOffset now,
         CancellationToken cancellationToken);
 

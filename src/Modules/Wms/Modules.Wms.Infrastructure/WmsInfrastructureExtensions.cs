@@ -61,6 +61,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsSettingsRepository, WmsSettingsRepository>();
         // Disponibilidad del operario (spec 2026-11-30 §4.3).
         services.AddScoped<IOperatorAvailabilityRepository, OperatorAvailabilityRepository>();
+        // Modos de asignación por tipo de tarea (spec 2026-11-30 §4.4, R2).
+        services.AddScoped<ITaskAssignmentModeRepository, TaskAssignmentModeRepository>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
         services.AddScoped<IReceiptRepository, ReceiptRepository>();
         // Pedidos de salida (spec T5): repositorios, el lector de candidatos de la estrategia y lo que arma la asignación y la ficha.
