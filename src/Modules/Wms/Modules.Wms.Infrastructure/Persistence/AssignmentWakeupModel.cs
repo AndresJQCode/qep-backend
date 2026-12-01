@@ -23,6 +23,18 @@ internal static class AssignmentWakeupModel
 {
     public const string Table = "assignment_wakeups";
 
+    /// <summary>Pide que el motor mire la bodega: crea la fila o sube <c>requested_at</c>. No toca <c>claimed_until</c>: si un motor la tiene
+    /// tomada, al terminar ve que la volvieron a pedir y la suelta en vez de borrarla.</summary>
+    public static Task<int> UpsertAsync(
+        WmsDbContext dbContext, Guid tenantId, Guid warehouseId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO wms.assignment_wakeups (tenant_id, warehouse_id, requested_at, claimed_until)
+            VALUES ({tenantId}, {warehouseId}, {now}, NULL)
+            ON CONFLICT (tenant_id, warehouse_id) DO UPDATE SET requested_at = EXCLUDED.requested_at
+            """,
+            cancellationToken);
+
     public static void Configure(ModelBuilder modelBuilder)
     {
         var wakeup = modelBuilder.Entity<AssignmentWakeupRow>();

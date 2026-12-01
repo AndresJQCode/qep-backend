@@ -83,7 +83,8 @@ internal sealed record AssignmentWakeup(Guid TenantId, Guid WarehouseId, Warehou
 /// Spec 2026-11-30 §5.4 (R4): qué despierta al motor, por transición entre la instantánea y el estado final (como los avisos). Una tarea que
 /// <b>queda</b> <c>Ready</c> sin asignado (nace, se publica, se desbloquea, se le quita la asignación, se suelta, vence su lease o su oferta);
 /// un operario que <b>queda</b> elegible (pasa a <c>Available</c>, cambia de bodega estando disponible o recupera la señal) o que suelta o
-/// cierra su tarea en curso. Puro: la unidad de trabajo filtra después por los modos del tenant.
+/// cierra su tarea en curso; y un operario que <b>deja</b> de ser elegible, para que el motor suelte su oferta pendiente (el barrido de señal no
+/// puede bloquear tareas). Puro: la unidad de trabajo filtra después por los modos del tenant.
 /// </summary>
 internal static class WmsAssignmentWakeupPlanner
 {
@@ -116,6 +117,13 @@ internal static class WmsAssignmentWakeupPlanner
                 && (before is null || !IsEligible(before) || before.WarehouseId != after.WarehouseId))
             {
                 wakeups.Add(new AssignmentWakeup(after.TenantId, warehouse, null));
+            }
+
+            // Deja de ser elegible en la bodega donde lo era (pausa, sale, pierde señal o se va): el motor suelta su oferta pendiente.
+            if (before is { WarehouseId: { } left } && IsEligible(before)
+                && (!IsEligible(after) || after.WarehouseId != left))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, left, null));
             }
         }
 

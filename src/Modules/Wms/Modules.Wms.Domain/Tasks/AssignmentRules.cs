@@ -58,3 +58,51 @@ public sealed class AssignmentRules
     public IReadOnlyList<AssignmentOperatorCandidate> OrderOperators(IEnumerable<AssignmentOperatorCandidate> operators) =>
         [.. operators.OrderBy(item => item.Load).ThenBy(item => item.IdleSince).ThenBy(item => item.MemberId)];
 }
+
+/// <summary>Un par del plan del motor: ofrecer esa tarea a ese operario.</summary>
+public sealed record AssignmentOffer(Guid TaskId, Guid MemberId);
+
+/// <summary>
+/// Spec 2026-11-30 §5.2 y §5.3: el plan de una pasada del motor por bodega, puro. Recorre las tareas en el orden de sus reglas y le da cada una
+/// al mejor operario que todavía no recibió nada en esta pasada (una oferta a la vez por persona), puede hacer ese tipo y no está excluido para
+/// esa tarea (la saltó o dejó vencer su oferta hace menos de 15 min, o es el <c>Count</c> de su propia novedad). El plan se lee sin candados:
+/// quien lo aplica revalida cada par bajo el candado del operario y el de la tarea.
+/// </summary>
+public static class AutoAssignmentPlanner
+{
+    public static IReadOnlyList<AssignmentOffer> Plan(
+        IEnumerable<AssignmentTaskCandidate> tasks,
+        IEnumerable<AssignmentOperatorCandidate> operators,
+        Func<Guid, WarehouseTaskType, bool> canDo,
+        Func<Guid, Guid, bool> excluded,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(operators);
+        ArgumentNullException.ThrowIfNull(canDo);
+        ArgumentNullException.ThrowIfNull(excluded);
+
+        var free = operators.ToList();
+        var offers = new List<AssignmentOffer>();
+        foreach (var task in AssignmentRules.OrderTasks(tasks, now))
+        {
+            if (free.Count == 0)
+            {
+                break;
+            }
+
+            var ranked = AssignmentRules.For(task.Type)
+                .OrderOperators(free.Where(item => canDo(item.MemberId, task.Type) && !excluded(task.TaskId, item.MemberId)));
+            if (ranked.Count == 0)
+            {
+                continue;
+            }
+
+            var best = ranked[0];
+            offers.Add(new AssignmentOffer(task.TaskId, best.MemberId));
+            free.Remove(best);
+        }
+
+        return offers;
+    }
+}

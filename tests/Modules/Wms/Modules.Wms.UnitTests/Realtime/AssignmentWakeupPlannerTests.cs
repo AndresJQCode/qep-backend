@@ -59,21 +59,30 @@ public sealed class AssignmentWakeupPlannerTests
     {
         var started = Plan(rows: [(null, Row(A, 1, available: true))]);
         var resumed = Plan(rows: [(Row(A, 2, available: false), Row(A, 3, available: true))]);
-        var moved = Plan(rows: [(Row(A, 2, available: true), Row(B, 3, available: true))]);
         var recovered = Plan(rows: [(Row(A, 2, available: true, signalLost: true), Row(A, 2, available: true))]);
 
         Assert.Equal([new AssignmentWakeup(Tenant, A, null)], started);
         Assert.Equal([new AssignmentWakeup(Tenant, A, null)], resumed);
-        Assert.Equal([new AssignmentWakeup(Tenant, B, null)], moved);
         Assert.Equal([new AssignmentWakeup(Tenant, A, null)], recovered);
     }
 
+    // El motor es quien suelta la oferta pendiente de quien deja de ser elegible: el barrido de señal no puede bloquear tareas (orden de
+    // candados), así que despierta la bodega que el operario deja.
     [Fact]
-    public void AnOperatorWhoPausesOrLosesTheSignalWakesNobody()
+    public void AnOperatorWhoStopsBeingEligibleWakesTheWarehouseHeLeaves()
     {
-        Assert.Empty(Plan(rows: [(Row(A, 2, available: true), Row(A, 3, available: false))]));
-        Assert.Empty(Plan(rows: [(Row(A, 2, available: true), Row(A, 2, available: true, signalLost: true))]));
+        var paused = Plan(rows: [(Row(A, 2, available: true), Row(A, 3, available: false))]);
+        var lost = Plan(rows: [(Row(A, 2, available: true), Row(A, 2, available: true, signalLost: true))]);
+        var moved = Plan(rows: [(Row(A, 2, available: true), Row(B, 3, available: true))]);
+
+        Assert.Equal([new AssignmentWakeup(Tenant, A, null)], paused);
+        Assert.Equal([new AssignmentWakeup(Tenant, A, null)], lost);
+        Assert.Equal([new AssignmentWakeup(Tenant, B, null), new AssignmentWakeup(Tenant, A, null)], moved);
     }
+
+    [Fact]
+    public void AnOperatorWhoWasNeverEligibleWakesNobody() =>
+        Assert.Empty(Plan(rows: [(Row(A, 2, available: false), Row(A, 3, available: false))]));
 
     [Fact]
     public void TheSameWarehouseIsWokenOnce() =>

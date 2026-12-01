@@ -146,7 +146,7 @@ internal sealed partial class WmsUnitOfWork(
         try
         {
             written = await PersistAsync(cancellationToken);
-            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
+            await WriteWakeupsSafelyAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
 
             // Lo último que toma la transacción: lo que el ledger y las reservas anotaron, en un solo INSERT ordenado (spec T5 §6.6).
             await balanceChanges.EnqueueStagedAsync(cancellationToken);
@@ -231,15 +231,33 @@ internal sealed partial class WmsUnitOfWork(
         var now = clock.UtcNow;
         foreach (var (tenantId, warehouseId) in targets)
         {
-            await dbContext.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO wms.assignment_wakeups (tenant_id, warehouse_id, requested_at, claimed_until)
-                VALUES ({tenantId}, {warehouseId}, {now}, NULL)
-                ON CONFLICT (tenant_id, warehouse_id) DO UPDATE SET requested_at = EXCLUDED.requested_at
-                """,
-                cancellationToken);
+            await AssignmentWakeupModel.UpsertAsync(dbContext, tenantId, warehouseId, now, cancellationToken);
         }
     }
+
+    // Sin transacción explícita el cambio ya se confirmó en el SaveChanges de EF: si el despertador falla no se lanza (un reintento del
+    // llamador duplicaría el cambio); queda el log y la próxima señal de la bodega lo repone. Con transacción, falla todo junto.
+    private async Task WriteWakeupsSafelyAsync(
+        IReadOnlyList<AssignmentWakeup> wakeups, HashSet<Guid> tenantsTurnedAutomatic, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
+            return;
+        }
+
+        try
+        {
+            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogWakeupFailed(logger, exception);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms could not wake the assignment engine after a change saved without a transaction.")]
+    private static partial void LogWakeupFailed(ILogger logger, Exception exception);
 
     // Revisión M-2: la bodega del turno de los operarios cuya «tarea en curso» cambió, leída después del commit y fuera de la transacción.
     // Una falla al leer no rompe nada: se publica igual a la bodega de la tarea y se deja el log.
