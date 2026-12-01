@@ -9,8 +9,9 @@ public sealed record TaskStatusCount(WarehouseTaskStatus Status, int Count);
 
 public sealed record TaskTypeCount(WarehouseTaskType Type, int Count);
 
-/// <summary>Una tarea con el lease vencido, con su tenant para cargarla.</summary>
-public sealed record ExpiredTaskLease(Guid TenantId, Guid TaskId);
+/// <summary>Spec 2026-12-01 §4.4: una tarea en curso cuyo lease vence pronto (o ya venció), con su tenant para cargarla y su reclamante
+/// para preguntar si sigue conectado. <see cref="LeaseExpiresAt"/> y <see cref="TaskId"/> son también el cursor de la pasada.</summary>
+public sealed record RenewableTaskLease(Guid TenantId, Guid TaskId, Guid ClaimedByMemberId, DateTimeOffset LeaseExpiresAt);
 
 /// <summary>Lo que <c>AcceptIntoStock</c> necesita de la línea de origen de una novedad: su destino (nulo si no tiene) y lo que todavía
 /// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea).</summary>
@@ -23,7 +24,7 @@ public sealed record TaskOrigin(WarehouseTaskType Type, TaskSourceType SourceTyp
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);
 
-/// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockExpiredAsync"/>, que es del
+/// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
 /// tarea.</summary>
@@ -173,10 +174,17 @@ public interface IWarehouseTaskRepository
         DateTimeOffset now,
         CancellationToken cancellationToken);
 
-    /// <summary>Hasta <paramref name="limit"/> tareas en curso, de cualquier tenant, cuyo lease venció antes de
-    /// <paramref name="now"/>, las más vencidas primero; quedan bloqueadas por esta transacción (exige la de
+    /// <summary>Spec 2026-12-01 §4.4: hasta <paramref name="limit"/> tareas en curso, de cualquier tenant, cuyo lease vence antes de
+    /// <paramref name="now"/> + <paramref name="margin"/>, en orden de <c>(lease_expires_at, id)</c> y después de <paramref name="after"/>
+    /// (keyset: las filas que el barrido no cambia volverían en cada lote). Quedan bloqueadas por esta transacción (exige la de
     /// <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>) y las que otra tiene bloqueadas se saltan.</summary>
-    Task<IReadOnlyList<ExpiredTaskLease>> LockExpiredAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<RenewableTaskLease>> LockRenewableAsync(
+        DateTimeOffset now, TimeSpan margin, RenewableTaskLease? after, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-01 §4.4: el id de la tarea en curso de la membresía (a lo sumo una, <c>IX_tasks_member_in_progress</c>), bloqueada
+    /// por esta transacción con <c>SKIP LOCKED</c>: si otra la tiene (una confirmación, que ya renueva; el barrido, que la renovará o vencerá)
+    /// devuelve <c>null</c> y el hub no espera. Exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>.</summary>
+    Task<Guid?> LockInProgressOfMemberSkipLockedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
     /// <summary><c>TSK-{yyyyMMdd}-{NNNN}</c>, consecutivo por tenant y día. Toma un lock bloqueante de transacción antes de contar;
     /// exige la transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/> y el lock vive hasta que ella confirme o se

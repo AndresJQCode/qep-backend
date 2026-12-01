@@ -138,6 +138,8 @@ public static class WmsInfrastructureExtensions
         services.AddHostedService(provider => provider.GetRequiredService<BalanceReconciliationWorker>());
         services.AddSingleton<PartitionMaintenanceWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<PartitionMaintenanceWorker>());
+        // Reclamos (spec 2026-12-01 §4.2): la pasada es scoped, como la de «Sin señal»; el hosted, singleton.
+        services.AddScoped<TaskLeaseSweep>();
         services.AddSingleton<TaskLeaseSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<TaskLeaseSweeper>());
         // «Sin señal» (spec 2026-11-30 §6.3, R3): la pasada es scoped (repositorio, unidad de trabajo, alcanzabilidad); el hosted, singleton.
