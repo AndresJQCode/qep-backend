@@ -134,8 +134,11 @@ public sealed class AssignmentSettingsApiTests
 
         var response = await PutAsync(CreateReader(factory), new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
 
+        // Lo frena la política de la ruta (RequireAuthorization), antes del handler: ese 403 sale sin cuerpo en todo el repo (mismo
+        // criterio que WmsSettingsApiTests para /settings/task-push). El 403 con authorization.denied es el del handler (tenant ajeno).
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        Assert.Equal("authorization.denied", await CodeOfAsync(response));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "wms.settings.updated", TenantId));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.settings"));
     }
 
     [Fact]
