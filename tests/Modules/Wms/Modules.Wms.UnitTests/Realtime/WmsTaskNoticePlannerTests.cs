@@ -232,16 +232,17 @@ public sealed class WmsTaskNoticePlannerTests
     }
 
     [Fact]
-    public void AnExpiredLeaseBackToAssignedNoticesTheWarehouseOnly()
+    public void AnExpiredLeaseBackToAssignedIsNotAnAssignment()
     {
         var task = NewMove(assignTo: X);
         task.Claim(X, Device, Now);
 
-        // El cambio de estado real: InProgress a Assigned con el mismo asignado y sólo LeaseExpired en la historia.
+        // El cambio de estado real: InProgress a Assigned con el mismo asignado y sólo LeaseExpired en la historia. Desde el spec
+        // 2026-12-01 §6.2 el reclamante oye «LeaseExpired» en vivo, pero nunca un «te asignaron» ni una entrada de la campana.
         var plan = Plan(task, () => task.ExpireLease(Now.AddMinutes(16)));
 
         Assert.Equal(WarehouseTaskStatus.Assigned, task.Status);
-        Assert.Empty(plan.Live);
+        Assert.Equal([(X, "LeaseExpired")], plan.Live.Select(value => (value.MemberId, value.Kind)));
         Assert.Empty(plan.Bell);
         Assert.Single(plan.Warehouses);
     }
