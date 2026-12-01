@@ -64,6 +64,10 @@ public sealed class WarehouseTask
 
     public DateTimeOffset? LeaseExpiresAt { get; private set; }
 
+    /// <summary>Spec 2026-11-30 §5.4 (R4): hasta cuándo vale la oferta automática del motor. Sólo una tarea <c>Assigned</c> por el sistema la
+    /// tiene; reclamarla la acepta y la borra, y cualquier asignación, retención o cierre la borra también (gana el supervisor).</summary>
+    public DateTimeOffset? OfferExpiresAt { get; private set; }
+
     public DateTimeOffset? LastActivityAt { get; private set; }
 
     public Guid CreatedBy { get; private set; }
@@ -423,6 +427,7 @@ public sealed class WarehouseTask
         // B1: un reclamo que quedó de un lease vencido no sobrevive a la retención. Al publicar otra vez, una confirmación tardía de
         // antes ya no la reanuda ni conserva el token (DA-35).
         ClearClaim();
+        OfferExpiresAt = null;
         Status = WarehouseTaskStatus.Planned;
         ReleasedAt = null;
         Version++;
@@ -447,6 +452,8 @@ public sealed class WarehouseTask
         }
 
         AssignedMemberId = memberId;
+        // Spec 2026-11-30 §5.4: la asignación del supervisor gana a la oferta automática; el motor ya no la toca ni la vence.
+        OfferExpiresAt = null;
         if (Status != WarehouseTaskStatus.Planned)
         {
             Status = WarehouseTaskStatus.Assigned;
@@ -454,6 +461,52 @@ public sealed class WarehouseTask
 
         Version++;
         Record(TaskEventKind.Assigned, by, now, detail: detail);
+    }
+
+    /// <summary>
+    /// Spec 2026-11-30 §5.4 (R4): la oferta del motor. Una tarea <c>Ready</c> sin asignado queda <c>Assigned</c> al operario hasta
+    /// <c>now + </c><see cref="AutoAssignmentPolicy.OfferTimeout"/>, con un hecho <c>Assigned</c> del sistema: la transición dispara sola el
+    /// aviso de «te asignaron» (en vivo, campana y push), como cualquier asignación. El motor la revalida bajo el candado de la tarea antes.
+    /// </summary>
+    public void OfferTo(Guid memberId, DateTimeOffset now)
+    {
+        if (memberId == Guid.Empty)
+        {
+            throw new ArgumentException("An offer needs a member.", nameof(memberId));
+        }
+
+        EnsureStatus("offer", WarehouseTaskStatus.Ready);
+        if (AssignedMemberId is not null)
+        {
+            throw new TaskTransitionException(Status.ToString(), "offer");
+        }
+
+        AssignedMemberId = memberId;
+        Status = WarehouseTaskStatus.Assigned;
+        OfferExpiresAt = now + AutoAssignmentPolicy.OfferTimeout;
+        Version++;
+        Record(TaskEventKind.Assigned, null, now);
+    }
+
+    /// <summary>
+    /// Spec §5.4: la oferta vence (nadie la reclamó a tiempo) o se suelta (el operario dejó de estar disponible o perdió la señal). Vuelve
+    /// al pool sin asignado y con su antigüedad, con un hecho <c>Unassigned</c> cuyo miembro es el operario que no la tomó y cuyo detalle
+    /// dice por qué (<see cref="AutoAssignmentPolicy.OfferExpired"/> activa el enfriamiento de 15 min para él). Sin un <c>TaskEventKind</c>
+    /// nuevo. Devuelve <c>false</c> si ya no hay oferta (la reclamó o la asignó un supervisor).
+    /// </summary>
+    public bool WithdrawOffer(DateTimeOffset now, string detail)
+    {
+        if (Status != WarehouseTaskStatus.Assigned || OfferExpiresAt is null || AssignedMemberId is not { } member)
+        {
+            return false;
+        }
+
+        AssignedMemberId = null;
+        OfferExpiresAt = null;
+        Status = WarehouseTaskStatus.Ready;
+        Version++;
+        Record(TaskEventKind.Unassigned, member, now, detail: detail);
+        return true;
     }
 
     public void Unassign(Guid by, DateTimeOffset now)
@@ -467,6 +520,7 @@ public sealed class WarehouseTask
         }
 
         AssignedMemberId = null;
+        OfferExpiresAt = null;
         if (Status == WarehouseTaskStatus.Assigned)
         {
             Status = WarehouseTaskStatus.Ready;
@@ -568,6 +622,8 @@ public sealed class WarehouseTask
         var device = RequiredDevice(deviceId);
         // Sólo un lease vencido deja un reclamo puesto en una tarea que se puede reclamar.
         var resumesOwnClaim = ClaimedByMemberId == memberId && ClaimedDeviceId == device && LeaseToken is not null;
+        // Spec 2026-11-30 §5.4: reclamar una oferta automática es aceptarla.
+        OfferExpiresAt = null;
         Status = WarehouseTaskStatus.InProgress;
         ClaimedByMemberId = memberId;
         ClaimedDeviceId = device;
@@ -967,6 +1023,7 @@ public sealed class WarehouseTask
 
     private void MarkCancelled(string reason, Guid by, DateTimeOffset now, DateTimeOffset recordedAt)
     {
+        OfferExpiresAt = null;
         Status = WarehouseTaskStatus.Cancelled;
         BlockedReason = null;
         CancelledAt = now;
