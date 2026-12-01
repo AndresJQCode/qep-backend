@@ -8,6 +8,9 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyStartup.cs" Link="Shared/ValkeyStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyTestServer.cs" Link="Shared/ValkeyTestServer.cs" />
+    <!-- Libera el limitador de RateLimitingMiddleware al disponer cada host: un hosting startup del ensamblado, así que ninguna
+         fábrica lo registra. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/RateLimiterRelease.cs" Link="Shared/RateLimiterRelease.cs" />
   </ItemGroup>
 
   <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con
