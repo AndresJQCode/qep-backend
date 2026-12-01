@@ -59,6 +59,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWarehouseTaskRepository, WarehouseTaskRepository>();
         services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddScoped<IWmsSettingsRepository, WmsSettingsRepository>();
+        // Disponibilidad del operario (spec 2026-11-30 §4.3).
+        services.AddScoped<IOperatorAvailabilityRepository, OperatorAvailabilityRepository>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
         services.AddScoped<IReceiptRepository, ReceiptRepository>();
         // Pedidos de salida (spec T5): repositorios, el lector de candidatos de la estrategia y lo que arma la asignación y la ficha.
