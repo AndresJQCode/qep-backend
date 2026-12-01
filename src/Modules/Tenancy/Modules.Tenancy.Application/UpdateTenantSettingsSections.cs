@@ -106,12 +106,13 @@ public sealed class UpdateTenantIdentityHandler(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var writer = new TenantSettingsSectionWriter(
             tenantRepository, unitOfWork, executionContext, auditRecorder, outboxWriter, clock, logoStorage);
-        var tenant = await writer.LoadAsync(
-            command.TenantId, TenantSettingsSection.Identity, command.ExpectedETag, cancellationToken);
-
-        var changed = tenant.UpdateIdentity(command.DisplayName, clock.UtcNow);
-
-        return await writer.CommitAsync(tenant, changed, command.CorrelationId, cancellationToken);
+        return await writer.WriteAsync(
+            command.TenantId,
+            TenantSettingsSection.Identity,
+            command.ExpectedETag,
+            tenant => tenant.UpdateIdentity(command.DisplayName, clock.UtcNow),
+            command.CorrelationId,
+            cancellationToken);
     }
 }
 
@@ -133,27 +134,31 @@ public sealed class UpdateTenantRegionalSettingsHandler(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var writer = new TenantSettingsSectionWriter(
             tenantRepository, unitOfWork, executionContext, auditRecorder, outboxWriter, clock, logoStorage);
-        var tenant = await writer.LoadAsync(
-            command.TenantId, TenantSettingsSection.Regional, command.ExpectedETag, cancellationToken);
+        return await writer.WriteAsync(
+            command.TenantId,
+            TenantSettingsSection.Regional,
+            command.ExpectedETag,
+            tenant =>
+            {
+                // Same check and code as UpdateTenantSettingsHandler: the aggregate cannot see the catalogue.
+                if (!Currencies.IsSupported(command.DefaultCurrency))
+                {
+                    throw new TenantDomainException(
+                        "tenancy.settings.default_currency.invalid",
+                        $"Currency '{command.DefaultCurrency}' is not in the catalogue.");
+                }
 
-        // Same check and code as UpdateTenantSettingsHandler: the aggregate cannot see the catalogue.
-        if (!Currencies.IsSupported(command.DefaultCurrency))
-        {
-            throw new TenantDomainException(
-                "tenancy.settings.default_currency.invalid",
-                $"Currency '{command.DefaultCurrency}' is not in the catalogue.");
-        }
-
-        var changed = tenant.UpdateRegional(
-            command.Country,
-            command.TimeZone,
-            command.DateFormat,
-            command.DefaultCurrency,
-            command.NumberFormat,
-            command.Language,
-            clock.UtcNow);
-
-        return await writer.CommitAsync(tenant, changed, command.CorrelationId, cancellationToken);
+                return tenant.UpdateRegional(
+                    command.Country,
+                    command.TimeZone,
+                    command.DateFormat,
+                    command.DefaultCurrency,
+                    command.NumberFormat,
+                    command.Language,
+                    clock.UtcNow);
+            },
+            command.CorrelationId,
+            cancellationToken);
     }
 }
 
@@ -175,17 +180,18 @@ public sealed class UpdateTenantCustomerRequirementsHandler(
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var writer = new TenantSettingsSectionWriter(
             tenantRepository, unitOfWork, executionContext, auditRecorder, outboxWriter, clock, logoStorage);
-        var tenant = await writer.LoadAsync(
-            command.TenantId, TenantSettingsSection.Customers, command.ExpectedETag, cancellationToken);
-
-        var changed = tenant.UpdateCustomerRequirements(
-            command.PersonTypeRequirement is { } requirement
-                ? PersonTypeRequirementPolicy.Parse(requirement)
-                : null,
-            command.CustomerFieldPolicy?.ToDomain(),
-            clock.UtcNow);
-
-        return await writer.CommitAsync(tenant, changed, command.CorrelationId, cancellationToken);
+        return await writer.WriteAsync(
+            command.TenantId,
+            TenantSettingsSection.Customers,
+            command.ExpectedETag,
+            tenant => tenant.UpdateCustomerRequirements(
+                command.PersonTypeRequirement is { } requirement
+                    ? PersonTypeRequirementPolicy.Parse(requirement)
+                    : null,
+                command.CustomerFieldPolicy?.ToDomain(),
+                clock.UtcNow),
+            command.CorrelationId,
+            cancellationToken);
     }
 }
 
@@ -203,11 +209,56 @@ internal sealed class TenantSettingsSectionWriter(
     IClock clock,
     ITenantLogoStorage logoStorage)
 {
-    public async Task<Tenant> LoadAsync(
+    /// <summary>Tres intentos: el primero y dos reintentos tras un choque del token <c>Version</c>.</summary>
+    private const int MaxAttempts = 3;
+
+    /// <summary>
+    /// Carga, comprueba el etag de la sección, aplica y commitea. Sin cambios no escribe nada: 200 con los mismos etags.
+    /// </summary>
+    /// <remarks>
+    /// Revisión I-1: el token <c>Version</c> de EF frena el commit si otra escritura (otra sección, el logo, suspender
+    /// o reactivar) ganó entre la carga y el commit. El contrato dice que eso no es un 412 para esta sección, así que
+    /// se descarta lo pendiente (agregado, auditoría y outbox: salen una sola vez), se recarga y se vuelve a comprobar
+    /// el etag de <b>esta</b> sección: si cambió, quien ganó tocó estos mismos campos y el 412 es legítimo; si no, se
+    /// reaplica. Tras <see cref="MaxAttempts"/> choques sale el 412 de siempre.
+    /// </remarks>
+    public async Task<TenantSettingsDto> WriteAsync(
         TenantId tenantId,
         TenantSettingsSection section,
         string expectedETag,
+        Func<Tenant, bool> apply,
+        string correlationId,
         CancellationToken cancellationToken)
+    {
+        EnsureAuthorized(tenantId);
+
+        for (var attempt = 1; ; attempt++)
+        {
+            var tenant = await tenantRepository.GetAsync(tenantId, cancellationToken)
+                ?? throw new ResourceNotFoundException(
+                    "tenancy.tenant.not_found",
+                    "Tenant settings were not found.");
+
+            TenantSettingsPreconditions.EnsureSection(tenant, section, expectedETag);
+
+            if (!apply(tenant))
+            {
+                return tenant.ToSettingsDto(logoStorage);
+            }
+
+            try
+            {
+                await CommitAsync(tenant, correlationId, cancellationToken);
+                return tenant.ToSettingsDto(logoStorage);
+            }
+            catch (RequestConcurrencyException) when (attempt < MaxAttempts)
+            {
+                unitOfWork.DiscardPendingChanges();
+            }
+        }
+    }
+
+    private void EnsureAuthorized(TenantId tenantId)
     {
         if (executionContext.TenantId != tenantId ||
             !executionContext.HasPermission(TenancyPermissions.SettingsUpdate))
@@ -216,28 +267,10 @@ internal sealed class TenantSettingsSectionWriter(
                 "authorization.denied",
                 "The subject cannot update tenant settings.");
         }
-
-        var tenant = await tenantRepository.GetAsync(tenantId, cancellationToken)
-            ?? throw new ResourceNotFoundException(
-                "tenancy.tenant.not_found",
-                "Tenant settings were not found.");
-
-        TenantSettingsPreconditions.EnsureSection(tenant, section, expectedETag);
-        return tenant;
     }
 
-    /// <summary>Sin cambios no escribe nada: 200 con los mismos etags.</summary>
-    public async Task<TenantSettingsDto> CommitAsync(
-        Tenant tenant,
-        bool changed,
-        string correlationId,
-        CancellationToken cancellationToken)
+    private async Task CommitAsync(Tenant tenant, string correlationId, CancellationToken cancellationToken)
     {
-        if (!changed)
-        {
-            return tenant.ToSettingsDto(logoStorage);
-        }
-
         IReadOnlyCollection<IDomainEvent> events = tenant.PullDomainEvents();
         var changedFields = events
             .OfType<TenantSettingsUpdatedDomainEvent>()
@@ -261,6 +294,5 @@ internal sealed class TenantSettingsSectionWriter(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        return tenant.ToSettingsDto(logoStorage);
     }
 }

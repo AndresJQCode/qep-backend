@@ -145,6 +145,59 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
         Assert.Equal("OnCustomerSave", body.GetProperty("personTypeRequirement").GetString());
     }
 
+    // Revisión I-1/M-3: la carrera real. Dos cards distintas guardadas a la vez, cada una con su etag vigente: el
+    // token Version de EF frena a la segunda, que se reaplica en vez de responder 412. Varias rondas para que la
+    // carrera ocurra de verdad al menos una vez.
+    [Fact]
+    public async Task TwoSectionsSavedAtTheSameTimeBothSucceed()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var loaded = await GetSettingsAsync(client);
+            var name = $"QCode Ronda {round}";
+            var currency = round % 2 == 0 ? "USD" : "COP";
+
+            var responses = await Task.WhenAll(
+                PutSectionAsync(client, "identity", Quote(ETagOf(loaded, "identity")), new { displayName = name }),
+                PutSectionAsync(
+                    client, "regional", Quote(ETagOf(loaded, "regional")), RegionalBody(currency: currency)));
+
+            Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+            var stored = await GetSettingsAsync(client);
+            Assert.Equal(name, stored.GetProperty("displayName").GetString());
+            Assert.Equal(currency, stored.GetProperty("defaultCurrency").GetString());
+        }
+    }
+
+    // La misma card con el mismo If-Match, a la vez: una gana y la otra es un 412 legítimo, sea por el etag o
+    // por el token de EF seguido del etag que ya cambió.
+    [Fact]
+    public async Task TwoWritesToTheSameSectionWithTheSameIfMatchOneWins()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var etag = Quote(await SectionETagAsync(client, "identity"));
+
+        var responses = await Task.WhenAll(
+            PutSectionAsync(client, "identity", etag, new { displayName = "QCode Primero" }),
+            PutSectionAsync(client, "identity", etag, new { displayName = "QCode Segundo" }));
+
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.PreconditionFailed],
+            responses.Select(response => response.StatusCode).Order());
+        var loser = responses.Single(response => response.StatusCode == HttpStatusCode.PreconditionFailed);
+        Assert.Equal("concurrency.conflict", await ProblemCodeAsync(loser));
+        var winner = await ReadJsonAsync(responses.Single(response => response.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(
+            winner.GetProperty("displayName").GetString(),
+            (await GetSettingsAsync(client)).GetProperty("displayName").GetString());
+    }
+
     [Fact]
     public async Task PutRegionalChangesItsFieldsAndKeepsTheCultureAndTheName()
     {
