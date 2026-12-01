@@ -17,8 +17,11 @@ internal static class ShiftModel
     public const string SchedulePrimaryKey = "PK_warehouse_shift_schedules";
     public const string WarehouseForeignKey = "FK_warehouse_shift_schedules_warehouse";
     public const string NameIndex = "IX_warehouse_shifts_name";
+    public const string OperatorShiftsTable = "operator_shifts";
+    public const string OpenIndex = "IX_operator_shifts_open";
 
     private const string Schema = WmsDbContext.Schema;
+    private const int EnumMaxLength = 16;
 
     public static void Configure(ModelBuilder modelBuilder)
     {
@@ -59,5 +62,60 @@ internal static class ShiftModel
         shift.Property(value => value.Position).HasColumnName("position").HasColumnType("smallint");
         shift.Ignore(value => value.CrossesMidnight);
         shift.Ignore(value => value.DaysOfWeek);
+
+        ConfigureOperatorShift(modelBuilder);
     }
+
+    // Spec 2026-12-01 §4.8 (migración AddOperatorShifts): el turno del operario. Sin FK hacia el horario (el turno puede borrarse) ni hacia
+    // la bodega (la fila de disponibilidad ya la tiene y esto es historia). Los mismos valores que los enums: un valor nuevo es una migración
+    // (el CHECK) y KnownShiftValues lo cubre solo.
+    private static void ConfigureOperatorShift(ModelBuilder modelBuilder)
+    {
+        var row = modelBuilder.Entity<OperatorShift>();
+        row.ToTable(OperatorShiftsTable, Schema, table =>
+        {
+            table.HasCheckConstraint("CK_operator_shifts_end_kind", "end_kind IN ('Schedule','MaxDuration')");
+            table.HasCheckConstraint(
+                "CK_operator_shifts_end",
+                "(ended_at IS NULL) = (end_reason IS NULL) AND (end_reason IS NULL OR end_reason IN ('Operator','ShiftEnd','MaxDuration'))");
+        });
+        row.HasKey(value => value.Id);
+        row.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        row.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // La membresía (Tenancy): referencia blanda, otro esquema. Está en WmsUserReferenceProbe.
+        row.Property(value => value.MemberId).HasColumnName("member_id");
+        row.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
+        row.Property(value => value.ScheduleShiftId).HasColumnName("schedule_shift_id");
+        row.Property(value => value.ShiftName).HasColumnName("shift_name").HasMaxLength(WarehouseShift.NameMaxLength);
+        row.Property(value => value.BusinessDay).HasColumnName("business_day").HasColumnType("date");
+        row.Property(value => value.StartedAt).HasColumnName("started_at");
+        row.Property(value => value.ScheduledEndsAt).HasColumnName("scheduled_ends_at");
+        row.Property(value => value.EndsAt).HasColumnName("ends_at");
+        row.Property(value => value.EndKind).HasColumnName("end_kind").HasConversion<string>().HasMaxLength(EnumMaxLength);
+        row.Property(value => value.OutOfSchedule).HasColumnName("out_of_schedule");
+        row.Property(value => value.ExtendedMinutes).HasColumnName("extended_minutes");
+        row.Property(value => value.EndedAt).HasColumnName("ended_at");
+        row.Property(value => value.EndReason).HasColumnName("end_reason").HasConversion<string>().HasMaxLength(EnumMaxLength);
+        row.Ignore(value => value.IsOpen);
+        row.Ignore(value => value.AutomaticEndReason);
+
+        // A lo sumo un turno abierto por membresía (§4.6).
+        row.HasIndex(value => new { value.TenantId, value.MemberId }, OpenIndex).IsUnique().HasFilter("ended_at IS NULL");
+        // El cierre automático sólo mira abiertos por vencimiento (§5.2): el costo crece con los turnos que vencen, no con las bodegas.
+        row.HasIndex(value => value.EndsAt, "IX_operator_shifts_due").HasFilter("ended_at IS NULL");
+        // La lista del supervisor y «Mi día» cortan por el día al que pertenece el turno (decisión 3).
+        row.HasIndex(value => new { value.TenantId, value.WarehouseId, value.BusinessDay }, "IX_operator_shifts_day");
+    }
+}
+
+/// <summary>
+/// Los <c>end_kind</c> y <c>end_reason</c> que este build sabe leer (spec 2026-12-01 §4.8, como <see cref="KnownAvailabilityValues"/>): un
+/// pod más nuevo puede escribir un valor que éste no conoce, y materializarlo lanzaría. Toda lectura de turnos pasa por aquí. <b>No quites el
+/// filtro.</b>
+/// </summary>
+internal static class KnownShiftValues
+{
+    public static readonly ShiftEndKind[] EndKinds = Enum.GetValues<ShiftEndKind>();
+
+    public static readonly ShiftEndReason[] EndReasons = Enum.GetValues<ShiftEndReason>();
 }

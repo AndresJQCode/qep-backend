@@ -1977,6 +1977,91 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("BusinessDay")
+                        .HasColumnType("date")
+                        .HasColumnName("business_day");
+
+                    b.Property<string>("EndKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_kind");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<int>("ExtendedMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("extended_minutes");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<bool>("OutOfSchedule")
+                        .HasColumnType("boolean")
+                        .HasColumnName("out_of_schedule");
+
+                    b.Property<Guid?>("ScheduleShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("schedule_shift_id");
+
+                    b.Property<DateTimeOffset>("ScheduledEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_ends_at");
+
+                    b.Property<string>("ShiftName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("shift_name");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "BusinessDay" }, "IX_operator_shifts_day");
+
+                    b.HasIndex(new[] { "EndsAt" }, "IX_operator_shifts_due")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId" }, "IX_operator_shifts_open")
+                        .IsUnique()
+                        .HasFilter("ended_at IS NULL");
+
+                    b.ToTable("operator_shifts", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_shifts_end", "(ended_at IS NULL) = (end_reason IS NULL) AND (end_reason IS NULL OR end_reason IN ('Operator','ShiftEnd','MaxDuration'))");
+
+                            t.HasCheckConstraint("CK_operator_shifts_end_kind", "end_kind IN ('Schedule','MaxDuration')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShift", b =>
                 {
                     b.Property<Guid>("Id")

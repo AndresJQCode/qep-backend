@@ -65,6 +65,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ITaskAssignmentModeRepository, TaskAssignmentModeRepository>();
         // Horario de turnos por bodega (spec 2026-12-01 §4.3).
         services.AddScoped<IWarehouseShiftScheduleRepository, WarehouseShiftScheduleRepository>();
+        // El turno del operario (spec 2026-12-01 §4.6, S2).
+        services.AddScoped<IOperatorShiftRepository, OperatorShiftRepository>();
         // La señal del operario (spec 2026-11-30 §6.1, R3): el hub global avisa al conectar y al cerrar la última conexión del pod.
         services.AddScoped<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver, WmsConnectionObserver>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
