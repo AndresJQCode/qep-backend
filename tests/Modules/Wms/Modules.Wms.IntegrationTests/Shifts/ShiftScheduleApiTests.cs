@@ -138,6 +138,36 @@ public sealed class ShiftScheduleApiTests
     }
 
     [Fact]
+    public async Task OnlyRemovingShiftsSavesBumpsTheVersionAndAudits()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var created = await ReadAsync<WarehouseShiftScheduleDto>(await PutAsync(
+            manager, warehouse.Id, 0, "America/Bogota", Item("Mañana", "06:00", "14:00", "Monday"), Item("Tarde", "14:00", "22:00", "Monday")));
+        var morning = created.Shifts[0].Id;
+
+        var removeOne = await PutAsync(manager, warehouse.Id, 1, "America/Bogota", Item(morning, "Mañana", "06:00", "14:00", "Monday"));
+
+        Assert.Equal(HttpStatusCode.OK, removeOne.StatusCode);
+        Assert.Equal(2, (await ReadAsync<WarehouseShiftScheduleDto>(removeOne)).Version);
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.warehouse_shifts"));
+        Assert.Equal(2L, await ScalarAsync<long>(database, "SELECT version FROM wms.warehouse_shift_schedules"));
+        Assert.Equal(2, await CountAuditEntriesAsync(factory, "wms.shift_schedule.updated", warehouse.Id.ToString()));
+
+        var removeAll = await PutAsync(manager, warehouse.Id, 2, "America/Bogota");
+
+        Assert.Equal(HttpStatusCode.OK, removeAll.StatusCode);
+        var stored = await ReadAsync<WarehouseShiftScheduleDto>(await manager.GetAsync(ShiftsUrl(warehouse.Id), Ct));
+        Assert.Equal(3, stored.Version);
+        Assert.Empty(stored.Shifts);
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.warehouse_shifts"));
+        Assert.Equal(3, await CountAuditEntriesAsync(factory, "wms.shift_schedule.updated", warehouse.Id.ToString()));
+    }
+
+    [Fact]
     public async Task StaleVersionIs412()
     {
         var (database, factory) = await OpenAsync();

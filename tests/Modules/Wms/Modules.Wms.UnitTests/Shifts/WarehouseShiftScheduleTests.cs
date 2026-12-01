@@ -103,6 +103,32 @@ public sealed class WarehouseShiftScheduleTests
     }
 
     [Fact]
+    public void ReleasingAndReplacingWithOnlyDeletionsIsAChange()
+    {
+        var schedule = WarehouseShiftSchedule.Create(Tenant, Warehouse, Now);
+        schedule.Replace(null, [Define(null, "Mañana", "06:00", "14:00", DayOfWeek.Monday), Define(null, "Tarde", "14:00", "22:00", DayOfWeek.Monday)], Now);
+        var morning = schedule.Shifts[0].Id;
+        var onlyMorning = new[] { Define(morning, "Mañana", "06:00", "14:00", DayOfWeek.Monday) };
+
+        Assert.True(schedule.ReleaseNames(onlyMorning));
+        Assert.True(schedule.Replace(null, onlyMorning, Now));
+        Assert.Equal(2, schedule.Version);
+        Assert.Equal([morning], schedule.Shifts.Select(shift => shift.Id));
+    }
+
+    [Fact]
+    public void ReleasingAndReplacingWithNoShiftsIsAChange()
+    {
+        var schedule = WarehouseShiftSchedule.Create(Tenant, Warehouse, Now);
+        schedule.Replace("America/Bogota", [Define(null, "Mañana", "06:00", "14:00", DayOfWeek.Monday)], Now);
+
+        Assert.True(schedule.ReleaseNames([]));
+        Assert.True(schedule.Replace("America/Bogota", [], Now));
+        Assert.Equal(2, schedule.Version);
+        Assert.Empty(schedule.Shifts);
+    }
+
+    [Fact]
     public void NothingToReleaseWhenNamesStay()
     {
         var schedule = WarehouseShiftSchedule.Create(Tenant, Warehouse, Now);

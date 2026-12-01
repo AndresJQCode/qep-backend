@@ -14,6 +14,10 @@ public sealed class WarehouseShiftSchedule
 
     private readonly List<WarehouseShift> _shifts = [];
 
+    /// <summary>La foto de los turnos antes del último <see cref="ReleaseNames"/> que soltó algo; la consume <see cref="Replace"/>. No se
+    /// persiste.</summary>
+    private List<(Guid Id, string Name, TimeOnly StartsAt, TimeOnly EndsAt, short Days)>? _beforeRelease;
+
     private WarehouseShiftSchedule()
     {
     }
@@ -52,7 +56,10 @@ public sealed class WarehouseShiftSchedule
 
         Validate(definitions);
 
-        var before = Snapshot();
+        // Si ReleaseNames ya borró o aparcó turnos, la foto «antes» es la de antes de soltarlos: sin eso, un PUT que sólo borra se ve
+        // igual y no sube versión ni audita ni guarda.
+        var before = _beforeRelease ?? Snapshot();
+        _beforeRelease = null;
         var beforeZone = TimeZone;
         var byId = _shifts.ToDictionary(shift => shift.Id);
         var kept = new HashSet<Guid>();
@@ -95,6 +102,7 @@ public sealed class WarehouseShiftSchedule
     public bool ReleaseNames(IReadOnlyList<ShiftDefinition> definitions)
     {
         ArgumentNullException.ThrowIfNull(definitions);
+        var before = Snapshot();
         var wanted = definitions.ToDictionary(definition => definition.Id ?? Guid.NewGuid(), definition => Key(definition.Name));
         var removed = _shifts.RemoveAll(shift => !wanted.ContainsKey(shift.Id));
 
@@ -109,7 +117,13 @@ public sealed class WarehouseShiftSchedule
             }
         }
 
-        return removed + parked > 0;
+        if (removed + parked == 0)
+        {
+            return false;
+        }
+
+        _beforeRelease ??= before;
+        return true;
     }
 
     private void Validate(IReadOnlyList<ShiftDefinition> definitions)
