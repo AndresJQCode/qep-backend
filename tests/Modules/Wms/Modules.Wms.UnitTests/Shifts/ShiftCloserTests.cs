@@ -122,6 +122,27 @@ public sealed class ShiftCloserTests
         Assert.Equal(AutoAssignmentPolicy.OfferReleased, offered.Events[^1].Detail);
     }
 
+    // Spec 2026-12-01 (disponibilidad) §4.7: un cierre del sistema hace correr el plazo del reclamo desde el cierre, igual que el PUT que sale
+    // a mano. La tarea sigue suya (no es un Unclaim) y el orden de candados es operario → fila → turno → tarea.
+    [Fact]
+    public async Task AutoCloseStartsTheClaimLeaseLikeAManualClose()
+    {
+        var (world, shift) = await OnShiftAsync();
+        var task = world.Tasks.AddTask();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        var version = task.Version;
+        world.Tasks.Log.Clear();
+
+        Assert.True(await world.Closer().CloseAsync(Due(shift, MorningCloses), MorningCloses, Ct));
+
+        Assert.Equal((WarehouseTaskStatus.InProgress, (Guid?)TaskWorld.Member), (task.Status, task.ClaimedByMemberId));
+        Assert.Equal(MorningCloses.AddMinutes(15), task.LeaseExpiresAt);
+        Assert.Equal(version, task.Version);
+        Assert.Equal(
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-availability-row", "lock-open-shift", "lock-task", "load-task", "save"],
+            world.Tasks.Log.Where(step => step != "warehouse-tree"));
+    }
+
     // Una carrera dejó la fila fuera de turno con el turno abierto: se cierra el turno y la fila no cambia (ni versión ni historial).
     [Fact]
     public async Task AlreadyOffShiftOnlyClosesTheShift()

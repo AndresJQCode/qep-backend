@@ -134,8 +134,9 @@ public sealed class ShiftCloseSweepApiTests
         Assert.Equal(("Available", 1L), (await StateAsync(database, member), await OpenShiftsAsync(database, member)));
     }
 
-    // Spec §5.4: la tarea en curso no se toca al cerrar el turno (como al pausar): sigue suya hasta que venza su reclamo. Reloj real: el ledger
-    // pide un occurredAt cercano a la hora de verdad. El turno es MaxDuration (bodega sin horario), así que vence a las 10 h.
+    // Spec §5.4: la tarea en curso no se suelta al cerrar el turno (como al pausar): sigue suya, y su reclamo corre desde el cierre igual que
+    // con un cierre manual (OperatorStopsWorking, spec del reclamo por SignalR §4.7). Reloj real: el ledger pide un occurredAt cercano a la hora
+    // de verdad. El turno es MaxDuration (bodega sin horario), así que vence a las 10 h.
     [Fact]
     public async Task TaskInProgressKeepsItsClaimAfterTheClose()
     {
@@ -152,11 +153,14 @@ public sealed class ShiftCloseSweepApiTests
         Assert.Equal(HttpStatusCode.OK, next.StatusCode);
         var claimed = await ReadAsync<TaskDto>(next);
 
-        await SweeperOf(factory).RunOnceAsync(DateTimeOffset.UtcNow.AddHours(10).AddMinutes(1), Ct);
+        var closedAt = DateTimeOffset.UtcNow.AddHours(10).AddMinutes(1);
+        await SweeperOf(factory).RunOnceAsync(closedAt, Ct);
 
         Assert.Equal("OffShift", await StateAsync(database, member));
         var task = await Tasks.TaskApiSupport.GetAsync(s.Manager, claimed.Id);
         Assert.Equal(("InProgress", (Guid?)member), (task.Status, task.ClaimedByMemberId));
-        Assert.Equal(claimed.LeaseExpiresAt, task.LeaseExpiresAt);
+        Assert.Equal(claimed.Version, task.Version);
+        Assert.NotNull(task.LeaseExpiresAt);
+        Assert.InRange(task.LeaseExpiresAt.Value, closedAt.AddMinutes(15).AddMilliseconds(-1), closedAt.AddMinutes(15).AddMilliseconds(1));
     }
 }

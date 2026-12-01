@@ -69,8 +69,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOperatorShiftRepository, OperatorShiftRepository>();
         services.AddScoped<OperatorShiftLifecycle>();
         services.AddScoped<MyAvailabilityComposer>();
-        // Soltar la oferta automática de quien deja de estar disponible: lo comparten el PUT /me/availability y el cierre automático.
-        services.AddScoped<OperatorOfferRelease>();
+        // Lo que pasa al dejar de estar disponible (soltar la oferta, correr el plazo del reclamo): lo comparten el PUT /me/availability y
+        // el cierre automático del turno.
+        services.AddScoped<OperatorStopsWorking>();
         // La señal del operario (spec 2026-11-30 §6.1, R3): el hub global avisa al conectar y al cerrar la última conexión del pod.
         services.AddScoped<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver, WmsConnectionObserver>();
         // El reclamo de la tarea en curso (spec 2026-12-01 §4.2): su plazo cuenta desde que el hub ve conectar o irse al miembro.

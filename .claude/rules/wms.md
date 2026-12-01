@@ -178,8 +178,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
   `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no suelta** la tarea en curso: no agregues ahí un `Unclaim`. Sí
   corre su plazo desde el cambio (`ExtendLeaseTo`, spec 2026-12-01 §4.7): con la app conectada en la pausa, el barrido la renovaría para
-  siempre. **Un cierre de turno del sistema que no pase por `ChangeMyAvailabilityHandler` tiene que llamar `ExtendLeaseTo` igual**, bajo
-  el orden operario → fila → tarea.
+  siempre. Eso vive en `OperatorStopsWorking`, que también llama el cierre automático del turno (`ShiftCloser`): **un cierre del sistema no
+  reimplementa ese paso**, lo llama, bajo el orden operario → fila → turno → tarea.
   El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
   nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
   historia sin dueño.
@@ -326,8 +326,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `IX_operator_shifts_due`) y `ShiftCloser` cierra cada uno en su transacción bajo `task-member` → fila → turno, **revalidando** (mismo id,
   abierto, vencido con la tolerancia de ahora). No tomes la fila con `SKIP LOCKED` antes del candado del operario: invierte el orden de bloqueos
   y se cruza con su `PUT`. El cierre no exige `Valkey:Areas:Presence`.
-- **Lo que pase al «dejar de estar disponible» va en `OperatorOfferRelease`**, que comparten el `PUT /me/availability` y `ShiftCloser`: un
-  efecto nuevo agregado sólo al handler deja al cierre automático sin él, sin error. La tarea en curso no se toca en ninguno de los dos.
+- **Lo que pase al «dejar de estar disponible» va en `OperatorStopsWorking`** (antes `OperatorOfferRelease`), que comparten el
+  `PUT /me/availability` y `ShiftCloser`: un efecto nuevo agregado sólo al handler deja al cierre automático sin él, sin error. Hoy suelta la
+  oferta automática y corre el plazo del reclamo de la tarea en curso desde el cambio (`ExtendLeaseTo`); la tarea sigue siendo suya en los
+  dos caminos (`AutoCloseStartsTheClaimLeaseLikeAManualClose`).
 - **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
   `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
   una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
