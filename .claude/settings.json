@@ -94,7 +94,11 @@
       "PowerShell(dotnet test:*)",
       "PowerShell(git log:*)",
       "PowerShell(git status:*)",
-      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\*\")"
+      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\proyecto-full.ps1\")",
+      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\proyecto-full.ps1\" *)",
+      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\verif.ps1\")",
+      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\suite2.ps1\")",
+      "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\gate-lote3.ps1\")"
     ],
     "deny": [
       "PowerShell(git push*)",
