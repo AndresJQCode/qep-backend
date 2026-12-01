@@ -415,12 +415,14 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         Guid tenantId,
         Guid warehouseId,
         Guid memberId,
-        IReadOnlyCollection<WarehouseTaskType> types,
+        IReadOnlyCollection<WarehouseTaskType> poolTypes,
+        IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         EnsureTransaction(nameof(LockNextCandidateAsync));
-        var typeNames = types.Select(type => type.ToString()).ToArray();
+        var poolNames = poolTypes.Select(type => type.ToString()).ToArray();
+        var assignedOnlyNames = assignedOnlyTypes.Select(type => type.ToString()).ToArray();
         var skippedSince = now - TaskTypePolicy.SkipCooldown;
 
         // DA-33: lo que la persona saltó hace poco no se le vuelve a ofrecer, salvo que se lo hayan asignado. El FOR UPDATE sólo
@@ -435,7 +437,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId}
                   AND t.status IN ('Ready','Assigned')
                   AND (t.assigned_member_id IS NULL OR t.assigned_member_id = {memberId})
-                  AND t.type = ANY({typeNames})
+                  AND (t.type = ANY({poolNames})
+                       OR (t.type = ANY({assignedOnlyNames}) AND t.assigned_member_id = {memberId}))
                   AND (t.assigned_member_id = {memberId} OR NOT EXISTS (
                         SELECT 1 FROM wms.task_events e
                         WHERE e.task_id = t.id AND e.kind = 'Unclaimed' AND e.detail = 'Skipped'

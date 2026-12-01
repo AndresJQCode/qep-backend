@@ -22,6 +22,7 @@ public sealed class OperatorTaskHandlersTests
                 world.Caller(),
                 world.UnitOfWork(),
                 world.Repository(),
+                world.AssignmentModeRepository(),
                 world.Clock(),
                 world.Composer(),
                 world.ClaimedNotifier(),

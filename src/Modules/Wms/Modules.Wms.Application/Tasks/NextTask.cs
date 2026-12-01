@@ -21,6 +21,9 @@ public sealed class NextTaskValidator : AbstractValidator<NextTaskCommand>
 
 /// <summary>«Siguiente tarea» (spec 2026-11-26 §6.8): la mejor elegible, ya reclamada. Repetirla devuelve la que tiene en curso, con
 /// el lease renovado.
+/// <para>Spec 2026-11-30 §5.1 y §7.6 (R2): del pool sólo ofrece los tipos en modo <c>Free</c> (sin fila, todos lo son: el comportamiento de
+/// antes); de los tipos en <c>Manual</c> y <c>Automatic</c> sólo lo ya asignado a quien pide. Hasta que exista el motor (R4) un tipo
+/// <c>Automatic</c> se comporta como <c>Manual</c>. No exige <c>Available</c> todavía (D-8, R5). Mismo contrato: lo asignado o 204.</para>
 /// </summary>
 public sealed class NextTaskHandler(
     IExecutionContext executionContext,
@@ -29,6 +32,7 @@ public sealed class NextTaskHandler(
     WmsCaller caller,
     IWmsUnitOfWork unitOfWork,
     IWarehouseTaskRepository tasks,
+    ITaskAssignmentModeRepository assignmentModes,
     IClock clock,
     WarehouseTaskDtoComposer composer,
     TaskClaimedNotifier claimedNotifier,
@@ -94,8 +98,9 @@ public sealed class NextTaskHandler(
         }
 
         var now = clock.UtcNow;
+        var split = AssignmentModePolicy.SplitForNext(types, await assignmentModes.FindAsync(command.TenantId, cancellationToken));
         var candidate = await tasks.LockNextCandidateAsync(
-            command.TenantId, command.WarehouseId, member, types, now, cancellationToken);
+            command.TenantId, command.WarehouseId, member, split.Pool, split.AssignedOnly, now, cancellationToken);
         if (candidate is not { } candidateId)
         {
             return new NextTaskResultDto(null);

@@ -73,9 +73,10 @@ public sealed class TaskCandidateQueryTests
             Guid warehouseId,
             Guid memberId,
             IReadOnlyCollection<WarehouseTaskType>? types = null,
-            CancellationToken? cancellationToken = null) =>
+            CancellationToken? cancellationToken = null,
+            IReadOnlyCollection<WarehouseTaskType>? assignedOnly = null) =>
             _scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>().LockNextCandidateAsync(
-                tenantId, warehouseId, memberId, types ?? [WarehouseTaskType.Move], Now, cancellationToken ?? Ct);
+                tenantId, warehouseId, memberId, types ?? [WarehouseTaskType.Move], assignedOnly ?? [], Now, cancellationToken ?? Ct);
 
         public async ValueTask DisposeAsync()
         {

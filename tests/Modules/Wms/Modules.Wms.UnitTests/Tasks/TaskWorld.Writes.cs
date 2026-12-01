@@ -34,6 +34,25 @@ internal sealed partial class TaskWorld
     /// <summary>La que devuelve «la mejor candidata».</summary>
     public Guid? Candidate { get; set; }
 
+    /// <summary>Spec 2026-11-30 §5.1: los modos configurados del tenant (un tipo sin entrada vale su valor por defecto, <c>Free</c>).</summary>
+    public Dictionary<WarehouseTaskType, TaskAssignmentMode> AssignmentModes { get; } = [];
+
+    /// <summary>Con qué tipos se pidió cada candidata: los del pool y los que sólo cuentan si ya están asignados.</summary>
+    public List<(IReadOnlyCollection<WarehouseTaskType> Pool, IReadOnlyCollection<WarehouseTaskType> AssignedOnly)> CandidateRequests { get; } = [];
+
+    public ITaskAssignmentModeRepository AssignmentModeRepository() => new FakeAssignmentModes(this);
+
+    private sealed class FakeAssignmentModes(TaskWorld world) : ITaskAssignmentModeRepository
+    {
+        public Task<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>>(new Dictionary<WarehouseTaskType, TaskAssignmentMode>(world.AssignmentModes));
+
+        public Task<IReadOnlyList<TaskAssignmentModeSetting>> ListForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void Add(TaskAssignmentModeSetting setting) => throw new NotSupportedException();
+    }
+
     /// <summary>Lo que pasa con una tarea justo antes de que el repositorio la entregue al cargarla: el barrido o un supervisor que
     /// actúan entre la lectura y el bloqueo de quien la reclama.</summary>
     public Action<WarehouseTask>? OnLoadTask { get; set; }
@@ -454,11 +473,13 @@ internal sealed partial class TaskWorld
             Guid tenantId,
             Guid warehouseId,
             Guid memberId,
-            IReadOnlyCollection<WarehouseTaskType> types,
+            IReadOnlyCollection<WarehouseTaskType> poolTypes,
+            IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
             DateTimeOffset now,
             CancellationToken cancellationToken)
         {
             world.Log.Add("candidate");
+            world.CandidateRequests.Add((poolTypes, assignedOnlyTypes));
             return Task.FromResult(world.Candidate);
         }
 
