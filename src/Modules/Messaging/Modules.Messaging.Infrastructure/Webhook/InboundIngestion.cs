@@ -406,8 +406,20 @@ internal static class InboundIngestion
                 return (adopted[0], false);
             }
 
-            // Otro request la adoptó, la cambió de cliente o el borrado se la llevó entre la lectura y el UPDATE: se reintenta la entrega,
-            // y la próxima vuelta lee lo que quedó.
+            // Otra entrega del mismo BSUID la adoptó entre la lectura y el UPDATE: el UPDATE esperó su candado y, al commitearse, la fila
+            // ya no estaba sin BSUID. No es un borrado: la conversación es esa, y este SELECT (sentencia aparte, READ COMMITTED) ya la ve.
+            // Si su cliente no es el del candado, EnsureAttachedIsHeld lo detecta afuera y la entrega se reintenta. Antes se reintentaba
+            // siempre, y el mensaje quedaba fuera hasta que venciera el lease (InboundRaceTests, P5).
+            var adoptedElsewhere = await dbContext.Database.SqlQuery<Guid>(
+                $"""SELECT id AS "Value" FROM messaging.conversations WHERE connection_id = {connectionId} AND user_id = {message.UserId}""")
+                .ToListAsync(cancellationToken);
+            if (adoptedElsewhere.Count == 1)
+            {
+                return (adoptedElsewhere[0], false);
+            }
+
+            // La cambió de cliente o el borrado se la llevó entre la lectura y el UPDATE: se reintenta la entrega, y la próxima vuelta lee
+            // lo que quedó.
             throw new CustomerVanishedException("The legacy conversation changed before the inbound could adopt it.");
         }
 

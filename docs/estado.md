@@ -535,9 +535,6 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   levanta su propio contenedor) y mostró el transitorio el 2026-12-01.
 - El Valkey de prueba a veces no arranca (`TimeoutException`). Causa sin identificar; desde `6fbffe1e1` reintenta una vez
   y, si falla, deja el log del contenedor en la excepción (tarjeta `pLjRY8jU`). Con ese log se decide la causa.
-- `InboundRaceTests.AdoptionOfALegacyRowRacingCreationByBsuidEndsInOneConversationForTheBsuid` (Messaging) falla a ratos
-  en el código de producción, no en la prueba: sin el pool, 3 de 6 corridas dejan 7 de 8 mensajes en la conversación del
-  BSUID (2026-11-30). Carrera real entre adoptar la fila vieja y crear por BSUID (tarjeta `ykAsECav`).
 - Messaging `*SharedAcrossTwoHosts` (límite compartido entre dos hosts) dan 200 en vez de 429 a ratos, previas al pool.
   `RegistrationApiTests` es-ES (pedido de más de 100 s) fallaba con la máquina cargada; el tope de hosts propios de Tenancy
   (`OwnHostSlots`) y `ForwardedHeadersApiTests` sobre `/api/v1/version` lo atacan: **por confirmar** con el proyecto completo.
