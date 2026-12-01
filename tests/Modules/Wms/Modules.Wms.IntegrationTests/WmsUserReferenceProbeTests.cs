@@ -167,4 +167,28 @@ public sealed class WmsUserReferenceProbeTests
                 await WithMemberInAsync("UPDATE wms.incident_events SET member_id = @member"),
                 await WithMemberInAsync(null)));
     }
+
+    // Spec 2026-11-30 §4.3 (D-10): el historial de disponibilidad es historia inmutable. Un operario que sólo marcó turno y pausa, sin
+    // tocar una tarea, retiene a su usuario; la fila de estado no hace falta (cada una nace con su evento).
+    [Fact]
+    public async Task AMemberWhoOnlyMarkedTheShiftRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+
+        Assert.False(await HasReferencesAsync(factory, user));
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Paused", warehouse.Id, "Meal");
+        await Availability.AvailabilityApiSupport.PutAsync(client, "OffShift", null);
+        // Sólo el historial: la fila de estado se quita para que la prueba no dependa de ella.
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
 }
