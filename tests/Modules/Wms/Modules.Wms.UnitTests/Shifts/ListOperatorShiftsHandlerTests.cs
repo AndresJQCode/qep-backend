@@ -68,4 +68,16 @@ public sealed class ListOperatorShiftsHandlerTests
 
         Assert.Equal(["day"], error.Errors.Select(failure => failure.PropertyName).Distinct());
     }
+
+    // Como los demás handlers: la bodega ajena es 403 antes que el 422 del día (un 422 confirmaría que la ruta llegó a validar).
+    [Fact]
+    public async Task AForeignWarehouseIs403BeforeABadDay()
+    {
+        var world = new AvailabilityWorld();
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Application.RequestForbiddenException>(
+            () => world.DayListHandler().HandleAsync(Query(Guid.CreateVersion7(), "hoy"), Ct));
+
+        Assert.Equal("authorization.denied", error.Code);
+    }
 }

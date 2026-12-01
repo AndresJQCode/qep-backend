@@ -76,8 +76,8 @@ public sealed class ListOperatorShiftsHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.TaskManage, warehouseId: query.WarehouseId, ct: cancellationToken);
-        await validator.ValidateAndThrowAsync(query, cancellationToken);
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
+        await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         var schedule = await schedules.FindAsync(query.TenantId, query.WarehouseId, cancellationToken);
         var zone = await ShiftZones.EffectiveAsync(tenantClock, query.TenantId, schedule, cancellationToken);
