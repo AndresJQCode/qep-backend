@@ -33,8 +33,8 @@ Sin efecto en el operario. Destraba la consola de turnos (frontend) y el aviso �
 ### Corte 1.1 — Dominio puro (commit `feat(wms): …`)
 
 Archivos: `src/Modules/Wms/Modules.Wms.Domain/Shifts/` (`WarehouseShiftSchedule.cs`, `WarehouseShift.cs`, `ShiftDays.cs`,
-`ShiftEndKind.cs`, `ShiftClosePolicy.cs`, `ShiftScheduleCalculator.cs`, `ShiftTimeZones.cs`), `Inbound/WmsSettings.cs`
-(`ShiftGraceMinutes` 30 en 0–120, `MaxShiftMinutes` 600 en 60–960, `SetShiftLimits`).
+`ShiftEndKind.cs` con `ShiftClosePolicy`, `ShiftScheduleCalculator.cs`, `ShiftTimeZones.cs`). `WmsSettings` pasa al corte 1.2: sus
+propiedades nuevas sin mapeo ni migración dejarían el commit con el modelo de EF desalineado de la base.
 Pruebas: `tests/Modules/Wms/Modules.Wms.UnitTests/Shifts/ShiftScheduleCalculatorTests.cs`, `WarehouseShiftScheduleTests.cs`.
 
 1. **RED** (compilación): `ShiftThatEndsBeforeItStartsCrossesMidnight`, `NightShiftAtOneBelongsToTheDayItStarted`,
@@ -44,9 +44,13 @@ Pruebas: `tests/Modules/Wms/Modules.Wms.UnitTests/Shifts/ShiftScheduleCalculator
    conserva ids, repetir lo mismo no sube la versión, zona normalizada). Evidencia: `dotnet build` de `Modules.Wms.UnitTests` con `CS0246`.
 2. **GREEN:** implementar; `dotnet test tests/Modules/Wms/Modules.Wms.UnitTests --filter "FullyQualifiedName~Shifts"`.
 
-### Corte 1.2 — Ajustes del tenant: tolerancia y duración máxima (commit `feat(wms): …`)
+### Corte 1.2 — Ajustes del tenant y tablas del horario (commit `feat(wms): …`)
 
-Archivos: `Application/Inbound/WmsSettingsHandlers.cs` (`WmsSettingsDto` suma `ShiftGraceMinutes`, `MaxShiftMinutes`;
+Incluye la migración única del bloque (`AddWarehouseShiftSchedules`), `ShiftModel`, `WarehouseShiftScheduleRepository` y la traducción de
+`PK_warehouse_shift_schedules` a 412, para que cada commit tenga el modelo y la base alineados.
+
+Archivos: `Domain/Inbound/WmsSettings.cs` (`ShiftGraceMinutes`, `MaxShiftMinutes`, `SetShiftLimits`), `Application/Shifts/ShiftSettings.cs`,
+`Application/Inbound/WmsSettingsHandlers.cs` (`WmsSettingsDto` suma `ShiftGraceMinutes`, `MaxShiftMinutes`;
 `UpdateShiftSettings{Request,Command,Validator,Handler}`), `Api/SettingsEndpoints.cs` (`PUT /settings/shifts`, `wms.task.manage`),
 `Infrastructure/Persistence/InboundModel.cs` (columnas y `CHECK`), registro del handler en `Bootstrapper/QepServiceCollectionExtensions.cs`.
 Pruebas unitarias: `UpdateShiftSettingsValidatorTests`, `ShiftSettingsHandlerTests` (crea con `version = 0`, ausente conserva, repetir no
@@ -54,8 +58,7 @@ sube la versión ni audita, versión vieja 412).
 
 ### Corte 1.3 — Persistencia, horario y turno vigente por HTTP (commit `feat(wms): …`)
 
-Archivos: `Infrastructure/Persistence/ShiftModel.cs`, `WarehouseShiftScheduleRepository.cs`, `WmsDbContext.cs`, migración
-`AddWarehouseShiftSchedules` (tablas de §4.8 S1 + las dos columnas de `wms.settings`), `Application/Shifts/WarehouseShiftSchedules.cs`
+Archivos: `Application/Shifts/WarehouseShiftSchedules.cs`
 (`GET`/`PUT /warehouses/{id}/shifts`, validador con solapes, auditoría `wms.shift_schedule.updated`),
 `Application/Shifts/CurrentShift.cs` (`GET /warehouses/{id}/shifts/current`), `Api/ShiftEndpoints.cs`, `WmsPorts.cs` (acción y recurso de
 auditoría), registros en Bootstrapper e Infrastructure.

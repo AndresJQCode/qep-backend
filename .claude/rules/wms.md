@@ -270,3 +270,21 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   mandaría a otros a un 204. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de
   Notifications no distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. Reanudar una tarea que el barrido devolvió
   a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.
+- **La zona horaria de los turnos vive en el horario de la bodega, no en `wms.warehouses`** (spec 2026-12-01 §4.2, S1):
+  `warehouse_shift_schedules.time_zone` nula = la del tenant (`ITenantClock`), y la efectiva sale calculada en el DTO. No la pases a
+  `UpdateWarehouseRequest`: es posicional y obligatorio, y una consola vieja que no la mande la borraría en cada edición de la bodega. Se
+  valida como `Tenant.ValidateTimeZone` (IANA, `ShiftTimeZones`, repetido porque el dominio de Wms no ve el de Tenancy).
+- **Las horas de los turnos son puras y no leen el reloj** (`ShiftScheduleCalculator`): reciben el instante y la zona. Local → UTC con las
+  reglas de `TenantCalendar` (hueco → primer instante válido; ambigua → la primera). Los días de un turno son los días en que **empieza**
+  (máscara `1 << DayOfWeek`), el turno pertenece al día en que empieza y la ventana de inicio anticipado es la tolerancia (D-3). Los solapes
+  se comparan en minutos de pared sobre una semana circular (la noche del domingo choca con la mañana del lunes). Las pruebas usan zonas
+  reales y buscan la fecha del cambio de hora en la base de zonas, nunca una fecha escrita a mano.
+- **El índice único de nombres de turno es por `lower(name)` y lo escribe la migración a mano**, igual que
+  `FK_warehouse_shift_schedules_warehouse`: el snapshot no conoce ninguno. Como EF no lo ve, no sabe ordenar un intercambio de nombres ni un
+  borrado seguido de un alta con el mismo nombre: `PUT /warehouses/{id}/shifts` toma `shift-schedule:{id}` en una transacción, compara la
+  `version` y, si hace falta, suelta antes los nombres (`WarehouseShiftSchedule.ReleaseNames`: borra lo que no viene y deja con nombre
+  provisional `~{id}` lo que se renombra a un nombre ocupado) y manda ese paso con `FlushAsync` antes del reemplazo. No quites ese paso
+  «porque no hace falta»: sin él un intercambio responde 500 por `IX_warehouse_shifts_name`. Un horario nuevo sin cambios no escribe fila.
+- **La tolerancia y la duración máxima son columnas de `wms.settings` con default en la base** (`shift_grace_minutes` 30 en 0–120,
+  `max_shift_minutes` 600 en 60–960), cambiadas por `PUT /settings/shifts` con la misma `version` de la fila (`MarkChanged` una vez). La
+  tolerancia se lee al barrer (mueve el cierre de los turnos abiertos) y la duración máxima al abrir el turno (rige desde el siguiente).
