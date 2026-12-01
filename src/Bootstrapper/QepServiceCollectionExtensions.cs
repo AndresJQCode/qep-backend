@@ -1412,6 +1412,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetMyTasksQuery, Modules.Wms.Application.MyTasksDto>,
             Modules.Wms.Application.GetMyTasksHandler>();
+        // Spec 2026-11-30 §7.1: el estado del operario (R1).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetMyAvailabilityQuery, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.GetMyAvailabilityHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ChangeMyAvailabilityCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ChangeMyAvailabilityHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.NextTaskCommand, Modules.Wms.Application.NextTaskResultDto>,
             Modules.Wms.Application.NextTaskHandler>();
