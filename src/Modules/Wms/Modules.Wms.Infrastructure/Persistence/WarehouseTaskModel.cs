@@ -232,5 +232,9 @@ internal static class WarehouseTaskModel
         // El default sólo existe para el rollout: un pod viejo inserta sin la columna. El código nuevo siempre la escribe.
         history.Property(value => value.RecordedAt).HasColumnName("recorded_at").HasDefaultValueSql("now()");
         history.HasIndex(value => new { value.TaskId, value.OccurredAt }, "IX_task_events_task");
+        // Spec 2026-11-30 §7.1 (D-7): el resumen del turno cuenta los cierres de un miembro en una ventana
+        // (OperatorAvailabilityRepository.CountCompletedTasksAsync). Parcial: sólo los Completed, que es lo único que se pregunta.
+        history.HasIndex(value => new { value.TenantId, value.MemberId, value.RecordedAt }, "IX_task_events_member_completed")
+            .HasFilter("kind = 'Completed'");
     }
 }

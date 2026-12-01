@@ -7,14 +7,17 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// <summary>
 /// El libro es historia inmutable: el usuario no se borra mientras algo suyo siga nombrado. Dos ids distintos, a propósito:
 /// <c>stock_movements.actor_id</c> y las columnas de las tareas (<c>tasks.created_by/assigned_member_id/claimed_by_member_id</c> y
-/// <c>task_events.member_id</c>, <c>incidents.reported_by/resolved_by</c> e <c>incident_events.member_id</c>) guardan la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>) y
+/// <c>task_events.member_id</c>, <c>incidents.reported_by/resolved_by</c>, <c>incident_events.member_id</c> y
+/// <c>operator_availability_events.member_id</c>) guardan la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>) y
 /// <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el <b>usuario</b> (<c>SubjectId</c>). Por eso la sonda
 /// resuelve las membresías del usuario, como <c>PosUserReferenceProbe</c>, y compara cada columna con su id.
 /// </summary>
 /// <remarks>
 /// Costo: <c>stock_movements</c> está particionada por mes y <c>actor_id</c> no tiene índice (no se agrega uno a una tabla
 /// particionada de crecimiento ilimitado), así que el <c>EXISTS</c> recorre las particiones hasta el primer acierto y, si el
-/// usuario no tiene movimientos, todas. Las columnas de tareas tampoco tienen un índice que sirva para esta pregunta. La corre el
+/// usuario no tiene movimientos, todas. Las columnas de tareas tampoco tienen un índice que sirva para esta pregunta. La disponibilidad
+/// (spec 2026-11-30 §4.3) se mira sólo en su historial: cada fila de <c>operator_availability</c> nace con su evento, y su índice
+/// empieza por <c>tenant_id</c>, así que tampoco sirve aquí. La corre el
 /// worker de huérfanos, un usuario a la vez y fuera del camino de una petición.
 /// </remarks>
 internal sealed class WmsUserReferenceProbe(
@@ -39,6 +42,7 @@ internal sealed class WmsUserReferenceProbe(
                     SELECT 1 FROM wms.incidents
                     WHERE reported_by = ANY({membershipIds}) OR resolved_by = ANY({membershipIds}))
                 OR EXISTS (SELECT 1 FROM wms.incident_events WHERE member_id = ANY({membershipIds}))
+                OR EXISTS (SELECT 1 FROM wms.operator_availability_events WHERE member_id = ANY({membershipIds}))
                 OR EXISTS (
                     SELECT 1 FROM wms.adjustments
                     WHERE proposed_by = {userId} OR approved_by = {userId} OR rejected_by = {userId})) AS "Value"

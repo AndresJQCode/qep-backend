@@ -196,4 +196,7 @@ public static class WmsErrorCodes
     // En vivo (spec 2026-11-28 §4.3): el mensaje del HubException cuando Subscribe("wms:warehouse:{id}") se rechaza. Propio de WMS: la app
     // sólo sigue sin el tópico.
     public const string RealtimeTopicForbidden = "wms.realtime.topic_forbidden";
+
+    /// <summary>422 (spec 2026-11-30 §7.7): <c>OffShift</c> → <c>Paused</c>. Para pausar primero se inicia el turno.</summary>
+    public const string AvailabilityInvalidTransition = "wms.availability.invalid_transition";
 }

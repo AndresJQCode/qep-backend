@@ -92,6 +92,128 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Availability.OperatorAvailability", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("PauseReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("pause_reason");
+
+                    b.Property<DateTimeOffset?>("ShiftStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shift_started_at");
+
+                    b.Property<DateTimeOffset?>("SignalLostAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signal_lost_at");
+
+                    b.Property<DateTimeOffset>("SignalSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signal_seen_at");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("TenantId", "MemberId")
+                        .HasName("PK_operator_availability");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId" }, "IX_operator_availability_warehouse");
+
+                    b.ToTable("operator_availability", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_availability_pause", "(state = 'Paused') = (pause_reason IS NOT NULL) AND (pause_reason IS NULL OR pause_reason IN ('Meal','Meeting','Break','Other','Inactivity'))");
+
+                            t.HasCheckConstraint("CK_operator_availability_state", "state IN ('Available','Paused','OffShift')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Availability.OperatorAvailabilityEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("PauseReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("pause_reason");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId", "OccurredAt" }, "IX_operator_availability_events_member");
+
+                    b.ToTable("operator_availability_events", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_availability_events_pause", "(state = 'Paused') = (pause_reason IS NOT NULL) AND (pause_reason IS NULL OR pause_reason IN ('Meal','Meeting','Break','Other','Inactivity'))");
+
+                            t.HasCheckConstraint("CK_operator_availability_events_source", "source IN ('Operator','System')");
+
+                            t.HasCheckConstraint("CK_operator_availability_events_state", "state IN ('Available','Paused','OffShift')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Control.Adjustment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2069,6 +2191,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnName("tenant_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId", "RecordedAt" }, "IX_task_events_member_completed")
+                        .HasFilter("kind = 'Completed'");
 
                     b.HasIndex(new[] { "TaskId", "OccurredAt" }, "IX_task_events_task");
 

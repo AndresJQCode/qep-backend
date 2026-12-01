@@ -11,7 +11,39 @@ internal sealed class WmsTaskNoticeBuffer
     private readonly Dictionary<Guid, TaskSnapshot?> _before = [];
     private readonly Dictionary<Guid, List<TaskEventFact>> _events = [];
 
-    public bool IsEmpty => _before.Count == 0;
+    // Spec 2026-11-30 §7.4: la fila de disponibilidad de cada operario, con el mismo criterio (la primera instantánea manda).
+    private readonly Dictionary<(Guid TenantId, Guid MemberId), AvailabilitySnapshot?> _availabilityBefore = [];
+
+    public bool IsEmpty => _before.Count == 0 && _availabilityBefore.Count == 0;
+
+    /// <param name="before">Se evalúa sólo la primera vez que se ve la fila; <c>null</c> es una fila nueva.</param>
+    public void ObserveAvailability((Guid TenantId, Guid MemberId) key, Func<AvailabilitySnapshot?> before)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        _availabilityBefore.TryAdd(key, before());
+    }
+
+    /// <param name="finalOf">El estado final de la fila al commit; <c>null</c> si ya no está rastreada.</param>
+    public AvailabilityNoticePlan PlanAvailability(Func<(Guid TenantId, Guid MemberId), AvailabilitySnapshot?> finalOf)
+    {
+        ArgumentNullException.ThrowIfNull(finalOf);
+
+        var members = new List<MemberAvailabilityNotice>();
+        var boards = new HashSet<WarehouseTouch>();
+        foreach (var (key, before) in _availabilityBefore)
+        {
+            if (finalOf(key) is not { } after)
+            {
+                continue;
+            }
+
+            var plan = WmsAvailabilityNoticePlanner.Plan(before, after);
+            members.AddRange(plan.Members);
+            boards.UnionWith(plan.Boards);
+        }
+
+        return new AvailabilityNoticePlan(members, boards);
+    }
 
     /// <param name="before">Se evalúa sólo la primera vez que se ve la tarea; <c>null</c> es una tarea nueva.</param>
     public void Observe(Guid taskId, Func<TaskSnapshot?> before, IEnumerable<TaskEventFact> newEvents)
@@ -51,6 +83,8 @@ internal sealed class WmsTaskNoticeBuffer
         var bell = new List<TaskBellNotice>();
         var warehouses = new HashSet<WarehouseTouch>();
         var urgentFree = new List<FreeUrgentNotice>();
+        var operatorBoards = new HashSet<WarehouseTouch>();
+        var operatorWorkers = new HashSet<MemberTouch>();
         foreach (var (taskId, before) in _before)
         {
             if (finalOf(taskId) is not { } after)
@@ -63,14 +97,17 @@ internal sealed class WmsTaskNoticeBuffer
             bell.AddRange(plan.Bell);
             warehouses.UnionWith(plan.Warehouses);
             urgentFree.AddRange(plan.UrgentFree);
+            operatorBoards.UnionWith(plan.OperatorBoards);
+            operatorWorkers.UnionWith(plan.OperatorWorkers);
         }
 
-        return new TaskNoticePlan(live, bell, warehouses, urgentFree);
+        return new TaskNoticePlan(live, bell, warehouses, urgentFree, operatorBoards, operatorWorkers);
     }
 
     public void Clear()
     {
         _before.Clear();
         _events.Clear();
+        _availabilityBefore.Clear();
     }
 }

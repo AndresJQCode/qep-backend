@@ -213,7 +213,12 @@ public sealed record TaskBoardDto(
     IReadOnlyList<TaskStaleAssignmentDto> StaleAssignments,
     int OpenIncidents);
 
-public sealed record TaskAssigneeDto(Guid MemberId, string Name);
+/// <summary>Spec 2026-11-30 §7.3: la disponibilidad del candidato, para que la pantalla filtre y avise antes de asignar a alguien en pausa
+/// (asignarlo se permite: el supervisor manda). Sin fila es <c>OffShift</c> con <see cref="ChangedAt"/> nulo. Es el estado de la persona en
+/// la empresa, no en la bodega del selector.</summary>
+public sealed record AssigneeAvailabilityDto(string Status, string? PauseReason, DateTimeOffset? ChangedAt);
+
+public sealed record TaskAssigneeDto(Guid MemberId, string Name, AssigneeAvailabilityDto Availability);
 
 public sealed record TaskAssigneesDto(IReadOnlyList<TaskAssigneeDto> Items);
 
