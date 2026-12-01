@@ -143,6 +143,23 @@ public sealed class ShiftCloserTests
             world.Tasks.Log.Where(step => step != "warehouse-tree"));
     }
 
+    // Un pod viejo (sin turnos) cerró y abrió otra sesión en la fila sin tocar el turno: el turno abierto es de la sesión anterior. Como en
+    // el composer, sólo cuenta si su inicio es el de la fila; se cierra ese turno viejo y la sesión nueva sigue (ni versión ni historial).
+    [Fact]
+    public async Task AShiftOfAnEarlierSessionDoesNotCloseTheNewOne()
+    {
+        var (world, shift) = await OnShiftAsync();
+        var row = world.Rows[TaskWorld.Member];
+        row.Change(OperatorAvailabilityState.OffShift, null, null, TaskWorld.Device, AvailabilitySource.Operator, TaskWorld.Start.AddHours(1));
+        row.Change(OperatorAvailabilityState.Available, null, world.WarehouseId, TaskWorld.Device, AvailabilitySource.Operator, TaskWorld.Start.AddHours(2));
+        var (version, history) = (row.Version, world.History.Count);
+
+        await world.Closer().CloseAsync(Due(shift, MorningCloses), MorningCloses, Ct);
+
+        Assert.Equal((OperatorAvailabilityState.Available, version, history), (row.State, row.Version, world.History.Count));
+        Assert.False(shift.IsOpen);
+    }
+
     // Una carrera dejó la fila fuera de turno con el turno abierto: se cierra el turno y la fila no cambia (ni versión ni historial).
     [Fact]
     public async Task AlreadyOffShiftOnlyClosesTheShift()

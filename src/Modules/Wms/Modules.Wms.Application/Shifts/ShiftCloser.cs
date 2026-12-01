@@ -41,6 +41,13 @@ public sealed class ShiftCloser(
 
         shift.Close(now, shift.AutomaticEndReason);
 
+        // Como el composer: el turno sólo es de la sesión de la fila si empezó en el mismo instante. Un pod viejo (sin turnos) pudo cerrar
+        // y abrir otra sesión sin tocarlo; ese turno viejo se cierra, pero la sesión nueva sigue.
+        if (row?.ShiftStartedAt is { } sessionStartedAt && !SameInstant(sessionStartedAt, shift.StartedAt))
+        {
+            row = null;
+        }
+
         // Ya fuera de turno (una carrera): Change devuelve null y la fila no cambia; sólo se cierra el turno.
         if (row?.Change(OperatorAvailabilityState.OffShift, null, null, null, AvailabilitySource.System, now) is { } entry)
         {
@@ -51,4 +58,6 @@ public sealed class ShiftCloser(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }
+
+    private static bool SameInstant(DateTimeOffset a, DateTimeOffset b) => (a - b).Duration() < TimeSpan.FromMilliseconds(1);
 }
