@@ -90,7 +90,8 @@ function Get-OrphanTestProcesses {
         [Parameter(Mandatory)][datetime]$Since
     )
 
-    $prefix = $BinDirectory.TrimEnd('\', '/') + '\'
+    # Se compara con «\» en los dos lados: así también casan las rutas de macOS («/Users/…/bin/…»).
+    $prefix = ($BinDirectory.TrimEnd('\', '/') + '\').Replace('/', '\')
     $born = @{}
     foreach ($process in @($Processes)) { $born[[int]$process.ProcessId] = $process.CreationDate }
     return @(@($Processes) | Where-Object {
@@ -98,7 +99,7 @@ function Get-OrphanTestProcesses {
             # Un padre de verdad nació antes que su hijo: Windows recicla los PID, y otro proceso puede haber heredado el del host muerto.
             $hasParent = $born.ContainsKey($parent) -and $born[$parent] -le $_.CreationDate
             $_.ExecutablePath -and
-            ([string]$_.ExecutablePath).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+            ([string]$_.ExecutablePath).Replace('/', '\').StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
             $_.CreationDate -ge $Since -and
             -not $hasParent
         })

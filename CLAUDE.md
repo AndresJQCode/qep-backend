@@ -352,6 +352,26 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
   integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
   para esperar turno, `scripts\turno.ps1` del plugin.
-- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre de noche o antes de llevar `develop` a `main`.
+- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, de noche o antes
+  de llevar `develop` a `main` (decisión del owner, 2026-12-01). **No se lanza en el PC de desarrollo en horas de
+  trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la tarjeta de estado de las
+  pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7
+  (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai`
+  (`turno.ps1`, `tablero-pruebas.ps1`).
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
+
+## Ejecución de planes: por bloques
+
+Decisión del owner, 2026-12-01. **Manda sobre el proceso por tarea de las skills de ejecución de planes**
+(`subagent-driven-development`, `executing-plans`): si la skill pide un agente, una revisión, un gate o un comentario por
+tarea o por rebanada, se aplica lo de acá. El motivo es medido: las corridas de pruebas y los trámites alrededor
+costaban más que escribir el código.
+
+- **Un plan se ejecuta en bloques** (unas 6 tareas chicas, en 2 o 3 bloques), cada uno con un solo implementador. Las
+  tareas encadenadas sobre los mismos archivos van en el mismo bloque; cada tarea conserva su commit.
+- **Una revisión por bloque,** no por tarea; la revisión fuerte de toda la rama corre una sola vez, al final.
+- **Un gate por rama o por lote de ramas** (`.\scripts\test-feature.ps1`), no por bloque ni por rebanada. Lo corre la
+  sesión que cierra la rama, nunca el implementador (§ Verificación).
+- **La documentación y los comentarios de tarjeta se hacen una vez por bloque:** `docs/estado.md` y su registro (en
+  `develop`, al mergear) y el comentario de avance en Trello, no uno por rebanada.
