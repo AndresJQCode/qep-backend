@@ -1,0 +1,35 @@
+using BuildingBlocks.Application.Realtime;
+using Modules.Wms.Application;
+using Modules.Wms.Domain.Availability;
+
+namespace Modules.Wms.Infrastructure.Realtime;
+
+/// <summary>
+/// Spec 2026-11-30 §6.1 (R3): la señal del operario sin polling ni latido HTTP. El hub global avisa al conectar y al cerrar la última
+/// conexión del pod; las dos son señal (la segunda es «lo vimos por última vez a esta hora»): se fija <c>signal_seen_at</c> y se limpia
+/// <c>signal_lost_at</c>, <b>sólo</b> en filas en turno. Un miembro sin fila (la consola) cuesta una lectura y nada más. Guarda por
+/// <see cref="IWmsUnitOfWork"/>, así que recuperar la señal avisa al tablero de su bodega como cualquier otro cambio. No sube la versión: un
+/// <c>PUT /me/availability</c> a la vez gana con su token y esta escritura se pierde (el hub la registra y sigue; el <c>PUT</c> también es
+/// señal). Despertar al motor al recuperar la señal llega con R4.
+/// </summary>
+internal sealed class WmsConnectionObserver(IOperatorAvailabilityRepository availability, IWmsUnitOfWork unitOfWork)
+    : IAppMemberConnectionObserver
+{
+    public Task OnConnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
+        StampAsync(tenantId, memberId, at, cancellationToken);
+
+    public Task OnDisconnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
+        StampAsync(tenantId, memberId, at, cancellationToken);
+
+    private async Task StampAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        var row = await availability.FindForUpdateAsync(tenantId, memberId, cancellationToken);
+        if (row is null || row.State == OperatorAvailabilityState.OffShift)
+        {
+            return;
+        }
+
+        row.SeeSignal(at);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+    }
+}
