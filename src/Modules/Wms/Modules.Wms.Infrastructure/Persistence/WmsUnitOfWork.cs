@@ -229,7 +229,8 @@ internal sealed partial class WmsUnitOfWork(
         }
 
         var now = clock.UtcNow;
-        foreach (var (tenantId, warehouseId) in targets)
+        // Revisión M-1: en orden de clave, para que dos transacciones que piden las mismas bodegas no se traben en orden inverso.
+        foreach (var (tenantId, warehouseId) in targets.OrderBy(target => target.TenantId).ThenBy(target => target.WarehouseId))
         {
             await AssignmentWakeupModel.UpsertAsync(dbContext, tenantId, warehouseId, now, cancellationToken);
         }
