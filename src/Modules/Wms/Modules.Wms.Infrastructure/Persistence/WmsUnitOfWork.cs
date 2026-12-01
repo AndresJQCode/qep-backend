@@ -301,24 +301,23 @@ internal sealed partial class WmsUnitOfWork(
                 continue;
             }
 
-            // Spec 2026-11-30 (revisión I-2 de R2; desviación a confirmar por el owner): la urgente libre sólo avisa si su tipo se toma del
-            // pool (modo Free). En Manual y Automatic «Siguiente tarea» ya no la ofrece y el aviso mandaría a los operarios a un 204.
+            // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01): el aviso va a quien puede actuar. En Free, los operarios del
+            // tipo; en Manual (y en Automatic hasta que exista el motor, R4), los supervisores (wms.task.manage), porque «Siguiente tarea» ya
+            // no les ofrece la tarea a los operarios. Mismo evento, misma idempotencia: el consumidor sólo lee el memberId de cada mensaje.
             var knownModes = KnownAssignmentModes;
             var typeMode = await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
                 .Where(row => row.TenantId == notice.TenantId && row.TaskType == notice.Type && knownModes.Contains(row.Mode))
                 .Select(row => (TaskAssignmentMode?)row.Mode)
                 .SingleOrDefaultAsync(cancellationToken);
-            if (!AssignmentModePolicy.IsTakenFromThePool(notice.Type, typeMode))
-            {
-                continue;
-            }
+            var audience = UrgentFreeAudience.PermissionFor(notice.Type, typeMode);
 
-            // «Los operarios»: quien puede ejecutar ese tipo de tarea y ver documentos (no hay asignación de miembros a bodegas), sin quien
-            // hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no sale y la acción del supervisor sigue.
+            // «Quien puede actuar»: las membresías activas con ese permiso y con ver documentos (no hay asignación de miembros a bodegas:
+            // member_scopes está vacía y nadie la lee), sin quien hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no
+            // sale y la acción del supervisor sigue.
             IReadOnlyList<Guid> operators;
             try
             {
-                var performers = await members.ListWithPermissionAsync(notice.TenantId, TaskTypePermissions.For(notice.Type), cancellationToken);
+                var performers = await members.ListWithPermissionAsync(notice.TenantId, audience, cancellationToken);
                 var readers = await members.ListWithPermissionAsync(notice.TenantId, WmsPermissions.DocumentRead, cancellationToken);
                 var readable = readers.ToHashSet();
                 operators = [.. performers.Where(readable.Contains).Where(member => member != notice.ActorMemberId).Distinct().Order()];
