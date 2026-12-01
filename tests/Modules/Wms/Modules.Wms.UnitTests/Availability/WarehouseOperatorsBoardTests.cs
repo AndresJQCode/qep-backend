@@ -73,6 +73,21 @@ public sealed class WarehouseOperatorsBoardTests
         Assert.Null(board.Operators[0].CurrentTask);
     }
 
+    // Spec §7.3 (R4): la oferta automática pendiente del operario, con su plazo.
+    [Fact]
+    public async Task AnOperatorWithAnAutomaticOfferShowsItAsPendingOffer()
+    {
+        var world = new AvailabilityWorld();
+        Row(world, TaskWorld.Member, OperatorAvailabilityState.Available);
+        var taskId = Guid.CreateVersion7();
+        world.Offers[TaskWorld.Member] = new OperatorPendingOffer(taskId, "T-0043", WarehouseTaskType.Count, TaskWorld.Start.AddMinutes(3));
+
+        var board = await Board(world).HandleAsync(new ListWarehouseOperatorsQuery(TaskWorld.Tenant, world.WarehouseId), Ct);
+
+        var offer = Assert.Single(board.Operators).PendingOffer;
+        Assert.Equal((taskId, "T-0043", "Count", TaskWorld.Start.AddMinutes(3)), (offer!.TaskId, offer.Number, offer.Type, offer.ExpiresAt));
+    }
+
     [Fact]
     public async Task AMemberWhoNoLongerReadsDocumentsIsNotOnTheBoard()
     {

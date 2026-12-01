@@ -6,6 +6,9 @@ namespace Modules.Wms.Application;
 /// <summary>La tarea en curso de un operario, con lo que el tablero dibuja (spec 2026-11-30 §7.3).</summary>
 public sealed record OperatorTaskInProgress(Guid TaskId, string Number, WarehouseTaskType Type);
 
+/// <summary>Spec 2026-11-30 §7.3 (R4): la oferta automática pendiente de un operario, con su plazo.</summary>
+public sealed record OperatorPendingOffer(Guid TaskId, string Number, WarehouseTaskType Type, DateTimeOffset ExpiresAt);
+
 /// <summary>
 /// Spec 2026-11-30 §4.3 y §7: el estado del operario, su historial y lo que el tablero y el resumen del turno leen de las tareas. Toda
 /// lectura de filas filtra por los estados y motivos que este build conoce: una fila escrita por un pod más nuevo se salta, no lanza.
@@ -35,6 +38,11 @@ public interface IOperatorAvailabilityRepository
 
     /// <summary>La tarea <c>InProgress</c> de cada uno de esos miembros (hay a lo sumo una, <c>IX_tasks_member_in_progress</c>).</summary>
     Task<IReadOnlyDictionary<Guid, OperatorTaskInProgress>> ListTasksInProgressAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+
+    /// <summary>Spec §7.3 (R4): la oferta automática pendiente de cada uno de esos miembros (tarea <c>Assigned</c> a él con
+    /// <c>offer_expires_at</c>; el motor hace a lo sumo una por persona).</summary>
+    Task<IReadOnlyDictionary<Guid, OperatorPendingOffer>> ListPendingOffersAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
 
     /// <summary>Cuántas tareas cerró el miembro (hechos <c>Completed</c> con su <c>member_id</c>) con hora de servidor entre dos instantes.</summary>

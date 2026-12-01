@@ -144,6 +144,11 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OperatorSignalSweep>();
         services.AddSingleton<OperatorSignalSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
+        // Motor de asignación automática (spec 2026-11-30 §5.4, R4): los pasos son scoped (cada uno con su DbContext); el hosted, singleton.
+        services.AddScoped<AutoAssignmentStore>();
+        services.AddScoped<AutoAssignmentEngine>();
+        services.AddSingleton<WmsAssignmentWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<WmsAssignmentWorker>());
 
         // Las sondas de «con existencias» leen el libro de saldos. Las pruebas las sustituyen con configureServices para ejercer las reglas.
         services.AddScoped<IVariantStockProbe, VariantStockProbe>();

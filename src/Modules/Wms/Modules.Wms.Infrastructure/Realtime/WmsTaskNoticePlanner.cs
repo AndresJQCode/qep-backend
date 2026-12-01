@@ -5,6 +5,8 @@ namespace Modules.Wms.Infrastructure.Realtime;
 
 /// <summary>Lo que el aviso necesita saber de una tarea en un momento: nunca la entidad, para que la instantánea de antes no cambie
 /// cuando el agregado muta (spec 2026-11-28 §4.1).</summary>
+/// <param name="Offered">Spec 2026-11-30 §7.3 (R4): si tenía una oferta automática pendiente (<c>offer_expires_at</c> no nulo). El tablero de
+/// operarios la dibuja, así que hacerla, retirarla o aceptarla lo relee.</param>
 internal sealed record TaskSnapshot(
     Guid TenantId,
     Guid TaskId,
@@ -14,12 +16,13 @@ internal sealed record TaskSnapshot(
     Guid? AssignedMemberId,
     Guid? ClaimedByMemberId,
     bool Urgent,
-    WarehouseTaskType Type = WarehouseTaskType.Move)
+    WarehouseTaskType Type = WarehouseTaskType.Move,
+    bool Offered = false)
 {
     public static TaskSnapshot Of(WarehouseTask task) =>
         new(
             task.TenantId, task.Id, task.Number, task.WarehouseId.Value, task.Status, task.AssignedMemberId, task.ClaimedByMemberId, task.Urgent,
-            task.Type);
+            task.Type, task.OfferExpiresAt is not null);
 }
 
 /// <summary>Un hecho nuevo de la historia de la tarea, visto antes de guardar. <paramref name="MemberId"/> es quien lo hizo (<c>null</c>, el
@@ -301,6 +304,21 @@ internal static class WmsTaskNoticePlanner
         {
             operatorBoards.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
             foreach (var operatorId in new[] { workerBefore, workerNow })
+            {
+                if (operatorId is { } id)
+                {
+                    operatorWorkers.Add(new MemberTouch(after.TenantId, id));
+                }
+            }
+        }
+
+        // R4: la oferta pendiente que el tablero dibuja apareció o se fue (se hizo, venció, se soltó, se aceptó o la reasignó un supervisor).
+        var offeredBefore = before is { Offered: true } ? before.AssignedMemberId : null;
+        var offeredNow = after.Offered ? after.AssignedMemberId : null;
+        if (offeredBefore != offeredNow)
+        {
+            operatorBoards.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
+            foreach (var operatorId in new[] { offeredBefore, offeredNow })
             {
                 if (operatorId is { } id)
                 {

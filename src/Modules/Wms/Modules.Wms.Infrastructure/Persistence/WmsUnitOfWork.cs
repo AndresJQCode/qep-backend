@@ -480,7 +480,8 @@ internal sealed partial class WmsUnitOfWork(
             entry.Property(task => task.AssignedMemberId).OriginalValue,
             entry.Property(task => task.ClaimedByMemberId).OriginalValue,
             entry.Property(task => task.Urgent).OriginalValue,
-            entry.Entity.Type);
+            entry.Entity.Type,
+            entry.Property(task => task.OfferExpiresAt).OriginalValue is not null);
 
     private Func<Guid, TaskSnapshot?> FinalSnapshotsOf()
     {

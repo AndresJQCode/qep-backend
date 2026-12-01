@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Availability;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.UnitTests.Tasks;
 
 namespace Modules.Wms.UnitTests.Availability;
@@ -48,6 +49,42 @@ public sealed class MyAvailabilityHandlersTests
         Assert.Equal(
             ["begin", $"lock task-member:{TaskWorld.Member:D}", "availability-row", "save"],
             world.Tasks.Log.Where(step => step != "warehouse-tree"));
+    }
+
+    // Spec 2026-11-30 §5.4 (R4): quien pausa o sale suelta en el acto su oferta automática, bajo su candado y después el de la tarea; la
+    // asignación de un supervisor (sin plazo) no se toca.
+    [Fact]
+    public async Task PausingReleasesAPendingOfferButNotASupervisorAssignment()
+    {
+        var world = new AvailabilityWorld();
+        await world.ChangeHandler().HandleAsync(world.Command("Available"), Ct);
+        var offered = world.Tasks.AddTask();
+        offered.OfferTo(TaskWorld.Member, TaskWorld.Start);
+        var assigned = world.Tasks.AddTask(assignTo: TaskWorld.Member);
+        world.Tasks.Log.Clear();
+
+        await world.ChangeHandler().HandleAsync(world.Command("Paused", "Meal"), Ct);
+
+        Assert.Equal((WarehouseTaskStatus.Ready, (Guid?)null, (DateTimeOffset?)null), (offered.Status, offered.AssignedMemberId, offered.OfferExpiresAt));
+        var released = offered.Events[^1];
+        Assert.Equal((TaskEventKind.Unassigned, (Guid?)TaskWorld.Member, AutoAssignmentPolicy.OfferReleased), (released.Kind, released.MemberId, released.Detail));
+        Assert.Equal((WarehouseTaskStatus.Assigned, (Guid?)TaskWorld.Member), (assigned.Status, assigned.AssignedMemberId));
+        Assert.Equal(
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "availability-row", "lock-task", "load-task", "save"],
+            world.Tasks.Log.Where(step => step != "warehouse-tree"));
+    }
+
+    [Fact]
+    public async Task StayingAvailableKeepsTheOffer()
+    {
+        var world = new AvailabilityWorld();
+        await world.ChangeHandler().HandleAsync(world.Command("Available"), Ct);
+        var offered = world.Tasks.AddTask();
+        offered.OfferTo(TaskWorld.Member, TaskWorld.Start);
+
+        await world.ChangeHandler().HandleAsync(world.Command("Available"), Ct);
+
+        Assert.Equal((WarehouseTaskStatus.Assigned, (Guid?)TaskWorld.Member), (offered.Status, offered.AssignedMemberId));
     }
 
     [Fact]

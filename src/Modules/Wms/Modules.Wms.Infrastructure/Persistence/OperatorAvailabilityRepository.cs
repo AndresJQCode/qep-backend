@@ -83,6 +83,33 @@ internal sealed class OperatorAvailabilityRepository(WmsDbContext dbContext) : I
         return found;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, OperatorPendingOffer>> ListPendingOffersAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
+    {
+        if (memberIds.Count == 0)
+        {
+            return new Dictionary<Guid, OperatorPendingOffer>();
+        }
+
+        var ids = memberIds.Distinct().Cast<Guid?>().ToArray();
+        var types = KnownTaskValues.Types;
+        var rows = await dbContext.Set<WarehouseTask>()
+            .AsNoTracking()
+            .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.Assigned && task.OfferExpiresAt != null
+                && ids.Contains(task.AssignedMemberId) && types.Contains(task.Type))
+            .Select(task => new { Member = task.AssignedMemberId!.Value, task.Id, task.Number, task.Type, ExpiresAt = task.OfferExpiresAt!.Value })
+            .ToListAsync(cancellationToken);
+
+        // El motor hace una oferta a la vez por persona; si una carrera dejara dos, se muestra la que vence primero.
+        var found = new Dictionary<Guid, OperatorPendingOffer>();
+        foreach (var row in rows.OrderBy(row => row.ExpiresAt))
+        {
+            found.TryAdd(row.Member, new OperatorPendingOffer(row.Id, row.Number, row.Type, row.ExpiresAt));
+        }
+
+        return found;
+    }
+
     public Task<int> CountCompletedTasksAsync(
         Guid tenantId, Guid memberId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken) =>
         dbContext.Set<WarehouseTaskEvent>()

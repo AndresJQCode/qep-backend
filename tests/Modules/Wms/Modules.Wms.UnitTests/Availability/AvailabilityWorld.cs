@@ -16,6 +16,8 @@ internal sealed class AvailabilityWorld
 
     public Dictionary<Guid, OperatorTaskInProgress> InProgress { get; } = [];
 
+    public Dictionary<Guid, OperatorPendingOffer> Offers { get; } = [];
+
     public int CompletedTasks { get; set; }
 
     public Guid WarehouseId => Tasks.Warehouse.Id.Value;
@@ -47,8 +49,8 @@ internal sealed class AvailabilityWorld
         new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Repository(), Tasks.Clock());
 
     public ChangeMyAvailabilityHandler ChangeHandler() =>
-        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Tasks.Clock(),
-            new ChangeMyAvailabilityValidator());
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Tasks.Repository(),
+            Tasks.Clock(), new ChangeMyAvailabilityValidator());
 
     public ChangeMyAvailabilityCommand Command(string state, string? reason = null, Guid? warehouse = null, string device = TaskWorld.Device) =>
         new(TaskWorld.Tenant, state, reason, state == "OffShift" ? warehouse : warehouse ?? WarehouseId, device);
@@ -91,6 +93,11 @@ internal sealed class AvailabilityWorld
             Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, OperatorTaskInProgress>>(
                 world.InProgress.Where(pair => memberIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
+
+        public Task<IReadOnlyDictionary<Guid, OperatorPendingOffer>> ListPendingOffersAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, OperatorPendingOffer>>(
+                world.Offers.Where(pair => memberIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
 
         public Task<IReadOnlyList<OperatorAvailability>> LockSignalSweepAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken)
         {

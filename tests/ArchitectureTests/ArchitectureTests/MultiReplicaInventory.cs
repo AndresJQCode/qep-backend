@@ -142,6 +142,10 @@ public static class MultiReplicaInventory
         // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal.
         new("Modules.Wms.Infrastructure.Workers.OperatorSignalSweeper", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/OperatorAvailabilityRepository.cs (LockSignalSweepAsync) — toma las filas vencidas con FOR UPDATE OF a SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (LoseSignal) no hace nada si ya estaba sin señal o fuera de turno"),
+        // Spec WMS 2026-11-30 §5.4 (R4): el motor de asignación automática. Mismo requisito de Valkey:Areas:Presence que el barrido de señal, para
+        // saber quién es alcanzable.
+        new("Modules.Wms.Infrastructure.Workers.WmsAssignmentWorker", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/AutoAssignmentStore.cs (ClaimWakeupsAsync) — toma las bodegas pedidas con FOR UPDATE SKIP LOCKED y una marca claimed_until de 60 s, así que dos réplicas no corren la misma bodega; cada oferta y cada retiro se revalida bajo el candado del operario (task-member) y FOR UPDATE de la tarea (Workers/AutoAssignmentEngine.cs), así que aunque coincidieran no ofrecen dos veces ni retiran lo que otro ya cambió"),
         // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
         // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
         new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,

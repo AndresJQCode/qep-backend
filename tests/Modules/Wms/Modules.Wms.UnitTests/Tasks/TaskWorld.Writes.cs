@@ -443,6 +443,16 @@ internal sealed partial class TaskWorld
             Task.FromResult(world.Tasks.Find(task =>
                 task.Status == WarehouseTaskStatus.InProgress && task.ClaimedByMemberId == memberId));
 
+        public Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.Assigned
+                        && task.AssignedMemberId == memberId && task.OfferExpiresAt is not null)
+                    .Select(task => task.Id)
+                    .Order(),
+            ]);
+
         public Task<Guid?> FindOpenCountAsync(
             Guid tenantId,
             Guid warehouseId,

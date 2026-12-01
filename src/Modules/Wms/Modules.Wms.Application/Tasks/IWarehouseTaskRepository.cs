@@ -145,6 +145,10 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyList<WarehouseTask>> ListAssignedToAsync(
         Guid tenantId, Guid warehouseId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-11-30 §5.4 (R4): los ids de las tareas con una oferta automática pendiente para esa membresía (<c>Assigned</c> a ella
+    /// con <c>offer_expires_at</c>), en orden de id, sin bloquear: quien las suelta toma después el candado de cada una y vuelve a mirar.</summary>
+    Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
     /// <summary>La tarea en curso de la membresía, en cualquier bodega, sin rastreo: para cambiarla se bloquea y se carga con
     /// <see cref="GetAsync"/>.</summary>
     Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
