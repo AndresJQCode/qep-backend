@@ -397,14 +397,18 @@ internal sealed partial class WmsUnitOfWork(
             }
 
             // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01): el aviso va a quien puede actuar. En Free, los operarios del
-            // tipo; en Manual (y en Automatic hasta que exista el motor, R4), los supervisores (wms.task.manage), porque «Siguiente tarea» ya
-            // no les ofrece la tarea a los operarios. Mismo evento, misma idempotencia: el consumidor sólo lee el memberId de cada mensaje.
+            // tipo; en Manual, los supervisores (wms.task.manage), porque «Siguiente tarea» ya no les ofrece la tarea a los operarios; en
+            // Automatic, nadie: el motor (R4) se la ofrece a un operario y esa oferta ya es el aviso. Mismo evento, misma idempotencia: el
+            // consumidor sólo lee el memberId de cada mensaje.
             var knownModes = KnownAssignmentModes;
             var typeMode = await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
                 .Where(row => row.TenantId == notice.TenantId && row.TaskType == notice.Type && knownModes.Contains(row.Mode))
                 .Select(row => (TaskAssignmentMode?)row.Mode)
                 .SingleOrDefaultAsync(cancellationToken);
-            var audience = UrgentFreeAudience.PermissionFor(notice.Type, typeMode);
+            if (UrgentFreeAudience.PermissionFor(notice.Type, typeMode) is not { } audience)
+            {
+                continue;
+            }
 
             // «Quien puede actuar»: las membresías activas con ese permiso y con ver documentos (no hay asignación de miembros a bodegas:
             // member_scopes está vacía y nadie la lee), sin quien hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no

@@ -221,12 +221,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   libre hasta que termine el rollout. Se acepta porque dura sólo el despliegue; un modo nuevo llega con su migración y su build.
 - **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
   los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
-  el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas
-  solas; si un tenant lo prende antes, las tareas libres de ese tipo esperan a que un supervisor las asigne. Pasar un tipo a `Automatic`
-  todavía no despierta a nadie (el despertador llega con R4). **El push de la urgente libre va a quien puede actuar**
-  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01):
-  en `Free`, los operarios del tipo; en `Manual` (y en `Automatic` hasta R4), los supervisores (`wms.task.manage`), porque los operarios ya
-  no pueden pedirla. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de Notifications no
-  distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. **R4 cambia `Automatic`**: con el motor, la oferta ya
-  es el aviso. Reanudar una tarea que el barrido devolvió
+  el comportamiento es el de antes. En `Automatic` lo asignado incluye la oferta del motor (R4): reclamarla con `next` o `claim` la
+  acepta y limpia `offer_expires_at`. **El push de la urgente libre va a quien puede actuar**
+  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01 y
+  ajustada en R4): en `Free`, los operarios del tipo; en `Manual`, los supervisores (`wms.task.manage`), porque los operarios ya no pueden
+  pedirla; en `Automatic`, **nadie** (`null`): la oferta del motor es una transición a `Assigned` con su campana y su push, y un segundo push
+  mandaría a otros a un 204. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de
+  Notifications no distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. Reanudar una tarea que el barrido devolvió
   a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.
