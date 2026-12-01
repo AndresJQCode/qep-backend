@@ -16,7 +16,9 @@ public sealed record OperatorTaskRefDto(Guid TaskId, string Number, string Type)
 public sealed record OperatorPendingOfferDto(Guid TaskId, string Number, string Type, DateTimeOffset ExpiresAt);
 
 /// <summary>Un operario en el tablero. <see cref="Status"/> es lo que se dibuja y <see cref="State"/> lo guardado (difieren con
-/// <c>NoSignal</c>, desde R3). El tiempo en el estado lo calcula la pantalla con <see cref="ChangedAt"/>, que es hora del servidor.</summary>
+/// <c>NoSignal</c>, desde R3). El tiempo en el estado lo calcula la pantalla con <see cref="ChangedAt"/>, que es hora del servidor.
+/// <see cref="CurrentTask"/> es su tarea <c>InProgress</c> <b>en cualquier bodega</b>, no sólo en la del tablero: <c>next</c> acepta otra
+/// bodega que la del turno, y la pantalla no debe suponer que la tarea es de ésta.</summary>
 public sealed record WarehouseOperatorDto(
     Guid MemberId,
     string Name,
