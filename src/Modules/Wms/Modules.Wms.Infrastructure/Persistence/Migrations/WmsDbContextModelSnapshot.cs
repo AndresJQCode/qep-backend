@@ -2192,6 +2192,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex(new[] { "TenantId", "MemberId", "RecordedAt" }, "IX_task_events_member_completed")
+                        .HasFilter("kind = 'Completed'");
+
                     b.HasIndex(new[] { "TaskId", "OccurredAt" }, "IX_task_events_task");
 
                     b.ToTable("task_events", "wms");

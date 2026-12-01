@@ -43,6 +43,22 @@ public sealed class OperatorAvailabilityPersistenceTests
         Assert.Equal("FK_operator_availability_warehouse", error.ConstraintName);
     }
 
+    // Revisión M-1: el resumen del turno cuenta los Completed de un miembro con un índice parcial, no recorriendo task_events.
+    [Fact]
+    public async Task TheCompletedTasksOfAMemberHaveAPartialIndex()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var definition = await ScalarAsync<string>(
+            database,
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'wms' AND indexname = 'IX_task_events_member_completed'");
+
+        Assert.Contains("(tenant_id, member_id, recorded_at)", definition, StringComparison.Ordinal);
+        Assert.Contains("WHERE ((kind)::text = 'Completed'::text)", definition, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AnUnknownStateIsSkippedOnRead()
     {
