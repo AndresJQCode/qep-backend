@@ -360,3 +360,17 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   (`turno.ps1`, `tablero-pruebas.ps1`).
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
+
+## Ejecución de planes: por bloques
+
+Decisión del owner, 2026-12-01. **Manda sobre el proceso por tarea de las skills de ejecución de planes**
+(`subagent-driven-development`, `executing-plans`): si la skill pide un agente, una revisión, un gate o un comentario por
+tarea o por rebanada, se aplica lo de acá. El motivo es medido: las corridas de pruebas y los trámites alrededor
+costaban más que escribir el código.
+
+- **Un plan se ejecuta en bloques** (unas 6 tareas chicas, en 2 o 3 bloques), cada uno con un solo implementador. Las
+  tareas encadenadas sobre los mismos archivos van en el mismo bloque; cada tarea conserva su commit.
+- **Una revisión por bloque,** no por tarea; la revisión fuerte de toda la rama corre una sola vez, al final.
+- **Un gate por bloque o por lote de ramas** (`.\scripts\test-feature.ps1`), no por rebanada.
+- **La documentación y los comentarios de tarjeta se hacen una vez por bloque:** `docs/estado.md` y su registro (en
+  `develop`, al mergear) y el comentario de avance en Trello, no uno por rebanada.
