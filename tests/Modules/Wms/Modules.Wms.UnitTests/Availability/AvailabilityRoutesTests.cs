@@ -44,4 +44,10 @@ public sealed class AvailabilityRoutesTests
 
         Assert.Equal(expected, Routes(route => route.StartsWith("/me/", StringComparison.Ordinal)));
     }
+
+    [Fact]
+    public void TheOperatorsBoardNeedsTaskManage() =>
+        Assert.Equal(
+            [("GET", "/warehouses/{warehouseId:guid}/operators", WmsPermissions.TaskManage)],
+            Routes(route => route.EndsWith("/operators", StringComparison.Ordinal)));
 }

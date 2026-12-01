@@ -28,7 +28,16 @@ internal static class AvailabilityEndpoints
             .Produces<MyAvailabilityDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/warehouses/{warehouseId:guid}/operators", OperatorsAsync)
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Produces<WarehouseOperatorsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
     }
+
+    private static async Task<IResult> OperatorsAsync(
+        Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListWarehouseOperatorsQuery(tenantId, warehouseId), cancellationToken));
 
     private static async Task<IResult> GetAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetMyAvailabilityQuery(tenantId), cancellationToken));
