@@ -96,8 +96,17 @@ de tamaño fijo y orden, con dobles). Integración: `BoardCountsAlwaysCarryTheFo
 
 `.claude/rules/wms.md`: lo que R1 deja y no se deduce del código (ver el cierre de R1 en el reporte).
 
+### Ronda 1 de corrección (revisión final de R1)
+
+- I-2: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (prueba `AMemberWhoOnlyMarkedTheShiftRetainsTheUser`).
+- M-1: migración aparte `AddTaskEventsMemberCompletedIndex`, índice parcial `IX_task_events_member_completed`.
+- M-2: `wmsOperatorsChanged` por cambio de tarea en curso llega también al tablero de la bodega del turno.
+- M-3 y M-5: comentarios y reglas corregidos.
+- **Desviación aprobada por el owner (2026-12-01):** el spec §8.1 decía «`WmsLayerTests` no cambia»; el área `Availability` entra en
+  `DomainAreasOnlyDependDownwards`, sin áreas permitidas.
+
 Filtro de integración de R1:
-`dotnet test tests/Modules/Wms/Modules.Wms.IntegrationTests --filter "FullyQualifiedName~Modules.Wms.IntegrationTests.Availability|FullyQualifiedName~AvailabilityRealtimeTests"`.
+`dotnet test tests/Modules/Wms/Modules.Wms.IntegrationTests --filter "FullyQualifiedName~Modules.Wms.IntegrationTests.Availability|FullyQualifiedName~AvailabilityRealtimeTests|FullyQualifiedName~WmsUserReferenceProbeTests.AMemberWhoOnlyMarkedTheShiftRetainsTheUser"`.
 
 ## R2 — Modos y umbrales
 
