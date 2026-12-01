@@ -163,8 +163,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (instantánea de la primera vez, en `WmsTaskNoticeBuffer`) y tras el commit manda `wmsAvailabilityChanged { version }` al miembro (todos
   sus dispositivos, `IRealtimeMemberPublisher`) **sólo si la versión se movió**, y `wmsOperatorsChanged { warehouseId }` al tópico
   `wms:operators:{id}` de la bodega de antes y la de ahora, uno por bodega y por commit, **sin** el coalescedor del tópico de la bodega.
-  También avisa al tablero cuando la «tarea en curso» de alguien cambia (`TaskNoticePlan.OperatorBoards`: tomarla, cerrarla, soltarla o
-  pasarla a otro; el avance de líneas no). Un camino que cambie la fila por SQL o por otro contexto queda mudo **sin error**.
+  También avisa al tablero cuando la «tarea en curso» de alguien cambia (tomarla, cerrarla, soltarla o pasarla a otro; el avance de líneas
+  no): al de la bodega de la tarea (`TaskNoticePlan.OperatorBoards`) **y** al de la bodega del turno de esos operarios
+  (`TaskNoticePlan.OperatorWorkers`, leída tras el commit), sin repetir si coinciden: `next` acepta cualquier bodega y el tablero que muestra
+  al operario es el de su turno. Un camino que cambie la fila por SQL o por otro contexto queda mudo **sin error**.
 - **`wms:operators:{id}` pide `wms.task.manage`** (D-2), el módulo y una bodega del tenant; `WmsRealtimeAccess` lo distingue de
   `wms:warehouse:{id}` (que sigue con `wms.document.read`) por la forma canónica del Guid (`TryParseOperators`). Separados a propósito: el
   tópico de la bodega lo escuchan los operarios y el estado de sus compañeros no les toca. No los fusiones.

@@ -181,6 +181,29 @@ public sealed class AvailabilityRealtimeTests
         await board.WaitAsync(heard => heard.Boards().Contains(s.WarehouseId), "wmsOperatorsChanged after the claim");
     }
 
+    // Revisión M-2: turno en una bodega y tarea de otra. El tablero que lo muestra es el de su turno, y también se entera.
+    [Fact]
+    public async Task ClaimingATaskOfAnotherWarehousePublishesToTheShiftBoard()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        await StockAsync(factory, s, s.BinA, 10);
+        await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.BinA, destination, 1)]));
+        var shift = await CreateWarehouseAsync(s.Manager, "MED");
+        var (_, client) = await SeedOperatorAsync(factory);
+        await PutAsync(client, "Available", shift.Id);
+        var (console, board) = await SubscribeBoardAsync(factory, shift.Id);
+        await using var _c = console;
+
+        var next = await NextRawAsync(client, s.WarehouseId);
+
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        await board.WaitAsync(heard => heard.Boards().Contains(shift.Id), "wmsOperatorsChanged on the shift board after the claim");
+    }
+
     [Fact]
     public async Task OperatorsTopicNeedsTaskManage()
     {

@@ -84,6 +84,7 @@ internal sealed class WmsTaskNoticeBuffer
         var warehouses = new HashSet<WarehouseTouch>();
         var urgentFree = new List<FreeUrgentNotice>();
         var operatorBoards = new HashSet<WarehouseTouch>();
+        var operatorWorkers = new HashSet<MemberTouch>();
         foreach (var (taskId, before) in _before)
         {
             if (finalOf(taskId) is not { } after)
@@ -97,9 +98,10 @@ internal sealed class WmsTaskNoticeBuffer
             warehouses.UnionWith(plan.Warehouses);
             urgentFree.AddRange(plan.UrgentFree);
             operatorBoards.UnionWith(plan.OperatorBoards);
+            operatorWorkers.UnionWith(plan.OperatorWorkers);
         }
 
-        return new TaskNoticePlan(live, bell, warehouses, urgentFree, operatorBoards);
+        return new TaskNoticePlan(live, bell, warehouses, urgentFree, operatorBoards, operatorWorkers);
     }
 
     public void Clear()

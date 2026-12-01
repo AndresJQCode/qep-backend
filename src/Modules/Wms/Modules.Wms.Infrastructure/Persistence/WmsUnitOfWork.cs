@@ -162,8 +162,38 @@ internal sealed partial class WmsUnitOfWork(
         // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
         _taskNotices.Clear();
         await PublishLiveAsync(plan);
-        await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards);
+        await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards, plan.OperatorWorkers);
         return written;
+    }
+
+    // Revisión M-2: la bodega del turno de los operarios cuya «tarea en curso» cambió, leída después del commit y fuera de la transacción.
+    // Una falla al leer no rompe nada: se publica igual a la bodega de la tarea y se deja el log.
+    private async Task<IReadOnlyList<WarehouseTouch>> ShiftBoardsOfAsync(IReadOnlySet<MemberTouch> workers)
+    {
+        if (workers.Count == 0)
+        {
+            return [];
+        }
+
+        var found = new List<WarehouseTouch>();
+        foreach (var tenant in workers.GroupBy(worker => worker.TenantId))
+        {
+            var ids = tenant.Select(worker => worker.MemberId).ToArray();
+            try
+            {
+                var warehouses = await dbContext.Set<OperatorAvailability>().AsNoTracking()
+                    .Where(row => row.TenantId == tenant.Key && ids.Contains(row.MemberId) && row.WarehouseId != null)
+                    .Select(row => row.WarehouseId!.Value)
+                    .ToListAsync(CancellationToken.None);
+                found.AddRange(warehouses.Select(warehouse => new WarehouseTouch(tenant.Key, warehouse)));
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.ShiftBoardsUnresolved(logger, tenant.Key, exception);
+            }
+        }
+
+        return found;
     }
 
     // Spec 2026-11-30 §7.4: la fila de disponibilidad, como las tareas: la instantánea de «antes» sólo existe mientras EF conserva los
@@ -201,7 +231,8 @@ internal sealed partial class WmsUnitOfWork(
 
     // Después del commit y sin romper la escritura, como las tareas: un try por publicación y log sólo con ids. El tablero va uno por bodega
     // y por commit (spec §7.4), sin pasar por el coalescedor del tópico de la bodega.
-    private async Task PublishAvailabilityAsync(AvailabilityNoticePlan plan, IReadOnlySet<WarehouseTouch> taskBoards)
+    private async Task PublishAvailabilityAsync(
+        AvailabilityNoticePlan plan, IReadOnlySet<WarehouseTouch> taskBoards, IReadOnlySet<MemberTouch> workers)
     {
         foreach (var notice in plan.Members)
         {
@@ -216,9 +247,8 @@ internal sealed partial class WmsUnitOfWork(
             }
         }
 
-        var boards = new HashSet<WarehouseTouch>(plan.Boards);
-        boards.UnionWith(taskBoards);
-        foreach (var board in boards)
+        var shiftBoards = await ShiftBoardsOfAsync(workers);
+        foreach (var board in WmsAvailabilityNoticePlanner.OperatorBoards(plan.Boards, taskBoards, shiftBoards))
         {
             try
             {

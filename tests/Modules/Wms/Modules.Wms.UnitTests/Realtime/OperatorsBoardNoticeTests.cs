@@ -29,6 +29,40 @@ public sealed class OperatorsBoardNoticeTests
             Task(WarehouseTaskStatus.Ready), Task(WarehouseTaskStatus.InProgress, claimed: X), [Fact(TaskEventKind.Claimed)]);
 
         Assert.Equal([new WarehouseTouch(Tenant, A)], plan.OperatorBoards);
+        Assert.Equal([new MemberTouch(Tenant, X)], plan.OperatorWorkers);
+    }
+
+    [Fact]
+    public void PassingTheTaskToAnotherNamesBothWorkers()
+    {
+        var plan = WmsTaskNoticePlanner.Plan(
+            Task(WarehouseTaskStatus.InProgress, assigned: X, claimed: X),
+            Task(WarehouseTaskStatus.InProgress, assigned: Y, claimed: Y),
+            [Fact(TaskEventKind.Assigned), Fact(TaskEventKind.Claimed)]);
+
+        Assert.Equal([new MemberTouch(Tenant, X), new MemberTouch(Tenant, Y)], plan.OperatorWorkers.OrderBy(touch => touch.MemberId));
+    }
+
+    [Fact]
+    public void LineProgressNamesNoWorker()
+    {
+        var plan = WmsTaskNoticePlanner.Plan(
+            Task(WarehouseTaskStatus.InProgress, claimed: X), Task(WarehouseTaskStatus.InProgress, claimed: X), [Fact(TaskEventKind.LineConfirmed)]);
+
+        Assert.Empty(plan.OperatorWorkers);
+    }
+
+    [Fact]
+    public void TheBoardsAreTheTaskWarehouseAndTheShiftWarehouseOnce()
+    {
+        // Revisión M-2: turno en A, tarea en B: avisan los dos tableros; si coinciden, uno solo.
+        var crossed = WmsAvailabilityNoticePlanner.OperatorBoards(
+            new HashSet<WarehouseTouch>(), new HashSet<WarehouseTouch> { new(Tenant, B) }, [new WarehouseTouch(Tenant, A)]);
+        var same = WmsAvailabilityNoticePlanner.OperatorBoards(
+            new HashSet<WarehouseTouch> { new(Tenant, A) }, new HashSet<WarehouseTouch> { new(Tenant, A) }, [new WarehouseTouch(Tenant, A)]);
+
+        Assert.Equal([new WarehouseTouch(Tenant, A), new WarehouseTouch(Tenant, B)], crossed.OrderBy(touch => touch.WarehouseId));
+        Assert.Equal([new WarehouseTouch(Tenant, A)], same);
     }
 
     [Fact]
