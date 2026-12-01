@@ -71,9 +71,12 @@ public sealed class OutboundAllocator(
         var view = await candidates.ReadAsync(order.TenantId, order.WarehouseId, order.OwnerId, variantIds, cancellationToken);
         var bins = await candidates.FindPickingBinsAsync(order.TenantId, order.WarehouseId, order.OwnerId, variantIds, cancellationToken);
 
+        // El "hoy" de la empresa (su huso, no UTC): un lote vencido ayer no se aparta (owner, 2026-11-29).
+        var today = await numberingDay.OfAsync(order.TenantId, clock.UtcNow, cancellationToken);
+
         for (var round = 1; round <= MaxRounds; round++)
         {
-            var plan = BuildPlan(order, pending, rules, view, bins, skipped);
+            var plan = BuildPlan(order, pending, rules, view, bins, skipped, today);
             if (plan.All(entry => entry.Plan.Slices.Count == 0))
             {
                 // Nada que apartar: las líneas quedan Short y no se toca ningún saldo (salvo lo que quien llama soltó).
@@ -131,7 +134,8 @@ public sealed class OutboundAllocator(
         Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)> rules,
         IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>> view,
         IReadOnlyDictionary<Guid, Guid> bins,
-        HashSet<(Guid LocationId, Guid VariantId)> skipped)
+        HashSet<(Guid LocationId, Guid VariantId)> skipped,
+        DateOnly today)
     {
         // Lo que un plan ya tomó no está disponible para la línea siguiente de la misma variante.
         var working = new Dictionary<Guid, List<AllocationCandidate>>();
@@ -160,7 +164,7 @@ public sealed class OutboundAllocator(
             };
 
             var linePlan = line.QuantityShort > 0m
-                ? strategy.Plan(line.QuantityShort, tracksExpiry, order.OwnerId, eligible)
+                ? strategy.Plan(line.QuantityShort, tracksExpiry, order.OwnerId, eligible, today)
                 : new AllocationPlan([]);
             plan.Add((line, linePlan));
             foreach (var slice in linePlan.Slices)

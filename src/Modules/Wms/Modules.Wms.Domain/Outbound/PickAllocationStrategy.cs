@@ -42,8 +42,9 @@ public sealed record AllocationPlan(IReadOnlyList<AllocationSlice> Slices)
 /// <summary>El orden de la asignación (spec T5 §5.4), determinístico y sin lógica en el handler.</summary>
 public interface IPickAllocationStrategy
 {
-    /// <summary>Arma el plan de <paramref name="quantity"/> unidades de una variante del dueño <paramref name="ownerId"/>.</summary>
-    AllocationPlan Plan(decimal quantity, bool tracksExpiry, Guid ownerId, IReadOnlyList<AllocationCandidate> candidates);
+    /// <summary>Arma el plan de <paramref name="quantity"/> unidades de una variante del dueño <paramref name="ownerId"/>. <paramref name="today"/>
+    /// es la fecha de la empresa (su huso, no UTC): un lote con <c>ExpirationDate &lt; today</c> nunca se aparta, vigile o no la variante el vencimiento.</summary>
+    AllocationPlan Plan(decimal quantity, bool tracksExpiry, Guid ownerId, IReadOnlyList<AllocationCandidate> candidates, DateOnly today);
 }
 
 /// <summary>
@@ -53,16 +54,18 @@ public interface IPickAllocationStrategy
 /// </summary>
 public sealed class PickAllocationStrategy : IPickAllocationStrategy
 {
-    public AllocationPlan Plan(decimal quantity, bool tracksExpiry, Guid ownerId, IReadOnlyList<AllocationCandidate> candidates)
+    public AllocationPlan Plan(decimal quantity, bool tracksExpiry, Guid ownerId, IReadOnlyList<AllocationCandidate> candidates, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(quantity, 0m);
 
+        // Un lote que vence hoy aún se aparta; el de ayer no (owner, 2026-11-29). Sin vencimiento siempre sirve.
         var eligible = candidates
             .Where(candidate => candidate.OwnerId == ownerId
                 && candidate.StockStatus == StockStatus.Available
                 && candidate.LocationStatus == LocationStatus.Active
-                && candidate.Available > 0m)
+                && candidate.Available > 0m
+                && (candidate.ExpirationDate is null || candidate.ExpirationDate >= today))
             .ToList();
 
         var slices = new List<AllocationSlice>();
