@@ -69,7 +69,9 @@ internal sealed record TaskNoticePlan(
 }
 
 /// <summary>Spec 2026-11-30 §7.4: lo que el aviso necesita de la fila de disponibilidad de un operario en un momento.</summary>
-internal sealed record AvailabilitySnapshot(Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version);
+/// <param name="SignalLost">Spec §6.3 (R3): si estaba «Sin señal» (<c>signal_lost_at</c> no nulo). Cambia lo que el tablero dibuja sin
+/// subir la versión.</param>
+internal sealed record AvailabilitySnapshot(Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version, bool SignalLost = false);
 
 /// <summary>Un <c>wmsAvailabilityChanged { version }</c> para todos los dispositivos de un miembro.</summary>
 internal sealed record MemberAvailabilityNotice(Guid TenantId, Guid MemberId, long Version);
@@ -92,7 +94,11 @@ internal static class WmsAvailabilityNoticePlanner
 
         if (before is not null && before.Version == after.Version)
         {
-            return AvailabilityNoticePlan.Empty;
+            // Spec §6.3 (R3): perder o recuperar la señal no es un cambio de estado (sin aviso al miembro, que además no está), pero el
+            // tablero dibuja «Sin señal» y tiene que releer.
+            return before.SignalLost != after.SignalLost && after.WarehouseId is { } board
+                ? new AvailabilityNoticePlan([], new HashSet<WarehouseTouch> { new(after.TenantId, board) })
+                : AvailabilityNoticePlan.Empty;
         }
 
         var boards = new HashSet<WarehouseTouch>();

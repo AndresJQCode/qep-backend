@@ -217,7 +217,8 @@ internal sealed partial class WmsUnitOfWork(
                         entry.Entity.TenantId,
                         entry.Entity.MemberId,
                         entry.Property(row => row.WarehouseId).OriginalValue,
-                        entry.Property(row => row.Version).OriginalValue));
+                        entry.Property(row => row.Version).OriginalValue,
+                        entry.Property(row => row.SignalLostAt).OriginalValue is not null));
         }
     }
 
@@ -227,7 +228,8 @@ internal sealed partial class WmsUnitOfWork(
             .Where(entry => entry.State is not (EntityState.Detached or EntityState.Deleted))
             .ToDictionary(
                 entry => (entry.Entity.TenantId, entry.Entity.MemberId),
-                entry => new AvailabilitySnapshot(entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version));
+                entry => new AvailabilitySnapshot(
+                    entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version, entry.Entity.SignalLostAt is not null));
         return key => finals.GetValueOrDefault(key);
     }
 
