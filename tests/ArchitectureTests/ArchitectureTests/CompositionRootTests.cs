@@ -166,6 +166,9 @@ public sealed class CompositionRootTests
 
         // Both classes are internal: told by name.
         Assert.Contains(observers, observer => observer.GetType().Name == "WmsConnectionObserver");
+        // Spec WMS 2026-12-01 §4.2: el reclamo de la tarea en curso sin latido. Sin el registro, el plazo no contaría desde la desconexión y
+        // sólo el barrido lo correría (sin error).
+        Assert.Contains(observers, observer => observer.GetType().Name == "WmsClaimConnectionObserver");
         Assert.Equal("WmsOperatorReachability", reachability.GetType().Name);
     }
 
