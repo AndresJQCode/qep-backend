@@ -167,7 +167,7 @@ internal sealed partial class AppHub : Hub
                     await NotifyObserversAsync(tenantId, memberId, connected: false);
                 }
 
-                var cleared =new List<(string Topic, IReadOnlyList<Guid> Present)>();
+                var cleared = new List<(string Topic, IReadOnlyList<Guid> Present)>();
                 foreach (var topic in topics.Where(RealtimePresence.Applies))
                 {
                     try

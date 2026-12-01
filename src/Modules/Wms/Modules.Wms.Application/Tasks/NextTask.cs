@@ -76,7 +76,7 @@ public sealed class NextTaskHandler(
                 "Para pedir una tarea primero tienes que estar disponible.");
         }
 
-        var current =await tasks.FindInProgressOfMemberAsync(command.TenantId, member, cancellationToken);
+        var current = await tasks.FindInProgressOfMemberAsync(command.TenantId, member, cancellationToken);
         if (current is not null)
         {
             if (current.WarehouseId.Value != command.WarehouseId)
