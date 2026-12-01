@@ -12,6 +12,11 @@ internal sealed class ShiftCloseSweep(IOperatorShiftRepository shifts, WmsShiftO
 {
     public const int BatchSize = 100;
 
+    /// <summary>La espera mínima tras una pasada que dejó turnos vencidos sin cerrar (el cierre lanzó o la revalidación los sacó): siguen
+    /// vencidos, y sin este piso el próximo vencimiento sería cero y <c>DoorbellPolling</c> repetiría sin esperar. Es la red de la cola
+    /// <c>wms_assignment</c>.</summary>
+    public static readonly TimeSpan RetryPause = TimeSpan.FromSeconds(15);
+
     public bool Enabled => options.AutoCloseEnabled;
 
     public Task<IReadOnlyList<DueOperatorShift>> ListDueAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
@@ -28,4 +33,9 @@ internal sealed class ShiftCloseSweep(IOperatorShiftRepository shifts, WmsShiftO
         var due = await shifts.NextDueAsync(cancellationToken);
         return due is { } next ? (next > now ? next - now : TimeSpan.Zero) : null;
     }
+
+    /// <summary>El próximo vencimiento con el piso de <see cref="RetryPause"/> si la pasada dejó algo vencido sin cerrar
+    /// (<paramref name="stuck"/>); si no, el vencimiento tal cual.</summary>
+    public static TimeSpan? Pace(TimeSpan? next, bool stuck) =>
+        !stuck ? next : next is { } known && known > RetryPause ? known : RetryPause;
 }

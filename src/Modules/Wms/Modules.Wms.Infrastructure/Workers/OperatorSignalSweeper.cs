@@ -105,6 +105,7 @@ internal sealed partial class OperatorSignalSweeper(
     {
         IReadOnlyList<DueOperatorShift> due;
         int closed;
+        var stuck = false;
         do
         {
             await using (var listing = scopeFactory.CreateAsyncScope())
@@ -128,10 +129,13 @@ internal sealed partial class OperatorSignalSweeper(
                     LogShiftCloseFailed(logger, shift.ShiftId, shift.MemberId, shift.TenantId, exception);
                 }
             }
+
+            stuck |= closed < due.Count;
         }
         while (due.Count == ShiftCloseSweep.BatchSize && closed > 0);
 
+        // Lo que no se cerró sigue vencido: sin el piso, el vencimiento sería cero y el bucle giraría sin esperar.
         await using var reading = scopeFactory.CreateAsyncScope();
-        return await reading.ServiceProvider.GetRequiredService<ShiftCloseSweep>().NextDueAsync(now, cancellationToken);
+        return ShiftCloseSweep.Pace(await reading.ServiceProvider.GetRequiredService<ShiftCloseSweep>().NextDueAsync(now, cancellationToken), stuck);
     }
 }
