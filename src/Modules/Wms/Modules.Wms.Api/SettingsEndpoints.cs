@@ -39,7 +39,20 @@ internal static class SettingsEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Spec 2026-11-30 §7.2 (R2): modos de asignación por tipo y umbrales; el supervisor, como el push.
+        group.MapPut("/settings/assignment", UpdateAssignmentAsync)
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Accepts<UpdateAssignmentSettingsRequest>("application/json")
+            .Produces<WmsSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> UpdateAssignmentAsync(
+        Guid tenantId, UpdateAssignmentSettingsRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UpdateAssignmentSettingsCommand.From(tenantId, request), cancellationToken));
 
     private static async Task<IResult> GetAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetWmsSettingsQuery(tenantId), cancellationToken));

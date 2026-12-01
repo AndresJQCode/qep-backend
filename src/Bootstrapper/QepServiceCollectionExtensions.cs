@@ -1312,6 +1312,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateTaskPushSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
             Modules.Wms.Application.UpdateTaskPushSettingHandler>();
+        // Spec 2026-11-30 §7.2 (R2): modos de asignación y umbrales.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateAssignmentSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateAssignmentSettingsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
