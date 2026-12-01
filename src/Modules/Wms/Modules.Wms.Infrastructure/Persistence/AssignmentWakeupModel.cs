@@ -8,7 +8,7 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// <c>wms_assignment</c> (<c>QueueDoorbellInterceptor</c>) y el motor la reclama con <c>FOR UPDATE SKIP LOCKED</c> + <see cref="ClaimedUntil"/>
 /// (dos pods no corren la misma bodega) y la borra al terminar si nadie la volvió a pedir mientras corría. Sólo SQL: no es dominio.
 /// </summary>
-internal sealed class AssignmentWakeup
+internal sealed class AssignmentWakeupRow
 {
     public Guid TenantId { get; init; }
 
@@ -25,7 +25,7 @@ internal static class AssignmentWakeupModel
 
     public static void Configure(ModelBuilder modelBuilder)
     {
-        var wakeup = modelBuilder.Entity<AssignmentWakeup>();
+        var wakeup = modelBuilder.Entity<AssignmentWakeupRow>();
         wakeup.ToTable(Table, WmsDbContext.Schema);
         wakeup.HasKey(value => new { value.TenantId, value.WarehouseId }).HasName("PK_assignment_wakeups");
         wakeup.Property(value => value.TenantId).HasColumnName("tenant_id");

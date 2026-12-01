@@ -71,7 +71,61 @@ internal sealed record TaskNoticePlan(
 /// <summary>Spec 2026-11-30 §7.4: lo que el aviso necesita de la fila de disponibilidad de un operario en un momento.</summary>
 /// <param name="SignalLost">Spec §6.3 (R3): si estaba «Sin señal» (<c>signal_lost_at</c> no nulo). Cambia lo que el tablero dibuja sin
 /// subir la versión.</param>
-internal sealed record AvailabilitySnapshot(Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version, bool SignalLost = false);
+/// <param name="Available">Spec §5.4 (R4): si estaba <c>Available</c>; con señal y bodega es lo que lo deja elegible para el motor.</param>
+internal sealed record AvailabilitySnapshot(
+    Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version, bool SignalLost = false, bool Available = false);
+
+/// <summary>Spec §5.4 (R4): una bodega que el motor tiene que mirar. <see cref="Type"/> es el tipo de la tarea que quedó libre (sólo cuenta si
+/// ese tipo está en <c>Automatic</c>); <c>null</c> es un operario que quedó elegible (cuenta si algún tipo lo está).</summary>
+internal sealed record AssignmentWakeup(Guid TenantId, Guid WarehouseId, WarehouseTaskType? Type);
+
+/// <summary>
+/// Spec 2026-11-30 §5.4 (R4): qué despierta al motor, por transición entre la instantánea y el estado final (como los avisos). Una tarea que
+/// <b>queda</b> <c>Ready</c> sin asignado (nace, se publica, se desbloquea, se le quita la asignación, se suelta, vence su lease o su oferta);
+/// un operario que <b>queda</b> elegible (pasa a <c>Available</c>, cambia de bodega estando disponible o recupera la señal) o que suelta o
+/// cierra su tarea en curso. Puro: la unidad de trabajo filtra después por los modos del tenant.
+/// </summary>
+internal static class WmsAssignmentWakeupPlanner
+{
+    public static IReadOnlyList<AssignmentWakeup> Plan(
+        IEnumerable<(TaskSnapshot? Before, TaskSnapshot After)> tasks,
+        IEnumerable<(AvailabilitySnapshot? Before, AvailabilitySnapshot After)> rows)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var wakeups = new List<AssignmentWakeup>();
+        foreach (var (before, after) in tasks)
+        {
+            if (IsFree(after) && (before is null || !IsFree(before)))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, after.WarehouseId, after.Type));
+            }
+
+            var workerBefore = before is { Status: WarehouseTaskStatus.InProgress } ? before.ClaimedByMemberId : null;
+            var workerNow = after.Status == WarehouseTaskStatus.InProgress ? after.ClaimedByMemberId : null;
+            if (workerBefore is not null && workerBefore != workerNow)
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, after.WarehouseId, null));
+            }
+        }
+
+        foreach (var (before, after) in rows)
+        {
+            if (after.WarehouseId is { } warehouse && IsEligible(after)
+                && (before is null || !IsEligible(before) || before.WarehouseId != after.WarehouseId))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, warehouse, null));
+            }
+        }
+
+        return [.. wakeups.Distinct()];
+    }
+
+    private static bool IsFree(TaskSnapshot task) => task.Status == WarehouseTaskStatus.Ready && task.AssignedMemberId is null;
+
+    private static bool IsEligible(AvailabilitySnapshot row) => row.Available && !row.SignalLost && row.WarehouseId is not null;
+}
 
 /// <summary>Un <c>wmsAvailabilityChanged { version }</c> para todos los dispositivos de un miembro.</summary>
 internal sealed record MemberAvailabilityNotice(Guid TenantId, Guid MemberId, long Version);

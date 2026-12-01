@@ -2857,7 +2857,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.ToTable("warehouses", "wms");
                 });
 
-            modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.AssignmentWakeup", b =>
+            modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.AssignmentWakeupRow", b =>
                 {
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")

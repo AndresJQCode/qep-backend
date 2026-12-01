@@ -130,6 +130,9 @@ internal sealed partial class WmsUnitOfWork(
         ObserveAvailability();
         var plan = _taskNotices.Plan(FinalSnapshotsOf());
         var availabilityPlan = _taskNotices.PlanAvailability(FinalAvailabilityOf());
+        // Spec 2026-11-30 §5.4 (R4): el despertador del motor, planeado con las mismas instantáneas y escrito dentro de la transacción.
+        var wakeups = _taskNotices.PlanWakeups(FinalSnapshotsOf(), FinalAvailabilityOf());
+        var tenantsTurnedAutomatic = TenantsTurnedAutomatic();
 
         // La campana (spec §4.4) sí es parte de la transacción: un mensaje de outbox por miembro, atómico con el cambio. Si no se puede
         // escribir, la acción falla (como el resto del outbox de Wms).
@@ -143,6 +146,7 @@ internal sealed partial class WmsUnitOfWork(
         try
         {
             written = await PersistAsync(cancellationToken);
+            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
 
             // Lo último que toma la transacción: lo que el ledger y las reservas anotaron, en un solo INSERT ordenado (spec T5 §6.6).
             await balanceChanges.EnqueueStagedAsync(cancellationToken);
@@ -166,6 +170,75 @@ internal sealed partial class WmsUnitOfWork(
         await PublishLiveAsync(plan);
         await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards, plan.OperatorWorkers);
         return written;
+    }
+
+    // Spec 2026-11-30 §5.4: un tipo que pasa a Automatic despierta todas las bodegas activas del tenant. Se lee antes de guardar: después las
+    // filas quedan Unchanged.
+    private HashSet<Guid> TenantsTurnedAutomatic() =>
+    [
+        .. dbContext.ChangeTracker.Entries<TaskAssignmentModeSetting>()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.Mode == TaskAssignmentMode.Automatic)
+            .Select(entry => entry.Entity.TenantId),
+    ];
+
+    /// <summary>
+    /// Spec 2026-11-30 §5.4 (R4): el upsert del despertador por bodega, después de guardar y antes del commit (atómico con el cambio). Sólo
+    /// si el tenant tiene algún tipo en <c>Automatic</c>, y una tarea libre sólo si su tipo lo está: con todo en <c>Free</c> (el default) el
+    /// costo es una lectura de los modos y sólo cuando algo pudo crear un par tarea–operario. El <c>INSERT</c> timbra la cola
+    /// <c>wms_assignment</c> tras el commit (<c>QueueDoorbellInterceptor</c>).
+    /// </summary>
+    private async Task WriteWakeupsAsync(
+        IReadOnlyList<AssignmentWakeup> wakeups, HashSet<Guid> tenantsTurnedAutomatic, CancellationToken cancellationToken)
+    {
+        if (wakeups.Count == 0 && tenantsTurnedAutomatic.Count == 0)
+        {
+            return;
+        }
+
+        var targets = new HashSet<(Guid TenantId, Guid WarehouseId)>();
+        var knownTypes = KnownTaskValues.Types;
+        foreach (var tenant in wakeups.Select(wakeup => wakeup.TenantId).Concat(tenantsTurnedAutomatic).Distinct())
+        {
+            var automatic = (await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
+                    .Where(row => row.TenantId == tenant && row.Mode == TaskAssignmentMode.Automatic && knownTypes.Contains(row.TaskType))
+                    .Select(row => row.TaskType)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+            if (automatic.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var wakeup in wakeups.Where(item => item.TenantId == tenant))
+            {
+                if (wakeup.Type is not { } type || automatic.Contains(type))
+                {
+                    targets.Add((tenant, wakeup.WarehouseId));
+                }
+            }
+
+            if (tenantsTurnedAutomatic.Contains(tenant))
+            {
+                var tenantId = tenant;
+                var active = await dbContext.Warehouses.AsNoTracking()
+                    .Where(warehouse => warehouse.TenantId == tenantId && warehouse.IsActive)
+                    .Select(warehouse => warehouse.Id)
+                    .ToListAsync(cancellationToken);
+                targets.UnionWith(active.Select(id => (tenant, id.Value)));
+            }
+        }
+
+        var now = clock.UtcNow;
+        foreach (var (tenantId, warehouseId) in targets)
+        {
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO wms.assignment_wakeups (tenant_id, warehouse_id, requested_at, claimed_until)
+                VALUES ({tenantId}, {warehouseId}, {now}, NULL)
+                ON CONFLICT (tenant_id, warehouse_id) DO UPDATE SET requested_at = EXCLUDED.requested_at
+                """,
+                cancellationToken);
+        }
     }
 
     // Revisión M-2: la bodega del turno de los operarios cuya «tarea en curso» cambió, leída después del commit y fuera de la transacción.
@@ -218,7 +291,8 @@ internal sealed partial class WmsUnitOfWork(
                         entry.Entity.MemberId,
                         entry.Property(row => row.WarehouseId).OriginalValue,
                         entry.Property(row => row.Version).OriginalValue,
-                        entry.Property(row => row.SignalLostAt).OriginalValue is not null));
+                        entry.Property(row => row.SignalLostAt).OriginalValue is not null,
+                        entry.Property(row => row.State).OriginalValue == OperatorAvailabilityState.Available));
         }
     }
 
@@ -229,7 +303,8 @@ internal sealed partial class WmsUnitOfWork(
             .ToDictionary(
                 entry => (entry.Entity.TenantId, entry.Entity.MemberId),
                 entry => new AvailabilitySnapshot(
-                    entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version, entry.Entity.SignalLostAt is not null));
+                    entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version, entry.Entity.SignalLostAt is not null,
+                    entry.Entity.State == OperatorAvailabilityState.Available));
         return key => finals.GetValueOrDefault(key);
     }
 
