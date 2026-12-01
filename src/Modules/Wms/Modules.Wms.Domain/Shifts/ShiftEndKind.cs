@@ -16,9 +16,6 @@ public static class ShiftClosePolicy
     /// <summary>El aviso «Tu turno termina en 15 min» suena 15 minutos antes del cierre real (D-4).</summary>
     public static readonly TimeSpan Warning = TimeSpan.FromMinutes(15);
 
-    /// <summary>Cuánto extiende un toque de «Seguir trabajando» (D-1): 60 minutos fijos, sin tope de extensiones.</summary>
-    public const int ExtensionMinutes = 60;
-
     /// <summary><c>endsAt + tolerancia</c> si el turno es del horario; <c>endsAt</c> si es por duración máxima (decisión 6: «al cumplirse»).</summary>
     public static DateTimeOffset ClosesAt(DateTimeOffset endsAt, ShiftEndKind kind, int graceMinutes) =>
         kind == ShiftEndKind.Schedule ? endsAt.AddMinutes(graceMinutes) : endsAt;
