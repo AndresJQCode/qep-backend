@@ -7368,6 +7368,10 @@ completa. Lee los avisos: dicen qué quedó sin probar y qué «Requiere autoriz
 prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos). El reporte queda en
 `TestResults\feature\report.md`, y sale con 1 si un paso falla, no deja `.trx` o su filtro no ejecuta ninguna prueba.
 
+Las unitarias y `ArchitectureTests` que el gate elige **corren en paralelo** (la mitad de los procesadores, con tope de 6;
+cada una con su `.trx` y su `output.log`); la integración y `Bootstrapper.UnitTests` (su Valkey de prueba usa un contenedor)
+siguen de una en una. Un gate con sólo unitarias de 9 proyectos tarda ~35 s, no minutos. Funciona en Windows PowerShell 5.1.
+
 Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio, y sólo si el título dice
 `terminado`: mientras la corrida sigue dice `en curso, N de M proyectos`. Para programarlo todas las noches (se registra
 una vez, desde la raíz del checkout que quieras probar; el ejemplo es del Programador de tareas de Windows, y en el Mac se

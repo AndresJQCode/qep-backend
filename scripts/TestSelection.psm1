@@ -228,4 +228,77 @@ function Get-GitStamp {
     return "Rama $branch · commit $sha · $tree"
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess
+# Qué pasos del plan pueden correr a la vez. Las unitarias y la arquitectura no tocan Docker ni puertos compartidos:
+# van en paralelo. La integración (un Postgres por clase), Bootstrapper.UnitTests (su Valkey de prueba usa un contenedor)
+# y cualquier proyecto que no se reconozca van de uno en uno, en el orden del plan.
+function Split-TestSteps {
+    param([object[]]$Steps = @())
+
+    $parallel = @(); $serial = @()
+    foreach ($step in @($Steps)) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($step.Project)
+        if ($name -eq 'ArchitectureTests' -or ($name -like '*.UnitTests' -and $name -ne 'Bootstrapper.UnitTests')) { $parallel += $step }
+        else { $serial += $step }
+    }
+    return [pscustomobject]@{ Parallel = $parallel; Serial = $serial }
+}
+
+# La mitad de los procesadores (cada `dotnet test` ya usa varios hilos), con tope de 6 para no agotar la RAM.
+function Get-ParallelLimit {
+    param([int]$ProcessorCount = [Environment]::ProcessorCount)
+
+    return [int][math]::Max(1, [math]::Min(6, [math]::Floor($ProcessorCount / 2)))
+}
+
+# Un argumento tal como lo lee CreateProcess: entre comillas si lleva espacios, comillas o metacaracteres del shell.
+function Format-NativeArgument {
+    param([string]$Value)
+
+    if ($Value -notmatch '[\s"|&<>^]' -and $Value.Length -gt 0) { return $Value }
+    return '"' + ($Value -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+# Corre procesos con a lo sumo $Limit a la vez, cada uno con su log (stdout y stderr juntos). Funciona en Windows
+# PowerShell 5.1: sin ForEach-Object -Parallel. Devuelve un hashtable Name -> { ExitCode, Seconds }.
+function Invoke-ParallelRuns {
+    param(
+        [Parameter(Mandatory)][object[]]$Runs,
+        [Parameter(Mandatory)][string]$FilePath,
+        [int]$Limit = 1,
+        [scriptblock]$OnStart
+    )
+
+    $results = @{}
+    $pending = New-Object System.Collections.Queue
+    foreach ($run in $Runs) { $pending.Enqueue($run) }
+    $active = @()
+    while ($pending.Count -gt 0 -or $active.Count -gt 0) {
+        while ($pending.Count -gt 0 -and $active.Count -lt [math]::Max(1, $Limit)) {
+            $run = $pending.Dequeue()
+            $line = ($run.Arguments | ForEach-Object { Format-NativeArgument ([string]$_) }) -join ' '
+            $errPath = "$($run.LogPath).err"
+            if ($OnStart) { & $OnStart $run }
+            $process = Start-Process -FilePath $FilePath -ArgumentList $line -NoNewWindow -PassThru `
+                -RedirectStandardOutput $run.LogPath -RedirectStandardError $errPath
+            # Sin leer el Handle, ExitCode puede quedar vacío en 5.1 con -NoNewWindow.
+            $null = $process.Handle
+            $active += [pscustomobject]@{ Run = $run; Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); ErrPath = $errPath }
+        }
+        Start-Sleep -Milliseconds 200
+        $still = @()
+        foreach ($item in $active) {
+            if (-not $item.Process.HasExited) { $still += $item; continue }
+            $item.Process.WaitForExit()
+            $item.Watch.Stop()
+            if ((Test-Path -LiteralPath $item.ErrPath) -and (Get-Item -LiteralPath $item.ErrPath).Length -gt 0) {
+                Get-Content -LiteralPath $item.ErrPath -Raw | Add-Content -LiteralPath $item.Run.LogPath -Encoding UTF8
+            }
+            Remove-Item -LiteralPath $item.ErrPath -Force -ErrorAction SilentlyContinue
+            $results[$item.Run.Name] = [pscustomobject]@{ ExitCode = [int]$item.Process.ExitCode; Seconds = [int][math]::Round($item.Watch.Elapsed.TotalSeconds) }
+        }
+        $active = $still
+    }
+    return $results
+}
+
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns

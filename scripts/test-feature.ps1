@@ -95,25 +95,44 @@ $out = Join-Path $root "TestResults\feature"
 if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
 New-Item -ItemType Directory $out -Force | Out-Null
 
-$rows = @(); $failures = @(); $red = 0
+# Cada paso es un `dotnet test` con su propio .trx y output.log. Las unitarias y la arquitectura corren en paralelo
+# (sin Docker ni puertos compartidos); la integración, de una en una. Los procesos se lanzan con Start-Process: este
+# script sigue corriendo en Windows PowerShell 5.1, que no tiene ForEach-Object -Parallel.
+$runs = @{}
 foreach ($step in $plan.Steps) {
     $name = [IO.Path]::GetFileNameWithoutExtension($step.Project)
     $dir = Join-Path $out $name
     New-Item -ItemType Directory $dir -Force | Out-Null
-    Write-Host ">> $name" -ForegroundColor Cyan
     $arguments = @("test", $step.Project, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir)
     if ($step.Filter) { $arguments += @("--filter", $step.Filter) }
-    $sw = [Diagnostics.Stopwatch]::StartNew()
-    & dotnet @arguments | Out-File -LiteralPath (Join-Path $dir "output.log") -Encoding utf8
-    $exit = $LASTEXITCODE
-    $sw.Stop()
+    $runs[$step.Project] = [pscustomobject]@{ Name = $name; Arguments = $arguments; LogPath = Join-Path $dir "output.log"; Dir = $dir }
+}
+$groups = Split-TestSteps -Steps $plan.Steps
+$limit = Get-ParallelLimit
+$onStart = { param($run) Write-Host ">> $($run.Name)" -ForegroundColor Cyan }
+$exits = @{}
+if ($groups.Parallel) {
+    Write-Host "Unitarias en paralelo (hasta $limit a la vez): $(@($groups.Parallel).Count) proyectos" -ForegroundColor Cyan
+    $exits += Invoke-ParallelRuns -Runs @($groups.Parallel | ForEach-Object { $runs[$_.Project] }) -FilePath "dotnet" -Limit $limit -OnStart $onStart
+}
+if ($groups.Serial) {
+    $exits += Invoke-ParallelRuns -Runs @($groups.Serial | ForEach-Object { $runs[$_.Project] }) -FilePath "dotnet" -Limit 1 -OnStart $onStart
+}
+
+$rows = @(); $failures = @(); $red = 0
+foreach ($step in $plan.Steps) {
+    $run = $runs[$step.Project]
+    $name = $run.Name
+    $dir = $run.Dir
+    $exit = $exits[$name].ExitCode
+    $seconds = $exits[$name].Seconds
 
     $result = Read-TrxResult -Directory $dir
     $passed = Test-StepPassed -Result $result -ExitCode $exit
     if (-not $passed) { $red++ }
     $status = if ($passed) { "verde" } else { "ROJO" }
     if ($result) { $counts = "$($result.Total) | $($result.Passed) | $($result.Failed)" } else { $counts = "- | - | sin trx" }
-    $rows += "| $name | $status | $counts | $([int]$sw.Elapsed.TotalSeconds) |"
+    $rows += "| $name | $status | $counts | $seconds |"
     foreach ($f in $result.Failures) { $failures += "- ``$($f.Test)``: $($f.Message)" }
     $color = if ($passed) { "Green" } else { "Red" }
     Write-Host "   $status (total, pasan, fallan: $counts)" -ForegroundColor $color
