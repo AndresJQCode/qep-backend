@@ -33,7 +33,19 @@ internal static class ShiftEndpoints
             .RequireAuthorization(WmsPermissions.DocumentRead)
             .Produces<CurrentShiftDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // Spec §7.4 (S3): «Seguir trabajando». El handler exige además algún permiso de tipo de tarea, como el PUT /me/availability.
+        group.MapPost("/me/shift/extensions", ExtendAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Accepts<ExtendMyShiftRequest>("application/json")
+            .Produces<MyAvailabilityDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> ExtendAsync(
+        Guid tenantId, ExtendMyShiftRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(ExtendMyShiftCommand.From(tenantId, request), cancellationToken));
 
     private static async Task<IResult> GetAsync(Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetWarehouseShiftsQuery(tenantId, warehouseId), cancellationToken));

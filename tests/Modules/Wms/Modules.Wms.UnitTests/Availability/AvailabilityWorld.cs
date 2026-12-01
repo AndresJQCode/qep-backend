@@ -72,6 +72,13 @@ internal sealed class AvailabilityWorld
         new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Lifecycle(),
             new OperatorStopsWorking(Tasks.Repository()), Composer(), Tasks.Clock(), new ChangeMyAvailabilityValidator());
 
+    /// <summary>Las extensiones de turno (spec 2026-12-01 §4.6, S3), en el orden en que se registraron.</summary>
+    public List<OperatorShiftExtension> Extensions { get; } = [];
+
+    public ExtendMyShiftHandler ExtendHandler() =>
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Tasks.UnitOfWork(), Repository(), ShiftRepository(), SettingsRepository(),
+            Composer(), Tasks.Clock(), new ExtendMyShiftValidator());
+
     public ShiftCloser Closer() =>
         new(Tasks.UnitOfWork(), Repository(), ShiftRepository(), SettingsRepository(), new OperatorStopsWorking(Tasks.Repository()));
 
@@ -90,6 +97,21 @@ internal sealed class AvailabilityWorld
         }
 
         public void Add(OperatorShift shift) => world.Shifts.Add(shift);
+
+        public void AddExtension(OperatorShiftExtension extension) => world.Extensions.Add(extension);
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyList<OperatorShiftExtension>>> ListExtensionsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> shiftIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<OperatorShiftExtension>>>(
+                world.Extensions
+                    .Where(extension => shiftIds.Contains(extension.OperatorShiftId))
+                    .GroupBy(extension => extension.OperatorShiftId)
+                    .ToDictionary(group => group.Key, group => (IReadOnlyList<OperatorShiftExtension>)[.. group.OrderBy(extension => extension.OccurredAt)]));
+
+        public Task<IReadOnlyList<OperatorShift>> ListOfDayAsync(
+            Guid tenantId, Guid warehouseId, DateOnly day, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<OperatorShift>>(
+                [.. world.Shifts.Where(shift => shift.WarehouseId == warehouseId && shift.BusinessDay == day).OrderBy(shift => shift.StartedAt)]);
 
         public Task<IReadOnlyDictionary<Guid, OperatorShift>> ListOpenAsync(
             Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>

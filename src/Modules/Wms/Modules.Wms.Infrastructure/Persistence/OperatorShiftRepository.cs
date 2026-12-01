@@ -32,6 +32,37 @@ internal sealed class OperatorShiftRepository(WmsDbContext dbContext) : IOperato
 
     public void Add(OperatorShift shift) => dbContext.Set<OperatorShift>().Add(shift);
 
+    public void AddExtension(OperatorShiftExtension extension) => dbContext.Set<OperatorShiftExtension>().Add(extension);
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<OperatorShiftExtension>>> ListExtensionsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> shiftIds, CancellationToken cancellationToken)
+    {
+        if (shiftIds.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyList<OperatorShiftExtension>>();
+        }
+
+        var ids = shiftIds.Distinct().ToArray();
+        var rows = await dbContext.Set<OperatorShiftExtension>()
+            .AsNoTracking()
+            .Where(extension => extension.TenantId == tenantId && ids.Contains(extension.OperatorShiftId))
+            .OrderBy(extension => extension.OccurredAt)
+            .ThenBy(extension => extension.Id)
+            .ToListAsync(cancellationToken);
+        return rows
+            .GroupBy(extension => extension.OperatorShiftId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<OperatorShiftExtension>)[.. group]);
+    }
+
+    public async Task<IReadOnlyList<OperatorShift>> ListOfDayAsync(
+        Guid tenantId, Guid warehouseId, DateOnly day, CancellationToken cancellationToken) =>
+        await Known(tenantId)
+            .AsNoTracking()
+            .Where(shift => shift.WarehouseId == warehouseId && shift.BusinessDay == day)
+            .OrderBy(shift => shift.StartedAt)
+            .ThenBy(shift => shift.Id)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyDictionary<Guid, OperatorShift>> ListOpenAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {

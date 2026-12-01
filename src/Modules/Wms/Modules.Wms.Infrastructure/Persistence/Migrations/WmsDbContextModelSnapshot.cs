@@ -2062,6 +2062,56 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShiftExtension", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<short>("Minutes")
+                        .HasColumnType("smallint")
+                        .HasColumnName("minutes");
+
+                    b.Property<DateTimeOffset>("NewEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_ends_at");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("OperatorShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operator_shift_id");
+
+                    b.Property<DateTimeOffset>("PreviousEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_ends_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "OperatorShiftId", "OccurredAt" }, "IX_operator_shift_extensions_shift");
+
+                    b.ToTable("operator_shift_extensions", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_shift_extensions_minutes", "minutes > 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShift", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3238,6 +3288,16 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_outbound_order_lines_order");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShiftExtension", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Shifts.OperatorShift", null)
+                        .WithMany()
+                        .HasForeignKey("OperatorShiftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_operator_shift_extensions_shift");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShift", b =>

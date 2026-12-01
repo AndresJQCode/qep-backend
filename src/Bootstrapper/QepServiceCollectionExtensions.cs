@@ -1330,6 +1330,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetCurrentShiftQuery, Modules.Wms.Application.CurrentShiftDto>,
             Modules.Wms.Application.GetCurrentShiftHandler>();
+        // Spec 2026-12-01 §7.4 (S3): «Seguir trabajando».
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExtendMyShiftCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ExtendMyShiftHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();

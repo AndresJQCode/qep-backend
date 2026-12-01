@@ -42,7 +42,7 @@ public sealed class AvailabilityRoutesTests
             ("PUT", "/me/availability", WmsPermissions.DocumentRead),
         ];
 
-        Assert.Equal(expected, Routes(route => route.StartsWith("/me/", StringComparison.Ordinal)));
+        Assert.Equal(expected, Routes(route => route.StartsWith("/me/availability", StringComparison.Ordinal)));
     }
 
     [Fact]

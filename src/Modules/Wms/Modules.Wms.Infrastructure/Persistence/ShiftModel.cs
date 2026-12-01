@@ -19,6 +19,7 @@ internal static class ShiftModel
     public const string NameIndex = "IX_warehouse_shifts_name";
     public const string OperatorShiftsTable = "operator_shifts";
     public const string OpenIndex = "IX_operator_shifts_open";
+    public const string OperatorShiftExtensionsTable = "operator_shift_extensions";
 
     private const string Schema = WmsDbContext.Schema;
     private const int EnumMaxLength = 16;
@@ -105,6 +106,33 @@ internal static class ShiftModel
         row.HasIndex(value => value.EndsAt, "IX_operator_shifts_due").HasFilter("ended_at IS NULL");
         // La lista del supervisor y «Mi día» cortan por el día al que pertenece el turno (decisión 3).
         row.HasIndex(value => new { value.TenantId, value.WarehouseId, value.BusinessDay }, "IX_operator_shifts_day");
+
+        ConfigureExtension(modelBuilder);
+    }
+
+    // Spec 2026-12-01 §4.8 (migración AddOperatorShiftExtensions): las extensiones del turno, inmutables. Sin navegación desde el turno: el
+    // dominio no las necesita para extender (el turno ya guarda ends_at y extended_minutes) y la lectura del supervisor las pide aparte.
+    private static void ConfigureExtension(ModelBuilder modelBuilder)
+    {
+        var row = modelBuilder.Entity<OperatorShiftExtension>();
+        row.ToTable(OperatorShiftExtensionsTable, Schema, table => table.HasCheckConstraint("CK_operator_shift_extensions_minutes", "minutes > 0"));
+        row.HasKey(value => value.Id);
+        row.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        row.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // La membresía (Tenancy): referencia blanda, otro esquema. Está en WmsUserReferenceProbe.
+        row.Property(value => value.MemberId).HasColumnName("member_id");
+        row.Property(value => value.OperatorShiftId).HasColumnName("operator_shift_id");
+        row.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        row.Property(value => value.Minutes).HasColumnName("minutes").HasColumnType("smallint");
+        row.Property(value => value.PreviousEndsAt).HasColumnName("previous_ends_at");
+        row.Property(value => value.NewEndsAt).HasColumnName("new_ends_at");
+        row.Property(value => value.DeviceId).HasColumnName("device_id").HasMaxLength(Domain.Tasks.WarehouseTask.DeviceIdMaxLength);
+        row.HasOne<OperatorShift>()
+            .WithMany()
+            .HasForeignKey(value => value.OperatorShiftId)
+            .HasConstraintName("FK_operator_shift_extensions_shift")
+            .OnDelete(DeleteBehavior.Cascade);
+        row.HasIndex(value => new { value.OperatorShiftId, value.OccurredAt }, "IX_operator_shift_extensions_shift");
     }
 }
 

@@ -175,6 +175,37 @@ public sealed class AvailabilityRealtimeTests
         await board.WaitAsync(value => value.Boards().Contains(warehouse.Id), "wmsOperatorsChanged after the close");
     }
 
+    // Spec 2026-12-01 §4.6 y §7.6 (S3): extender el turno sube la versión de la disponibilidad (TouchShift), así que los dispositivos del
+    // operario reciben wmsAvailabilityChanged y el tablero wmsOperatorsChanged sin evento nuevo: la instantánea de WmsTaskNoticeBuffer ya mira
+    // la versión. Turno MaxDuration (bodega sin horario) desde la hora fija: avisa a las 9 h 45.
+    [Fact]
+    public async Task ExtensionReachesTheMemberAndTheBoard()
+    {
+        var clock = new Shifts.ShiftExtensionApiTests.MovableClock(Shifts.OperatorShiftApiTests.Now);
+        var (database, factory) = await OpenAsync(configureServices: services => services.AddSingleton<BuildingBlocks.Application.IClock>(clock));
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (member, client) = await SeedOperatorAsync(factory);
+        var (phone, heard) = await ConnectAsync(factory, OperatorSubject);
+        await using var _p = phone;
+        await WaitUntilDeliveredToMemberAsync(factory, TenantGuid, member, Listen(phone));
+        var started = await ReadAsync<MyAvailabilityDto>(await PutRawAsync(client, "Available", warehouse.Id));
+        await heard.WaitAsync(value => value.Versions().Count == 1, "the wmsAvailabilityChanged of the start");
+        var (console, board) = await SubscribeBoardAsync(factory, warehouse.Id);
+        await using var _c = console;
+        clock.UtcNow = started.Shift!.WarnAt!.Value.AddMinutes(1);
+
+        var response = await Shifts.ShiftExtensionApiTests.ExtendAsync(client, started.Shift.EndsAt);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await heard.WaitAsync(value => value.Versions().Count == 2, "the wmsAvailabilityChanged of the extension");
+        Assert.Equal([1L, 2L], heard.Versions());
+        await board.WaitAsync(value => value.Boards().Contains(warehouse.Id), "wmsOperatorsChanged after the extension");
+    }
+
     [Fact]
     public async Task AvailabilityChangePublishesToTheOperatorsTopic()
     {
