@@ -3,6 +3,9 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R1 y R2** (merges `779aa0d50` y `93f434377`, tarjeta `Sef5oi3J`; contratos
+  en las tarjetas de Android y frontend) y **la causa de los 21,8 GB de RAM de Wms**: los `FileSystemWatcher` de configuración de cada host, apagados para
+  todos los proyectos de integración con `NoConfigReload` (`4a5d04238`).
 - 2026-11-30 — Mergeado a `develop`, sin push: **suite completa 5 h 04 min de 68 proyectos** (antes más de 11 h; Wms parado a mano por RAM) y cuatro ramas
   cerradas en lote: reintento de Docker para «Could not find resource» (`dc94ce6d8`), `RateLimiterRelease` compartido (`6f1fb9945`, tarjeta `1PatInKh`),
   `/settings` por sección (`95716a2c1`, tarjeta `WYyytEeP`) y tope de hosts propios en Tenancy (`711f2e785`). Quotations repetido: 1014/1014 en 11,4 min.
