@@ -144,6 +144,10 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OperatorSignalSweep>();
         services.AddSingleton<OperatorSignalSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
+        // D-8 (R5): «Siguiente tarea» exige Available sólo con Wms:Availability:NextRequiresAvailable (apagado hasta desplegar Android 1/5). El
+        // handler recibe el objeto, no IOptions: Application no depende de Microsoft.Extensions.Options.
+        services.AddOptions<WmsAvailabilityOptions>().Bind(configuration.GetSection(WmsAvailabilityOptions.SectionName));
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<WmsAvailabilityOptions>>().Value);
         // Motor de asignación automática (spec 2026-11-30 §5.4, R4): los pasos son scoped (cada uno con su DbContext); el hosted, singleton.
         services.AddScoped<AutoAssignmentStore>();
         services.AddScoped<AutoAssignmentEngine>();
