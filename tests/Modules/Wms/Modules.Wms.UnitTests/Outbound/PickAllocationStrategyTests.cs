@@ -11,6 +11,9 @@ public sealed class PickAllocationStrategyTests
     private static readonly Guid Owner = Guid.CreateVersion7();
     private static readonly PickAllocationStrategy Strategy = new();
 
+    // El "hoy" de la empresa: la estrategia lo recibe, no lo calcula.
+    private static readonly DateOnly Today = new(2026, 12, 1);
+
     private static AllocationCandidate Candidate(
         string path,
         decimal available,
@@ -48,7 +51,7 @@ public sealed class PickAllocationStrategyTests
             Candidate("A-03", 10, none),
         };
 
-        var plan = Strategy.Plan(15m, tracksExpiry: true, Owner, candidates);
+        var plan = Strategy.Plan(15m, tracksExpiry: true, Owner, candidates, Today);
 
         Assert.Equal([early, late], plan.Slices.Select(slice => slice.LotId));
         Assert.Equal([10m, 5m], plan.Slices.Select(slice => slice.Quantity));
@@ -65,7 +68,7 @@ public sealed class PickAllocationStrategyTests
             Candidate("A-02", 10, old, expires: new DateOnly(2028, 1, 1), manufactured: new DateOnly(2026, 1, 1)),
         };
 
-        var plan = Strategy.Plan(4m, tracksExpiry: false, Owner, candidates);
+        var plan = Strategy.Plan(4m, tracksExpiry: false, Owner, candidates, Today);
 
         Assert.Equal(old, Assert.Single(plan.Slices).LotId);
     }
@@ -75,7 +78,7 @@ public sealed class PickAllocationStrategyTests
     {
         var candidates = new[] { Candidate("B-02", 5), Candidate("A-09", 5), Candidate("A-10", 5) };
 
-        var plan = Strategy.Plan(7m, tracksExpiry: false, Owner, candidates);
+        var plan = Strategy.Plan(7m, tracksExpiry: false, Owner, candidates, Today);
 
         Assert.Equal([candidates[1].LocationId, candidates[2].LocationId], plan.Slices.Select(slice => slice.LocationId));
         Assert.Equal([5m, 2m], plan.Slices.Select(slice => slice.Quantity));
@@ -92,7 +95,7 @@ public sealed class PickAllocationStrategyTests
             active,
         };
 
-        var plan = Strategy.Plan(5m, tracksExpiry: false, Owner, candidates);
+        var plan = Strategy.Plan(5m, tracksExpiry: false, Owner, candidates, Today);
 
         Assert.Equal(active.LocationId, Assert.Single(plan.Slices).LocationId);
         Assert.Equal(3m, plan.TotalQuantity);
@@ -105,7 +108,7 @@ public sealed class PickAllocationStrategyTests
         var other = Guid.CreateVersion7();
         var candidates = new[] { Candidate("A-01", 50, owner: other), Candidate("A-02", 2) };
 
-        var plan = Strategy.Plan(10m, tracksExpiry: false, Owner, candidates);
+        var plan = Strategy.Plan(10m, tracksExpiry: false, Owner, candidates, Today);
 
         Assert.Equal(2m, plan.TotalQuantity);
         Assert.All(plan.Slices, slice => Assert.NotEqual(candidates[0].LocationId, slice.LocationId));
@@ -123,7 +126,7 @@ public sealed class PickAllocationStrategyTests
             Candidate("A-03", 4, lotB, expires: new DateOnly(2027, 2, 1)),
         };
 
-        var plan = Strategy.Plan(10m, tracksExpiry: true, Owner, candidates);
+        var plan = Strategy.Plan(10m, tracksExpiry: true, Owner, candidates, Today);
 
         Assert.Equal(3, plan.Slices.Count);
         Assert.Equal([4m, 4m, 2m], plan.Slices.Select(slice => slice.Quantity));
@@ -132,12 +135,63 @@ public sealed class PickAllocationStrategyTests
     }
 
     [Fact]
+    public void ExpiredLotsAreNeverAllocated()
+    {
+        var expired = Guid.CreateVersion7();
+        var valid = Guid.CreateVersion7();
+        var candidates = new[]
+        {
+            Candidate("A-01", 10, expired, expires: Today.AddDays(-1)),
+            Candidate("A-02", 10, valid, expires: Today.AddDays(30)),
+        };
+
+        foreach (var tracksExpiry in new[] { true, false })
+        {
+            var plan = Strategy.Plan(15m, tracksExpiry, Owner, candidates, Today);
+
+            Assert.Equal(valid, Assert.Single(plan.Slices).LotId);
+            Assert.Equal(10m, plan.TotalQuantity);
+        }
+    }
+
+    [Fact]
+    public void ALotExpiringTodayIsStillAllocated()
+    {
+        var lot = Guid.CreateVersion7();
+
+        var plan = Strategy.Plan(4m, tracksExpiry: true, Owner, [Candidate("A-01", 10, lot, expires: Today)], Today);
+
+        Assert.Equal(lot, Assert.Single(plan.Slices).LotId);
+    }
+
+    [Fact]
+    public void OnlyExpiredStockLeavesTheLineShort()
+    {
+        var candidates = new[] { Candidate("A-01", 10, Guid.CreateVersion7(), expires: Today.AddDays(-5)) };
+
+        var plan = Strategy.Plan(4m, tracksExpiry: true, Owner, candidates, Today);
+
+        Assert.Empty(plan.Slices);
+        Assert.Equal(4m, plan.MissingFor(4m));
+    }
+
+    [Fact]
+    public void ALotWithoutExpirationIsAllocated()
+    {
+        var lot = Guid.CreateVersion7();
+
+        var plan = Strategy.Plan(4m, tracksExpiry: true, Owner, [Candidate("A-01", 10, lot)], Today);
+
+        Assert.Equal(lot, Assert.Single(plan.Slices).LotId);
+    }
+
+    [Fact]
     public void ReserveStockComesAfterPickingStock()
     {
         var picking = Candidate("Z-99", 3);
         var reserve = Candidate("A-01", 10, kind: AllocationLocationKind.Reserve);
 
-        var plan = Strategy.Plan(8m, tracksExpiry: false, Owner, [reserve, picking]);
+        var plan = Strategy.Plan(8m, tracksExpiry: false, Owner, [reserve, picking], Today);
 
         Assert.Equal([AllocationLocationKind.Pickable, AllocationLocationKind.Reserve], plan.Slices.Select(slice => slice.Kind));
         Assert.Equal(3m, plan.PickableQuantity);
