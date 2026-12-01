@@ -181,9 +181,25 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
   `FindForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
   crear otra; se acepta porque un valor nuevo llega con su migración y su build.
-- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Hasta R3 nadie
-  escribe `signal_lost_at`, así que `counts` trae `NoSignal = 0`; el contrato ya lo lleva para que la pantalla no cambie. Cualquier cambio
+- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Cualquier cambio
   efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.
+- **La señal del operario no tiene polling ni latido HTTP** (spec 2026-11-30 §6, R3). Tres caminos y ninguno sube la `version` ni va al
+  historial: (1) `WmsConnectionObserver` (el hub, por `IAppMemberConnectionObserver`) estampa `signal_seen_at` y limpia `signal_lost_at`
+  al conectar y al cerrar la última conexión del pod, **sólo** en filas en turno; (2) el `PUT /me/availability` es señal; (3)
+  `OperatorSignalSweeper` toma con `FOR UPDATE OF a SKIP LOCKED` las filas en turno con señal y sin una desde más que
+  `wms.settings.signal_lost_minutes` (10 sin fila; lo lee por nombre de columna) y pregunta al hub por `IWmsOperatorReachability`: al
+  conectado le corre la marca (una conexión larga no «late»: sin eso se miraría en cada pasada), al resto `LoseSignal`. **Una falla al
+  preguntar la presencia cuenta como «conectado»**, al revés que el push: marcar sin señal a alguien conectado le quita trabajo. Los tres
+  guardan por `WmsUnitOfWork`, que avisa al tablero cuando la señal se pierde o se recupera (`AvailabilitySnapshot.SignalLost`) sin avisar
+  al miembro. El barrido espera en `DoorbellQueues.WmsAssignment` (red de 15 s; R4 la timbra) o el próximo vencimiento, y sin timbres cada
+  `Wms:Workers:OperatorSignalSweepSeconds` (15); en las pruebas no corre solo (`WorkerStartupSeconds`): se llama `RunOnceAsync`.
+- **«Sin señal» exige `Valkey:Areas:Presence` con más de una réplica**, el mismo requisito del push: sin el área, el barrido pregunta la
+  presencia del pod que lo corre y marcaría sin señal a un operario conectado a otro pod. El observador del hub sólo informa la última
+  conexión **de su pod**; si otro pod sigue con una, la marca la corrige el barrido.
+- **`IWmsOperatorReachability.FindReachableAsync` cuenta un dispositivo push sólo con `Notifications:Push:Provider = fcm`** (con `off` o
+  `log` no sale ningún push): lo usará el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
+  `notifications.push_devices (tenant_id, member_id)` por nombre de columna; su prueba corre contra el esquema migrado
+  (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`).
 - **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
   `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
   sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):
