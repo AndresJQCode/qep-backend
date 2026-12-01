@@ -206,7 +206,8 @@ function Get-ThreadArguments {
 function Get-BlockingApiProcess {
     param([object[]]$Processes, [string]$Root)
 
-    $bin = $Root.TrimEnd('\', '/') + '\src\Api\bin\'
+    # Las rutas se comparan con «\»: así también casan las de macOS («/Users/…/src/Api/bin/…»).
+    $bin = ($Root.TrimEnd('\', '/') + '\src\Api\bin\').Replace('/', '\')
     foreach ($process in @($Processes)) {
         if ($process.Name -eq 'Api.exe') {
             $path = $process.ExecutablePath
@@ -218,6 +219,33 @@ function Get-BlockingApiProcess {
             if ($command.IndexOf($bin, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $command -match '(?i)\bApi\.dll\b') { $process }
         }
     }
+}
+
+# Los procesos vivos con la forma de Win32_Process (Name, ProcessId, ParentProcessId, ExecutablePath, CommandLine,
+# CreationDate). En Windows sale de CIM; en macOS y Linux (pwsh 7) no hay CIM, así que sale de Get-Process, con «.exe» al
+# final del nombre para que los filtros por «Api.exe» o «dotnet.exe» funcionen igual. -UseGetProcess fuerza ese camino.
+function Get-LiveProcesses {
+    param([switch]$UseGetProcess)
+
+    if (-not $UseGetProcess -and $env:OS -eq 'Windows_NT') {
+        return @(Get-CimInstance Win32_Process | Select-Object Name, ProcessId, ParentProcessId, ExecutablePath, CommandLine, CreationDate)
+    }
+    return @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object {
+            $parent = $null
+            if ($_.PSObject.Properties['Parent'] -and $_.Parent) { $parent = $_.Parent.Id }
+            $started = $null
+            try { $started = $_.StartTime } catch { }
+            $commandLine = $null
+            if ($_.PSObject.Properties['CommandLine']) { $commandLine = $_.CommandLine }
+            [pscustomobject]@{
+                Name            = if ($_.ProcessName -like '*.exe') { $_.ProcessName } else { "$($_.ProcessName).exe" }
+                ProcessId       = $_.Id
+                ParentProcessId = $parent
+                ExecutablePath  = $_.Path
+                CommandLine     = $commandLine
+                CreationDate    = $started
+            }
+        })
 }
 
 # Sobre qué se corrió: un reporte en verde sólo vale para ese commit.
@@ -272,6 +300,9 @@ function Invoke-ParallelRuns {
     $pending = New-Object System.Collections.Queue
     foreach ($run in $Runs) { $pending.Enqueue($run) }
     $active = @()
+    # Si algo lanza a mitad de camino (un Start-Process que falla, un error en el sondeo), los procesos ya lanzados por
+    # esta función se detienen: nunca quedan `dotnet test` huérfanos. Sólo toca los suyos.
+    try {
     while ($pending.Count -gt 0 -or $active.Count -gt 0) {
         while ($pending.Count -gt 0 -and $active.Count -lt [math]::Max(1, $Limit)) {
             $run = $pending.Dequeue()
@@ -298,7 +329,13 @@ function Invoke-ParallelRuns {
         }
         $active = $still
     }
+    }
+    finally {
+        foreach ($item in @($active)) {
+            if (-not $item.Process.HasExited) { Stop-Process -Id $item.Process.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
     return $results
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns

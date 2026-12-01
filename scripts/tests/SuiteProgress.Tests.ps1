@@ -104,6 +104,9 @@ $all = @(
 $orphans = @(Get-OrphanTestProcesses -Processes $all -BinDirectory $bin -Since ([datetime]"2026-11-29T11:51:00"))
 Assert-Equal "huerfanos: solo el de este proyecto, de esta corrida y sin host" "10" (($orphans | ForEach-Object { $_.ProcessId }) -join ",")
 Assert-Equal "huerfanos: mayusculas de la ruta" 1 @(Get-OrphanTestProcesses -Processes $all -BinDirectory $bin.ToUpperInvariant() -Since ([datetime]"2026-11-29T11:51:00")).Count
+$macBin = "/Users/dev/repo/tests/Modules/X/Modules.X.UnitTests/bin"
+$mac = @((Proc 30 999 "$macBin/Debug/net10.0/Modules.X.UnitTests" "2026-11-29T11:51:23"))
+Assert-Equal "huerfanos: rutas de macOS" "30" ((@(Get-OrphanTestProcesses -Processes $mac -BinDirectory $macBin -Since ([datetime]"2026-11-29T11:51:00")) | ForEach-Object { $_.ProcessId }) -join ",")
 # Windows recicla los PID: un proceso nacido después del huérfano con el PID de su host muerto no es su padre.
 $reused = @(
     (Proc 30 777 "$bin\Debug\net10.0\Modules.X.UnitTests.exe" "2026-11-29T11:51:23"),

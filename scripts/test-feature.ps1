@@ -80,8 +80,7 @@ if ($plan.Steps | Where-Object { $_.Project -match 'IntegrationTests|Bootstrappe
 $stamp = Get-GitStamp
 $total = [Diagnostics.Stopwatch]::StartNew()
 if (-not $NoBuild) {
-    $running = @(Get-CimInstance Win32_Process -Filter "Name='Api.exe' OR Name='dotnet.exe'" |
-        Select-Object Name, ProcessId, ExecutablePath, CommandLine)
+    $running = @(Get-LiveProcesses | Where-Object { $_.Name -in 'Api.exe', 'dotnet.exe' })
     $blocking = @(Get-BlockingApiProcess -Processes $running -Root $root)
     if ($blocking) {
         $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "

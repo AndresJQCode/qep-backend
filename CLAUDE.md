@@ -371,6 +371,7 @@ costaban más que escribir el código.
 - **Un plan se ejecuta en bloques** (unas 6 tareas chicas, en 2 o 3 bloques), cada uno con un solo implementador. Las
   tareas encadenadas sobre los mismos archivos van en el mismo bloque; cada tarea conserva su commit.
 - **Una revisión por bloque,** no por tarea; la revisión fuerte de toda la rama corre una sola vez, al final.
-- **Un gate por bloque o por lote de ramas** (`.\scripts\test-feature.ps1`), no por rebanada.
+- **Un gate por rama o por lote de ramas** (`.\scripts\test-feature.ps1`), no por bloque ni por rebanada. Lo corre la
+  sesión que cierra la rama, nunca el implementador (§ Verificación).
 - **La documentación y los comentarios de tarjeta se hacen una vez por bloque:** `docs/estado.md` y su registro (en
   `develop`, al mergear) y el comentario de avance en Trello, no uno por rebanada.

@@ -48,8 +48,8 @@ if (Get-Process testhost -ErrorAction SilentlyContinue) {
 }
 # Sólo la API que corre desde los bin de este checkout bloquea la compilación; la de otro checkout no estorba.
 if (-not $NoBuild) {
-    $apis = @(Get-CimInstance Win32_Process -Filter "Name='Api.exe' OR Name='dotnet.exe'" |
-        Select-Object Name, ProcessId, ExecutablePath, CommandLine)
+    # Get-LiveProcesses: CIM en Windows, Get-Process en el Mac (pwsh 7 no tiene CIM).
+    $apis = @(Get-LiveProcesses | Where-Object { $_.Name -in 'Api.exe', 'dotnet.exe' })
     $blocking = @(Get-BlockingApiProcess -Processes $apis -Root $root)
     if ($blocking) {
         $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "
@@ -153,7 +153,7 @@ foreach ($p in $projects) {
     $sw.Stop()
 
     $binDirectory = Join-Path $p.DirectoryName "bin"
-    $live = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CreationDate)
+    $live = @(Get-LiveProcesses)
     $orphans = @(Get-OrphanTestProcesses -Processes $live -BinDirectory $binDirectory -Since $since)
     foreach ($orphan in $orphans) {
         Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue
