@@ -22,6 +22,21 @@ public static class WmsRealtimeTopics
             && Guid.TryParseExact(topic.AsSpan(head.Length), "D", out warehouseId)
             && string.Equals(topic, WarehouseOf(warehouseId), StringComparison.Ordinal);
     }
+
+    /// <summary>Spec 2026-11-30 §7.4: el tablero de operarios de una bodega, <c>wms:operators:{id}</c>. Aparte del de la bodega a propósito:
+    /// ése lo escuchan los operarios con <c>wms.document.read</c>, y el estado de sus compañeros no les toca.</summary>
+    public static string OperatorsOf(Guid warehouseId) => $"{Prefix}:operators:{warehouseId:D}";
+
+    /// <summary>Sólo la forma canónica, como <see cref="TryParseWarehouse"/>.</summary>
+    public static bool TryParseOperators(string? topic, out Guid warehouseId)
+    {
+        warehouseId = Guid.Empty;
+        const string head = $"{Prefix}:operators:";
+        return topic is not null
+            && topic.StartsWith(head, StringComparison.Ordinal)
+            && Guid.TryParseExact(topic.AsSpan(head.Length), "D", out warehouseId)
+            && string.Equals(topic, OperatorsOf(warehouseId), StringComparison.Ordinal);
+    }
 }
 
 /// <summary>Los nombres de los eventos del hub: la app los escucha tal cual (<c>target.on("wmsTaskChanged")</c>).</summary>
@@ -32,6 +47,14 @@ public static class WmsRealtimeEvents
 
     /// <summary><c>{ warehouseId }</c> al tópico de la bodega.</summary>
     public const string WarehouseTasksChanged = "wmsWarehouseTasksChanged";
+
+    /// <summary>Spec 2026-11-30 §7.4: <c>{ version }</c> al miembro (todos sus dispositivos) cuando cambia <b>su</b> estado. La app relee
+    /// <c>GET /me/availability</c> si la versión es mayor que la que tiene.</summary>
+    public const string AvailabilityChanged = "wmsAvailabilityChanged";
+
+    /// <summary><c>{ warehouseId }</c> al tópico <c>wms:operators:{id}</c>: cambió el estado o la tarea en curso de un operario de esa bodega.
+    /// Uno por bodega y por commit; la consola relee el tablero.</summary>
+    public const string OperatorsChanged = "wmsOperatorsChanged";
 }
 
 /// <summary>
@@ -47,7 +70,18 @@ public sealed class WmsRealtimeAccess(ITenantModules tenantModules, IWmsMemberDi
 {
     public async Task<bool> CanSubscribeAsync(Guid tenantId, Guid memberId, string topic, CancellationToken cancellationToken)
     {
-        if (!WmsRealtimeTopics.TryParseWarehouse(topic, out var warehouseId))
+        // Dos formas (spec 2026-11-30 §7.4): la bodega pide ver documentos; el tablero de operarios, gestionar tareas (D-2).
+        string permission;
+        Guid warehouseId;
+        if (WmsRealtimeTopics.TryParseWarehouse(topic, out var warehouse))
+        {
+            (permission, warehouseId) = (WmsPermissions.DocumentRead, warehouse);
+        }
+        else if (WmsRealtimeTopics.TryParseOperators(topic, out var board))
+        {
+            (permission, warehouseId) = (WmsPermissions.TaskManage, board);
+        }
+        else
         {
             return false;
         }
@@ -58,7 +92,7 @@ public sealed class WmsRealtimeAccess(ITenantModules tenantModules, IWmsMemberDi
             return false;
         }
 
-        return await members.CanPerformAsync(tenantId, memberId, WmsPermissions.DocumentRead, cancellationToken)
+        return await members.CanPerformAsync(tenantId, memberId, permission, cancellationToken)
             && await warehouses.ExistsAsync(tenantId, new WarehouseId(warehouseId), cancellationToken);
     }
 }

@@ -44,15 +44,60 @@ internal sealed record FreeUrgentNotice(
 
 internal readonly record struct WarehouseTouch(Guid TenantId, Guid WarehouseId);
 
+/// <param name="OperatorBoards">Spec 2026-11-30 §7.4: las bodegas cuya «tarea en curso» de algún operario cambió (alguien la tomó, la
+/// cerró o la soltó): su tablero de operarios (<c>wms:operators:{id}</c>) se relee. <c>null</c> es ninguna.</param>
 internal sealed record TaskNoticePlan(
     IReadOnlyList<LiveTaskNotice> Live,
     IReadOnlyList<TaskBellNotice> Bell,
     IReadOnlySet<WarehouseTouch> Warehouses,
-    IReadOnlyList<FreeUrgentNotice> UrgentFree)
+    IReadOnlyList<FreeUrgentNotice> UrgentFree,
+    IReadOnlySet<WarehouseTouch>? OperatorBoards = null)
 {
     public static readonly TaskNoticePlan Empty = new([], [], new HashSet<WarehouseTouch>(), []);
 
-    public bool IsEmpty => Live.Count == 0 && Bell.Count == 0 && Warehouses.Count == 0 && UrgentFree.Count == 0;
+    public IReadOnlySet<WarehouseTouch> OperatorBoards { get; } = OperatorBoards ?? new HashSet<WarehouseTouch>();
+
+    public bool IsEmpty => Live.Count == 0 && Bell.Count == 0 && Warehouses.Count == 0 && UrgentFree.Count == 0 && OperatorBoards.Count == 0;
+}
+
+/// <summary>Spec 2026-11-30 §7.4: lo que el aviso necesita de la fila de disponibilidad de un operario en un momento.</summary>
+internal sealed record AvailabilitySnapshot(Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version);
+
+/// <summary>Un <c>wmsAvailabilityChanged { version }</c> para todos los dispositivos de un miembro.</summary>
+internal sealed record MemberAvailabilityNotice(Guid TenantId, Guid MemberId, long Version);
+
+internal sealed record AvailabilityNoticePlan(IReadOnlyList<MemberAvailabilityNotice> Members, IReadOnlySet<WarehouseTouch> Boards)
+{
+    public static readonly AvailabilityNoticePlan Empty = new([], new HashSet<WarehouseTouch>());
+}
+
+/// <summary>
+/// Spec 2026-11-30 §7.4: un cambio efectivo del estado de un operario (la <c>version</c> subió, o la fila nació) avisa a sus dispositivos con
+/// la versión nueva y al tablero de la bodega de antes y de la de ahora (pasarse de bodega lo quita de una y lo pone en la otra). Sin
+/// cambio de versión no hay aviso. Puro, como <see cref="WmsTaskNoticePlanner"/>.
+/// </summary>
+internal static class WmsAvailabilityNoticePlanner
+{
+    public static AvailabilityNoticePlan Plan(AvailabilitySnapshot? before, AvailabilitySnapshot after)
+    {
+        ArgumentNullException.ThrowIfNull(after);
+
+        if (before is not null && before.Version == after.Version)
+        {
+            return AvailabilityNoticePlan.Empty;
+        }
+
+        var boards = new HashSet<WarehouseTouch>();
+        foreach (var warehouse in new[] { before?.WarehouseId, after.WarehouseId })
+        {
+            if (warehouse is { } id)
+            {
+                boards.Add(new WarehouseTouch(after.TenantId, id));
+            }
+        }
+
+        return new AvailabilityNoticePlan([new MemberAvailabilityNotice(after.TenantId, after.MemberId, after.Version)], boards);
+    }
 }
 
 /// <summary>
@@ -152,7 +197,17 @@ internal static class WmsTaskNoticePlanner
             warehouses.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
         }
 
-        return new TaskNoticePlan(live, bell, warehouses, urgentFree);
+        // Spec 2026-11-30 §7.4: la «tarea en curso» de alguien cambió (la tomó, la cerró, la soltó o pasó a otra persona). El avance de
+        // líneas no la cambia.
+        var workerBefore = before is { Status: WarehouseTaskStatus.InProgress } ? before.ClaimedByMemberId : null;
+        var workerNow = after.Status == WarehouseTaskStatus.InProgress ? after.ClaimedByMemberId : null;
+        var operatorBoards = new HashSet<WarehouseTouch>();
+        if (workerBefore != workerNow)
+        {
+            operatorBoards.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
+        }
+
+        return new TaskNoticePlan(live, bell, warehouses, urgentFree, operatorBoards);
 
         void AddBoth(Guid member, string liveKind, WmsTaskNoticeKind bellKind, Guid eventId)
         {

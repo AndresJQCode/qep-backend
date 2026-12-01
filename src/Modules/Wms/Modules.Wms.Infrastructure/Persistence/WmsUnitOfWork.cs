@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
@@ -31,7 +32,8 @@ internal sealed partial class WmsUnitOfWork(
     IWmsEventPublisher events,
     IBalanceChangeQueue balanceChanges,
     IClock clock,
-    IWmsMemberDirectory members) : IWmsUnitOfWork
+    IWmsMemberDirectory members,
+    IRealtimePublisher topicPublisher) : IWmsUnitOfWork
 {
     /// <summary>Spec 2026-11-28 §4.7: most operators one free urgent task can reach. Past it the push stops and a warning says so: a tenant
     /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
@@ -123,7 +125,9 @@ internal sealed partial class WmsUnitOfWork(
         // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF
         // conserva los valores originales.
         ObserveTasks();
+        ObserveAvailability();
         var plan = _taskNotices.Plan(FinalSnapshotsOf());
+        var availabilityPlan = _taskNotices.PlanAvailability(FinalAvailabilityOf());
 
         // La campana (spec §4.4) sí es parte de la transacción: un mensaje de outbox por miembro, atómico con el cambio. Si no se puede
         // escribir, la acción falla (como el resto del outbox de Wms).
@@ -158,7 +162,75 @@ internal sealed partial class WmsUnitOfWork(
         // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
         _taskNotices.Clear();
         await PublishLiveAsync(plan);
+        await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards);
         return written;
+    }
+
+    // Spec 2026-11-30 §7.4: la fila de disponibilidad, como las tareas: la instantánea de «antes» sólo existe mientras EF conserva los
+    // valores originales, así que se toma la primera vez que la unidad la ve.
+    private void ObserveAvailability()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<OperatorAvailability>())
+        {
+            if (entry.State is EntityState.Detached or EntityState.Deleted or EntityState.Unchanged)
+            {
+                continue;
+            }
+
+            _taskNotices.ObserveAvailability(
+                (entry.Entity.TenantId, entry.Entity.MemberId),
+                () => entry.State == EntityState.Added
+                    ? null
+                    : new AvailabilitySnapshot(
+                        entry.Entity.TenantId,
+                        entry.Entity.MemberId,
+                        entry.Property(row => row.WarehouseId).OriginalValue,
+                        entry.Property(row => row.Version).OriginalValue));
+        }
+    }
+
+    private Func<(Guid TenantId, Guid MemberId), AvailabilitySnapshot?> FinalAvailabilityOf()
+    {
+        var finals = dbContext.ChangeTracker.Entries<OperatorAvailability>()
+            .Where(entry => entry.State is not (EntityState.Detached or EntityState.Deleted))
+            .ToDictionary(
+                entry => (entry.Entity.TenantId, entry.Entity.MemberId),
+                entry => new AvailabilitySnapshot(entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version));
+        return key => finals.GetValueOrDefault(key);
+    }
+
+    // Después del commit y sin romper la escritura, como las tareas: un try por publicación y log sólo con ids. El tablero va uno por bodega
+    // y por commit (spec §7.4), sin pasar por el coalescedor del tópico de la bodega.
+    private async Task PublishAvailabilityAsync(AvailabilityNoticePlan plan, IReadOnlySet<WarehouseTouch> taskBoards)
+    {
+        foreach (var notice in plan.Members)
+        {
+            try
+            {
+                await memberPublisher.PublishToMemberAsync(
+                    notice.TenantId, notice.MemberId, WmsRealtimeEvents.AvailabilityChanged, new { version = notice.Version }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.AvailabilityNoticeFailed(logger, notice.TenantId, notice.MemberId, exception);
+            }
+        }
+
+        var boards = new HashSet<WarehouseTouch>(plan.Boards);
+        boards.UnionWith(taskBoards);
+        foreach (var board in boards)
+        {
+            try
+            {
+                await topicPublisher.PublishAsync(
+                    board.TenantId, WmsRealtimeTopics.OperatorsOf(board.WarehouseId), WmsRealtimeEvents.OperatorsChanged,
+                    new { warehouseId = board.WarehouseId }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.OperatorsBoardNoticeFailed(logger, board.TenantId, board.WarehouseId, exception);
+            }
+        }
     }
 
     public Task FlushAsync(CancellationToken cancellationToken) => PersistAsync(cancellationToken);
@@ -306,6 +378,7 @@ internal sealed partial class WmsUnitOfWork(
     private async Task<int> PersistAsync(CancellationToken cancellationToken)
     {
         ObserveTasks();
+        ObserveAvailability();
 
         // Propio y no el automático de EF: la consulta del 23505 necesita la transacción viva, sin depender de una opción del contexto.
         // Sin transacción explícita no hace falta: SaveChanges ya revirtió la suya.
