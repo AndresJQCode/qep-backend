@@ -44,6 +44,11 @@ sobre este perfil si se contradicen.
 La suite completa se corre con `scripts/tablero-pruebas.ps1` del plugin, que refleja su avance en la descripción de una
 tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma. Sin tarjeta, el script corre el comando igual.
 
+**Dónde corre** (decisión del owner, 2026-12-01): la suite completa corre en el **Mac del owner, sobre `develop`**, de noche
+o antes de llevar `develop` a `main`. **No se lanza en el PC de desarrollo en horas de trabajo.** El resultado se refleja
+en la tarjeta de estado, en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7 (`pwsh`), el SDK de
+.NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai` (`turno.ps1`).
+
 | Clave | Valor |
 |---|---|
 | Tarjeta de estado de las pruebas (vacío si no hay) | `https://trello.com/c/Z2ITgmYe` |

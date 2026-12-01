@@ -7347,7 +7347,11 @@ dotnet test --no-build
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
 | Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | De noche, o antes de llevar `develop` a `main` |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o antes de llevarlo a `main` |
+
+La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
+PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin
+`qcode-dev-ai`. El resultado se refleja en la tarjeta de estado de las pruebas, comparado con la corrida anterior.
 
 ```powershell
 .\scripts\test-feature.ps1                 # compara contra develop
@@ -7366,7 +7370,8 @@ prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos).
 
 Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio, y sólo si el título dice
 `terminado`: mientras la corrida sigue dice `en curso, N de M proyectos`. Para programarlo todas las noches (se registra
-una vez, desde la raíz del checkout que quieras probar) se lanza con `tablero-pruebas.ps1` del plugin `qcode-dev-ai`, que
+una vez, desde la raíz del checkout que quieras probar; el ejemplo es del Programador de tareas de Windows, y en el Mac se
+usa el programador de allá con `pwsh`) se lanza con `tablero-pruebas.ps1` del plugin `qcode-dev-ai`, que
 corre el comando del perfil (`.claude/flujo.md` § Tablero de pruebas) y copia `TestResults\report.md` a la tarjeta
 `[pruebas]` del tablero mientras avanza:
 
