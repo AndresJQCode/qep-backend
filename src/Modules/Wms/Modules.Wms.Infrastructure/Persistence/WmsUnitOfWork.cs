@@ -636,6 +636,12 @@ internal sealed partial class WmsUnitOfWork(
         // Spec 2026-11-30 §7.2 (revisión I-1 de R2): la fila del modo de un tipo ya la escribió otra petición entre la lectura y el guardado
         // (el INSERT puede ir antes del UPDATE con la versión), o la escribió un pod más nuevo con un modo que este build salta al leer.
         // Las dos son «recarga», el mismo 412 de una versión vieja, no un 500.
+        // Spec 2026-12-01 §7.1: el horario de una bodega lo crea quien tiene el candado shift-schedule:{id}; si dos lo crearan a la vez sin
+        // él, la perdedora es el mismo 412 de una versión vieja, no un 500.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, ShiftModel.SchedulePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The shift schedule was created by another request.", exception);
+        }
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AssignmentModePrimaryKey))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The assignment mode was written by another request.", exception);

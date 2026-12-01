@@ -1316,6 +1316,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateAssignmentSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
             Modules.Wms.Application.UpdateAssignmentSettingsHandler>();
+        // Spec 2026-12-01 §7.2: tolerancia y duración máxima del turno.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateShiftSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateShiftSettingsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();

@@ -55,6 +55,22 @@ public sealed class WmsSettings
     /// <summary>Minutos <c>Disponible</c> sin ninguna acción antes de «¿Sigues ahí?». Lo cuenta el celular; el backend sólo lo entrega.</summary>
     public short InactivityMinutes { get; private set; }
 
+    // Spec 2026-12-01 §4.4: la tolerancia tras el fin del turno (decisión 2 del owner: 30 min) y la duración máxima de un turno fuera de
+    // horario o de una bodega sin turnos (decisión 6: 10 h). Rangos propuestos por el spec y aprobados.
+    public const short DefaultShiftGraceMinutes = 30;
+    public const short MinShiftGraceMinutes = 0;
+    public const short MaxShiftGraceMinutes = 120;
+    public const short DefaultMaxShiftMinutes = 600;
+    public const short MinMaxShiftMinutes = 60;
+    public const short MaxMaxShiftMinutes = 960;
+
+    /// <summary>Minutos después del fin de un turno del horario antes del cierre automático; también la ventana de inicio anticipado (D-3).
+    /// Se lee al barrer: cambiarla mueve el cierre de los turnos ya abiertos.</summary>
+    public short ShiftGraceMinutes { get; private set; }
+
+    /// <summary>Duración de un turno <c>MaxDuration</c>. Se aplica al abrir el turno: cambiarla rige desde el siguiente.</summary>
+    public short MaxShiftMinutes { get; private set; }
+
     public long Version { get; private set; }
 
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -70,6 +86,8 @@ public sealed class WmsSettings
             UrgentFreeTaskPush = UrgentFreeTaskPushMode.Off,
             SignalLostMinutes = DefaultSignalLostMinutes,
             InactivityMinutes = DefaultInactivityMinutes,
+            ShiftGraceMinutes = DefaultShiftGraceMinutes,
+            MaxShiftMinutes = DefaultMaxShiftMinutes,
             Version = 1,
             UpdatedAt = now.ToUniversalTime(),
         };
@@ -93,6 +111,28 @@ public sealed class WmsSettings
 
         SignalLostMinutes = signalLostMinutes;
         InactivityMinutes = inactivityMinutes;
+        return true;
+    }
+
+    /// <summary>
+    /// Cambia la tolerancia y la duración máxima (spec 2026-12-01 §4.4). Como <see cref="SetThresholds"/>, <b>no</b> sube la versión: el
+    /// handler la sube una vez con <see cref="MarkChanged"/>. Fuera de rango es un <see cref="ArgumentOutOfRangeException"/>: el validador
+    /// ya lo frena con el campo.
+    /// </summary>
+    public bool SetShiftLimits(short graceMinutes, short maxShiftMinutes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(graceMinutes, MinShiftGraceMinutes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(graceMinutes, MaxShiftGraceMinutes);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxShiftMinutes, MinMaxShiftMinutes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxShiftMinutes, MaxMaxShiftMinutes);
+
+        if (ShiftGraceMinutes == graceMinutes && MaxShiftMinutes == maxShiftMinutes)
+        {
+            return false;
+        }
+
+        ShiftGraceMinutes = graceMinutes;
+        MaxShiftMinutes = maxShiftMinutes;
         return true;
     }
 
