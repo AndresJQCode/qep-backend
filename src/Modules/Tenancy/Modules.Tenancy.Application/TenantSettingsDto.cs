@@ -16,7 +16,9 @@ public sealed record TenantSettingsDto(
     // The stored value, not the effective one: the settings form edits what is saved.
     string PersonTypeRequirement,
     CustomerFieldPolicy CustomerFieldPolicy,
-    string Language);
+    string Language,
+    // One If-Match per card of the settings screen (spec 2026-11-30); Version stays for the legacy routes.
+    TenantSettingsSectionETagsDto SectionETags);
 
 /// <summary>
 /// La URL viaja **resuelta**: es la regla BFF del repo — el sidebar necesita un `src` listo, no

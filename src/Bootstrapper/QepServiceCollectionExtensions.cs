@@ -132,6 +132,16 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<UpdateTenantSettingsCommand, TenantSettingsDto>,
             UpdateTenantSettingsHandler>();
+        // Spec 2026-11-30: una ruta y un etag por card de /settings.
+        services.AddScoped<
+            ICommandHandler<UpdateTenantIdentityCommand, TenantSettingsDto>,
+            UpdateTenantIdentityHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantRegionalSettingsCommand, TenantSettingsDto>,
+            UpdateTenantRegionalSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantCustomerRequirementsCommand, TenantSettingsDto>,
+            UpdateTenantCustomerRequirementsHandler>();
         services.AddScoped<
             IQueryHandler<GetPriceRoundingQuery, PriceRoundingSettingsDto>,
             GetPriceRoundingHandler>();

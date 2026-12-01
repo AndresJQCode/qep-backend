@@ -9,14 +9,20 @@ public sealed record SetTenantLogoCommand(
     TenantId TenantId,
     Guid FileId,
     long ExpectedVersion,
-    string CorrelationId) : ICommand<TenantSettingsDto>;
+    string CorrelationId,
+    // PUT /settings/identity/logo (spec 2026-11-30): with it, the If-Match is the identity etag and
+    // ExpectedVersion is ignored. Null on PUT /settings/logo, which keeps the aggregate version.
+    string? ExpectedIdentityETag = null) : ICommand<TenantSettingsDto>;
 
 public sealed class SetTenantLogoValidator : AbstractValidator<SetTenantLogoCommand>
 {
     public SetTenantLogoValidator()
     {
         RuleFor(command => command.FileId).NotEmpty();
-        RuleFor(command => command.ExpectedVersion).GreaterThan(0);
+        RuleFor(command => command.ExpectedVersion).GreaterThan(0)
+            .When(command => command.ExpectedIdentityETag is null);
+        RuleFor(command => command.ExpectedIdentityETag).NotEmpty()
+            .When(command => command.ExpectedIdentityETag is not null);
     }
 }
 
@@ -45,11 +51,7 @@ public sealed class SetTenantLogoHandler(
         // Todo lo que corre antes de PublishAsync (la validación, el permiso y el tenant de arriba;
         // la versión vencida y el no-op del mismo archivo de abajo) ocurre antes de tocar Storage:
         // un 412 no deja copias públicas huérfanas.
-        if (tenant.Version != command.ExpectedVersion)
-        {
-            throw new RequestConcurrencyException(
-                "concurrency.conflict", "Tenant settings changed after they were loaded.");
-        }
+        TenantSettingsPreconditions.EnsureLogo(tenant, command.ExpectedVersion, command.ExpectedIdentityETag);
 
         if (command.FileId == tenant.LogoFileId)
         {

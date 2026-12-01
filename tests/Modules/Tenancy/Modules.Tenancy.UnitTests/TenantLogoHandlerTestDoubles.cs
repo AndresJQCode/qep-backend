@@ -28,6 +28,17 @@ internal sealed class RecordingTenancyUnitOfWork(List<string> steps) : ITenancyU
 
     public int Commits { get; private set; }
 
+    /// <summary>Cuántos commits más fallan con el choque del token <c>Version</c> de EF (spec 2026-11-30, I-1).
+    /// Antes de cada falla corre <see cref="BeforeConcurrencyFailure"/>: la escritura ajena que ganó.</summary>
+    public int ConcurrencyFailures { get; set; }
+
+    public Action? BeforeConcurrencyFailure { get; set; }
+
+    public int Discards { get; private set; }
+
+    /// <summary>Lo que la base descarta con el seguimiento: la auditoría y el outbox de la transacción fallida.</summary>
+    public Action? OnDiscard { get; set; }
+
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         steps.Add("commit");
@@ -36,8 +47,23 @@ internal sealed class RecordingTenancyUnitOfWork(List<string> steps) : ITenancyU
             throw Failure;
         }
 
+        if (ConcurrencyFailures > 0)
+        {
+            ConcurrencyFailures--;
+            BeforeConcurrencyFailure?.Invoke();
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "The tenant changed while the update was being committed.");
+        }
+
         Commits++;
         return Task.FromResult(1);
+    }
+
+    public void DiscardPendingChanges()
+    {
+        steps.Add("discard");
+        Discards++;
+        OnDiscard?.Invoke();
     }
 
     public Task<IUserLifecycleScope> BeginUserLifecycleScopeAsync(
@@ -94,6 +120,30 @@ internal sealed class RecordingTenantLogoStorage(List<string> steps) : ITenantLo
         Calls.Add(new LogoStorageCall(method, fileId, token));
         steps.Add($"{method}:{fileId}");
     }
+}
+
+/// <summary>Como la base: cada lectura arma un tenant nuevo con lo que está commiteado (<see cref="Committed"/>), así
+/// que lo que el handler cambió en memoria y no se guardó no aparece al recargar.</summary>
+internal sealed class StoredTenantRepository(Func<Tenant> create) : ITenantRepository
+{
+    public List<Action<Tenant>> Committed { get; } = [];
+
+    public int Reads { get; private set; }
+
+    public Task<Tenant?> GetAsync(TenantId id, CancellationToken cancellationToken)
+    {
+        Reads++;
+        var tenant = create();
+        foreach (var change in Committed)
+        {
+            change(tenant);
+        }
+
+        tenant.PullDomainEvents();
+        return Task.FromResult<Tenant?>(id == tenant.Id ? tenant : null);
+    }
+
+    public void Add(Tenant tenant) => throw new NotSupportedException();
 }
 
 internal sealed class RecordingAuditRecorder : IAuditRecorder
