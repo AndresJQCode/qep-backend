@@ -147,6 +147,29 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-11-30 §6.1 y §5.2.4 (R3, D-11): el observador de conexiones del hub y la alcanzabilidad del operario cruzan módulos por
+    /// un puerto de BuildingBlocks y un adaptador de Bootstrapper; si faltara el registro, el hub seguiría sin avisar a WMS (sin error) y el
+    /// barrido fallaría en su primera pasada.
+    /// </summary>
+    [Fact]
+    public void TheOperatorSignalPortsResolve()
+    {
+        // El adaptador lee Notifications:Push:Provider por IOptions, y su validador pide el entorno del host, que esta colección no trae.
+        var services = BuildPlatformServices();
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(
+            new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Development" });
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var observers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver>();
+        var reachability = scope.ServiceProvider.GetRequiredService<Modules.Wms.Application.IWmsOperatorReachability>();
+
+        // Both classes are internal: told by name.
+        Assert.Contains(observers, observer => observer.GetType().Name == "WmsConnectionObserver");
+        Assert.Equal("WmsOperatorReachability", reachability.GetType().Name);
+    }
+
+    /// <summary>
     /// La vista por tenant NO puede ser singleton: fusiona los roles que el tenant definio, y
     /// esos cambian con un PUT, no con un deploy. Registrada como singleton, el primer
     /// tenant en preguntar dejaria su catalogo cacheado para todo el proceso — y para todos
