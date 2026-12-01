@@ -45,6 +45,24 @@ internal sealed class WmsTaskNoticeBuffer
         return new AvailabilityNoticePlan(members, boards);
     }
 
+    /// <summary>Spec 2026-11-30 §5.4 (R4): las bodegas que el motor tiene que mirar, con las mismas instantáneas de «antes» que los avisos.</summary>
+    public IReadOnlyList<AssignmentWakeup> PlanWakeups(
+        Func<Guid, TaskSnapshot?> taskFinalOf, Func<(Guid TenantId, Guid MemberId), AvailabilitySnapshot?> availabilityFinalOf)
+    {
+        ArgumentNullException.ThrowIfNull(taskFinalOf);
+        ArgumentNullException.ThrowIfNull(availabilityFinalOf);
+
+        var tasks = _before
+            .Select(pair => (Before: pair.Value, After: taskFinalOf(pair.Key)))
+            .Where(pair => pair.After is not null)
+            .Select(pair => (pair.Before, pair.After!));
+        var rows = _availabilityBefore
+            .Select(pair => (Before: pair.Value, After: availabilityFinalOf(pair.Key)))
+            .Where(pair => pair.After is not null)
+            .Select(pair => (pair.Before, pair.After!));
+        return WmsAssignmentWakeupPlanner.Plan(tasks, rows);
+    }
+
     /// <param name="before">Se evalúa sólo la primera vez que se ve la tarea; <c>null</c> es una tarea nueva.</param>
     public void Observe(Guid taskId, Func<TaskSnapshot?> before, IEnumerable<TaskEventFact> newEvents)
     {

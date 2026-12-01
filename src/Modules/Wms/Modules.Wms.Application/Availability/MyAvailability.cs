@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Availability;
+using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
 
@@ -152,6 +153,7 @@ public sealed class ChangeMyAvailabilityHandler(
     WmsCaller caller,
     IWmsUnitOfWork unitOfWork,
     IOperatorAvailabilityRepository availability,
+    IWarehouseTaskRepository tasks,
     IClock clock,
     IValidator<ChangeMyAvailabilityCommand> validator)
     : ICommandHandler<ChangeMyAvailabilityCommand, MyAvailabilityDto>
@@ -182,7 +184,7 @@ public sealed class ChangeMyAvailabilityHandler(
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync(TaskMemberLocks.For(member), cancellationToken);
 
-        var row = await availability.FindForUpdateAsync(command.TenantId, member, cancellationToken);
+        var row = await availability.LockForUpdateAsync(command.TenantId, member, cancellationToken);
         if (row is null && state == OperatorAvailabilityState.OffShift)
         {
             // Salir sin haber entrado: nada que guardar (y nada que crear).
@@ -200,9 +202,30 @@ public sealed class ChangeMyAvailabilityHandler(
             }
 
             availability.AddEvent(entry);
+            await ReleaseOffersAsync(command.TenantId, member, row, now, cancellationToken);
+
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         return await MyAvailabilityDto.ComposeAsync(availability, row, now, cancellationToken);
+    }
+
+    // Spec 2026-11-30 §5.4 (R4): quien deja de estar disponible suelta en el acto su oferta automática (OfferReleased, sin enfriamiento). Va
+    // aquí y no sólo en el motor para que el operario la vea irse con su propio PUT; el candado del operario ya está tomado, así que el orden
+    // es el de wms.md (operario → tarea). También la de otra bodega si cambió de bodega. La asignación de un supervisor no lleva plazo y no se toca.
+    private async Task ReleaseOffersAsync(
+        Guid tenantId, Guid member, OperatorAvailability row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var offers = await tasks.ListOffersToMemberAsync(tenantId, member, cancellationToken);
+        foreach (var taskId in offers)
+        {
+            if (await tasks.LockAsync(tenantId, taskId, cancellationToken)
+                && await tasks.GetAsync(tenantId, taskId, cancellationToken) is { } task
+                && task.AssignedMemberId == member
+                && (row.State != OperatorAvailabilityState.Available || row.WarehouseId != task.WarehouseId.Value))
+            {
+                task.WithdrawOffer(now, AutoAssignmentPolicy.OfferReleased);
+            }
+        }
     }
 }

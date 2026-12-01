@@ -63,8 +63,8 @@ public static class AssignmentModePolicy
 
     /// <summary>
     /// Spec §5.1 y §7.6: de los tipos que quien pide puede hacer, los <see cref="TaskAssignmentMode.Free"/> se ofrecen del pool y los
-    /// <see cref="TaskAssignmentMode.Manual"/> y <see cref="TaskAssignmentMode.Automatic"/> sólo si ya están asignados a él. Hasta que exista
-    /// el motor (R4) un tipo <c>Automatic</c> se comporta como <c>Manual</c>: nadie se lo ofrece solo, lo asigna un supervisor.
+    /// <see cref="TaskAssignmentMode.Manual"/> y <see cref="TaskAssignmentMode.Automatic"/> sólo si ya están asignados a él (en
+    /// <c>Automatic</c>, por la oferta del motor de R4 o por un supervisor).
     /// </summary>
     public static NextTaskTypes SplitForNext(
         IReadOnlyCollection<WarehouseTaskType> allowed, IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode> configured)

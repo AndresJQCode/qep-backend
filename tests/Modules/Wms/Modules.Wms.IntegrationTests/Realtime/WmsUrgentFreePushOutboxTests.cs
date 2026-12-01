@@ -107,8 +107,8 @@ public sealed class WmsUrgentFreePushOutboxTests
     }
 
     // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01, «la mejor práctica»): el push de la urgente libre va a quien puede
-    // actuar. En Free, los operarios del tipo; en Manual (y en Automatic hasta que exista el motor), los supervisores (wms.task.manage),
-    // porque «Siguiente tarea» ya no les ofrece la tarea a los operarios. Siempre con wms.document.read y sin el actor.
+    // actuar. En Free, los operarios del tipo; en Manual, los supervisores (wms.task.manage), porque «Siguiente tarea» ya no les ofrece la
+    // tarea a los operarios; en Automatic (desde R4), nadie: la oferta del motor es el aviso. Siempre con wms.document.read y sin el actor.
     private static async Task SetModeAsync(HttpClient manager, string mode, long version)
     {
         var response = await manager.PutAsJsonAsync(
@@ -151,7 +151,8 @@ public sealed class WmsUrgentFreePushOutboxTests
     }
 
     [Fact]
-    public async Task AutomaticTypeUrgentFreeNoticesTheSupervisorsUntilTheEngineExists()
+    // D-12 ajustada en R4: con el motor, la oferta al operario ya es el aviso; la urgente libre de un tipo Automatic no manda push a nadie.
+    public async Task AutomaticTypeUrgentFreeNoticesNobodyBecauseTheEngineOffersIt()
     {
         var members = new FixedDirectory();
         var (database, factory) = await OpenAsync(configureServices: members.Register);
@@ -165,7 +166,7 @@ public sealed class WmsUrgentFreePushOutboxTests
 
         var recipients = await RecipientsAfterRaisingAsync(database, s, task, members, "Automatic");
 
-        Assert.Equal([supervisor], recipients);
+        Assert.Empty(recipients);
     }
 
     [Fact]

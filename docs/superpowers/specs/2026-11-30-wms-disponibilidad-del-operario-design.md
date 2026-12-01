@@ -450,7 +450,7 @@ exige `Available` en v1 (compatibilidad con la app desplegada); exigirlo es R5 (
 | Código | Status | Cuándo |
 |---|---|---|
 | `wms.availability.invalid_transition` | 422 | `OffShift` → `Paused`. |
-| `wms.availability.not_available` | 422 | Sólo si se aprueba R5: `next` con estado distinto de `Available`. |
+| `wms.availability.not_available` | 422 | R5: `next` con estado distinto de `Available` (o sin fila), sólo con `Wms:Availability:NextRequiresAvailable = true` (apagado por defecto hasta desplegar Android 1/5). |
 
 ## 8. Pruebas y rebanadas
 
@@ -542,7 +542,9 @@ observador del hub).
 12. **D-12 (abierta en R2; resuelta por el owner el 2026-12-01: «lo que sea mejor práctica sin importar el costo») El push de la urgente
     libre va a quien puede actuar.** Con `urgent_free_task_push = WarehouseOperators` (con `Off` no se avisa a nadie, como antes): tipo en
     `Free` → los operarios del tipo (como antes); tipo en `Manual` → los supervisores (`wms.task.manage`); tipo en `Automatic` → igual que
-    `Manual` mientras no exista el motor (R4 lo cambia: la oferta al operario ya es el aviso). Siempre con `wms.document.read`, nunca el
+    `Manual` mientras no exista el motor. **Aplicado en R4 (2026-12-01):** con el motor, tipo en `Automatic` → nadie: la oferta al operario
+    (transición a `Assigned`, con su campana y su push) ya es el aviso, y un segundo push mandaría a otros a un 204
+    (`UrgentFreeAudience.PermissionFor` devuelve `null`). Siempre con `wms.document.read`, nunca el
     actor, mismo evento `wms.task.urgent-free.v1`, misma llave y ningún contrato nuevo; sigue sin campana. Razón: en `Manual` «Siguiente
     tarea» ya no ofrece la tarea (§5.1), así que avisar a los operarios los mandaba a un 204, y no avisar a nadie dejaba una urgente sin
     asignar y sin ningún aviso (una urgente libre no crea campana). No hay alcance por bodega (`member_scopes` vacía): «supervisores de la

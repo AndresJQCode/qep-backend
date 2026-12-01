@@ -199,4 +199,8 @@ public static class WmsErrorCodes
 
     /// <summary>422 (spec 2026-11-30 §7.7): <c>OffShift</c> → <c>Paused</c>. Para pausar primero se inicia el turno.</summary>
     public const string AvailabilityInvalidTransition = "wms.availability.invalid_transition";
+
+    /// <summary>422 (spec 2026-11-30 §7.7 y D-8, R5): «Siguiente tarea» sin estar <c>Available</c>, con
+    /// <c>Wms:Availability:NextRequiresAvailable</c> prendido.</summary>
+    public const string AvailabilityNotAvailable = "wms.availability.not_available";
 }

@@ -133,8 +133,8 @@ Destraba Android 3/5 (Libre y Manual) y 4/5 (umbral), y la configuración del fr
   `WmsSettings` (`Inbound` no puede conocer los tipos de tarea); un tipo puesto en su default sin fila no escribe fila;
   `PK_task_assignment_modes` es 412. **D-12 (resuelta por el owner el 2026-12-01, «la mejor práctica»):** la urgente libre avisa a los
   operarios si el tipo está en `Free` y a los supervisores (`wms.task.manage`) si está en `Manual` o `Automatic` (`UrgentFreeAudience`).
-  **Pendiente para R4:** con el motor, un tipo `Automatic` deja de avisar a los supervisores (la oferta al operario ya es el aviso):
-  cambiar `UrgentFreeAudience.PermissionFor` y `AutomaticTypeUrgentFreeNoticesTheSupervisorsUntilTheEngineExists`.
+  **Hecho en R4:** con el motor, un tipo `Automatic` no avisa a nadie (la oferta al operario ya es el aviso):
+  `UrgentFreeAudience.PermissionFor` devuelve `null` y la prueba pasó a `AutomaticTypeUrgentFreeNoticesNobodyBecauseTheEngineOffersIt`.
 
 ## R3 — Señal («Sin señal»)
 
@@ -178,8 +178,20 @@ Destraba Android 3/5 (Automático).
   `ExpiredOfferGoesToTheNextOperator`, `TheOperatorWhoLetItExpireIsSkippedForTheCooldown`, `NextAndEngineNeverAssignTheSameTaskTwice`,
   `TwoWorkersNeverRunTheSameWarehouse`, `SupervisorAssignmentIsNeverTouchedByTheEngine`, `OfferTriggersTheExistingTaskNotice`,
   `PausingReleasesAPendingOffer`.
+- **Como quedó (R4, 2026-12-01):** el dominio usa `OfferTo(member, now)` (el plazo sale de `AutoAssignmentPolicy.OfferTimeout`) y
+  `WithdrawOffer(now, detail)` para las dos salidas (`OfferExpired` con enfriamiento, `OfferReleased` sin él); la elegibilidad no quedó
+  como clase de dominio sino en el SQL de `AutoAssignmentStore` (es una consulta sobre filas de varias tablas) más el plan puro
+  `AutoAssignmentPlanner` (unitarias `AutoAssignmentPlannerTests`). El despertador también se escribe cuando un operario **deja** de ser
+  elegible (pausa, salida, pierde la señal): el barrido de señal no puede bloquear tareas (orden de candados), así que el motor suelta esa
+  oferta; el `PUT /me/availability` la suelta además en el acto. La señal recuperada despierta al motor (quedó de R3). Integración en
+  `Availability/AutoAssignmentEngineTests` (filtro `FullyQualifiedName~AutoAssignmentEngineTests`).
 
 ## R5 — `next` exige `Available` (D-8, después de desplegar Android 1/5)
 
 - `NextTaskHandler` lee la disponibilidad del miembro bajo su candado y responde 422 `wms.availability.not_available` si no está
   `Available`. Integración: `NextWhilePausedIs422`, `NextWhileAvailableBehavesAsToday`. Sin migración.
+- **Como quedó (2026-12-01):** detrás del ajuste de despliegue `Wms:Availability:NextRequiresAvailable` (`WmsAvailabilityOptions`),
+  **apagado por defecto**. Motivo: R3, R4 y R5 se mergean juntos y D-8 pide exigirlo sólo después de desplegar Android 1/5; directo, un
+  celular con la app vieja (sin «Iniciar turno») se quedaría sin trabajo el día del despliegue del backend. El owner lo prende cuando la app
+  nueva esté en todos los celulares. La revisión va bajo el candado del operario, antes de retomar la tarea en curso (quien pausó vuelve con
+  «Disponible»). Sin fila = `OffShift` = 422. Unitarias `NextRequiresAvailableTests`; integración `NextRequiresAvailableApiTests`.

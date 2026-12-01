@@ -61,7 +61,8 @@ internal static class CountSelfVerificationRule
     }
 }
 
-internal static class TaskMemberLocks
+/// <summary>Pública desde R4 (spec 2026-11-30 §5.4): el motor de asignación de Infrastructure toma la misma clave antes que la tarea.</summary>
+public static class TaskMemberLocks
 {
     /// <summary>La clave del lock bloqueante por operario: serializa dos peticiones de la misma persona. Va siempre antes que el
     /// bloqueo de la tarea, y éste antes que los saldos.</summary>

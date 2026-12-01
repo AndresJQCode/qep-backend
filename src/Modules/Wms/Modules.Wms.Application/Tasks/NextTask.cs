@@ -1,6 +1,8 @@
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Tenancy.Application;
+using Modules.Wms.Domain;
+using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
@@ -22,8 +24,11 @@ public sealed class NextTaskValidator : AbstractValidator<NextTaskCommand>
 /// <summary>«Siguiente tarea» (spec 2026-11-26 §6.8): la mejor elegible, ya reclamada. Repetirla devuelve la que tiene en curso, con
 /// el lease renovado.
 /// <para>Spec 2026-11-30 §5.1 y §7.6 (R2): del pool sólo ofrece los tipos en modo <c>Free</c> (sin fila, todos lo son: el comportamiento de
-/// antes); de los tipos en <c>Manual</c> y <c>Automatic</c> sólo lo ya asignado a quien pide. Hasta que exista el motor (R4) un tipo
-/// <c>Automatic</c> se comporta como <c>Manual</c>. No exige <c>Available</c> todavía (D-8, R5). Mismo contrato: lo asignado o 204.</para>
+/// antes); de los tipos en <c>Manual</c> y <c>Automatic</c> sólo lo ya asignado a quien pide, incluida la oferta del motor (R4): reclamarla la
+/// acepta. Como el motor toma el mismo candado del operario antes que la tarea, los dos nunca le dan la misma tarea a dos personas. Mismo
+/// contrato: lo asignado o 204.</para>
+/// <para>D-8 (R5): con <see cref="WmsAvailabilityOptions.NextRequiresAvailable"/> prendido exige estar <c>Available</c> (422
+/// <c>wms.availability.not_available</c>); apagado por defecto hasta desplegar Android 1/5.</para>
 /// </summary>
 public sealed class NextTaskHandler(
     IExecutionContext executionContext,
@@ -36,7 +41,9 @@ public sealed class NextTaskHandler(
     IClock clock,
     WarehouseTaskDtoComposer composer,
     TaskClaimedNotifier claimedNotifier,
-    IValidator<NextTaskCommand> validator)
+    IValidator<NextTaskCommand> validator,
+    IOperatorAvailabilityRepository availability,
+    WmsAvailabilityOptions availabilityOptions)
     : ICommandHandler<NextTaskCommand, NextTaskResultDto>
 {
     public async Task<NextTaskResultDto> HandleAsync(NextTaskCommand command, CancellationToken cancellationToken)
@@ -58,6 +65,16 @@ public sealed class NextTaskHandler(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync(TaskMemberLocks.For(member), cancellationToken);
+
+        // D-8 (R5): bajo el candado del operario, el mismo con el que cambia su estado. Antes que todo, también antes de retomar la tarea en
+        // curso: quien pausó vuelve con «Disponible» y después pide.
+        if (availabilityOptions.NextRequiresAvailable
+            && (await availability.FindAsync(command.TenantId, member, cancellationToken))?.State != OperatorAvailabilityState.Available)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.AvailabilityNotAvailable,
+                "Para pedir una tarea primero tienes que estar disponible.");
+        }
 
         var current = await tasks.FindInProgressOfMemberAsync(command.TenantId, member, cancellationToken);
         if (current is not null)

@@ -5,6 +5,8 @@ namespace Modules.Wms.Infrastructure.Realtime;
 
 /// <summary>Lo que el aviso necesita saber de una tarea en un momento: nunca la entidad, para que la instantánea de antes no cambie
 /// cuando el agregado muta (spec 2026-11-28 §4.1).</summary>
+/// <param name="Offered">Spec 2026-11-30 §7.3 (R4): si tenía una oferta automática pendiente (<c>offer_expires_at</c> no nulo). El tablero de
+/// operarios la dibuja, así que hacerla, retirarla o aceptarla lo relee.</param>
 internal sealed record TaskSnapshot(
     Guid TenantId,
     Guid TaskId,
@@ -14,12 +16,13 @@ internal sealed record TaskSnapshot(
     Guid? AssignedMemberId,
     Guid? ClaimedByMemberId,
     bool Urgent,
-    WarehouseTaskType Type = WarehouseTaskType.Move)
+    WarehouseTaskType Type = WarehouseTaskType.Move,
+    bool Offered = false)
 {
     public static TaskSnapshot Of(WarehouseTask task) =>
         new(
             task.TenantId, task.Id, task.Number, task.WarehouseId.Value, task.Status, task.AssignedMemberId, task.ClaimedByMemberId, task.Urgent,
-            task.Type);
+            task.Type, task.OfferExpiresAt is not null);
 }
 
 /// <summary>Un hecho nuevo de la historia de la tarea, visto antes de guardar. <paramref name="MemberId"/> es quien lo hizo (<c>null</c>, el
@@ -69,7 +72,71 @@ internal sealed record TaskNoticePlan(
 }
 
 /// <summary>Spec 2026-11-30 §7.4: lo que el aviso necesita de la fila de disponibilidad de un operario en un momento.</summary>
-internal sealed record AvailabilitySnapshot(Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version);
+/// <param name="SignalLost">Spec §6.3 (R3): si estaba «Sin señal» (<c>signal_lost_at</c> no nulo). Cambia lo que el tablero dibuja sin
+/// subir la versión.</param>
+/// <param name="Available">Spec §5.4 (R4): si estaba <c>Available</c>; con señal y bodega es lo que lo deja elegible para el motor.</param>
+internal sealed record AvailabilitySnapshot(
+    Guid TenantId, Guid MemberId, Guid? WarehouseId, long Version, bool SignalLost = false, bool Available = false);
+
+/// <summary>Spec §5.4 (R4): una bodega que el motor tiene que mirar. <see cref="Type"/> es el tipo de la tarea que quedó libre (sólo cuenta si
+/// ese tipo está en <c>Automatic</c>); <c>null</c> es un operario que quedó elegible (cuenta si algún tipo lo está).</summary>
+internal sealed record AssignmentWakeup(Guid TenantId, Guid WarehouseId, WarehouseTaskType? Type);
+
+/// <summary>
+/// Spec 2026-11-30 §5.4 (R4): qué despierta al motor, por transición entre la instantánea y el estado final (como los avisos). Una tarea que
+/// <b>queda</b> <c>Ready</c> sin asignado (nace, se publica, se desbloquea, se le quita la asignación, se suelta, vence su lease o su oferta);
+/// un operario que <b>queda</b> elegible (pasa a <c>Available</c>, cambia de bodega estando disponible o recupera la señal) o que suelta o
+/// cierra su tarea en curso; y un operario que <b>deja</b> de ser elegible, para que el motor suelte su oferta pendiente (el barrido de señal no
+/// puede bloquear tareas). Puro: la unidad de trabajo filtra después por los modos del tenant.
+/// </summary>
+internal static class WmsAssignmentWakeupPlanner
+{
+    public static IReadOnlyList<AssignmentWakeup> Plan(
+        IEnumerable<(TaskSnapshot? Before, TaskSnapshot After)> tasks,
+        IEnumerable<(AvailabilitySnapshot? Before, AvailabilitySnapshot After)> rows)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var wakeups = new List<AssignmentWakeup>();
+        foreach (var (before, after) in tasks)
+        {
+            if (IsFree(after) && (before is null || !IsFree(before)))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, after.WarehouseId, after.Type));
+            }
+
+            var workerBefore = before is { Status: WarehouseTaskStatus.InProgress } ? before.ClaimedByMemberId : null;
+            var workerNow = after.Status == WarehouseTaskStatus.InProgress ? after.ClaimedByMemberId : null;
+            if (workerBefore is not null && workerBefore != workerNow)
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, after.WarehouseId, null));
+            }
+        }
+
+        foreach (var (before, after) in rows)
+        {
+            if (after.WarehouseId is { } warehouse && IsEligible(after)
+                && (before is null || !IsEligible(before) || before.WarehouseId != after.WarehouseId))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, warehouse, null));
+            }
+
+            // Deja de ser elegible en la bodega donde lo era (pausa, sale, pierde señal o se va): el motor suelta su oferta pendiente.
+            if (before is { WarehouseId: { } left } && IsEligible(before)
+                && (!IsEligible(after) || after.WarehouseId != left))
+            {
+                wakeups.Add(new AssignmentWakeup(after.TenantId, left, null));
+            }
+        }
+
+        return [.. wakeups.Distinct()];
+    }
+
+    private static bool IsFree(TaskSnapshot task) => task.Status == WarehouseTaskStatus.Ready && task.AssignedMemberId is null;
+
+    private static bool IsEligible(AvailabilitySnapshot row) => row.Available && !row.SignalLost && row.WarehouseId is not null;
+}
 
 /// <summary>Un <c>wmsAvailabilityChanged { version }</c> para todos los dispositivos de un miembro.</summary>
 internal sealed record MemberAvailabilityNotice(Guid TenantId, Guid MemberId, long Version);
@@ -92,7 +159,11 @@ internal static class WmsAvailabilityNoticePlanner
 
         if (before is not null && before.Version == after.Version)
         {
-            return AvailabilityNoticePlan.Empty;
+            // Spec §6.3 (R3): perder o recuperar la señal no es un cambio de estado (sin aviso al miembro, que además no está), pero el
+            // tablero dibuja «Sin señal» y tiene que releer.
+            return before.SignalLost != after.SignalLost && after.WarehouseId is { } board
+                ? new AvailabilityNoticePlan([], new HashSet<WarehouseTouch> { new(after.TenantId, board) })
+                : AvailabilityNoticePlan.Empty;
         }
 
         var boards = new HashSet<WarehouseTouch>();
@@ -233,6 +304,21 @@ internal static class WmsTaskNoticePlanner
         {
             operatorBoards.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
             foreach (var operatorId in new[] { workerBefore, workerNow })
+            {
+                if (operatorId is { } id)
+                {
+                    operatorWorkers.Add(new MemberTouch(after.TenantId, id));
+                }
+            }
+        }
+
+        // R4: la oferta pendiente que el tablero dibuja apareció o se fue (se hizo, venció, se soltó, se aceptó o la reasignó un supervisor).
+        var offeredBefore = before is { Offered: true } ? before.AssignedMemberId : null;
+        var offeredNow = after.Offered ? after.AssignedMemberId : null;
+        if (offeredBefore != offeredNow)
+        {
+            operatorBoards.Add(new WarehouseTouch(after.TenantId, after.WarehouseId));
+            foreach (var operatorId in new[] { offeredBefore, offeredNow })
             {
                 if (operatorId is { } id)
                 {

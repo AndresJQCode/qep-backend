@@ -26,7 +26,9 @@ public sealed class OperatorTaskHandlersTests
                 world.Clock(),
                 world.Composer(),
                 world.ClaimedNotifier(),
-                new NextTaskValidator())
+                new NextTaskValidator(),
+                new Availability.AvailabilityWorld().Repository(),
+                new WmsAvailabilityOptions())
             .HandleAsync(
                 new NextTaskCommand(TaskWorld.Tenant, warehouse ?? world.Warehouse.Id.Value, device), Ct);
 

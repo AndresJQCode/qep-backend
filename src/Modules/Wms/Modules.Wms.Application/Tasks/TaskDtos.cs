@@ -109,6 +109,9 @@ public sealed record TaskEventDto(
 /// Una tarea con sus líneas (BFF, spec 2026-11-26 §6.11). <c>LeaseToken</c> sólo viaja a quien la tiene reclamada: nadie más puede
 /// firmar sus confirmaciones. <c>Events</c> sólo viene en <c>GET /tasks/{id}</c>, la ficha del supervisor; en las demás respuestas va
 /// vacío porque la app del operario no lo dibuja y cada byte cuenta con mala señal.
+/// <para>Spec 2026-11-30 §7.5 (R4): <c>OfferExpiresAt</c> es hasta cuándo vale la oferta automática del motor; nulo en cualquier otra tarea
+/// (la asignación de un supervisor no vence). Viaja la hora del servidor para que la app dibuje cuánto le queda sin calcular el plazo (que es
+/// del backend, D-4) ni conocer el modo del tipo.</para>
 /// </summary>
 public sealed record TaskDto(
     Guid Id,
@@ -139,7 +142,8 @@ public sealed record TaskDto(
     IReadOnlyList<TaskLineDto> Lines,
     IReadOnlyList<TaskEventDto> Events,
     IReadOnlyList<string> AllowedActions,
-    string? BlockedReason = null);
+    string? BlockedReason = null,
+    DateTimeOffset? OfferExpiresAt = null);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que

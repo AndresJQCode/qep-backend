@@ -11,8 +11,8 @@ public sealed record OperatorStatusCountDto(string Status, int Count);
 /// <summary>La tarea <c>InProgress</c> del operario, con lo que la tarjeta del tablero dibuja.</summary>
 public sealed record OperatorTaskRefDto(Guid TaskId, string Number, string Type);
 
-/// <summary>Spec §7.3: la oferta automática pendiente del operario. Existe desde R1 para fijar el contrato; la llena el motor (R4), y hasta
-/// entonces viaja siempre en <c>null</c>.</summary>
+/// <summary>Spec §7.3: la oferta automática pendiente del operario (desde R4, la del motor; <c>null</c> si no tiene). <c>ExpiresAt</c> es hora
+/// del servidor: la pantalla dibuja la cuenta regresiva sin conocer el plazo (D-4).</summary>
 public sealed record OperatorPendingOfferDto(Guid TaskId, string Number, string Type, DateTimeOffset ExpiresAt);
 
 /// <summary>Un operario en el tablero. <see cref="Status"/> es lo que se dibuja y <see cref="State"/> lo guardado (difieren con
@@ -65,6 +65,7 @@ public sealed class ListWarehouseOperatorsHandler(
             ? new Dictionary<Guid, string>()
             : await members.FindNamesAsync(query.TenantId, ids, cancellationToken);
         var working = await availability.ListTasksInProgressAsync(query.TenantId, ids, cancellationToken);
+        var offers = await availability.ListPendingOffersAsync(query.TenantId, ids, cancellationToken);
 
         var operators = visible
             .Select(row => (Row: row, Status: OperatorAvailabilityStatuses.Derive(row.State, row.SignalLostAt)))
@@ -77,7 +78,9 @@ public sealed class ListWarehouseOperatorsHandler(
                 item.Row.ChangedAt,
                 item.Row.SignalLostAt,
                 working.TryGetValue(item.Row.MemberId, out var task) ? new OperatorTaskRefDto(task.TaskId, task.Number, task.Type.ToString()) : null,
-                null))
+                offers.TryGetValue(item.Row.MemberId, out var offer)
+                    ? new OperatorPendingOfferDto(offer.TaskId, offer.Number, offer.Type.ToString(), offer.ExpiresAt)
+                    : null))
             .OrderBy(item => Enum.Parse<OperatorAvailabilityStatus>(item.Status))
             .ThenBy(item => item.Name, StringComparer.InvariantCultureIgnoreCase)
             .ThenBy(item => item.MemberId)

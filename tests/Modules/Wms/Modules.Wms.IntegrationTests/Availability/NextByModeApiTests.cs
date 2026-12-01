@@ -9,7 +9,8 @@ using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 namespace Modules.Wms.IntegrationTests.Availability;
 
 /// <summary>Spec 2026-11-30 §5.1 y §7.6 (R2) contra el esquema real: «Siguiente tarea» según el modo del tipo. Mismo contrato (la tarea o
-/// 204); cambia qué se ofrece. Hasta R4 un tipo <c>Automatic</c> sólo devuelve lo asignado, como <c>Manual</c>.</summary>
+/// 204); cambia qué se ofrece. Un tipo <c>Automatic</c> sólo devuelve lo asignado (por un supervisor o por la oferta del motor de R4, que
+/// prueba <c>AutoAssignmentEngineTests</c>).</summary>
 public sealed class NextByModeApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

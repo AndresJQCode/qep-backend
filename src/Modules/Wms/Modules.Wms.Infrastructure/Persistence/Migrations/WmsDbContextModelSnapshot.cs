@@ -2085,6 +2085,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("number");
 
+                    b.Property<DateTimeOffset?>("OfferExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offer_expires_at");
+
                     b.Property<Guid>("OwnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("owner_id");
@@ -2157,6 +2161,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "TenantId", "ClaimedByMemberId" }, "IX_tasks_member_in_progress")
                         .IsUnique()
                         .HasFilter("status = 'InProgress'");
+
+                    b.HasIndex(new[] { "OfferExpiresAt" }, "IX_tasks_offer_expires")
+                        .HasFilter("offer_expires_at IS NOT NULL");
 
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_tasks_pool")
                         .HasFilter("status IN ('Ready','Assigned')");
@@ -2845,6 +2852,30 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasFilter("is_principal");
 
                     b.ToTable("warehouses", "wms");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.AssignmentWakeupRow", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<DateTimeOffset?>("ClaimedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_until");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.HasKey("TenantId", "WarehouseId")
+                        .HasName("PK_assignment_wakeups");
+
+                    b.ToTable("assignment_wakeups", "wms");
                 });
 
             modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.WmsInboxMessage", b =>

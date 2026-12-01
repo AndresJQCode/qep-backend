@@ -85,6 +85,22 @@ public sealed class OperatorsBoardNoticeTests
         Assert.Equal([new WarehouseTouch(Tenant, A)], plan.OperatorBoards);
     }
 
+    // Spec §7.3 y §7.4 (R4): el tablero dibuja la oferta pendiente; hacerla, retirarla o aceptarla lo relee, y al operario se lo busca en la
+    // bodega de su turno.
+    [Fact]
+    public void AnAutomaticOfferMadeOrWithdrawnTouchesTheOperatorsBoard()
+    {
+        var offered = Task(WarehouseTaskStatus.Assigned, assigned: X) with { Offered = true };
+
+        var made = WmsTaskNoticePlanner.Plan(Task(WarehouseTaskStatus.Ready), offered, [Fact(TaskEventKind.Assigned)]);
+        var withdrawn = WmsTaskNoticePlanner.Plan(offered, Task(WarehouseTaskStatus.Ready), [Fact(TaskEventKind.Unassigned)]);
+
+        Assert.Equal([new WarehouseTouch(Tenant, A)], made.OperatorBoards);
+        Assert.Equal([new MemberTouch(Tenant, X)], made.OperatorWorkers);
+        Assert.Equal([new WarehouseTouch(Tenant, A)], withdrawn.OperatorBoards);
+        Assert.Equal([new MemberTouch(Tenant, X)], withdrawn.OperatorWorkers);
+    }
+
     [Fact]
     public void LineProgressDoesNotTouchTheOperatorsBoard()
     {

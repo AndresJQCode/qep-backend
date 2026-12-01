@@ -163,6 +163,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
   mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
   fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
+- **Toda escritura de la fila de disponibilidad la lee con `LockForUpdateAsync` (`SELECT … FOR UPDATE`, en transacción)** (revisión I-2):
+  el barrido de señal la toma igual y escribe `signal_lost_at` sin subir la `version`. Leída sin candado, el `PUT` o el observador del hub
+  veían la fila de antes del barrido y EF **no reescribía** la columna que el dominio limpió (coincidía con lo leído): el operario conectado
+  quedaba «Sin señal» para siempre. El observador toma sólo la fila (sin `task-member`), para no quedar detrás de un `next` largo; nadie
+  espera otra cosa con esa fila tomada, así que no hay ciclo. Prueba de la carrera: `OperatorSignalApiTests.*WhileTheSweepHoldsTheRow*`.
 - **Lo en vivo de la disponibilidad sale de `WmsUnitOfWork`, como el de las tareas**: observa las filas `OperatorAvailability` rastreadas
   (instantánea de la primera vez, en `WmsTaskNoticeBuffer`) y tras el commit manda `wmsAvailabilityChanged { version }` al miembro (todos
   sus dispositivos, `IRealtimeMemberPublisher`) **sólo si la versión se movió**, y `wmsOperatorsChanged { warehouseId }` al tópico
@@ -179,11 +184,63 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   si algún día se borran, el 23001 de esta FK se traduce por nombre en `WmsUnitOfWork` o sale 500.
 - **La lectura de disponibilidad filtra por `KnownAvailabilityValues`** (estado, motivo y origen que este build conoce), como
   `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
-  `FindForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
+  `LockForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
   crear otra; se acepta porque un valor nuevo llega con su migración y su build.
-- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Hasta R3 nadie
-  escribe `signal_lost_at`, así que `counts` trae `NoSignal = 0`; el contrato ya lo lleva para que la pantalla no cambie. Cualquier cambio
+- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Cualquier cambio
   efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.
+- **La señal del operario no tiene polling ni latido HTTP** (spec 2026-11-30 §6, R3). Tres caminos y ninguno sube la `version` ni va al
+  historial: (1) `WmsConnectionObserver` (el hub, por `IAppMemberConnectionObserver`) estampa `signal_seen_at` y limpia `signal_lost_at`
+  al conectar y al cerrar la última conexión del pod, **sólo** en filas en turno; (2) el `PUT /me/availability` es señal; (3)
+  `OperatorSignalSweeper` toma con `FOR UPDATE OF a SKIP LOCKED` las filas en turno con señal y sin una desde más que
+  `wms.settings.signal_lost_minutes` (10 sin fila; lo lee por nombre de columna) y pregunta al hub por `IWmsOperatorReachability`: al
+  conectado le corre la marca (una conexión larga no «late»: sin eso se miraría en cada pasada), al resto `LoseSignal`. **Una falla al
+  preguntar la presencia cuenta como «conectado»**, al revés que el push: marcar sin señal a alguien conectado le quita trabajo. Los tres
+  guardan por `WmsUnitOfWork`, que avisa al tablero cuando la señal se pierde o se recupera (`AvailabilitySnapshot.SignalLost`) sin avisar
+  al miembro. El barrido espera en `DoorbellQueues.WmsAssignment` (red de 15 s; R4 la timbra) o el próximo vencimiento, y sin timbres cada
+  `Wms:Workers:OperatorSignalSweepSeconds` (15); en las pruebas no corre solo (`WorkerStartupSeconds`): se llama `RunOnceAsync`.
+- **«Sin señal» exige `Valkey:Areas:Presence` con más de una réplica**, el mismo requisito del push: sin el área, el barrido pregunta la
+  presencia del pod que lo corre y marcaría sin señal a un operario conectado a otro pod. El observador del hub sólo informa la última
+  conexión **de su pod**; si otro pod sigue con una, la marca la corrige el barrido.
+- **`IWmsOperatorReachability.FindReachableAsync` cuenta un dispositivo push sólo con `Notifications:Push:Provider = fcm`** (con `off` o
+  `log` no sale ningún push): lo usa el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
+  `notifications.push_devices (tenant_id, member_id)` por nombre de columna; su prueba corre contra el esquema migrado
+  (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`).
+- **El motor de asignación automática despierta por `wms.assignment_wakeups`, nunca por un barrido de tareas** (spec 2026-11-30 §5.4, R4).
+  `WmsUnitOfWork` planea con las mismas instantáneas de los avisos (`WmsAssignmentWakeupPlanner`) y hace el upsert **dentro** de la
+  transacción, después de guardar: una tarea que **queda** `Ready` sin asignado (de un tipo `Automatic`), un operario que **queda** elegible
+  (pasa a `Available`, recupera la señal, cierra o suelta su tarea en curso) **o que deja de serlo** (para soltar su oferta), y un tipo que
+  pasa a `Automatic` (todas las bodegas activas del tenant). Sólo si el tenant tiene algún tipo `Automatic`. El `INSERT … ON CONFLICT` timbra
+  `wms_assignment` tras el commit (`QueueDoorbellInterceptor`). Sin transacción explícita el cambio ya se confirmó: el despertador que falla
+  se loguea y no lanza.
+- **El despertador no es la única entrada: cada pasada del motor reconcilia** (revisión I-1). `AutoAssignmentStore.ReconcileAsync` pide (con
+  `ON CONFLICT DO NOTHING`) las bodegas con tareas `Ready` libres de un tipo `Automatic` y alguien `Available` con señal, con la fila marcada
+  por `Wms:Workers:AssignmentEngineSeconds` (sin la marca, una bodega sin a quién ofrecer se pediría en cada pasada y el `INSERT` timbraría
+  en bucle). Así un despertador perdido, un operario inalcanzable que vuelve antes del umbral de señal o un cambio por SQL se recuperan en
+  esa cadencia. Y **una bodega con trabajo pendiente no se borra**: el plan devuelve `RetryAt` (el fin del primer enfriamiento que dejó una
+  tarea sin oferta, `AutoAssignmentPlanner.RetryAt`, o `RetryDelay` si falló la alcanzabilidad) y la fila se queda marcada hasta ese
+  momento. No metas el horario de la reconciliación en un campo del worker: lo convierte en un singleton con estado (`MultiReplicaInventory`).
+  Límite conocido: el plan mira las 200 tareas libres más antiguas (`TaskWindow`).
+- **`WmsAssignmentWorker` aplica cada par bajo `task-member:{id}` → `FOR UPDATE` de la tarea, y revalida** (tarea `Ready`, sin asignado, de
+  la bodega y de un tipo `Automatic`; operario disponible ahí, con señal, sin tarea en curso ni otra oferta). Lo que arma el plan
+  (`AutoAssignmentStore`) **no bloquea nada**: tomar la tarea antes que el operario invierte el orden de `next`/`claim` y se traba. Por eso
+  las ofertas vencidas también se leen sin candado y se retiran bajo los dos. Dos réplicas no corren la misma bodega (`FOR UPDATE SKIP LOCKED`
+  + `claimed_until` de 60 s en el despertador); al terminar borra el pedido sólo si `requested_at` no cambió, y si un par no se pudo aplicar
+  corre la marca 5 s. `TaskMemberLocks` es pública desde R4 por esto: no la dupliques con otra clave.
+- **La oferta es una asignación del sistema con plazo** (`WarehouseTask.OfferTo`, `offer_expires_at = now + 3 min`, D-4): sale sola la
+  campana, el `wmsTaskChanged` y el push de «te asignaron». Reclamarla (`next`/`claim`) la acepta; cualquier asignación, retención o cierre
+  limpia el plazo (gana el supervisor) y el motor **nunca** toca una tarea `Assigned` sin `offer_expires_at`. Sale por `WithdrawOffer` con
+  un `Unassigned` cuyo `member_id` es el operario y cuyo `detail` es `OfferExpired` (activa el enfriamiento de 15 min para él, que el
+  motor lee por nombre junto con `Unclaimed`/`Skipped`) u `OfferReleased` (pausa, salida, sin señal: sin enfriamiento). **No agregues un
+  `TaskEventKind`**: renombrar esos detalles compila y apaga el enfriamiento. El `PUT /me/availability` suelta la oferta en el acto; el
+  barrido de señal **no** (no puede bloquear tareas): despierta la bodega y la suelta el motor.
+- **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
+  la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
+  `Valkey:Areas:Presence`, como la señal.
+- **`next` exige `Available` sólo con `Wms:Availability:NextRequiresAvailable = true`** (D-8, R5; `WmsAvailabilityOptions`, apagado por
+  defecto). Es un ajuste de **despliegue**, no del tenant: se prende cuando la app con «Iniciar turno» (Android 1/5) está en todos los
+  celulares; antes, la app vieja no tiene cómo ponerse disponible y `next` le respondería 422 siempre. Se mira bajo `task-member:{id}`,
+  antes de retomar la tarea en curso; sin fila es `OffShift`. El handler recibe el objeto de opciones (Application no depende de
+  `Microsoft.Extensions.Options`): las pruebas lo cambian registrando otro `WmsAvailabilityOptions`.
 - **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
   `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
   sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):
@@ -205,12 +262,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   libre hasta que termine el rollout. Se acepta porque dura sólo el despliegue; un modo nuevo llega con su migración y su build.
 - **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
   los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
-  el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas
-  solas; si un tenant lo prende antes, las tareas libres de ese tipo esperan a que un supervisor las asigne. Pasar un tipo a `Automatic`
-  todavía no despierta a nadie (el despertador llega con R4). **El push de la urgente libre va a quien puede actuar**
-  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01):
-  en `Free`, los operarios del tipo; en `Manual` (y en `Automatic` hasta R4), los supervisores (`wms.task.manage`), porque los operarios ya
-  no pueden pedirla. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de Notifications no
-  distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. **R4 cambia `Automatic`**: con el motor, la oferta ya
-  es el aviso. Reanudar una tarea que el barrido devolvió
+  el comportamiento es el de antes. En `Automatic` lo asignado incluye la oferta del motor (R4): reclamarla con `next` o `claim` la
+  acepta y limpia `offer_expires_at`. **El push de la urgente libre va a quien puede actuar**
+  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01 y
+  ajustada en R4): en `Free`, los operarios del tipo; en `Manual`, los supervisores (`wms.task.manage`), porque los operarios ya no pueden
+  pedirla; en `Automatic`, **nadie** (`null`): la oferta del motor es una transición a `Assigned` con su campana y su push, y un segundo push
+  mandaría a otros a un 204. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de
+  Notifications no distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. Reanudar una tarea que el barrido devolvió
   a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.

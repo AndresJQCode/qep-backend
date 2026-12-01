@@ -400,6 +400,13 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .FirstOrDefaultAsync(
                 task => task.ClaimedByMemberId == memberId && task.Status == WarehouseTaskStatus.InProgress, cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        await OfTenant(tenantId)
+            .Where(task => task.Status == WarehouseTaskStatus.Assigned && task.AssignedMemberId == memberId && task.OfferExpiresAt != null)
+            .OrderBy(task => task.Id)
+            .Select(task => task.Id)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken) =>
         dbContext.Set<WarehouseTaskEvent>()
             .AsNoTracking()

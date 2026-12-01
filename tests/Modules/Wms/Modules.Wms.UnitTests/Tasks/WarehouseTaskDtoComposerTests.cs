@@ -101,6 +101,22 @@ public sealed class WarehouseTaskDtoComposerTests
         });
     }
 
+    // Spec 2026-11-30 §7.5 (R4): la oferta del motor viaja con su plazo; la asignación de un supervisor, sin él.
+    [Fact]
+    public async Task AnAutomaticOfferCarriesItsExpiryAndAManualAssignmentDoesNot()
+    {
+        var world = new TaskWorld();
+        var offered = world.AddTask();
+        offered.OfferTo(TaskWorld.Member, TaskWorld.Start);
+        var assigned = world.AddTask(assignTo: TaskWorld.Member);
+
+        var offer = await world.Composer().ComposeAsync(offered, TaskWorld.Member, withEvents: false, Ct);
+        var manual = await world.Composer().ComposeAsync(assigned, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(TaskWorld.Start.AddMinutes(3), offer.OfferExpiresAt);
+        Assert.Null(manual.OfferExpiresAt);
+    }
+
     // El barrido conserva en la fila quién reclamó y su token para la confirmación tardía: nada de eso se muestra.
     [Fact]
     public async Task AnExpiredClaimIsNotShownToAnyone()

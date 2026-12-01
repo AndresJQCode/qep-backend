@@ -30,6 +30,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `IRealtimeTopicAuthorizer` puede declarar un prefijo que empiece por `@` (`NoAuthorizerPrefixStartsWithAt`), `Subscribe` y `Unsubscribe` ignoran o
   rechazan lo que empieza por `@`, y un pod viejo que lee el sobre sin `MemberId` lo manda a un grupo vacío. El grupo no revisa módulo ni permiso al
   conectar: quien publica ahí (alerta de entrante, campana) lo revisa antes. Los payloads son ids, nunca texto de un mensaje.
+- **Un módulo que necesita saber cuándo un miembro abre o cierra QEP implementa `IAppMemberConnectionObserver`** (BuildingBlocks, spec WMS
+  2026-11-30 §6.1, D-11), no lee `AppHubConnections` ni `IAppMemberPresence` (que son de Bootstrapper). El `AppHub` lo llama justo después de
+  `IAppMemberPresence.Connected` en cada conexión y, al desconectar, **sólo si este pod ya no tiene otra conexión del miembro**
+  (`AppHubConnections.HasMember`, después de quitar la conexión). No pregunta la presencia compartida ahí a propósito: la quita de Valkey no
+  se espera y la lectura se cruzaría con ella, además de costar una ida a Valkey por pestaña cerrada; si otro pod sigue con una conexión,
+  lo resuelve el módulo (WMS, en su barrido). Cada observador va en su `try` con log de ids y token propio (`ConnectionAborted` ya está
+  cancelado al desconectar): nunca rechaza ni corta una conexión. Es una escritura en base por conexión de quien le importe al módulo; si
+  algún día se mide lento, pasa a una cola por pod.
 - **La presencia de la bandeja es compartida sólo con `Valkey:Areas:Presence`, y es condición para subir `replicas`** (spec 2026-11-13, D-2).
   `MessagingHub` escribe en `IMessagingPresence` y el reporte de uso lee por `IMessagingPresenceReader`; los registra `AddQepValkey`. Prendida,
   cada pod escribe a sus conectados en `qep:presence:{tenantId}` (sorted set, latido de 30 s en `PresenceHeartbeatWorker`, ventana de lectura de

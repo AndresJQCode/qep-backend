@@ -17,6 +17,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `barcode`, `is_active`, `position`, `tenant_id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
   Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
   `GET /wms/variants` y `/wms/variant-profiles/list` en 500; lo amarra `VariantSearchApiTests`, que corre contra el esquema migrado.
+- **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
+  crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
+  a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
+  `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a

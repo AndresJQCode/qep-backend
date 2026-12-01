@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BuildingBlocks.Application;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
@@ -35,6 +36,8 @@ internal sealed partial class AppHub : Hub
     private readonly IRealtimeMemberNames _names;
     private readonly IRealtimePublisher _publisher;
     private readonly ILogger<AppHub> _logger;
+    private readonly IReadOnlyList<IAppMemberConnectionObserver> _observers;
+    private readonly IClock _clock;
 
     public AppHub(
         IMembershipDirectory memberships,
@@ -45,8 +48,12 @@ internal sealed partial class AppHub : Hub
         IAppMemberPresence memberPresence,
         IRealtimeMemberNames names,
         IRealtimePublisher publisher,
-        ILogger<AppHub> logger)
+        ILogger<AppHub> logger,
+        IEnumerable<IAppMemberConnectionObserver> observers,
+        IClock clock)
     {
+        _observers = [.. observers];
+        _clock = clock;
         _memberships = memberships;
         _authorizers = authorizers;
         _connections = connections;
@@ -63,6 +70,34 @@ internal sealed partial class AppHub : Hub
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Announcing the member's app presence failed.")]
     private static partial void LogMemberPresenceFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The connection observer {Observer} failed for tenant {TenantId} member {MemberId}.")]
+    private static partial void LogObserverFailed(ILogger logger, string observer, Guid tenantId, Guid memberId, Exception exception);
+
+    // Spec WMS 2026-11-30 §6.1 (R3): every observer in its own try, with ids only. A module's database never refuses or drops a connection.
+    // On disconnect ConnectionAborted is already cancelled, so the write runs with its own token.
+    private async Task NotifyObserversAsync(Guid tenantId, Guid memberId, bool connected)
+    {
+        if (_observers.Count == 0)
+        {
+            return;
+        }
+
+        var at = _clock.UtcNow;
+        foreach (var observer in _observers)
+        {
+            try
+            {
+                await (connected
+                    ? observer.OnConnectedAsync(tenantId, memberId, at, CancellationToken.None)
+                    : observer.OnDisconnectedAsync(tenantId, memberId, at, CancellationToken.None));
+            }
+            catch (Exception failure)
+            {
+                LogObserverFailed(_logger, observer.GetType().Name, tenantId, memberId, failure);
+            }
+        }
+    }
 
     public override async Task OnConnectedAsync()
     {
@@ -94,6 +129,8 @@ internal sealed partial class AppHub : Hub
             LogMemberPresenceFailed(_logger, failure);
         }
 
+        await NotifyObserversAsync(tenantId, memberId.Value, connected: true);
+
         // Spec 2026-11-22 D-3: the member's own group is joined from the claims and never through Subscribe, so a reconnect rejoins it
         // by itself and no client can ask for somebody else's.
         await Groups.AddToGroupAsync(Context.ConnectionId, RealtimeTopics.MemberGroupOf(tenantId, memberId.Value), Context.ConnectionAborted);
@@ -120,6 +157,14 @@ internal sealed partial class AppHub : Hub
                 catch (Exception failure)
                 {
                     LogMemberPresenceFailed(_logger, failure);
+                }
+
+                // Only when this pod closed the member's last connection. Asking the shared presence here would race with the removal
+                // above (it is not awaited) and cost a Valkey read per closed tab; another pod still holding a tab is the observer's
+                // business (WMS asks the presence in its sweep).
+                if (!_connections.HasMember(tenantId, memberId))
+                {
+                    await NotifyObserversAsync(tenantId, memberId, connected: false);
                 }
 
                 var cleared = new List<(string Topic, IReadOnlyList<Guid> Present)>();

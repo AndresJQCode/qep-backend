@@ -22,7 +22,9 @@ public sealed class NextByModeTests
                 world.Clock(),
                 world.Composer(),
                 world.ClaimedNotifier(),
-                new NextTaskValidator())
+                new NextTaskValidator(),
+                new AvailabilityWorld().Repository(),
+                new WmsAvailabilityOptions())
             .HandleAsync(new NextTaskCommand(TaskWorld.Tenant, world.Warehouse.Id.Value, TaskWorld.Device), Ct);
 
     [Fact]

@@ -116,6 +116,39 @@ public sealed class OperatorAvailability
         return OperatorAvailabilityEvent.Record(TenantId, MemberId, state, reason, warehouse, device, source, at);
     }
 
+    /// <summary>
+    /// Spec 2026-11-30 §6.1 y §6.3 (R3): una señal (el hub conectó o desconectó, o el barrido lo vio conectado). Fija
+    /// <see cref="SignalSeenAt"/> (nunca hacia atrás) y limpia <see cref="SignalLostAt"/>. Devuelve <c>true</c> si recuperó la señal. No sube
+    /// la versión ni va al historial: no es un cambio de estado.
+    /// </summary>
+    public bool SeeSignal(DateTimeOffset now)
+    {
+        var at = now.ToUniversalTime();
+        if (at > SignalSeenAt)
+        {
+            SignalSeenAt = at;
+        }
+
+        var recovered = SignalLostAt is not null;
+        SignalLostAt = null;
+        return recovered;
+    }
+
+    /// <summary>
+    /// Spec §6.3: el barrido no lo encontró conectado pasado el umbral del tenant. Sólo en turno (fuera de turno no hay señal que perder) y
+    /// una vez: si ya estaba sin señal conserva el primer momento. Devuelve <c>true</c> si la perdió ahora. No sube la versión.
+    /// </summary>
+    public bool LoseSignal(DateTimeOffset now)
+    {
+        if (State == OperatorAvailabilityState.OffShift || SignalLostAt is not null)
+        {
+            return false;
+        }
+
+        SignalLostAt = now.ToUniversalTime();
+        return true;
+    }
+
     private static string NormalizeDevice(string? deviceId)
     {
         var trimmed = deviceId?.Trim() ?? string.Empty;
