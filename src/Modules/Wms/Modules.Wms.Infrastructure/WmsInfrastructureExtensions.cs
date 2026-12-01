@@ -140,6 +140,10 @@ public static class WmsInfrastructureExtensions
         services.AddHostedService(provider => provider.GetRequiredService<PartitionMaintenanceWorker>());
         services.AddSingleton<TaskLeaseSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<TaskLeaseSweeper>());
+        // «Sin señal» (spec 2026-11-30 §6.3, R3): la pasada es scoped (repositorio, unidad de trabajo, alcanzabilidad); el hosted, singleton.
+        services.AddScoped<OperatorSignalSweep>();
+        services.AddSingleton<OperatorSignalSweeper>();
+        services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
 
         // Las sondas de «con existencias» leen el libro de saldos. Las pruebas las sustituyen con configureServices para ejercer las reglas.
         services.AddScoped<IVariantStockProbe, VariantStockProbe>();

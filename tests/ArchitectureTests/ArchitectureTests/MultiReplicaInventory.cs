@@ -138,6 +138,10 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs:201-216 (LockExpiredAsync) — toma las tareas vencidas con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (ExpireLease) no hace nada si el lease ya no está vencido"),
+        // Spec WMS 2026-11-30 §6.3 (R3): el barrido de «Sin señal». La presencia que consulta es compartida sólo con Valkey:Areas:Presence (mismo
+        // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal.
+        new("Modules.Wms.Infrastructure.Workers.OperatorSignalSweeper", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/OperatorAvailabilityRepository.cs (LockSignalSweepAsync) — toma las filas vencidas con FOR UPDATE OF a SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (LoseSignal) no hace nada si ya estaba sin señal o fuera de turno"),
         // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
         // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
         new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,

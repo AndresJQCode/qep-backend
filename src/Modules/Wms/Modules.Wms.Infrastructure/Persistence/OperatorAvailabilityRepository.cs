@@ -92,6 +92,58 @@ internal sealed class OperatorAvailabilityRepository(WmsDbContext dbContext) : I
                     && entry.RecordedAt >= since && entry.RecordedAt <= until,
                 cancellationToken);
 
+    // Spec 2026-11-30 §6.3 (R3). Cruza tenants (es el barrido del servidor) y lee el umbral de wms.settings por nombre de columna; sin fila
+    // vale el default del owner. Sólo estados y motivos conocidos: una fila de un pod más nuevo lanzaría al materializarse y el barrido
+    // deshace el lote en cada pasada (mismo criterio que KnownTaskValues). FOR UPDATE OF a: la fila de ajustes no se bloquea.
+    public async Task<IReadOnlyList<OperatorAvailability>> LockSignalSweepAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockSignalSweepAsync requires the transaction from BeginTransactionAsync.");
+        }
+
+        var (onShift, reasons) = OnShiftAndReasons();
+        int fallback = Domain.Inbound.WmsSettings.DefaultSignalLostMinutes;
+        return await dbContext.Set<OperatorAvailability>()
+            .FromSql(
+                $"""
+                SELECT a.* FROM wms.operator_availability a
+                LEFT JOIN wms.settings s ON s.tenant_id = a.tenant_id
+                WHERE a.signal_lost_at IS NULL
+                  AND a.state = ANY({onShift})
+                  AND (a.pause_reason IS NULL OR a.pause_reason = ANY({reasons}))
+                  AND a.signal_seen_at < {now} - make_interval(mins => COALESCE(s.signal_lost_minutes::int, {fallback}))
+                ORDER BY a.signal_seen_at, a.tenant_id, a.member_id
+                LIMIT {limit}
+                FOR UPDATE OF a SKIP LOCKED
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<DateTimeOffset?> NextSignalDueAsync(CancellationToken cancellationToken)
+    {
+        var (onShift, reasons) = OnShiftAndReasons();
+        int fallback = Domain.Inbound.WmsSettings.DefaultSignalLostMinutes;
+        var due = await dbContext.Database
+            .SqlQuery<DateTimeOffset?>(
+                $"""
+                SELECT min(a.signal_seen_at + make_interval(mins => COALESCE(s.signal_lost_minutes::int, {fallback}))) AS "Value"
+                FROM wms.operator_availability a
+                LEFT JOIN wms.settings s ON s.tenant_id = a.tenant_id
+                WHERE a.signal_lost_at IS NULL
+                  AND a.state = ANY({onShift})
+                  AND (a.pause_reason IS NULL OR a.pause_reason = ANY({reasons}))
+                """)
+            .ToListAsync(cancellationToken);
+        return due.Count == 0 ? null : due[0];
+    }
+
+    private static (string[] OnShift, string[] Reasons) OnShiftAndReasons() =>
+    (
+        [.. KnownAvailabilityValues.States.Where(state => state != OperatorAvailabilityState.OffShift).Select(state => state.ToString())],
+        [.. KnownAvailabilityValues.Reasons.Select(reason => reason.ToString())]
+    );
+
     private IQueryable<OperatorAvailability> Known(Guid tenantId)
     {
         var states = KnownAvailabilityValues.States;

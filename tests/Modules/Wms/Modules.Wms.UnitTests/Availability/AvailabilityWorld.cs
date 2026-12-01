@@ -22,6 +22,27 @@ internal sealed class AvailabilityWorld
 
     public IOperatorAvailabilityRepository Repository() => new FakeAvailability(this);
 
+    /// <summary>El umbral de «Sin señal» del tenant (spec §6.4): 10 por defecto.</summary>
+    public int SignalLostMinutes { get; set; } = 10;
+
+    /// <summary>Los miembros que el hub ve conectados; con <see cref="PresenceFails"/> la pregunta lanza.</summary>
+    public HashSet<Guid> Connected { get; } = [];
+
+    public bool PresenceFails { get; set; }
+
+    public IWmsOperatorReachability Reachability() => new FakeReachability(this);
+
+    private sealed class FakeReachability(AvailabilityWorld world) : IWmsOperatorReachability
+    {
+        public Task<IReadOnlySet<Guid>> FindConnectedAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+            world.PresenceFails
+                ? throw new InvalidOperationException("Valkey is down.")
+                : Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(world.Connected.Contains).ToHashSet());
+
+        public Task<IReadOnlySet<Guid>> FindReachableAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+            FindConnectedAsync(tenantId, memberIds, cancellationToken);
+    }
+
     public GetMyAvailabilityHandler GetHandler() =>
         new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Repository(), Tasks.Clock());
 
@@ -70,6 +91,26 @@ internal sealed class AvailabilityWorld
             Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, OperatorTaskInProgress>>(
                 world.InProgress.Where(pair => memberIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
+
+        public Task<IReadOnlyList<OperatorAvailability>> LockSignalSweepAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken)
+        {
+            world.Tasks.Log.Add("lock-signal-sweep");
+            return Task.FromResult<IReadOnlyList<OperatorAvailability>>(
+            [
+                .. world.Rows.Values
+                    .Where(row => row.SignalLostAt is null && row.State != OperatorAvailabilityState.OffShift
+                        && row.SignalSeenAt < now.AddMinutes(-world.SignalLostMinutes))
+                    .OrderBy(row => row.SignalSeenAt)
+                    .Take(limit),
+            ]);
+        }
+
+        public Task<DateTimeOffset?> NextSignalDueAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(
+                world.Rows.Values
+                    .Where(row => row.SignalLostAt is null && row.State != OperatorAvailabilityState.OffShift)
+                    .Select(row => (DateTimeOffset?)row.SignalSeenAt.AddMinutes(world.SignalLostMinutes))
+                    .Min());
 
         public Task<int> CountCompletedTasksAsync(
             Guid tenantId, Guid memberId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken) =>

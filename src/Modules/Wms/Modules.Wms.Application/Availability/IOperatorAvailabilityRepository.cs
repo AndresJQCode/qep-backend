@@ -39,4 +39,15 @@ public interface IOperatorAvailabilityRepository
 
     /// <summary>Cuántas tareas cerró el miembro (hechos <c>Completed</c> con su <c>member_id</c>) con hora de servidor entre dos instantes.</summary>
     Task<int> CountCompletedTasksAsync(Guid tenantId, Guid memberId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-11-30 §6.3 (R3): hasta <paramref name="limit"/> filas, de cualquier tenant, en turno, todavía con señal y sin una desde
+    /// hace más que el umbral de su tenant (<c>wms.settings.signal_lost_minutes</c>, 10 sin fila). Las deja bloqueadas y rastreadas por la
+    /// transacción (exige la de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>), con <c>SKIP LOCKED</c>: dos réplicas se reparten filas
+    /// distintas. Las más viejas primero.
+    /// </summary>
+    Task<IReadOnlyList<OperatorAvailability>> LockSignalSweepAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken);
+
+    /// <summary>Cuándo vence la siguiente: la menor <c>signal_seen_at</c> + umbral de las filas en turno y con señal; <c>null</c> si no hay.</summary>
+    Task<DateTimeOffset?> NextSignalDueAsync(CancellationToken cancellationToken);
 }
