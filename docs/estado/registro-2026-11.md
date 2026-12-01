@@ -3,6 +3,9 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-11-30 — Mergeado a `develop`, sin push: **suite completa 5 h 04 min de 68 proyectos** (antes más de 11 h; Wms parado a mano por RAM) y cuatro ramas
+  cerradas en lote: reintento de Docker para «Could not find resource» (`dc94ce6d8`), `RateLimiterRelease` compartido (`6f1fb9945`, tarjeta `1PatInKh`),
+  `/settings` por sección (`95716a2c1`, tarjeta `WYyytEeP`) y tope de hosts propios en Tenancy (`711f2e785`). Quotations repetido: 1014/1014 en 11,4 min.
 - 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en los diez harness con plantilla compartida**; por proyecto
   completo, Quotations 1 h 36 min → 12,5, Messaging 1 h 26 → 33, Automations 1 h 12 → 3, Catalog 10 → 2,5 (merge `4b94dcdf6`, tarjeta `qIjS3utI`).
 - 2026-11-30 — Mergeado a `develop`, sin push: el Valkey de prueba reintenta su arranque y guarda el log del contenedor si falla;
