@@ -1075,11 +1075,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<short>("InactivityMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)30)
+                        .HasColumnName("inactivity_minutes");
+
                     b.Property<bool>("ReceivingEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("receiving_enabled");
+
+                    b.Property<short>("SignalLostMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)10)
+                        .HasColumnName("signal_lost_minutes");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1103,6 +1115,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("settings", "wms", t =>
                         {
+                            t.HasCheckConstraint("CK_settings_inactivity_minutes", "inactivity_minutes BETWEEN 5 AND 240");
+
+                            t.HasCheckConstraint("CK_settings_signal_lost_minutes", "signal_lost_minutes BETWEEN 2 AND 60");
+
                             t.HasCheckConstraint("CK_settings_urgent_free_task_push", "urgent_free_task_push IN ('Off','WarehouseOperators')");
                         });
                 });
@@ -1942,6 +1958,34 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_outbound_rules_release_mode", "release_mode IN ('Manual','Auto')");
 
                             t.HasCheckConstraint("CK_outbound_rules_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskAssignmentModeSetting", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TaskType")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("task_type");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("mode");
+
+                    b.HasKey("TenantId", "TaskType")
+                        .HasName("PK_task_assignment_modes");
+
+                    b.ToTable("task_assignment_modes", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
+
+                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish')");
                         });
                 });
 
@@ -2984,6 +3028,16 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("FK_outbound_order_lines_order");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskAssignmentModeSetting", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Inbound.WmsSettings", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_task_assignment_modes_settings");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskDependency", b =>

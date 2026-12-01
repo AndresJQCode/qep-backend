@@ -28,15 +28,52 @@ internal static class InboundModel
     {
         var settings = modelBuilder.Entity<WmsSettings>();
         settings.ToTable("settings", Schema, table =>
-            table.HasCheckConstraint("CK_settings_urgent_free_task_push", "urgent_free_task_push IN ('Off','WarehouseOperators')"));
+        {
+            table.HasCheckConstraint("CK_settings_urgent_free_task_push", "urgent_free_task_push IN ('Off','WarehouseOperators')");
+            // Spec 2026-11-30 §4.4: los rangos de los umbrales (WmsSettings.Min*/Max*).
+            table.HasCheckConstraint(
+                "CK_settings_signal_lost_minutes",
+                $"signal_lost_minutes BETWEEN {WmsSettings.MinSignalLostMinutes} AND {WmsSettings.MaxSignalLostMinutes}");
+            table.HasCheckConstraint(
+                "CK_settings_inactivity_minutes",
+                $"inactivity_minutes BETWEEN {WmsSettings.MinInactivityMinutes} AND {WmsSettings.MaxInactivityMinutes}");
+        });
         settings.HasKey(value => value.TenantId).HasName(WmsDbContext.SettingsPrimaryKey);
         settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
         settings.Property(value => value.ReceivingEnabled).HasColumnName("receiving_enabled").HasDefaultValue(false);
         // Spec WMS 2026-11-28 §4.7: by name, like the other enums; the row's absence (or an old row) means Off.
         settings.Property(value => value.UrgentFreeTaskPush).HasColumnName("urgent_free_task_push").HasConversion<string>().HasMaxLength(24)
             .HasDefaultValueSql("'Off'");
+        // Con default en la base: una fila vieja (o un pod viejo que inserta sin la columna) queda con el valor del owner.
+        settings.Property(value => value.SignalLostMinutes).HasColumnName("signal_lost_minutes").HasColumnType("smallint")
+            .HasDefaultValue(WmsSettings.DefaultSignalLostMinutes);
+        settings.Property(value => value.InactivityMinutes).HasColumnName("inactivity_minutes").HasColumnType("smallint")
+            .HasDefaultValue(WmsSettings.DefaultInactivityMinutes);
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+
+        ConfigureAssignmentModes(modelBuilder);
+    }
+
+    // Spec 2026-11-30 §4.4 y §4.5: una fila por tipo que alguna vez se configuró. El tipo repite el CHECK de CK_tasks_type: un tipo nuevo
+    // necesita los dos (y su AssignmentModePolicy.Default). Cuelga de la fila de ajustes con Cascade.
+    private static void ConfigureAssignmentModes(ModelBuilder modelBuilder)
+    {
+        var modes = modelBuilder.Entity<TaskAssignmentModeSetting>();
+        modes.ToTable("task_assignment_modes", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
+            table.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish')");
+        });
+        modes.HasKey(value => new { value.TenantId, value.TaskType }).HasName(WmsDbContext.AssignmentModePrimaryKey);
+        modes.Property(value => value.TenantId).HasColumnName("tenant_id");
+        modes.Property(value => value.TaskType).HasColumnName("task_type").HasConversion<string>().HasMaxLength(16);
+        modes.Property(value => value.Mode).HasColumnName("mode").HasConversion<string>().HasMaxLength(16);
+        modes.HasOne<WmsSettings>()
+            .WithMany()
+            .HasForeignKey(value => value.TenantId)
+            .HasConstraintName("FK_task_assignment_modes_settings")
+            .OnDelete(DeleteBehavior.Cascade);
     }
 
     private static void ConfigureDocument(ModelBuilder modelBuilder)
