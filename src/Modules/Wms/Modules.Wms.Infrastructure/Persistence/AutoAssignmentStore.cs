@@ -50,8 +50,10 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
         return claimed;
     }
 
-    /// <summary>Al terminar una bodega: si nadie la volvió a pedir mientras corría, se borra; si sí, se suelta la marca (o se corre a
-    /// <paramref name="retryAt"/>, cuando un par no se pudo aplicar) para que la próxima pasada la vuelva a mirar.</summary>
+    /// <summary>Al terminar una bodega: si nadie la volvió a pedir mientras corría y no hay nada que esperar, se borra. Si la volvieron a pedir,
+    /// se suelta la marca (la próxima pasada la mira ya). Con <paramref name="retryAt"/> (un par que no se pudo aplicar, una falla de
+    /// alcanzabilidad o el fin de un enfriamiento; revisión I-1) la fila se queda con la marca hasta ese momento, en vez de borrarse con
+    /// trabajo pendiente.</summary>
     public async Task FinishAsync(ClaimedWakeup wakeup, DateTimeOffset? retryAt, CancellationToken cancellationToken)
     {
         if (retryAt is null)
@@ -70,8 +72,36 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
 
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"""
-            UPDATE wms.assignment_wakeups SET claimed_until = {retryAt}
+            UPDATE wms.assignment_wakeups
+            SET claimed_until = CASE WHEN requested_at = {wakeup.RequestedAt} THEN {retryAt} ELSE NULL END
             WHERE tenant_id = {wakeup.TenantId} AND warehouse_id = {wakeup.WarehouseId}
+            """,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Revisión I-1: la reconciliación. Pide (sin pisar un pedido que ya existe: <c>ON CONFLICT DO NOTHING</c>) cada bodega que tiene tareas
+    /// <c>Ready</c> sin asignado de un tipo en <c>Automatic</c> y al menos un operario disponible ahí con señal. Así ningún caso depende de que
+    /// alguien escriba el despertador: un despertador perdido, un operario inalcanzable que vuelve antes del umbral de señal o una escritura
+    /// futura que no pase por la unidad de trabajo. En orden de clave, para que dos réplicas no se traben insertando las mismas filas.
+    /// La fila nace marcada hasta <paramref name="lookAt"/>: si la bodega no tiene a quién ofrecer, la reconciliación la volvería a pedir en cada
+    /// pasada, y como el <c>INSERT</c> timbra, eso sería un bucle. Devuelve cuántas bodegas pidió.
+    /// </summary>
+    public Task<int> ReconcileAsync(DateTimeOffset now, DateTimeOffset lookAt, CancellationToken cancellationToken)
+    {
+        var types = KnownTaskValues.TypeNames;
+        return dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO wms.assignment_wakeups (tenant_id, warehouse_id, requested_at, claimed_until)
+            SELECT DISTINCT t.tenant_id, t.warehouse_id, {now}::timestamptz, {lookAt}::timestamptz
+            FROM wms.tasks t
+            JOIN wms.task_assignment_modes m ON m.tenant_id = t.tenant_id AND m.task_type = t.type AND m.mode = 'Automatic'
+            WHERE t.status = 'Ready' AND t.assigned_member_id IS NULL AND t.type = ANY({types})
+              AND EXISTS (SELECT 1 FROM wms.operator_availability a
+                           WHERE a.tenant_id = t.tenant_id AND a.warehouse_id = t.warehouse_id
+                             AND a.state = 'Available' AND a.signal_lost_at IS NULL)
+            ORDER BY t.tenant_id, t.warehouse_id
+            ON CONFLICT (tenant_id, warehouse_id) DO NOTHING
             """,
             cancellationToken);
     }
@@ -147,9 +177,10 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
     /// <summary>
     /// Spec §5.2.5: los pares (tarea, operario) que el motor no debe ofrecer: el operario saltó la tarea (<c>Unclaimed</c> con
     /// <c>Skipped</c>) o dejó vencer su oferta (<c>Unassigned</c> con <see cref="AutoAssignmentPolicy.OfferExpired"/>) hace menos de
-    /// <see cref="TaskTypePolicy.SkipCooldown"/>, o la tarea es el <c>Count</c> que verifica una novedad que él reportó.
+    /// <see cref="TaskTypePolicy.SkipCooldown"/>, o la tarea es el <c>Count</c> que verifica una novedad que él reportó. El valor es hasta
+    /// cuándo dura (revisión I-1: el fin del enfriamiento es cuándo volver a mirar); <c>null</c> = para siempre (la novedad propia).
     /// </summary>
-    public async Task<HashSet<(Guid TaskId, Guid MemberId)>> ListExclusionsAsync(
+    public async Task<Dictionary<(Guid TaskId, Guid MemberId), DateTimeOffset?>> ListExclusionsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> taskIds, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (taskIds.Count == 0)
@@ -163,17 +194,35 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
         var rows = await dbContext.Database
             .SqlQuery<ExclusionRow>(
                 $"""
-                SELECT e.task_id AS "TaskId", e.member_id AS "MemberId"
+                SELECT e.task_id AS "TaskId", e.member_id AS "MemberId", max(e.occurred_at) AS "Since"
                 FROM wms.task_events e
                 WHERE e.tenant_id = {tenantId} AND e.task_id = ANY({ids}) AND e.member_id IS NOT NULL AND e.occurred_at > {since}
                   AND ((e.kind = 'Unclaimed' AND e.detail = 'Skipped') OR (e.kind = 'Unassigned' AND e.detail = {expired}))
-                UNION
-                SELECT i.verification_task_id AS "TaskId", i.reported_by AS "MemberId"
+                GROUP BY e.task_id, e.member_id
+                UNION ALL
+                SELECT i.verification_task_id AS "TaskId", i.reported_by AS "MemberId", NULL::timestamptz AS "Since"
                 FROM wms.incidents i
                 WHERE i.tenant_id = {tenantId} AND i.verification_task_id = ANY({ids})
                 """)
             .ToListAsync(cancellationToken);
-        return [.. rows.Select(row => (row.TaskId, row.MemberId))];
+
+        var found = new Dictionary<(Guid TaskId, Guid MemberId), DateTimeOffset?>();
+        foreach (var row in rows)
+        {
+            var key = (row.TaskId, row.MemberId);
+            DateTimeOffset? until = row.Since is { } at ? at + TaskTypePolicy.SkipCooldown : null;
+            // Para siempre gana; entre dos enfriamientos, el que termina después.
+            if (found.TryGetValue(key, out var known))
+            {
+                found[key] = known is null || until is null ? null : (known > until ? known : until);
+            }
+            else
+            {
+                found[key] = until;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>Las ofertas pendientes de la bodega cuyo operario ya no es elegible ahí (pausó, salió, perdió la señal o se fue a otra bodega).</summary>
@@ -235,5 +284,5 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
 
     internal sealed record FreeTaskRow(Guid TaskId, string Type, int Priority, bool Urgent, DateTimeOffset? ReleasedAt, DateTimeOffset? DueAt);
 
-    internal sealed record ExclusionRow(Guid TaskId, Guid MemberId);
+    internal sealed record ExclusionRow(Guid TaskId, Guid MemberId, DateTimeOffset? Since);
 }

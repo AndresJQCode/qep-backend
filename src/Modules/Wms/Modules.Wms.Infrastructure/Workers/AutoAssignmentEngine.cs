@@ -6,6 +6,12 @@ using Modules.Wms.Infrastructure.Persistence;
 
 namespace Modules.Wms.Infrastructure.Workers;
 
+/// <summary>El plan de una bodega y cuándo volver a mirarla aunque nadie la pida (<c>null</c>: sólo si alguien la pide).</summary>
+internal sealed record AssignmentPass(IReadOnlyList<AssignmentOffer> Offers, DateTimeOffset? RetryAt)
+{
+    public static readonly AssignmentPass Nothing = new([], null);
+}
+
 /// <summary>
 /// Spec 2026-11-30 §5.4 (R4): los pasos del motor de asignación automática, sin hosting. Cada método es una transacción propia y se llama en
 /// un scope nuevo (<see cref="WmsAssignmentWorker"/>): nada queda rastreado de un paso al otro. El orden de candados es el de <c>wms.md</c>:
@@ -89,27 +95,29 @@ internal sealed partial class AutoAssignmentEngine(
 
     /// <summary>
     /// Spec §5.2 y §5.3: el plan de la bodega, leído sin candados. Vacío si el tenant no tiene tipos en <c>Automatic</c>, si no hay tareas
-    /// libres de esos tipos o si nadie elegible es alcanzable.
+    /// libres de esos tipos o si nadie elegible es alcanzable. Revisión I-1: <see cref="AssignmentPass.RetryAt"/> dice cuándo volver a mirar
+    /// aunque nadie escriba el despertador: el fin del primer enfriamiento que dejó una tarea sin oferta, o <see cref="RetryDelay"/> si falló
+    /// la pregunta de alcanzabilidad.
     /// </summary>
-    public async Task<IReadOnlyList<AssignmentOffer>> PlanAsync(ClaimedWakeup wakeup, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<AssignmentPass> PlanAsync(ClaimedWakeup wakeup, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(wakeup);
         var automatic = await store.AutomaticTypesAsync(wakeup.TenantId, cancellationToken);
         if (automatic.Count == 0)
         {
-            return [];
+            return AssignmentPass.Nothing;
         }
 
         var free = await store.ListFreeTasksAsync(wakeup.TenantId, wakeup.WarehouseId, automatic, TaskWindow, cancellationToken);
         if (free.Count == 0)
         {
-            return [];
+            return AssignmentPass.Nothing;
         }
 
         var operators = await store.ListEligibleOperatorsAsync(wakeup.TenantId, wakeup.WarehouseId, null, cancellationToken);
         if (operators.Count == 0)
         {
-            return [];
+            return AssignmentPass.Nothing;
         }
 
         // Spec §5.2.3: el permiso del tipo y el de leer documentos, por membresías activas.
@@ -121,8 +129,8 @@ internal sealed partial class AutoAssignmentEngine(
                 .Where(readers.Contains)];
         }
 
-        // Spec §5.2.4: alcanzable (hub o push). Una falla al preguntar no ofrece nada en esta pasada: ofrecer a un celular mudo deja la tarea
-        // quieta tres minutos, y la red de seguridad vuelve a mirar.
+        // Spec §5.2.4: alcanzable (hub o push). Una falla al preguntar no ofrece nada en esta pasada (ofrecer a un celular mudo deja la tarea
+        // quieta tres minutos) y la bodega se vuelve a mirar en RetryDelay: el despertador no se borra.
         IReadOnlySet<Guid> reachable;
         try
         {
@@ -132,18 +140,15 @@ internal sealed partial class AutoAssignmentEngine(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             LogReachabilityFailed(logger, wakeup.TenantId, exception);
-            return [];
+            return new AssignmentPass([], now + RetryDelay);
         }
 
         var candidates = operators.Where(item => reachable.Contains(item.MemberId)).ToList();
         var exclusions = await store.ListExclusionsAsync(
             wakeup.TenantId, [.. free.Select(task => task.TaskId)], now, cancellationToken);
-        return AutoAssignmentPlanner.Plan(
-            free,
-            candidates,
-            (member, type) => byType.TryGetValue(type, out var allowed) && allowed.Contains(member),
-            (task, member) => exclusions.Contains((task, member)),
-            now);
+        bool CanDo(Guid member, WarehouseTaskType type) => byType.TryGetValue(type, out var allowed) && allowed.Contains(member);
+        var offers = AutoAssignmentPlanner.Plan(free, candidates, CanDo, (task, member) => exclusions.ContainsKey((task, member)), now);
+        return new AssignmentPass(offers, AutoAssignmentPlanner.RetryAt(free, candidates, offers, CanDo, exclusions));
     }
 
     /// <summary>
@@ -171,6 +176,15 @@ internal sealed partial class AutoAssignmentEngine(
         task.OfferTo(offer.MemberId, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>Revisión I-1: la reconciliación (<see cref="AutoAssignmentStore.ReconcileAsync"/>), en su propia transacción.</summary>
+    public async Task<int> ReconcileAsync(DateTimeOffset now, DateTimeOffset lookAt, CancellationToken cancellationToken)
+    {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        var asked = await store.ReconcileAsync(now, lookAt, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return asked;
     }
 
     public async Task FinishAsync(ClaimedWakeup wakeup, DateTimeOffset? retryAt, CancellationToken cancellationToken)

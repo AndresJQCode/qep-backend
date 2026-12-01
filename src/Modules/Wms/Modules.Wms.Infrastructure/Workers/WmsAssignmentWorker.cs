@@ -63,10 +63,14 @@ internal sealed partial class WmsAssignmentWorker(
             stoppingToken);
     }
 
-    /// <summary>Una pasada completa. Devuelve cuánto falta para la próxima (cero si quedó trabajo), o <c>null</c> si no hay nada pendiente.</summary>
+    /// <summary>Una pasada completa. Devuelve cuánto falta para la próxima (cero si quedó trabajo), o <c>null</c> si no hay nada pendiente.
+    /// Cada pasada reconcilia antes (revisión I-1): pide las bodegas con tareas <c>Automatic</c> libres y alguien disponible, para que ninguna
+    /// dependa de que se haya escrito su despertador. Sin estado en el worker (no es un singleton con memoria: <c>MultiReplicaInventory</c>):
+    /// la cadencia la pone la marca con que la reconciliación crea la fila.</summary>
     public async Task<TimeSpan?> RunOnceAsync(CancellationToken cancellationToken)
     {
         await ExpireOffersAsync(cancellationToken);
+        await ReconcileAsync(cancellationToken);
 
         IReadOnlyList<ClaimedWakeup> claimed;
         do
@@ -90,6 +94,13 @@ internal sealed partial class WmsAssignmentWorker(
         return await InScopeAsync((engine, now) => engine.NextDueAsync(now, cancellationToken));
     }
 
+    /// <summary>Revisión I-1: la reconciliación. Las filas que crea nacen marcadas por <see cref="WmsWorkerOptions.AssignmentEngineSeconds"/>:
+    /// una bodega que se pide sola en cada pasada (alguien disponible pero inalcanzable, todos en enfriamiento) se mira a ese ritmo y no en un
+    /// bucle (el <c>INSERT</c> timbra la cola). Devuelve cuántas bodegas pidió.</summary>
+    public Task<int> ReconcileAsync(CancellationToken cancellationToken) =>
+        InScopeAsync((engine, now) =>
+            engine.ReconcileAsync(now, now.AddSeconds(options.Value.AssignmentEngineSeconds), cancellationToken));
+
     private async Task ExpireOffersAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<PendingOffer> expired;
@@ -112,16 +123,24 @@ internal sealed partial class WmsAssignmentWorker(
             await InScopeAsync((engine, now) => engine.WithdrawAsync(offer, now, expired: false, cancellationToken));
         }
 
-        var plan = await InScopeAsync((engine, now) => engine.PlanAsync(wakeup, now, cancellationToken));
+        var pass = await InScopeAsync((engine, now) => engine.PlanAsync(wakeup, now, cancellationToken));
         var missed = false;
-        foreach (var offer in plan)
+        foreach (var offer in pass.Offers)
         {
             missed |= !await InScopeAsync((engine, now) => engine.OfferAsync(wakeup, offer, now, cancellationToken));
         }
 
+        // Revisión I-1: con trabajo pendiente (un par que no se aplicó, una falla de alcanzabilidad, un enfriamiento que termina) la fila no
+        // se borra: se queda marcada hasta el primero de esos momentos.
         await InScopeAsync(async (engine, now) =>
         {
-            await engine.FinishAsync(wakeup, missed ? now + AutoAssignmentEngine.RetryDelay : null, cancellationToken);
+            var retryAt = missed ? now + AutoAssignmentEngine.RetryDelay : (DateTimeOffset?)null;
+            if (pass.RetryAt is { } later && (retryAt is null || later < retryAt))
+            {
+                retryAt = later;
+            }
+
+            await engine.FinishAsync(wakeup, retryAt, cancellationToken);
             return true;
         });
     }

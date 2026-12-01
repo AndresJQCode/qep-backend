@@ -124,7 +124,7 @@ public sealed class AutoAssignmentEngineTests
         var (silent, _) = await OnShiftAsync(a, factory, SecondOperatorSubject);
         await ExecuteAsync(database, "UPDATE wms.operator_availability SET signal_lost_at = now() WHERE member_id = @m", ("m", silent));
         var (unreachable, _) = await OnShiftAsync(a, factory, "01900000-0000-7000-8000-000000000005");
-        world.Unreachable.Add(unreachable);
+        world.Unreachable[unreachable] = true;
         var task = await NewMoveAsync(a);
 
         await EngineOf(factory).RunOnceAsync(Ct);
@@ -394,6 +394,125 @@ public sealed class AutoAssignmentEngineTests
             database, "SELECT count(*) FROM wms.assignment_wakeups WHERE warehouse_id = @w", ("w", a.Setup.WarehouseId)));
     }
 
+    // Revisión I-1: ninguna bodega con trabajo se queda dormida. Las cuatro causas: fin del enfriamiento, falla de alcanzabilidad,
+    // despertador perdido y operario inalcanzable que vuelve.
+    private static Task<DateTime?> ClaimedUntilAsync(PostgreSqlContainer database, Guid warehouseId) =>
+        ScalarAsync<DateTime?>(database, "SELECT claimed_until FROM wms.assignment_wakeups WHERE warehouse_id = @w", ("w", warehouseId));
+
+    private static Task<int> ReleaseTheMarkAsync(PostgreSqlContainer database) =>
+        ExecuteAsync(database, "UPDATE wms.assignment_wakeups SET claimed_until = now() - interval '1 second'");
+
+    [Fact]
+    public async Task TheCooldownEndKeepsTheWakeupAndTheTaskIsOfferedAgain()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        var task = await NewMoveAsync(a);
+        await EngineOf(factory).RunOnceAsync(Ct);
+        await ExpireTheOfferAsync(database, task.Id);
+        var expiredAt = DateTime.UtcNow;
+
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal("Ready", (await RowAsync(database, task.Id)).Status);
+        var retry = await ClaimedUntilAsync(database, a.Setup.WarehouseId);
+        Assert.NotNull(retry);
+        Assert.InRange(retry!.Value, expiredAt.AddMinutes(15).AddSeconds(-30), DateTime.UtcNow.AddMinutes(15).AddSeconds(30));
+
+        // Pasan los 15 minutos: se mueve la historia y la marca hacia atrás en vez del reloj.
+        await ExecuteAsync(
+            database,
+            "UPDATE wms.task_events SET occurred_at = occurred_at - interval '16 minutes' WHERE task_id = @t AND detail = @d",
+            ("t", task.Id),
+            ("d", AutoAssignmentPolicy.OfferExpired));
+        await ReleaseTheMarkAsync(database);
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal(("Assigned", (Guid?)x), ((await RowAsync(database, task.Id)).Status, (await RowAsync(database, task.Id)).Assigned));
+    }
+
+    [Fact]
+    public async Task AReachabilityFailureKeepsTheWakeupForARetry()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        var task = await NewMoveAsync(a);
+        world.ReachabilityFails = true;
+
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal("Ready", (await RowAsync(database, task.Id)).Status);
+        Assert.NotNull(await ClaimedUntilAsync(database, a.Setup.WarehouseId));
+
+        world.ReachabilityFails = false;
+        await ReleaseTheMarkAsync(database);
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal((Guid?)x, (await RowAsync(database, task.Id)).Assigned);
+    }
+
+    [Fact]
+    public async Task AWarehouseWhoseWakeupWasLostIsReconciled()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        var task = await NewMoveAsync(a);
+        await ExecuteAsync(database, "DELETE FROM wms.assignment_wakeups");
+
+        // Cada pasada reconcilia; la fila nace marcada por el intervalo del motor (sin eso, una bodega sin a quién ofrecer giraría en bucle).
+        await EngineOf(factory).RunOnceAsync(Ct);
+        Assert.NotNull(await ClaimedUntilAsync(database, a.Setup.WarehouseId));
+        await ReleaseTheMarkAsync(database);
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal((Guid?)x, (await RowAsync(database, task.Id)).Assigned);
+    }
+
+    [Fact]
+    public async Task AnUnreachableOperatorWhoComesBackIsFoundByTheReconciliation()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        world.Unreachable[x] = true;
+        var task = await NewMoveAsync(a);
+        await EngineOf(factory).RunOnceAsync(Ct);
+        Assert.Equal("Ready", (await RowAsync(database, task.Id)).Status);
+        Assert.Equal(0L, await WakeupsAsync(database));
+
+        // Vuelve sin cruzar el umbral de señal: nada escribe el despertador; la reconciliación pide la bodega.
+        world.Unreachable.TryRemove(x, out bool _);
+        Assert.Equal(1, await EngineOf(factory).ReconcileAsync(Ct));
+        await ReleaseTheMarkAsync(database);
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal((Guid?)x, (await RowAsync(database, task.Id)).Assigned);
+    }
+
+    [Fact]
+    public async Task TheReconciliationIgnoresAWarehouseWithoutOperators()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        await NewMoveAsync(a);
+        await ExecuteAsync(database, "DELETE FROM wms.assignment_wakeups");
+
+        Assert.Equal(0, await EngineOf(factory).ReconcileAsync(Ct));
+    }
+
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
@@ -416,7 +535,9 @@ public sealed class AutoAssignmentEngineTests
     {
         public ConcurrentBag<Guid> Operators { get; } = [];
 
-        public ConcurrentBag<Guid> Unreachable { get; } = [];
+        public ConcurrentDictionary<Guid, bool> Unreachable { get; } = new();
+
+        public bool ReachabilityFails { get; set; }
 
         public void Register(IServiceCollection services)
         {
@@ -439,6 +560,8 @@ public sealed class AutoAssignmentEngineTests
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
 
         public Task<IReadOnlySet<Guid>> FindReachableAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(id => !Unreachable.Contains(id)).ToHashSet());
+            ReachabilityFails
+                ? throw new InvalidOperationException("Valkey is down.")
+                : Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(id => !Unreachable.ContainsKey(id)).ToHashSet());
     }
 }

@@ -105,4 +105,39 @@ public static class AutoAssignmentPlanner
 
         return offers;
     }
+
+    /// <summary>
+    /// Revisión I-1: cuándo vale la pena volver a mirar la bodega. Una tarea que quedó sin oferta porque un operario que sí podría hacerla está
+    /// en enfriamiento para ella deja de estar excluida en <paramref name="exclusions"/>[(tarea, operario)]; el menor de esos momentos es el
+    /// siguiente. Una exclusión sin fin (<c>null</c>: el <c>Count</c> de su propia novedad) no cuenta. <c>null</c> = nada que esperar.
+    /// </summary>
+    public static DateTimeOffset? RetryAt(
+        IEnumerable<AssignmentTaskCandidate> tasks,
+        IEnumerable<AssignmentOperatorCandidate> operators,
+        IReadOnlyCollection<AssignmentOffer> offers,
+        Func<Guid, WarehouseTaskType, bool> canDo,
+        IReadOnlyDictionary<(Guid TaskId, Guid MemberId), DateTimeOffset?> exclusions)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(operators);
+        ArgumentNullException.ThrowIfNull(offers);
+        ArgumentNullException.ThrowIfNull(canDo);
+        ArgumentNullException.ThrowIfNull(exclusions);
+
+        var offered = offers.Select(offer => offer.TaskId).ToHashSet();
+        var members = operators.Select(item => item.MemberId).ToList();
+        DateTimeOffset? earliest = null;
+        foreach (var task in tasks.Where(task => !offered.Contains(task.TaskId)))
+        {
+            foreach (var member in members.Where(member => canDo(member, task.Type)))
+            {
+                if (exclusions.TryGetValue((task.TaskId, member), out var until) && until is { } end && (earliest is null || end < earliest))
+                {
+                    earliest = end;
+                }
+            }
+        }
+
+        return earliest;
+    }
 }

@@ -210,9 +210,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   transacción, después de guardar: una tarea que **queda** `Ready` sin asignado (de un tipo `Automatic`), un operario que **queda** elegible
   (pasa a `Available`, recupera la señal, cierra o suelta su tarea en curso) **o que deja de serlo** (para soltar su oferta), y un tipo que
   pasa a `Automatic` (todas las bodegas activas del tenant). Sólo si el tenant tiene algún tipo `Automatic`. El `INSERT … ON CONFLICT` timbra
-  `wms_assignment` tras el commit (`QueueDoorbellInterceptor`). **Un camino que cambie una tarea o una fila de disponibilidad por SQL o por
-  otro contexto deja al motor dormido sin error** hasta la red de 15 s, y ni eso si no escribe el despertador: pasa por la unidad de trabajo.
-  Sin transacción explícita el cambio ya se confirmó: el despertador que falla se loguea y no lanza.
+  `wms_assignment` tras el commit (`QueueDoorbellInterceptor`). Sin transacción explícita el cambio ya se confirmó: el despertador que falla
+  se loguea y no lanza.
+- **El despertador no es la única entrada: cada pasada del motor reconcilia** (revisión I-1). `AutoAssignmentStore.ReconcileAsync` pide (con
+  `ON CONFLICT DO NOTHING`) las bodegas con tareas `Ready` libres de un tipo `Automatic` y alguien `Available` con señal, con la fila marcada
+  por `Wms:Workers:AssignmentEngineSeconds` (sin la marca, una bodega sin a quién ofrecer se pediría en cada pasada y el `INSERT` timbraría
+  en bucle). Así un despertador perdido, un operario inalcanzable que vuelve antes del umbral de señal o un cambio por SQL se recuperan en
+  esa cadencia. Y **una bodega con trabajo pendiente no se borra**: el plan devuelve `RetryAt` (el fin del primer enfriamiento que dejó una
+  tarea sin oferta, `AutoAssignmentPlanner.RetryAt`, o `RetryDelay` si falló la alcanzabilidad) y la fila se queda marcada hasta ese
+  momento. No metas el horario de la reconciliación en un campo del worker: lo convierte en un singleton con estado (`MultiReplicaInventory`).
+  Límite conocido: el plan mira las 200 tareas libres más antiguas (`TaskWindow`).
 - **`WmsAssignmentWorker` aplica cada par bajo `task-member:{id}` → `FOR UPDATE` de la tarea, y revalida** (tarea `Ready`, sin asignado, de
   la bodega y de un tipo `Automatic`; operario disponible ahí, con señal, sin tarea en curso ni otra oferta). Lo que arma el plan
   (`AutoAssignmentStore`) **no bloquea nada**: tomar la tarea antes que el operario invierte el orden de `next`/`claim` y se traba. Por eso

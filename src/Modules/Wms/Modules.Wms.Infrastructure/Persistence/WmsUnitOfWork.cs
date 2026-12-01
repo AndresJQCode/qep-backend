@@ -236,7 +236,8 @@ internal sealed partial class WmsUnitOfWork(
     }
 
     // Sin transacción explícita el cambio ya se confirmó en el SaveChanges de EF: si el despertador falla no se lanza (un reintento del
-    // llamador duplicaría el cambio); queda el log y la próxima señal de la bodega lo repone. Con transacción, falla todo junto.
+    // llamador duplicaría el cambio); queda el log y la reconciliación del motor (WmsAssignmentWorker, revisión I-1) pide la bodega en su
+    // próxima pasada. Con transacción, falla todo junto.
     private async Task WriteWakeupsSafelyAsync(
         IReadOnlyList<AssignmentWakeup> wakeups, HashSet<Guid> tenantsTurnedAutomatic, CancellationToken cancellationToken)
     {

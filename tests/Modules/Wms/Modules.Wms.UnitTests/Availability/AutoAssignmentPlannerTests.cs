@@ -63,4 +63,44 @@ public sealed class AutoAssignmentPlannerTests
 
     [Fact]
     public void WithoutOperatorsThereIsNoPlan() => Assert.Empty(Plan([Task(1)], []));
+
+    // Revisión I-1: una tarea que quedó sin oferta sólo por un enfriamiento vuelve a mirarse cuando termina; sin esto el despertador se
+    // borraba y la tarea Automatic se quedaba libre para siempre (next da 204 en Automatic).
+    private static DateTimeOffset? RetryAt(
+        AssignmentTaskCandidate[] tasks,
+        AssignmentOperatorCandidate[] operators,
+        IReadOnlyList<AssignmentOffer> offers,
+        Dictionary<(Guid TaskId, Guid MemberId), DateTimeOffset?> exclusions,
+        Func<Guid, WarehouseTaskType, bool>? canDo = null) =>
+        AutoAssignmentPlanner.RetryAt(tasks, operators, offers, canDo ?? ((_, _) => true), exclusions);
+
+    [Fact]
+    public void TheEndOfACooldownIsWhenToLookAgain()
+    {
+        var retry = RetryAt(
+            [Task(1), Task(2)],
+            [Operator(X), Operator(Y)],
+            [],
+            new() { [(Task(1).TaskId, X)] = Now.AddMinutes(12), [(Task(2).TaskId, Y)] = Now.AddMinutes(4) });
+
+        Assert.Equal(Now.AddMinutes(4), retry);
+    }
+
+    [Fact]
+    public void APermanentExclusionOrAnOfferedTaskGivesNoRetry()
+    {
+        // El Count de su propia novedad no se le ofrece nunca; una tarea ya ofrecida no espera a nadie.
+        var permanent = RetryAt([Task(1)], [Operator(X)], [], new() { [(Task(1).TaskId, X)] = null });
+        var offered = RetryAt(
+            [Task(1)], [Operator(X), Operator(Y)], [new AssignmentOffer(Task(1).TaskId, Y)], new() { [(Task(1).TaskId, X)] = Now.AddMinutes(3) });
+
+        Assert.Null(permanent);
+        Assert.Null(offered);
+    }
+
+    [Fact]
+    public void ACooldownOfSomeoneWhoCannotDoTheTypeGivesNoRetry() =>
+        Assert.Null(RetryAt(
+            [Task(1, type: WarehouseTaskType.Count)], [Operator(X)], [], new() { [(Task(1).TaskId, X)] = Now.AddMinutes(3) },
+            canDo: (_, type) => type != WarehouseTaskType.Count));
 }
