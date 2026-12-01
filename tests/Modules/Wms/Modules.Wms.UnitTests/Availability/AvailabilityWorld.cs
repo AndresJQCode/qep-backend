@@ -72,6 +72,9 @@ internal sealed class AvailabilityWorld
         new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Lifecycle(),
             new OperatorOfferRelease(Tasks.Repository()), Composer(), Tasks.Clock(), new ChangeMyAvailabilityValidator());
 
+    public ShiftCloser Closer() =>
+        new(Tasks.UnitOfWork(), Repository(), ShiftRepository(), SettingsRepository(), new OperatorOfferRelease(Tasks.Repository()));
+
     public ListWarehouseOperatorsHandler BoardHandler() =>
         new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Members(), Repository(), ShiftRepository(), SettingsRepository());
 

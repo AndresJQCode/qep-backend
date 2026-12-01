@@ -139,9 +139,10 @@ public static class MultiReplicaInventory
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs:201-216 (LockExpiredAsync) — toma las tareas vencidas con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (ExpireLease) no hace nada si el lease ya no está vencido"),
         // Spec WMS 2026-11-30 §6.3 (R3): el barrido de «Sin señal». La presencia que consulta es compartida sólo con Valkey:Areas:Presence (mismo
-        // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal.
+        // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal. Spec WMS 2026-12-01 §5.1
+        // (S2, D-7): segundo paso, el cierre automático de los turnos vencidos, que no depende de la presencia.
         new("Modules.Wms.Infrastructure.Workers.OperatorSignalSweeper", WorkerClassification.Claimed,
-            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/OperatorAvailabilityRepository.cs (LockSignalSweepAsync) — toma las filas vencidas con FOR UPDATE OF a SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (LoseSignal) no hace nada si ya estaba sin señal o fuera de turno"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/OperatorAvailabilityRepository.cs (LockSignalSweepAsync) — toma las filas vencidas con FOR UPDATE OF a SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (LoseSignal) no hace nada si ya estaba sin señal o fuera de turno. Segundo paso, el cierre de turnos (Modules/Wms/Modules.Wms.Application/Shifts/ShiftCloser.cs): lista los vencidos sin candados y cierra cada uno bajo task-member → FOR UPDATE de la fila de disponibilidad → FOR UPDATE del turno, revalidando que siga abierto y vencido, así que dos réplicas que listan el mismo turno lo cierran una sola vez"),
         // Spec WMS 2026-11-30 §5.4 (R4): el motor de asignación automática. Mismo requisito de Valkey:Areas:Presence que el barrido de señal, para
         // saber quién es alcanzable.
         new("Modules.Wms.Infrastructure.Workers.WmsAssignmentWorker", WorkerClassification.Claimed,

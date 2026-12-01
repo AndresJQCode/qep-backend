@@ -150,6 +150,12 @@ public static class WmsInfrastructureExtensions
         services.AddHostedService(provider => provider.GetRequiredService<TaskLeaseSweeper>());
         // «Sin señal» (spec 2026-11-30 §6.3, R3): la pasada es scoped (repositorio, unidad de trabajo, alcanzabilidad); el hosted, singleton.
         services.AddScoped<OperatorSignalSweep>();
+        // El cierre automático del turno (spec 2026-12-01 §5, S2) es el segundo paso del mismo barrido: lista y cierre, scoped.
+        services.AddScoped<ShiftCloseSweep>();
+        services.AddScoped<ShiftCloser>();
+        // Wms:Shifts:AutoCloseEnabled (D-7), apagado hasta desplegar Android 5/5. Como WmsAvailabilityOptions, se registra el objeto.
+        services.AddOptions<WmsShiftOptions>().Bind(configuration.GetSection(WmsShiftOptions.SectionName));
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<WmsShiftOptions>>().Value);
         services.AddSingleton<OperatorSignalSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
         // D-8 (R5): «Siguiente tarea» exige Available sólo con Wms:Availability:NextRequiresAvailable (apagado hasta desplegar Android 1/5). El

@@ -288,3 +288,23 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La tolerancia y la duración máxima son columnas de `wms.settings` con default en la base** (`shift_grace_minutes` 30 en 0–120,
   `max_shift_minutes` 600 en 60–960), cambiadas por `PUT /settings/shifts` con la misma `version` de la fila (`MarkChanged` una vez). La
   tolerancia se lee al barrer (mueve el cierre de los turnos abiertos) y la duración máxima al abrir el turno (rige desde el siguiente).
+- **El turno del operario es `wms.operator_shifts`, a lo sumo uno abierto por membresía, y su fin se fija al abrir** (spec 2026-12-01 §4.6,
+  S2): lo abre `OperatorShiftLifecycle.OpenAsync` en el `PUT /me/availability` que pasa de fuera de turno a `Available` (después de `Change`,
+  misma transacción) y lo cierra con `Operator` el que pasa a `OffShift`; pausar, volver o cambiar de bodega no lo tocan (no se «renueva»
+  cambiando de bodega). Orden de candados: `task-member` → fila de disponibilidad → turno (`LockOpenAsync`, `FOR UPDATE`). El índice único
+  parcial `IX_operator_shifts_open` no le dice a EF en qué orden escribir: si queda un abierto de antes, se cierra y se manda con `FlushAsync`
+  antes del alta. `operator_shifts.member_id` está en `WmsUserReferenceProbe` y las lecturas filtran por `KnownShiftValues`.
+- **El motivo «Fin de turno» vive en `operator_shifts.end_reason` (`ShiftEnd` o `MaxDuration`), no en `PauseReason`** (§4.7):
+  `CK_operator_availability_pause` prohíbe un motivo fuera de `Paused`. El historial de disponibilidad sólo ve un `OffShift` con
+  `source = System` y dispositivo nulo.
+- **El cierre automático es el segundo paso de `OperatorSignalSweeper` y está apagado por defecto** (`Wms:Shifts:AutoCloseEnabled`,
+  `WmsShiftOptions`, D-7): con la app vieja un cierre la dejaría mostrando «Disponible». `ShiftCloseSweep` lista sin candados los vencidos
+  (tolerancia leída de `wms.settings.shift_grace_minutes` **por nombre de columna**, como el umbral de señal; `ends_at <= now` usa
+  `IX_operator_shifts_due`) y `ShiftCloser` cierra cada uno en su transacción bajo `task-member` → fila → turno, **revalidando** (mismo id,
+  abierto, vencido con la tolerancia de ahora). No tomes la fila con `SKIP LOCKED` antes del candado del operario: invierte el orden de bloqueos
+  y se cruza con su `PUT`. El cierre no exige `Valkey:Areas:Presence`.
+- **Lo que pase al «dejar de estar disponible» va en `OperatorOfferRelease`**, que comparten el `PUT /me/availability` y `ShiftCloser`: un
+  efecto nuevo agregado sólo al handler deja al cierre automático sin él, sin error. La tarea en curso no se toca en ninguno de los dos.
+- **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
+  `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
+  una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
