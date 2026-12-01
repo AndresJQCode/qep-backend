@@ -11,6 +11,8 @@
     <!-- Libera el limitador de RateLimitingMiddleware al disponer cada host: un hosting startup del ensamblado, así que ninguna
          fábrica lo registra. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/RateLimiterRelease.cs" Link="Shared/RateLimiterRelease.cs" />
+    <!-- Ningún host vigila sus archivos de configuración: su FileSystemWatcher dejaba cada host vivo hasta el fin del proceso. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/NoConfigReload.cs" Link="Shared/NoConfigReload.cs" />
   </ItemGroup>
 
   <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con

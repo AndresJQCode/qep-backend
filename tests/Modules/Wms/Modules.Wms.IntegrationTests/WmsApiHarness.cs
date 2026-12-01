@@ -251,11 +251,6 @@ internal static partial class WmsApiHarness
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
-            // Sin vigilar archivos de configuración (QepApiFactoryTests): el FileSystemWatcher de los user-secrets y del directorio de
-            // la app no lo dispone nadie, y en Windows su lectura pendiente guarda el ExecutionContext del arranque, que lleva el
-            // HostingListener de esta fábrica: cada host quedaba vivo hasta el fin del proceso (15 GB en una hora de suite).
-            // WebApplicationFactory pasa los UseSetting como argumentos, así que CreateBuilder lo lee antes de agregar los archivos.
-            builder.UseSetting("hostBuilder:reloadConfigOnChange", "false");
             builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
             builder.UseSetting("Storage:R2:AccountId", "test-account");

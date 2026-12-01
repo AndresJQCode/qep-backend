@@ -5,11 +5,9 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 namespace Modules.Wms.IntegrationTests;
 
 /// <summary>
-/// El host de prueba no vigila sus archivos de configuración. Con <c>reloadOnChange</c> cada host deja un <c>FileSystemWatcher</c>
-/// sobre los user-secrets y el directorio de la app que nadie dispone, y en Windows su lectura pendiente guarda el
-/// <c>ExecutionContext</c> del arranque, que lleva el <c>HostingListener</c> de <c>WebApplicationFactory</c>: el host entero queda
-/// enraizado aunque la prueba lo disponga. Un volcado a los 11 minutos de la suite tenía las 127 fábricas creadas vivas y 4,4 GB en
-/// gen 2 (2026-12-01).
+/// El host de prueba no vigila sus archivos de configuración: lo apaga <c>tests/Shared/NoConfigReload.cs</c> para todo
+/// <c>*.IntegrationTests</c>. Sin eso, un volcado a los 11 minutos de esta suite tenía las 127 fábricas creadas vivas y 4,4 GB en
+/// gen 2 (2026-12-01); el porqué está en esa clase.
 /// </summary>
 public sealed class QepApiFactoryTests
 {
