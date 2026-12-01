@@ -207,4 +207,49 @@ public sealed class AssignmentSettingsApiTests
         var settings = await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct));
         Assert.Equal("Free", ModesOf(settings).Single(item => item.Type == "Count").Mode);
     }
+
+    // Revisión I-1: la fila del modo ya existe pero este pod no la ve (la escribió un pod más nuevo con un modo desconocido, o otra
+    // petición entre la lectura y el guardado). El INSERT choca con PK_task_assignment_modes: 412 «recarga», nunca 500.
+    [Fact]
+    public async Task ARowThisPodCannotSeeIs412AndNot500()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
+        await ExecuteAsync(database, "ALTER TABLE wms.task_assignment_modes DROP CONSTRAINT \"CK_task_assignment_modes_mode\"");
+        await ExecuteAsync(
+            database,
+            "INSERT INTO wms.task_assignment_modes (tenant_id, task_type, mode) VALUES (@t, 'Move', 'RoundRobin')",
+            ("t", Guid.Parse(TenantId)));
+
+        var response = await PutAsync(manager, new { assignmentModes = new[] { new { type = "Move", mode = "Manual" } }, version = 1 });
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Equal("concurrency.conflict", await CodeOfAsync(response));
+        Assert.Equal(
+            "RoundRobin",
+            await ScalarAsync<string>(database, "SELECT mode FROM wms.task_assignment_modes WHERE task_type = 'Move'"));
+    }
+
+    // Revisión I-1, escenario 2: dos PUT que ponen un tipo sin fila en su valor por defecto no escriben fila ni suben la versión, así que
+    // pueden repetirse (o cruzarse) sin chocar.
+    [Fact]
+    public async Task PuttingATypeAtItsDefaultTwiceWritesNoRow()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await PutAsync(manager, new { assignmentModes = new[] { new { type = "Count", mode = "Manual" } }, version = 0 });
+
+        var first = await PutAsync(manager, new { assignmentModes = new[] { new { type = "Move", mode = "Free" } }, version = 1 });
+        var second = await PutAsync(manager, new { assignmentModes = new[] { new { type = "Move", mode = "Free" } }, version = 1 });
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (first.StatusCode, second.StatusCode));
+        Assert.Equal(1, (await JsonOfAsync(second)).GetProperty("version").GetInt64());
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.task_assignment_modes WHERE task_type = 'Move'"));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.settings.updated", TenantId));
+    }
 }

@@ -197,7 +197,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tipo; un camino que escriba modos sin subirla deja a la consola sin 412. Un tipo sin fila vale `AssignmentModePolicy.Default` (`Free`), y
   el `GET /settings` trae **todos** los tipos en el orden del enum. La lectura salta filas con un tipo o modo desconocido (como
   `KnownTaskValues`). Los umbrales (`signal_lost_minutes` 2–60, `inactivity_minutes` 5–240) son columnas de `wms.settings` con default en
-  la base (10 y 30), así que un pod viejo que inserta la fila sin ellas queda con los del owner.
+  la base (10 y 30), así que un pod viejo que inserta la fila sin ellas queda con los del owner. Un tipo sin fila puesto en su valor por
+  defecto **no** escribe fila (ese caso no sube la versión y dos `PUT` a la vez chocarían). Un choque con `PK_task_assignment_modes` es 412
+  (`WmsUnitOfWork`): pasa cuando otra petición escribió el mismo tipo entre la lectura y el guardado, y durante un despliegue cuando un
+  pod viejo intenta escribir un tipo cuya fila tiene un modo que no conoce (la salta al leer y la cree inexistente).
 - **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
   los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
   el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas

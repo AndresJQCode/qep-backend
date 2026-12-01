@@ -112,6 +112,33 @@ public sealed class AssignmentSettingsHandlerTests
         Assert.Empty(world.Audit);
     }
 
+    // Revisión I-1: un tipo sin fila puesto en su valor por defecto no escribe nada. Dos PUT así a la vez no suben la versión, así que
+    // si los dos insertaran la fila el segundo chocaría con la PK.
+    [Fact]
+    public async Task SettingATypeToItsDefaultWithoutARowWritesNoRow()
+    {
+        var (world, store) = Arrange();
+        await Update(world, store).HandleAsync(Command(0, null, null, ("Count", "Manual")), Ct);
+
+        var dto = await Update(world, store).HandleAsync(Command(1, null, null, ("Move", "Free"), ("Replenish", "Free")), Ct);
+
+        Assert.Equal(1, dto.Version);
+        Assert.Equal([WarehouseTaskType.Count], store.Modes.Select(row => row.TaskType));
+        Assert.Equal("Free", dto.AssignmentModes.Single(mode => mode.Type == "Move").Mode);
+    }
+
+    [Fact]
+    public async Task ATypeWithARowGoingBackToItsDefaultKeepsItsRow()
+    {
+        var (world, store) = Arrange();
+        await Update(world, store).HandleAsync(Command(0, null, null, ("Count", "Manual")), Ct);
+
+        var dto = await Update(world, store).HandleAsync(Command(1, null, null, ("Count", "Free")), Ct);
+
+        Assert.Equal(2, dto.Version);
+        Assert.Equal(TaskAssignmentMode.Free, Assert.Single(store.Modes).Mode);
+    }
+
     [Fact]
     public async Task AStaleVersionIs412AndChangesNothing()
     {

@@ -417,8 +417,13 @@ public sealed class UpdateAssignmentSettingsHandler(
             var effective = existing.TryGetValue(type, out var stored) ? stored.Mode : AssignmentModePolicy.Default(type);
             if (stored is null)
             {
-                modes.Add(TaskAssignmentModeSetting.Create(command.TenantId, type, mode));
-                existing[type] = TaskAssignmentModeSetting.Create(command.TenantId, type, mode);
+                // Revisión I-1: un tipo sin fila puesto en su valor por defecto no escribe nada. Ese caso no sube la versión, así que dos
+                // PUT a la vez insertarían la misma fila y el segundo chocaría con la PK.
+                if (effective != mode)
+                {
+                    modes.Add(TaskAssignmentModeSetting.Create(command.TenantId, type, mode));
+                    existing[type] = TaskAssignmentModeSetting.Create(command.TenantId, type, mode);
+                }
             }
             else
             {
@@ -449,8 +454,11 @@ public sealed class UpdateAssignmentSettingsHandler(
                 now);
         }
 
-        // Un tipo nuevo con el mismo modo que su valor por defecto deja su fila sin subir la versión: se guarda igual.
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (created || changed.Count > 0)
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         return WmsSettingsDto.Of(row, existing.ToDictionary(pair => pair.Key, pair => pair.Value.Mode));
     }
 }
