@@ -156,6 +156,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   lo sigue mostrando). El historial (`wms.operator_availability_events`) recibe **una fila por cambio efectivo**, con dispositivo (nulo si
   `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
   `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no toca** la tarea en curso: no agregues ahí un `Unclaim`.
+  El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
+  nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
+  historia sin dueño.
 - **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
   mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
   fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
@@ -175,7 +178,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   si algún día se borran, el 23001 de esta FK se traduce por nombre en `WmsUnitOfWork` o sale 500.
 - **La lectura de disponibilidad filtra por `KnownAvailabilityValues`** (estado, motivo y origen que este build conoce), como
   `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
-  `FindForUpdateAsync` **no** filtra a propósito: si la saltara, el `PUT` la crearía otra vez y chocaría con la PK.
+  `FindForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
+  crear otra; se acepta porque un valor nuevo llega con su migración y su build.
 - **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Hasta R3 nadie
   escribe `signal_lost_at`, así que `counts` trae `NoSignal = 0`; el contrato ya lo lleva para que la pantalla no cambie. Cualquier cambio
   efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.

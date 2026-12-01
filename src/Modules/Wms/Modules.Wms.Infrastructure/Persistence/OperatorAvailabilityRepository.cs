@@ -10,7 +10,9 @@ internal sealed class OperatorAvailabilityRepository(WmsDbContext dbContext) : I
     public Task<OperatorAvailability?> FindAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         Known(tenantId).AsNoTracking().FirstOrDefaultAsync(row => row.MemberId == memberId, cancellationToken);
 
-    // Sin el filtro de valores conocidos: quien cambia la fila necesita verla aunque la haya escrito un pod más nuevo, o la crearía otra vez.
+    // Sin el filtro de valores conocidos, a propósito: una fila con un estado o motivo que este build no conoce (escrita por un pod más
+    // nuevo) lanza al materializarse y el PUT responde 500, en vez de saltarla y crear otra (que chocaría con la PK). Se acepta porque un
+    // valor nuevo llega con su migración y su build.
     public Task<OperatorAvailability?> FindForUpdateAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         dbContext.Set<OperatorAvailability>()
             .FirstOrDefaultAsync(row => row.TenantId == tenantId && row.MemberId == memberId, cancellationToken);
