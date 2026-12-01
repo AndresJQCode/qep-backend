@@ -529,7 +529,8 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 - Docker borra a veces un contenedor mientras arranca (`DockerContainerNotFoundException`, o el `InvalidOperationException`
   «Could not find resource 'DockerContainer'» de Testcontainers; Audit, Automations, Companies, Geography y Quotations,
   2026-11-29 y 30). Los diez harness del pool reintentan ese arranque (`SharedServerStart`) y guardan una falla que no es
-  pasajera; los de contenedor por prueba, todavía no.
+  pasajera; los de contenedor por prueba, todavía no. **Buyers arranca su Postgres sin ese reintento** (`BuyersApiHarness`
+  levanta su propio contenedor) y mostró el transitorio el 2026-12-01.
 - El Valkey de prueba a veces no arranca (`TimeoutException`). Causa sin identificar; desde `6fbffe1e1` reintenta una vez
   y, si falla, deja el log del contenedor en la excepción (tarjeta `pLjRY8jU`). Con ese log se decide la causa.
 - `InboundRaceTests.AdoptionOfALegacyRowRacingCreationByBsuidEndsInOneConversationForTheBsuid` (Messaging) falla a ratos
@@ -548,26 +549,15 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   compartido (`6f1fb9945`) era una causa distinta y también real. **Por confirmar:** Wms entero y la suite completa con ambos.
   Quedan ~9 400 `TimerQueueTimer` vivos de `NpgsqlConnector`, sin crecer en memoria (hipótesis: los data sources de Npgsql
   que EF cachea por cadena de conexión; sin confirmar con `gcroot`).
-- `ConfigurationExampleTests.EveryBoundConfigurationKeyIsDocumentedInTheExample` sigue en rojo (reporte del
-  2026-11-25). **Por confirmar:** `SupportReplyParityTests.TheRejectionReasonsMatchMessaging` (rojo desde `ea9cbba0`) ya
-  no aparece entre las fallas de ese reporte.
 - **Por confirmar:** las 17 pruebas que fallaban en `origin/develop` `a64a74d4` (2026-10-31: Catalog, Customers.UnitTests,
   Geography, Identity, Quotations) ya no aparecen en el reporte del 2026-11-25, salvo quizá
   `EditingTheBillingPartySavesItWithPersonTypeAndRecalculates` (Quotations.IntegrationTests tuvo 7 fallas sin nombrar aquí).
-- Los harness de integración, salvo Messaging (`f7315f07`), no liberan el `PartitionedRateLimiter` de
-  `RateLimitingMiddleware`: cada host queda vivo y la corrida se hace más lenta (Customers también se degrada). Seguimiento
-  decidido por el owner: `RateLimiterRelease` en un helper compartido (tarjeta `1PatInKh`). La otra mitad, OTLP sólo con
-  endpoint configurado, ya está en `develop` (merge `476b950b9`).
 - La imagen de Postgres ya migrada (`tests/Shared/MigratedPostgres.cs`) la usan Loans y 20 proyectos más. Las pruebas de
   migración que suben un módulo desde cero y las de semillas van por `StartEmptyDatabaseAsync()`. Siguen sin adoptarla
   `BuyersApiHarness` y `ReadinessApiTests` de Tenancy. La etiqueta de la imagen no incluye la factoría que la construye
   (tarjeta `mWTnie2K`).
 - Un registro de tenant que falla después de aprovisionar deja el usuario en `identity.users` sin membresía
   (`RegistrationEndpoints.cs:89-104`).
-- Los harness de integración no fijan `Seed:Enabled`: con `Seed:Enabled=true` en los user-secrets del developer caen
-  con `Seed:OwnerEmail is required`. Mientras tanto, se corren con `Seed__Enabled=false`.
-- `dotnet format`: `WHITESPACE` en `tests/Modules/Messaging/Modules.Messaging.IntegrationTests/ReplyMarksReadApiTests.cs`,
-  líneas 139 y 208 (comprobado el 2026-10-21).
 - Datos del distribuidor al aceptar: la marca `acceptance_started_at` no se borra (un fallo posterior bloquea el documento
   hasta borrar y reinvitar), borrar y reinvitar con otro documento puede duplicar, y los vínculos a medias anteriores a
   `AddDistributorAcceptanceStartedAt` no se detectan hasta reintentarse.
