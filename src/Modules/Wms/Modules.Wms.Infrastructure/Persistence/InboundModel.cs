@@ -57,8 +57,10 @@ internal static class InboundModel
         settings.Property(value => value.InactivityMinutes).HasColumnName("inactivity_minutes").HasColumnType("smallint")
             .HasDefaultValue(WmsSettings.DefaultInactivityMinutes);
         // Spec 2026-12-01 §4.4: con default en la base, como los umbrales; el barrido de cierre lee la tolerancia por nombre de columna.
+        // El 0 está en el rango (sin tolerancia) y es el default del tipo: sin un sentinel fuera del rango, EF omitiría el 0 en el INSERT
+        // y la base pondría el 30. Las demás columnas con default tienen mínimo mayor que 0 y no lo necesitan.
         settings.Property(value => value.ShiftGraceMinutes).HasColumnName("shift_grace_minutes").HasColumnType("smallint")
-            .HasDefaultValue(WmsSettings.DefaultShiftGraceMinutes);
+            .HasDefaultValue(WmsSettings.DefaultShiftGraceMinutes).HasSentinel((short)-1);
         settings.Property(value => value.MaxShiftMinutes).HasColumnName("max_shift_minutes").HasColumnType("smallint")
             .HasDefaultValue(WmsSettings.DefaultMaxShiftMinutes);
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();

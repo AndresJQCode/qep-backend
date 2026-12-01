@@ -55,6 +55,21 @@ public sealed class ShiftSettingsApiTests
     }
 
     [Fact]
+    public async Task PutShiftSettingsWithZeroGraceOnANewRowStoresZero()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var response = await CreateManager(factory).PutAsJsonAsync($"{SettingsUrl}/shifts", new { shiftGraceMinutes = 0, version = 0 }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, (await JsonOfAsync(response)).GetProperty("shiftGraceMinutes").GetInt32());
+        Assert.Equal(0, await ScalarAsync<short>(database, "SELECT shift_grace_minutes FROM wms.settings"));
+        Assert.Equal(0, (await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct))).GetProperty("shiftGraceMinutes").GetInt32());
+    }
+
+    [Fact]
     public async Task PutShiftSettingsOutOfRangeIs422()
     {
         var (database, factory) = await OpenAsync();
