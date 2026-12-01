@@ -119,6 +119,9 @@ internal sealed partial class TaskWorld
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
 
+    /// <summary>El reloj del tenant de prueba (Colombia).</summary>
+    public static ITenantClock TenantClock() => new FakeTenantClock();
+
     public IIncidentRepository IncidentRepository() => new FakeIncidents(this);
 
     public SupervisorTaskRunner SupervisorRunner() =>
@@ -235,7 +238,11 @@ internal sealed partial class TaskWorld
             return Task.FromResult(1);
         }
 
-        public Task FlushAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task FlushAsync(CancellationToken cancellationToken)
+        {
+            world.Log.Add("flush");
+            return Task.CompletedTask;
+        }
 
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

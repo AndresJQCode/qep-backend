@@ -1,5 +1,7 @@
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Availability;
+using Modules.Wms.Domain.Inbound;
+using Modules.Wms.Domain.Shifts;
 using Modules.Wms.UnitTests.Tasks;
 
 namespace Modules.Wms.UnitTests.Availability;
@@ -45,12 +47,91 @@ internal sealed class AvailabilityWorld
             FindConnectedAsync(tenantId, memberIds, cancellationToken);
     }
 
+    /// <summary>Los turnos de los operarios (spec 2026-12-01 §4.6), en el orden en que se abrieron.</summary>
+    public List<OperatorShift> Shifts { get; } = [];
+
+    /// <summary>Los horarios de turnos por bodega (spec 2026-12-01 §4.3).</summary>
+    public Dictionary<Guid, WarehouseShiftSchedule> Schedules { get; } = [];
+
+    /// <summary>La fila de ajustes del tenant; <c>null</c> = los valores por defecto.</summary>
+    public WmsSettings? Settings { get; set; }
+
+    public IOperatorShiftRepository ShiftRepository() => new FakeShifts(this);
+
+    public IWmsSettingsRepository SettingsRepository() => new FakeSettings(this);
+
+    public MyAvailabilityComposer Composer() => new(Repository(), ShiftRepository(), SettingsRepository());
+
+    public OperatorShiftLifecycle Lifecycle() =>
+        new(ShiftRepository(), new FakeSchedules(this), SettingsRepository(), TaskWorld.TenantClock(), Tasks.UnitOfWork());
+
     public GetMyAvailabilityHandler GetHandler() =>
-        new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Repository(), Tasks.Clock());
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Repository(), Composer(), Tasks.Clock());
 
     public ChangeMyAvailabilityHandler ChangeHandler() =>
-        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Tasks.Repository(),
-            Tasks.Clock(), new ChangeMyAvailabilityValidator());
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Lifecycle(),
+            new OperatorOfferRelease(Tasks.Repository()), Composer(), Tasks.Clock(), new ChangeMyAvailabilityValidator());
+
+    public ListWarehouseOperatorsHandler BoardHandler() =>
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Members(), Repository(), ShiftRepository(), SettingsRepository());
+
+    private sealed class FakeShifts(AvailabilityWorld world) : IOperatorShiftRepository
+    {
+        public Task<OperatorShift?> FindLatestAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Shifts.Where(shift => shift.MemberId == memberId).OrderByDescending(shift => shift.StartedAt).FirstOrDefault());
+
+        public Task<OperatorShift?> LockOpenAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+        {
+            world.Tasks.Log.Add("lock-open-shift");
+            return Task.FromResult(world.Shifts.Find(shift => shift.MemberId == memberId && shift.IsOpen));
+        }
+
+        public void Add(OperatorShift shift) => world.Shifts.Add(shift);
+
+        public Task<IReadOnlyDictionary<Guid, OperatorShift>> ListOpenAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, OperatorShift>>(
+                world.Shifts.Where(shift => shift.IsOpen && memberIds.Contains(shift.MemberId)).ToDictionary(shift => shift.MemberId));
+
+        public Task<IReadOnlyList<DueOperatorShift>> ListDueAsync(DateTimeOffset now, int limit, CancellationToken cancellationToken)
+        {
+            int grace = world.Settings?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
+            return Task.FromResult<IReadOnlyList<DueOperatorShift>>(
+            [
+                .. world.Shifts
+                    .Where(shift => shift.IsDue(now, grace))
+                    .OrderBy(shift => shift.ClosesAt(grace))
+                    .Take(limit)
+                    .Select(shift => new DueOperatorShift(shift.TenantId, shift.MemberId, shift.Id, shift.ClosesAt(grace))),
+            ]);
+        }
+
+        public Task<DateTimeOffset?> NextDueAsync(CancellationToken cancellationToken)
+        {
+            int grace = world.Settings?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
+            return Task.FromResult(world.Shifts.Where(shift => shift.IsOpen).Select(shift => (DateTimeOffset?)shift.ClosesAt(grace)).Min());
+        }
+    }
+
+    private sealed class FakeSchedules(AvailabilityWorld world) : IWarehouseShiftScheduleRepository
+    {
+        public Task<WarehouseShiftSchedule?> FindAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Schedules.GetValueOrDefault(warehouseId));
+
+        public Task<WarehouseShiftSchedule?> FindForUpdateAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            FindAsync(tenantId, warehouseId, cancellationToken);
+
+        public void Add(WarehouseShiftSchedule schedule) => world.Schedules[schedule.WarehouseId] = schedule;
+    }
+
+    private sealed class FakeSettings(AvailabilityWorld world) : IWmsSettingsRepository
+    {
+        public Task<WmsSettings?> FindAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(world.Settings);
+
+        public Task<WmsSettings?> FindForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(world.Settings);
+
+        public void Add(WmsSettings settings) => world.Settings = settings;
+    }
 
     public ChangeMyAvailabilityCommand Command(string state, string? reason = null, Guid? warehouse = null, string device = TaskWorld.Device) =>
         new(TaskWorld.Tenant, state, reason, state == "OffShift" ? warehouse : warehouse ?? WarehouseId, device);

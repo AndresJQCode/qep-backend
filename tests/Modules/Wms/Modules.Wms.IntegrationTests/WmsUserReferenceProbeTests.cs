@@ -191,4 +191,24 @@ public sealed class WmsUserReferenceProbeTests
 
         Assert.True(await HasReferencesAsync(factory, user));
     }
+
+    // Spec 2026-12-01 §4.8 (S2): el turno del operario también es historia y retiene al usuario, aunque se quite su historial de disponibilidad.
+    [Fact]
+    public async Task AMemberWithOnlyAnOperatorShiftRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability_events");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts"));
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
 }

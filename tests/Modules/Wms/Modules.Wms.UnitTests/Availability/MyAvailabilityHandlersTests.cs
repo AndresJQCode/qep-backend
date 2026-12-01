@@ -46,8 +46,9 @@ public sealed class MyAvailabilityHandlersTests
         var entry = Assert.Single(world.History);
         Assert.Equal(TaskWorld.Device, entry.DeviceId);
         Assert.Equal(AvailabilitySource.Operator, entry.Source);
+        // Desde la tarjeta de turnos (spec 2026-12-01 §4.6) iniciar turno también abre el turno, bajo los mismos candados y después de la fila.
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-availability-row", "save"],
+            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-availability-row", "lock-open-shift", "save"],
             world.Tasks.Log.Where(step => step != "warehouse-tree"));
     }
 
