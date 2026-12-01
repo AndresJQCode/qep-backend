@@ -34,7 +34,7 @@ sobre este perfil si se contradicen.
 | Build | `dotnet build src/Api/Api.csproj` (falla si `Api.exe` está corriendo) |
 | Pruebas filtradas (TDD del implementador) | `dotnet test <proyecto> --filter "FullyQualifiedName~<Prueba>"` |
 | Gate antes del merge (lo corre la sesión, nunca el implementador) | `.\scripts\test-feature.ps1`, con `dotnet restore` antes en un worktree nuevo |
-| Corridas que no pueden ir en paralelo | integración con Testcontainers (salvo que el owner lo autorice) |
+| Corridas que no pueden ir en paralelo | integración con Testcontainers (salvo que el owner lo autorice); las unitarias del gate sí corren en paralelo entre sí |
 | Avisos del gate que exigen al owner | `Requiere autorización del owner` |
 | Corridas que exigen turno (`scripts/turno.ps1`) | el gate (`.\scripts\test-feature.ps1`) y la suite completa (`.\scripts\run-all-tests.ps1`) |
 | Simulacro del gate (lo corre el implementador al terminar; vacío si no hay) | `.\scripts\test-feature.ps1 -DryRun` |
@@ -43,6 +43,13 @@ sobre este perfil si se contradicen.
 
 La suite completa se corre con `scripts/tablero-pruebas.ps1` del plugin, que refleja su avance en la descripción de una
 tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma. Sin tarjeta, el script corre el comando igual.
+
+**Dónde corre** (decisión del owner, 2026-12-01): la suite completa corre en el **Mac del owner, sobre `develop`**, de noche
+o antes de llevar `develop` a `main`. **No se lanza en el PC de desarrollo en horas de trabajo.** El resultado se refleja
+en la tarjeta de estado, en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7 (`pwsh`), el SDK de
+.NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai` (`turno.ps1`).
+`run-all-tests.ps1` ya no depende de CIM (`Get-LiveProcesses` usa `Get-Process` fuera de Windows) y compara rutas con
+`/` o `\`; **falta la primera corrida real en el Mac** para darlo por verificado, igual que `turno.ps1` en macOS.
 
 | Clave | Valor |
 |---|---|

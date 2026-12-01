@@ -13,6 +13,11 @@ paths:
 Reglas de `qep-backend` que no se deducen leyendo el código. Se cargan solas al leer o editar un
 archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAUDE.md`](../../CLAUDE.md).
 
+- **La lógica nueva se prueba con pruebas unitarias o de contrato; un host con Postgres, sólo para lo que de verdad toca la
+  base, el HTTP o el hub** (decisión del owner, 2026-12-01). Una regla de dominio, un cálculo, un mapeo o un handler con
+  puertos dobles va en `*.UnitTests`: corre en milisegundos y el gate las lanza en paralelo. Cada prueba de integración
+  que se migra a unitaria ahorra el costo fijo de arrancar el host (y su base). **Aplica de aquí en adelante;** migrar lo
+  existente es trabajo aparte, no se mezcla con un cambio funcional.
 - **En los diez harness con plantilla compartida una prueba pide un par base + host prestado (`RentAsync()`), no crea
   uno** (spec 2026-11-29, pool de host y base; `tests/Shared/TestHostPool`, opt-in con `<UsesTestHostPool>` en el csproj):
   Customers, Quotations, Messaging, Catalog, Tenancy, Pipeline, Automations, Integrations, Shopify y Siigo. El costo no
