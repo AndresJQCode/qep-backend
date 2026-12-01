@@ -26,6 +26,14 @@ internal static class TenancyTestDatabase
     /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
     public const int OwnHostConnections = 48;
 
+    /// <summary>Los hosts propios vivos a la vez (<see cref="OwnHostSlots"/>): cada base propia toma un cupo mientras vive. Con 16
+    /// hilos eran hasta 16 arranques simultáneos de un host con todos sus workers, y 13 pruebas vencían el <c>HttpClient</c> de
+    /// 100 s (suite del 2026-11-30). Con 4: 4 × 48 conexiones + 16 pares × 4 = 256 de 900, y la CPU de cuatro arranques; los otros
+    /// hilos siguen con las pruebas del pool. Tres fixtures de clase guardan su base toda la clase (<c>CachedAuthorizationTests</c>,
+    /// <c>TenantModulesApiTests</c>, <c>WarehouseRoleTemplatesTests</c>) y dos de ellas piden otra base dentro de una prueba: el
+    /// cupo tiene que ser mayor que los fixtures que guardan una, o esas pruebas esperarían para siempre.</summary>
+    public const int OwnHostCapacity = 4;
+
     private const string TemplateDatabase = "qep_template_tenancy";
 
     // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
@@ -35,9 +43,33 @@ internal static class TenancyTestDatabase
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
 
-    /// <summary>Una base limpia y migrada para esta prueba, clonada de la plantilla. Se borra en
-    /// <c>DisposeAsync</c>.</summary>
+    // La espera es larga a propósito: un cupo vuelve cuando termina una prueba de host propio (segundos o un par de minutos), y
+    // vencerla sólo dice que alguien no dispuso su base.
+    private static readonly OwnHostSlots OwnHosts = new(OwnHostCapacity, TimeSpan.FromMinutes(15));
+
+    /// <summary>Una base limpia y migrada para esta prueba, clonada de la plantilla, para un host propio: toma un cupo de
+    /// <see cref="OwnHostCapacity"/> hasta que se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
+    {
+        var slot = await OwnHosts.AcquireAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            var database = await CloneAsync();
+            database.Slot = slot;
+            return database;
+        }
+        catch
+        {
+            slot.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>La base de un par del pool (<see cref="TenancyTestPool"/>): sin cupo, porque su host no corre workers y el pool ya
+    /// acota cuántos hay.</summary>
+    internal static Task<TestDatabase> StartPooledDatabaseAsync() => CloneAsync();
+
+    private static async Task<TestDatabase> CloneAsync()
     {
         var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
@@ -61,13 +93,24 @@ internal static class TenancyTestDatabase
     public static Task<PooledLease> RentAsync() => TenancyTestPool.RentAsync();
 
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas que suben desde cero hasta
-    /// una migración puntual (y bajan), o que migran sólo un módulo: un clon de la plantilla ya trae todo.</summary>
+    /// una migración puntual (y bajan), o que migran sólo un módulo: un clon de la plantilla ya trae todo. Toma un cupo de
+    /// <see cref="OwnHostCapacity"/> como una base propia: algunas (<c>SeedStartupTests</c>, <c>TenantProvidersPersistenceTests</c>)
+    /// arrancan un host entero encima.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
     {
-        var server = await SharedServerAsync();
-        var name = $"e_{Guid.CreateVersion7():N}";
-        await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
-        return new TestDatabase(server, name);
+        var slot = await OwnHosts.AcquireAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            var server = await SharedServerAsync();
+            var name = $"e_{Guid.CreateVersion7():N}";
+            await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
+            return new TestDatabase(server, name) { Slot = slot };
+        }
+        catch
+        {
+            slot.Dispose();
+            throw;
+        }
     }
 
     private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
@@ -172,6 +215,9 @@ internal static class TenancyTestDatabase
         /// (<c>var database = lease.Database;</c>) y sus ayudantes no cambian.</summary>
         internal bool OwnedByPool { get; set; }
 
+        /// <summary>El cupo de host propio que tomó la base (<see cref="OwnHostSlots"/>); se suelta al borrarla.</summary>
+        internal IDisposable? Slot { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
@@ -181,8 +227,15 @@ internal static class TenancyTestDatabase
                 return;
             }
 
-            NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
-            await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+            try
+            {
+                NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
+                await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
+            }
+            finally
+            {
+                Slot?.Dispose();
+            }
         }
     }
 

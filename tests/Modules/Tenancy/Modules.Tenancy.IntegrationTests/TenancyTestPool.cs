@@ -63,7 +63,7 @@ internal static class TenancyTestPool
         CancellationToken cancellationToken)
     {
         // La base la borra el pool al descartar el par: el TestDatabase no se dispone acá (y su DisposeAsync no hace nada).
-        var database = await TenancyTestDatabase.StartDatabaseAsync();
+        var database = await TenancyTestDatabase.StartPooledDatabaseAsync();
         database.OwnedByPool = true;
         var connectionString = database.GetConnectionString();
         Databases[connectionString] = database;
