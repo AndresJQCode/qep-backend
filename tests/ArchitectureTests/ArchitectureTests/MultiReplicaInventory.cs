@@ -136,8 +136,10 @@ public static class MultiReplicaInventory
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/BalanceChangeQueue.cs:39-56 — FOR UPDATE SKIP LOCKED y DELETE … RETURNING en la misma transacción que escribe el evento en el outbox"),
         new("Modules.Wms.Infrastructure.Messaging.WmsInventoryEventsWorker", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
+        // Spec WMS 2026-12-01 §4.9: desde que la app no late, el barrido renueva el reclamo de quien está conectado al hub. Mismo requisito de
+        // Valkey:Areas:Presence que el barrido de señal: sin ella vencería el reclamo de un operario conectado a otro pod mientras trabaja.
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
-            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs:201-216 (LockExpiredAsync) — toma las tareas vencidas con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (ExpireLease) no hace nada si el lease ya no está vencido"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs (LockRenewableAsync) — toma las tareas en curso que vencen dentro del margen con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas, el dominio no hace nada si el lease ya no está vencido (ExpireLease) ni lo acorta al renovar (ExtendLeaseTo); «conectado» depende de la presencia compartida (Valkey:Areas:Presence) con más de una réplica"),
         // Spec WMS 2026-11-30 §6.3 (R3): el barrido de «Sin señal». La presencia que consulta es compartida sólo con Valkey:Areas:Presence (mismo
         // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal. Spec WMS 2026-12-01 §5.1
         // (S2, D-7): segundo paso, el cierre automático de los turnos vencidos, que no depende de la presencia.

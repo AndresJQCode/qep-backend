@@ -31,7 +31,27 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tarea, que la cargue antes de bloquearla o que la bloquee después de postear reabre las carreras de la cola offline y los deadlocks. Y
   quien pueda dejar una tarea en `InProgress` toma primero el lock del operario, o el choque llega al índice
   `IX_tasks_member_in_progress` como 409 sin `taskId`.
-- **`Heartbeat` no sube `version` a propósito**: si la subiera, cada latido (2 min) dejaría en 412 la pantalla del supervisor.
+- **`Heartbeat` y `ExtendLeaseTo` no suben `version` a propósito**: si la subieran, cada latido (2 min) o cada renovación del barrido
+  dejaría en 412 la pantalla del supervisor. `ExtendLeaseTo` tampoco mueve `LastActivityAt` (D-5 del spec 2026-12-01: estar conectado no
+  es actividad) y nunca acorta el lease (`max`): no lo cambies por un `Renew`.
+- **El reclamo de una tarea se mantiene vivo por la conexión al hub, no por el latido** (spec 2026-12-01, R1). Tres caminos, todos por
+  `WarehouseTask.ExtendLeaseTo`: (1) `WmsClaimConnectionObserver` (segundo `IAppMemberConnectionObserver` de Wms, separado de
+  `WmsConnectionObserver` para que una falla no deshaga al otro) fija `at + plazo` al conectar y al cerrar la última conexión del pod, con
+  `LockInProgressOfMemberSkipLockedAsync` (nunca espera: el hub no se cuelga detrás de una confirmación); (2) `TaskLeaseSweeper` toma con
+  `LockRenewableAsync` lo que vence dentro de `TaskLeaseSweep.RenewalMargin` (5 min), renueva al reclamante **vivo** (conectado y no
+  `Paused`/`OffShift`; **sin fila de disponibilidad cuenta como trabajando**, porque la app vieja no la tiene) y vence sólo al que no lo
+  está y ya pasó su plazo; (3) el `PUT /me/availability` que deja `Paused`/`OffShift` corre el plazo desde el cambio. **La pasada avanza
+  por keyset `(lease_expires_at, id)` y termina con un lote que no viene lleno**: las filas no vivas y sin vencer vuelven en cada lote, y un
+  «mientras venza algo» no termina. Si preguntar la presencia falla, ese tenant **ni vence ni renueva** en la pasada (al revés que la
+  señal, que cuenta como conectado y escribe). `RunOnceAsync` sigue devolviendo cuántas venció. `POST /tasks/{id}/heartbeat` queda igual
+  por la app vieja, con un log `Information` por llamada para medir cuándo retirarlo (R2, D-3).
+- **Con más de una réplica, «conectado» del barrido de reclamos exige `Valkey:Areas:Presence`**: sin el área pregunta la presencia de su
+  pod y **vencería el reclamo de un operario conectado a otro pod mientras trabaja** (regresión frente al latido). Valkey caído responde
+  el registro del pod sin lanzar: el riesgo existe mientras dure la caída y se acepta, como en la señal.
+- **El reclamante oye en vivo que perdió la tarea** (spec 2026-12-01 §6.2): `wmsTaskChanged` con `kind: "LeaseExpired"` cuando el
+  barrido vence su lease, y `kind: "Claimed"` cuando otra persona reclama la que él conservaba vencida. Sólo en vivo, sin campana.
+  `WmsTaskNoticePlanner` lo decide por transición (`InProgress` → no `InProgress` con el hecho `LeaseExpired`; reclamante anterior
+  conservado y `Claimed` de otro); la reasignación en curso sigue avisando `Unassigned`.
 - **El barrido conserva `claimed_by_member_id` y `lease_token` al vencer**: es lo que deja reanudar una confirmación tardía y conservar
   el token al retomar. No los «limpies»; por eso el composer sólo muestra el reclamo con la tarea `InProgress`, y `leaseToken` sólo a
   quien la tiene. **Retener (`hold`) sí los limpia** (revisión T1, B1): sin eso, retener y volver a publicar dejaba reanudable una confirmación de
@@ -156,7 +176,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `wms.availability.invalid_transition`; con `OffShift` la bodega que llega se ignora y se conserva la anterior (el tablero de esa bodega
   lo sigue mostrando). El historial (`wms.operator_availability_events`) recibe **una fila por cambio efectivo**, con dispositivo (nulo si
   `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
-  `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no toca** la tarea en curso: no agregues ahí un `Unclaim`.
+  `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no suelta** la tarea en curso: no agregues ahí un `Unclaim`. Sí
+  corre su plazo desde el cambio (`ExtendLeaseTo`, spec 2026-12-01 §4.7): con la app conectada en la pausa, el barrido la renovaría para
+  siempre. **Un cierre de turno del sistema que no pase por `ChangeMyAvailabilityHandler` tiene que llamar `ExtendLeaseTo` igual**, bajo
+  el orden operario → fila → tarea.
   El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
   nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
   historia sin dueño.
@@ -308,3 +331,4 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
   `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
   una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
+- **La asignación nunca aparta un lote vencido** (owner, 2026-11-29): `PickAllocationStrategy.Plan` recibe `today` —la fecha del huso de la empresa, que `OutboundAllocator` saca de `WmsNumberingDay`, no de `DateTime.UtcNow`— y descarta el candidato con `ExpirationDate < today` (el que vence hoy sí se aparta; sin vencimiento siempre sirve), vigile o no la variante el vencimiento. Si sólo queda stock vencido la línea queda `Short`. El filtro vive **sólo en la estrategia**, no en el SQL de `PickCandidateReader`: el lector no conoce el huso. No hay margen de días mínimos de vida útil.

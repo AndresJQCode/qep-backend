@@ -144,6 +144,26 @@ public sealed class OutboundAllocationApiTests
     }
 
     [Fact]
+    public async Task AllocationSkipsExpiredLotsAndLeavesTheRestShort()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await SetTrackingAsync(f.Manager, f.Variant, "Lot", tracksExpiry: true);
+        var expired = await CreateLotWithExpiryAsync(f, "OLD", new DateOnly(2020, 1, 1));
+        var valid = await CreateLotWithExpiryAsync(f, "OK", new DateOnly(2099, 1, 1));
+        await f.StockAsync(f.Bin, 3, lot: expired);
+        await f.StockAsync(f.Bin, 4, lot: valid);
+        var order = await f.ReservedOrderAsync([f.Line(5)]);
+        var released = await f.ReleaseAsync(order.Id);
+
+        var dto = await f.AllocateAsync(released.Id, released.Version);
+
+        var line = dto.Lines.Single();
+        Assert.Equal([("OK", 4m)], line.Allocations.Select(a => (a.LotCode!, a.Quantity)));
+        Assert.Equal(1m, line.QuantityShort);
+        Assert.Equal(0m, await f.ReservedAtAsync(f.Bin, lot: expired));
+    }
+
+    [Fact]
     public async Task CancelReleasesEveryAllocation()
     {
         await using var f = await OutboundFixture.CreateAsync();

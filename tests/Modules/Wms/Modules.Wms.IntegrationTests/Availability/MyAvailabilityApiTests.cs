@@ -202,7 +202,9 @@ public sealed class MyAvailabilityApiTests
         var task = await Tasks.TaskApiSupport.GetAsync(s.Manager, claimed.Id);
         Assert.Equal("InProgress", task.Status);
         Assert.Equal(member, task.ClaimedByMemberId);
-        Assert.Equal(claimed.LeaseExpiresAt, task.LeaseExpiresAt);
+        // Spec 2026-12-01 §4.7: no la suelta, pero el plazo cuenta desde el cambio (nunca se acorta), sin subir la versión.
+        Assert.True(task.LeaseExpiresAt >= claimed.LeaseExpiresAt);
+        Assert.Equal(claimed.Version, task.Version);
     }
 
     [Fact]

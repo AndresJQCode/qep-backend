@@ -57,6 +57,9 @@ internal sealed partial class TaskWorld
     /// actúan entre la lectura y el bloqueo de quien la reclama.</summary>
     public Action<WarehouseTask>? OnLoadTask { get; set; }
 
+    /// <summary>Las tareas que otra transacción tiene bloqueadas: las lecturas con <c>SKIP LOCKED</c> las saltan.</summary>
+    public HashSet<Guid> LockedElsewhere { get; } = [];
+
     /// <summary>Los ganchos que corren cuando una tarea se cierra, en orden de registro.</summary>
     public List<ITaskClosedHook> Hooks { get; } = [];
 
@@ -585,8 +588,33 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<ExpiredTaskLease>> LockExpiredAsync(
-            DateTimeOffset now, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RenewableTaskLease>> LockRenewableAsync(
+            DateTimeOffset now, TimeSpan margin, RenewableTaskLease? after, int limit, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-renewable");
+            return Task.FromResult<IReadOnlyList<RenewableTaskLease>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.Status == WarehouseTaskStatus.InProgress && task.LeaseExpiresAt < now + margin
+                        && task.ClaimedByMemberId is not null && !world.LockedElsewhere.Contains(task.Id))
+                    .Select(task => new RenewableTaskLease(task.TenantId, task.Id, task.ClaimedByMemberId!.Value, task.LeaseExpiresAt!.Value))
+                    .OrderBy(lease => lease.LeaseExpiresAt)
+                    .ThenBy(lease => lease.TaskId)
+                    .Where(lease => after is null || lease.LeaseExpiresAt > after.LeaseExpiresAt
+                        || (lease.LeaseExpiresAt == after.LeaseExpiresAt && lease.TaskId.CompareTo(after.TaskId) > 0))
+                    .Take(limit),
+            ]);
+        }
+
+        public Task<Guid?> LockInProgressOfMemberSkipLockedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-in-progress-skip-locked");
+            return Task.FromResult(world.Tasks
+                .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.InProgress
+                    && task.ClaimedByMemberId == memberId && !world.LockedElsewhere.Contains(task.Id))
+                .Select(task => (Guid?)task.Id)
+                .FirstOrDefault());
+        }
 
         public Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
         {

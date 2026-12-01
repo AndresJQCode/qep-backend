@@ -69,7 +69,7 @@ internal sealed class AvailabilityWorld
         new(Tasks.Context(), Tasks.Authorization, Tasks.Caller(), Repository(), Composer(), Tasks.Clock());
 
     public ChangeMyAvailabilityHandler ChangeHandler() =>
-        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Lifecycle(),
+        new(Tasks.Context(), Tasks.Authorization, Tasks.Warehouses(), Tasks.Caller(), Tasks.UnitOfWork(), Repository(), Tasks.Repository(), Lifecycle(),
             new OperatorOfferRelease(Tasks.Repository()), Composer(), Tasks.Clock(), new ChangeMyAvailabilityValidator());
 
     public ShiftCloser Closer() =>
