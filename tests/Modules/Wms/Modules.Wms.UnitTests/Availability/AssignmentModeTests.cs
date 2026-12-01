@@ -77,6 +77,15 @@ public sealed class AssignmentModeTests
         Assert.Empty(split.AssignedOnly);
     }
 
+    // Revisión I-2 de R2: el push de la urgente libre sólo tiene sentido si el tipo se toma del pool.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(TaskAssignmentMode.Free, true)]
+    [InlineData(TaskAssignmentMode.Manual, false)]
+    [InlineData(TaskAssignmentMode.Automatic, false)]
+    public void OnlyAFreeTypeIsTakenFromThePool(TaskAssignmentMode? configured, bool fromThePool) =>
+        Assert.Equal(fromThePool, AssignmentModePolicy.IsTakenFromThePool(WarehouseTaskType.Count, configured));
+
     [Fact]
     public void ARowChangesOnlyWhenTheModeChanges()
     {

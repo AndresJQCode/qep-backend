@@ -39,6 +39,8 @@ internal sealed partial class WmsUnitOfWork(
     /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
     internal const int MaxUrgentFreeRecipients = 200;
 
+    private static readonly TaskAssignmentMode[] KnownAssignmentModes = Enum.GetValues<TaskAssignmentMode>();
+
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
     /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
@@ -295,6 +297,18 @@ internal sealed partial class WmsUnitOfWork(
                 .Select(settings => (UrgentFreeTaskPushMode?)settings.UrgentFreeTaskPush)
                 .SingleOrDefaultAsync(cancellationToken);
             if (mode != UrgentFreeTaskPushMode.WarehouseOperators)
+            {
+                continue;
+            }
+
+            // Spec 2026-11-30 (revisión I-2 de R2; desviación a confirmar por el owner): la urgente libre sólo avisa si su tipo se toma del
+            // pool (modo Free). En Manual y Automatic «Siguiente tarea» ya no la ofrece y el aviso mandaría a los operarios a un 204.
+            var knownModes = KnownAssignmentModes;
+            var typeMode = await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
+                .Where(row => row.TenantId == notice.TenantId && row.TaskType == notice.Type && knownModes.Contains(row.Mode))
+                .Select(row => (TaskAssignmentMode?)row.Mode)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (!AssignmentModePolicy.IsTakenFromThePool(notice.Type, typeMode))
             {
                 continue;
             }

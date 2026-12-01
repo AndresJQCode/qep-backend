@@ -539,6 +539,10 @@ observador del hub).
     son pocas filas por operario y día. Si se define plazo, se purga con `WmsHousekeepingWorker`.
 11. **D-11 Cambios de arquitectura de §9** (inventario de réplicas, puerto del hub, adaptador SQL de Bootstrapper y el contrato de §7).
     *Recomiendo aprobarlos*: ninguno agrega referencias entre módulos y siguen el molde de `TaskNoticePresence` y `WmsOrderReader`.
+12. **D-12 (abierta en R2, implementada por defecto, a confirmar por el owner) La urgente libre sólo avisa si el tipo está en `Free`.** Con
+    `urgent_free_task_push = WarehouseOperators`, una tarea libre que pasa a urgente avisaba a todos los operarios del tipo. Con el tipo en
+    `Manual` o `Automatic`, «Siguiente tarea» ya no la ofrece (§5.1) y el aviso los mandaba a un 204, así que R2 no lo envía. Alternativa:
+    avisar a los supervisores (`wms.task.manage`) en `Manual`. No estaba en este spec (§7.5 sólo trata el push de asignación).
 
 ## 11. Entregables fuera de este repo
 

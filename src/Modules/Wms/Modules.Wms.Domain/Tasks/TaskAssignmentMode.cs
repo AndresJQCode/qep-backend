@@ -43,6 +43,12 @@ public static class AssignmentModePolicy
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
+    /// <summary>Si las tareas de ese tipo se toman del pool con «Siguiente tarea»: sólo en <see cref="TaskAssignmentMode.Free"/> (o sin
+    /// fila, que vale <see cref="Default"/>). Lo usa también el push de la urgente libre (revisión I-2 de R2): avisar de una tarea que nadie
+    /// puede pedir mandaría a los operarios a un 204.</summary>
+    public static bool IsTakenFromThePool(WarehouseTaskType type, TaskAssignmentMode? configured) =>
+        (configured ?? Default(type)) == TaskAssignmentMode.Free;
+
     /// <summary>Todos los tipos, en el orden del enum, con su fila o su valor por defecto: la lectura de ajustes los trae siempre todos.</summary>
     public static IReadOnlyList<KeyValuePair<WarehouseTaskType, TaskAssignmentMode>> Resolve(
         IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode> configured)

@@ -106,6 +106,31 @@ public sealed class WmsUrgentFreePushOutboxTests
         Assert.Equal(0, await CountAsync(database, NoticeEvent));
     }
 
+    // Spec 2026-11-30, revisión I-2 de R2 (a confirmar por el owner): con el tipo en Manual o Automatic «Siguiente tarea» ya no ofrece la
+    // tarea libre, así que nadie recibe el push; ni siquiera se pregunta por los operarios.
+    [Theory]
+    [InlineData("Manual")]
+    [InlineData("Automatic")]
+    public async Task PushOnlyUrgentIsNotSentWhenTheTypeIsNotFree(string assignmentMode)
+    {
+        var members = new FixedDirectory();
+        var (database, factory) = await OpenAsync(configureServices: members.Register);
+        await using var _ = database;
+        using var __ = factory;
+        var (s, task, actor) = await ArrangeAsync2(database, factory);
+        members.Grant(WmsPermissions.PutawayPerform, Guid.CreateVersion7(), actor);
+        members.Grant(WmsPermissions.DocumentRead, Guid.CreateVersion7(), actor);
+        await SetPushAsync(s.Manager, "WarehouseOperators", 0);
+        var modes = await s.Manager.PutAsJsonAsync(
+            $"{WmsUrl()}/settings/assignment", new { assignmentModes = new[] { new { type = "Move", mode = assignmentMode } }, version = 1 }, Ct);
+        Assert.Equal(System.Net.HttpStatusCode.OK, modes.StatusCode);
+
+        await ActionAsync(s.Manager, task.Id, "priority", new { priority = 7, urgent = true, version = task.Version });
+
+        Assert.Equal(0, await CountAsync(database, UrgentFreeEvent));
+        Assert.Empty(members.Asked);
+    }
+
     [Fact]
     public async Task PushOnlyUrgentIsNotSentWhenTheSettingIsOff()
     {

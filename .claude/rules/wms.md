@@ -205,4 +205,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
   el comportamiento es el de antes. **Hasta que exista el motor (R4), `Automatic` se comporta como `Manual`**: nadie ofrece esas tareas
   solas; si un tenant lo prende antes, las tareas libres de ese tipo esperan a que un supervisor las asigne. Pasar un tipo a `Automatic`
-  todavía no despierta a nadie (el despertador llega con R4).
+  todavía no despierta a nadie (el despertador llega con R4). **La urgente libre sólo avisa si el tipo está en `Free`**
+  (`AssignmentModePolicy.IsTakenFromThePool` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, implementada por defecto y a
+  confirmar por el owner): en `Manual` y `Automatic` el aviso mandaría a los operarios a un 204. Reanudar una tarea que el barrido devolvió
+  a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.

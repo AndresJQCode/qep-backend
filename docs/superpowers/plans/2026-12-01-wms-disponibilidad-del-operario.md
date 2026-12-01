@@ -129,6 +129,10 @@ Destraba Android 3/5 (Libre y Manual) y 4/5 (umbral), y la configuración del fr
   `ManualTypeIsNotOfferedFromThePool`, `AutomaticTypeReturnsOnlyTheOffer` (con una asignación manual hasta R4),
   `FreeTypeBehavesAsToday`.
 - **Reglas:** un tipo nuevo decide su modo en `AssignmentModePolicy.Default`; la regla «un `GET /settings` y su DTO» sigue.
+- **Como quedó (ronda 1 de la revisión):** los modos son `TaskAssignmentModeSetting` (área `Tasks`, misma tabla) y no colección de
+  `WmsSettings` (`Inbound` no puede conocer los tipos de tarea); un tipo puesto en su default sin fila no escribe fila;
+  `PK_task_assignment_modes` es 412. **Desviación a confirmar por el owner (D-12 del spec):** la urgente libre sólo avisa si el tipo está en
+  `Free`.
 
 ## R3 — Señal («Sin señal»)
 
