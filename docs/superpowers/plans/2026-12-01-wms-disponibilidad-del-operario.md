@@ -190,3 +190,8 @@ Destraba Android 3/5 (Automático).
 
 - `NextTaskHandler` lee la disponibilidad del miembro bajo su candado y responde 422 `wms.availability.not_available` si no está
   `Available`. Integración: `NextWhilePausedIs422`, `NextWhileAvailableBehavesAsToday`. Sin migración.
+- **Como quedó (2026-12-01):** detrás del ajuste de despliegue `Wms:Availability:NextRequiresAvailable` (`WmsAvailabilityOptions`),
+  **apagado por defecto**. Motivo: R3, R4 y R5 se mergean juntos y D-8 pide exigirlo sólo después de desplegar Android 1/5; directo, un
+  celular con la app vieja (sin «Iniciar turno») se quedaría sin trabajo el día del despliegue del backend. El owner lo prende cuando la app
+  nueva esté en todos los celulares. La revisión va bajo el candado del operario, antes de retomar la tarea en curso (quien pausó vuelve con
+  «Disponible»). Sin fila = `OffShift` = 422. Unitarias `NextRequiresAvailableTests`; integración `NextRequiresAvailableApiTests`.

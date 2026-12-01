@@ -224,6 +224,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
   la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
   `Valkey:Areas:Presence`, como la señal.
+- **`next` exige `Available` sólo con `Wms:Availability:NextRequiresAvailable = true`** (D-8, R5; `WmsAvailabilityOptions`, apagado por
+  defecto). Es un ajuste de **despliegue**, no del tenant: se prende cuando la app con «Iniciar turno» (Android 1/5) está en todos los
+  celulares; antes, la app vieja no tiene cómo ponerse disponible y `next` le respondería 422 siempre. Se mira bajo `task-member:{id}`,
+  antes de retomar la tarea en curso; sin fila es `OffShift`. El handler recibe el objeto de opciones (Application no depende de
+  `Microsoft.Extensions.Options`): las pruebas lo cambian registrando otro `WmsAvailabilityOptions`.
 - **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
   `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
   sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):

@@ -450,7 +450,7 @@ exige `Available` en v1 (compatibilidad con la app desplegada); exigirlo es R5 (
 | Código | Status | Cuándo |
 |---|---|---|
 | `wms.availability.invalid_transition` | 422 | `OffShift` → `Paused`. |
-| `wms.availability.not_available` | 422 | Sólo si se aprueba R5: `next` con estado distinto de `Available`. |
+| `wms.availability.not_available` | 422 | R5: `next` con estado distinto de `Available` (o sin fila), sólo con `Wms:Availability:NextRequiresAvailable = true` (apagado por defecto hasta desplegar Android 1/5). |
 
 ## 8. Pruebas y rebanadas
 
