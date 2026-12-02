@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
@@ -10,11 +11,11 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// <list type="bullet">
 /// <item>Una sesión empieza en <c>conversations.created_at</c> o en un evento <c>Reopened</c> (<c>direction = 3, kind = 13</c>) y termina en el
 /// siguiente <c>Reopened</c> de la misma conversación.</item>
-/// <item>El entrante de arranque es el primer <c>direction = 1</c> de la sesión; sin él no hay reloj (S3).</item>
-/// <item>Cuenta como respuesta un saliente (<c>direction = 2</c>) que no falló (<c>status &lt;&gt; 4</c>, D-6) y que no es de campaña
-/// (<c>campaign_recipients.message_id</c>, D-12) ni de una clave de API (<c>sent_by_kind = 4</c>, spec 2026-10-30 D13: es automatización, no atención;
-/// su conversación sí cuenta como sesión). La del asesor exige <c>sent_by_kind = 1</c> y autor: el eco de Instagram queda fuera (S6). Un
-/// agente de IA (<c>sent_by_kind = 3</c>, spec 2026-10-29 §4.4) responde como un chatbot: cuenta en «primera respuesta» y nunca como asesor.</item>
+/// <item>El entrante de arranque es el primer <c>direction = 1</c> de la sesión que no es una reacción (spec 2026-12-02 DP-4: un 👍 no
+/// espera respuesta); sin él no hay reloj (S3).</item>
+/// <item>Qué cuenta como respuesta y como respuesta humana lo dicen <see cref="Reply"/> y <see cref="HumanReply"/>, una sola vez para todo
+/// el SQL. Una clave de API (<c>sent_by_kind = 4</c>) no responde, pero su conversación sí cuenta como sesión. Un agente de IA
+/// (<c>sent_by_kind = 3</c>) responde como un chatbot: cuenta en «primera respuesta» y nunca como asesor.</item>
 /// <item>El historial importado por coexistencia (<c>imported</c>, decisión del owner del 2026-10-30) no es actividad del periodo: su
 /// <c>created_at</c> es la hora de la importación. Una conversación importada no arranca sesión al crearse: la arranca su primer entrante
 /// en vivo, salvo que ya la haya arrancado un <c>Reopened</c>. Un mensaje importado nunca es el entrante de arranque ni una respuesta.
@@ -33,6 +34,47 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// </summary>
 internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMessagingReportSource
 {
+    /// <summary>
+    /// Spec 2026-12-02 DP-2: las plantillas que salen solas aunque lleven un miembro de autor (cobro, aviso de Mayorista, factura de Siigo,
+    /// recordatorio de cita, aviso de tarea, cumpleaños). La cotización, el pedido y las plantillas libres o externas las manda una persona.
+    /// </summary>
+    internal static readonly MessageTemplateKind[] AutomaticTemplateKinds =
+    [
+        MessageTemplateKind.BillingReminder, MessageTemplateKind.BillingOverdue, MessageTemplateKind.WholesaleInvitationNotice,
+        MessageTemplateKind.Invoice, MessageTemplateKind.AppointmentReminder, MessageTemplateKind.TaskNotice, MessageTemplateKind.HrBirthdayNotice,
+    ];
+
+    private static readonly string AutomaticKindList = string.Join(", ", AutomaticTemplateKinds.Select(kind => $"'{kind}'"));
+
+    /// <summary>
+    /// Un saliente que no es atención aunque llegue al contacto: de una campaña (<c>campaign_recipients.message_id</c>, D-12), un mensaje
+    /// programado (<c>scheduled_messages.sent_message_id</c>: sale cuando toca, no cuando alguien responde) o una plantilla automática
+    /// (DP-2), reconocida como en <c>InboundIngestion</c>: el <c>details.template</c> del mensaje casa por nombre e idioma con la fila de
+    /// <c>message_templates</c> de su conexión, y su <c>kind</c> dice qué es. El mensaje no guarda el tipo.
+    /// </summary>
+    private static string AutomaticOutbound(string m) => $"""
+        (EXISTS (SELECT 1 FROM messaging.campaign_recipients cr WHERE cr.message_id = {m}.id)
+         OR EXISTS (SELECT 1 FROM messaging.scheduled_messages sm WHERE sm.conversation_id = {m}.conversation_id AND sm.sent_message_id = {m}.id)
+         OR ({m}.kind = {(int)MessageKind.Template} AND EXISTS (
+             SELECT 1 FROM messaging.message_templates mt
+             WHERE mt.tenant_id = {m}.tenant_id AND mt.connection_id = {m}.connection_id
+               AND mt.name = {m}.details -> 'template' ->> 'name' AND mt.language = {m}.details -> 'template' ->> 'language'
+               AND mt.kind IN ({AutomaticKindList}))))
+        """;
+
+    /// <summary>
+    /// La única definición de «respuesta» del reporte (primera respuesta): un saliente que llegó (no fallido, D-6), en vivo (no importado),
+    /// que no es de una clave de API (spec 2026-10-30 D13) ni un envío automático. Chatbot, agente de IA y eco cuentan.
+    /// </summary>
+    private static string Reply(string m) =>
+        $"({m}.direction = 2 AND {m}.status <> 4 AND NOT {m}.imported AND {m}.sent_by_kind <> 4 AND NOT {AutomaticOutbound(m)})";
+
+    /// <summary>
+    /// La única definición de «respuesta humana» (spec 2026-12-02 § A): una respuesta con un miembro de autor. Fuera chatbot, IA y el eco de
+    /// la app del teléfono, que no tiene autor (DP-11). La usan el tiempo de asesor y los usuarios atendidos.
+    /// </summary>
+    private static string HumanReply(string m) => $"({Reply(m)} AND {m}.sent_by_kind = 1 AND {m}.sent_by_member_id IS NOT NULL)";
+
     public async Task<ReportData> LoadAsync(
         Guid tenantId, ReportWindow window, ConversationChannel? channel, DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
@@ -41,18 +83,20 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         var start = window.StartUtc;
         var end = window.EndExclusiveUtc;
 
-        var sessions = await dbContext.Database.SqlQuery<SessionRow>(
-            $"""
+        // Posicional ({0}…{3}) y no interpolado: la definición de respuesta (Reply/HumanReply) es texto SQL fijo que se compone aquí, y
+        // un hueco interpolado lo volvería parámetro. Los valores siguen viajando como parámetros.
+        var sessions = await dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(
+            $$"""
             WITH starts AS (
                 SELECT c.id AS conversation_id, c.connection_id, c.channel, c.assigned_member_id, c.created_at AS session_start
                 FROM messaging.conversations c
-                WHERE c.tenant_id = {tenantId} AND c.created_at >= {start} AND c.created_at < {end} AND NOT c.imported AND NOT c.started_by_echo
+                WHERE c.tenant_id = {0} AND c.created_at >= {1} AND c.created_at < {2} AND NOT c.imported AND NOT c.started_by_echo
                 UNION ALL
                 SELECT m.conversation_id, c.connection_id, c.channel, c.assigned_member_id, m.created_at
                 FROM messaging.messages m
                 JOIN messaging.conversations c ON c.id = m.conversation_id
-                WHERE m.tenant_id = {tenantId} AND m.direction = 3 AND m.kind = 13 AND m.details->>'type' = 'Reopened'
-                  AND m.created_at >= {start} AND m.created_at < {end}
+                WHERE m.tenant_id = {0} AND m.direction = 3 AND m.kind = 13 AND m.details->>'type' = 'Reopened'
+                  AND m.created_at >= {1} AND m.created_at < {2}
                 UNION ALL
                 SELECT c.id, c.connection_id, c.channel, c.assigned_member_id, fl.at
                 FROM messaging.conversations c
@@ -60,7 +104,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
                     SELECT min(l.created_at) AS at FROM messaging.messages l
                     WHERE l.conversation_id = c.id AND l.direction = 1 AND NOT l.imported
                 ) fl ON true
-                WHERE c.tenant_id = {tenantId} AND c.imported AND fl.at >= {start} AND fl.at < {end}
+                WHERE c.tenant_id = {0} AND c.imported AND fl.at >= {1} AND fl.at < {2}
                   AND NOT EXISTS (
                       SELECT 1 FROM messaging.messages r
                       WHERE r.conversation_id = c.id AND r.direction = 3 AND r.kind = 13 AND r.details->>'type' = 'Reopened'
@@ -71,10 +115,10 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
                 FROM starts s
                 LEFT JOIN LATERAL (
                     SELECT min(r.created_at) AS at FROM messaging.messages r
-                    WHERE r.conversation_id = s.conversation_id AND r.tenant_id = {tenantId} AND r.direction = 3 AND r.kind = 13
+                    WHERE r.conversation_id = s.conversation_id AND r.tenant_id = {0} AND r.direction = 3 AND r.kind = 13
                       AND r.details->>'type' = 'Reopened' AND r.created_at > s.session_start
                 ) e ON true
-                WHERE {channelName}::text IS NULL OR s.channel = {channelName}::text
+                WHERE {3}::text IS NULL OR s.channel = {3}::text
             )
             SELECT s.conversation_id AS "ConversationId", s.connection_id AS "ConnectionId", s.channel AS "Channel",
                    s.assigned_member_id AS "AssignedMemberId", s.session_start AS "SessionStart",
@@ -83,29 +127,25 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
             FROM sessions s
             LEFT JOIN LATERAL (
                 SELECT min(i.created_at) AS at FROM messaging.messages i
-                WHERE i.conversation_id = s.conversation_id AND i.direction = 1 AND NOT i.imported AND i.created_at >= s.session_start
-                  AND (s.session_end IS NULL OR i.created_at < s.session_end)
+                WHERE i.conversation_id = s.conversation_id AND i.direction = 1 AND NOT i.imported AND i.kind <> {{(int)MessageKind.Reaction}}
+                  AND i.created_at >= s.session_start AND (s.session_end IS NULL OR i.created_at < s.session_end)
             ) si ON true
             LEFT JOIN LATERAL (
                 SELECT min(o.created_at) AS at FROM messaging.messages o
-                WHERE si.at IS NOT NULL AND o.conversation_id = s.conversation_id AND o.direction = 2 AND o.status <> 4 AND NOT o.imported
-                  AND o.sent_by_kind <> 4
+                WHERE si.at IS NOT NULL AND o.conversation_id = s.conversation_id AND {{Reply("o")}}
                   AND o.created_at > si.at AND (s.session_end IS NULL OR o.created_at < s.session_end)
-                  AND NOT EXISTS (SELECT 1 FROM messaging.campaign_recipients cr WHERE cr.message_id = o.id)
             ) fo ON true
             LEFT JOIN LATERAL (
                 SELECT o.created_at AS at, o.sent_by_member_id AS member_id FROM messaging.messages o
-                WHERE si.at IS NOT NULL AND o.conversation_id = s.conversation_id AND o.direction = 2 AND o.status <> 4 AND NOT o.imported
-                  AND o.sent_by_kind = 1 AND o.sent_by_member_id IS NOT NULL
+                WHERE si.at IS NOT NULL AND o.conversation_id = s.conversation_id AND {{HumanReply("o")}}
                   AND o.created_at > si.at AND (s.session_end IS NULL OR o.created_at < s.session_end)
-                  AND NOT EXISTS (SELECT 1 FROM messaging.campaign_recipients cr WHERE cr.message_id = o.id)
                 ORDER BY o.created_at, o.id LIMIT 1
             ) fm ON true
             LEFT JOIN LATERAL (
                 SELECT min(CASE WHEN i.imported THEN i.occurred_at ELSE i.created_at END) AS at FROM messaging.messages i
                 WHERE i.conversation_id = s.conversation_id AND i.direction = 1
             ) fe ON true
-            """).ToListAsync(cancellationToken);
+            """, tenantId, start, end, channelName)).ToListAsync(cancellationToken);
 
         // Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.
         var newContacts = await dbContext.Database.SqlQuery<NewContactSql>(

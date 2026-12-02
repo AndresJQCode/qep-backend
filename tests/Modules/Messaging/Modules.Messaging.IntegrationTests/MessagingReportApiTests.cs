@@ -146,6 +146,36 @@ public sealed class MessagingReportApiTests
             ("id", Guid.CreateVersion7()), ("campaign", campaignId), ("t", f.Tenant.TenantId), ("customer", Guid.CreateVersion7()),
             ("message", messageId), ("conv", conversationId));
 
+    /// <summary>Una plantilla de la conexión de WhatsApp con su <c>kind</c>: el reporte la casa por nombre e idioma con el <c>details</c> del mensaje.</summary>
+    private static async Task TemplateAsync(Fixture f, string name, string kind) =>
+        await ExecuteAsync(f.ConnectionString,
+            """
+            INSERT INTO messaging.message_templates (id, tenant_id, connection_id, meta_template_id, name, language, category, parameter_format, status, components, kind, created_at, updated_at)
+            VALUES (@id, @t, @c, @name, @name, 'es', 'UTILITY', 'NAMED', 'APPROVED', '[]'::jsonb, @kind, now(), now())
+            """,
+            ("id", Guid.CreateVersion7()), ("t", f.Tenant.TenantId), ("c", f.Connection), ("name", name), ("kind", kind));
+
+    /// <summary>Un envío de plantilla de un miembro, con el <c>details</c> que escribe <see cref="TemplateDetailsJson.Serialize"/>.</summary>
+    private static async Task<Guid> TemplateSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member, string name) =>
+        await MessageAsync(
+            f, conversationId, at, 2, kind: 11, member: member,
+            details: TemplateDetailsJson.Serialize(name, "es", "UTILITY", new Dictionary<string, string>(), null));
+
+    /// <summary>Un mensaje programado que ya salió: la fila de <c>scheduled_messages</c> apunta al mensaje por <c>sent_message_id</c>.</summary>
+    private static async Task<Guid> ScheduledSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member)
+    {
+        var messageId = await MessageAsync(f, conversationId, at, 2, member: member);
+        await ExecuteAsync(f.ConnectionString,
+            """
+            INSERT INTO messaging.scheduled_messages (id, tenant_id, conversation_id, client_id, kind, is_voice_note, text, scheduled_at, status,
+                                                      author_member_id, created_by_member_id, created_at, attempts, version, sent_message_id)
+            VALUES (@id, @t, @conv, @client, 'Text', false, 'hola', @at, 'Sent', @member, @member, @at, 1, 1, @message)
+            """,
+            ("id", Guid.CreateVersion7()), ("t", f.Tenant.TenantId), ("conv", conversationId), ("client", Guid.CreateVersion7()),
+            ("at", at.ToUniversalTime()), ("member", member), ("message", messageId));
+        return messageId;
+    }
+
     private static async Task<JsonElement> GetOkAsync(Fixture f, string query)
     {
         var response = await f.Client.GetAsync(f.Url(query), Ct);
@@ -291,6 +321,83 @@ public sealed class MessagingReportApiTests
         var first = report.GetProperty("firstResponse");
         Assert.Equal(1, first.GetProperty("answeredSessions").GetInt32());
         Assert.Equal(600, first.GetProperty("medianSeconds").GetInt64());
+    }
+
+    [Fact]
+    public async Task AutomaticTemplatesAndScheduledSendsAreNotResponses()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        await TemplateAsync(f, "qep_cobro", "BillingReminder");
+        await TemplateAsync(f, "qep_cita", "AppointmentReminder");
+        await TemplateAsync(f, "qep_cotizacion", "Quotation");
+
+        // A: el cobro sale con Laura de autor al minuto y no cuenta; la respuesta real de Laura a los 20 min sí (en los dos tiempos).
+        var a = await ConversationAsync(f, "573000000051", Bog(10, 5, 9));
+        await InboundAsync(f, a, Bog(10, 5, 9));
+        await TemplateSendAsync(f, a, Bog(10, 5, 9, 1), laura, "qep_cobro");
+        await MessageAsync(f, a, Bog(10, 5, 9, 20), 2, member: laura);
+
+        // B: sólo el recordatorio de cita: sin respuesta.
+        var b = await ConversationAsync(f, "573000000052", Bog(10, 5, 10));
+        await InboundAsync(f, b, Bog(10, 5, 10));
+        await TemplateSendAsync(f, b, Bog(10, 5, 10, 1), laura, "qep_cita");
+
+        // C: sólo un mensaje programado que salió con Laura de autor: sin respuesta.
+        var c = await ConversationAsync(f, "573000000053", Bog(10, 6, 9));
+        await InboundAsync(f, c, Bog(10, 6, 9));
+        await ScheduledSendAsync(f, c, Bog(10, 6, 9, 2), laura);
+
+        // D: la cotización que manda Laura a los 5 min es atención (S5).
+        var d = await ConversationAsync(f, "573000000054", Bog(10, 6, 10));
+        await InboundAsync(f, d, Bog(10, 6, 10));
+        await TemplateSendAsync(f, d, Bog(10, 6, 10, 5), laura, "qep_cotizacion");
+
+        var report = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=day");
+
+        var advisor = report.GetProperty("advisorResponse");
+        Assert.Equal(2, advisor.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, advisor.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(300, advisor.GetProperty("medianSeconds").GetInt64());
+        Assert.Equal(750, advisor.GetProperty("averageSeconds").GetInt64());
+        var first = report.GetProperty("firstResponse");
+        Assert.Equal(2, first.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, first.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(750, first.GetProperty("averageSeconds").GetInt64());
+    }
+
+    [Fact]
+    public async Task AReactionDoesNotStartTheResponseClock()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        // A: atendida y resuelta en el periodo anterior; el 6 el contacto reacciona con un 👍, que la reabre: es conversación, sin reloj.
+        var a = await ConversationAsync(f, "573000000061", Bog(10, 1, 9));
+        await InboundAsync(f, a, Bog(10, 1, 9));
+        await MessageAsync(f, a, Bog(10, 1, 9, 5), 2, member: laura);
+        await ResolvedAsync(f, a, Bog(10, 2, 9), member: laura);
+        await ReopenedAsync(f, a, Bog(10, 6, 9));
+        await MessageAsync(f, a, Bog(10, 6, 9), direction: 1, kind: 9);
+
+        // B: reacciona a las 9:00 y escribe a las 9:10; Laura responde a las 9:15: el reloj corre desde el texto (5 min, no 15).
+        var b = await ConversationAsync(f, "573000000062", Bog(10, 7, 9));
+        await MessageAsync(f, b, Bog(10, 7, 9), direction: 1, kind: 9);
+        await InboundAsync(f, b, Bog(10, 7, 9, 10));
+        await MessageAsync(f, b, Bog(10, 7, 9, 15), 2, member: laura);
+
+        var report = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=day");
+
+        Assert.Equal(2, report.GetProperty("totals").GetProperty("current").GetProperty("conversations").GetInt32());
+        var advisor = report.GetProperty("advisorResponse");
+        Assert.Equal(1, advisor.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(0, advisor.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(300, advisor.GetProperty("medianSeconds").GetInt64());
+        Assert.Equal(0, report.GetProperty("firstResponse").GetProperty("unansweredSessions").GetInt32());
     }
 
     [Fact]
