@@ -163,14 +163,18 @@ public sealed class OutboundOrder
         return order;
     }
 
+    /// <summary>Revisión final T7 B2: alguna línea activa tiene algo asignado (lo único que un despacho parcial puede llevar).</summary>
+    private bool HasSomethingAllocated => _lines.Any(line => line.LineStatus != OutboundLineStatus.Cancelled && line.QuantityAllocated > 0m);
+
     /// <summary>Las acciones sin saber el interruptor del despacho parcial (apagado): <see cref="ActionsWith"/>.</summary>
     public IReadOnlyList<OutboundAction> AllowedActions => ActionsWith(partialDispatchEnabled: false);
 
     /// <summary>T7 §6.3: <c>AcceptShort</c> sólo con el pedido <c>Short</c> y el despacho parcial encendido (D-12: apagado, el pedido corto espera
-    /// stock o se cancela a mano); <c>Dispatch</c> desde <c>Packed</c> o <c>Staged</c>; <c>Shipped</c> no admite nada.</summary>
+    /// stock o se cancela a mano) y algo asignado (revisión final T7 B2: renunciar a todo dejaría el pedido <c>Picked</c> y vacío); <c>Dispatch</c>
+    /// desde <c>Packed</c> o <c>Staged</c>; <c>Shipped</c> no admite nada.</summary>
     public IReadOnlyList<OutboundAction> ActionsWith(bool partialDispatchEnabled) => Status switch
     {
-        OutboundOrderStatus.Short when partialDispatchEnabled => [OutboundAction.Allocate, OutboundAction.Cancel, OutboundAction.AcceptShort],
+        OutboundOrderStatus.Short when partialDispatchEnabled && HasSomethingAllocated => [OutboundAction.Allocate, OutboundAction.Cancel, OutboundAction.AcceptShort],
         OutboundOrderStatus.Pending or OutboundOrderStatus.Short => [OutboundAction.Allocate, OutboundAction.Cancel],
         OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked => [OutboundAction.Cancel],
         OutboundOrderStatus.Packed or OutboundOrderStatus.Staged => [OutboundAction.Cancel, OutboundAction.Dispatch],
@@ -379,7 +383,7 @@ public sealed class OutboundOrder
     /// renunciado por línea.</summary>
     public IReadOnlyList<OutboundLineRelease> AcceptShort()
     {
-        if (Status != OutboundOrderStatus.Short)
+        if (Status != OutboundOrderStatus.Short || !HasSomethingAllocated)
         {
             throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.AcceptShort));
         }

@@ -397,4 +397,19 @@ public sealed class OutboundOrderTests
         order.ApplyAllocationPass([new(order.Lines[0].Id, 2m, 0m)]);
         Assert.Equal(OutboundOrderStatus.Allocated, order.Status);
     }
+
+    // Revisión final T7 B2: renunciar a todo con nada asignado dejaba el pedido Picked y vacío, sin Pack que lo termine ni nada que despachar.
+    // No se ofrece y responde la transición inválida (código existente); el pedido se cancela o espera stock.
+    [Fact]
+    public void AcceptShortWithNothingAllocatedIsRejected()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 0m, 0m)]);
+        order.Recompute();
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+
+        Assert.DoesNotContain(OutboundAction.AcceptShort, order.ActionsWith(partialDispatchEnabled: true));
+        Assert.Throws<OutboundTransitionException>(() => order.AcceptShort());
+        Assert.Equal((OutboundOrderStatus.Short, false, 0m), (order.Status, order.Partial, order.Lines[0].QuantityWaived));
+    }
 }
