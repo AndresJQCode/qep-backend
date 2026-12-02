@@ -716,7 +716,7 @@ public sealed class InventoryLedgerPostingTests
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
         var loose = new StockKey(s.OwnerId, s.BinA, s.VariantId, null, Available);
-        var inUnit = loose with { HandlingUnitId = Guid.CreateVersion7() };
+        var inUnit = loose with { HandlingUnitId = await SeedHandlingUnitAsync(database, s, s.BinA) };
         await SeedBalanceAsync(database, s, loose, 5);
         await SeedBalanceAsync(database, s, inUnit, 4);
 
@@ -727,10 +727,9 @@ public sealed class InventoryLedgerPostingTests
         Assert.Equal(4m, await OnHandAsync(database, inUnit));
     }
 
-    // Guard interno mientras no exista el agregado HandlingUnit: ningún endpoint de WMS-D puede producirlo, así que no es un código
-    // de negocio sino un error de programación.
+    // Spec T7 §5.3: la guarda temporal de D-12 ya no está; una placa que no existe en el tenant es 422 y no escribe nada.
     [Fact]
-    public async Task APostedBatchWithAHandlingUnitIsRejectedUntilTheAggregateExists()
+    public async Task APostedBatchWithAnUnknownHandlingUnitIsRejected()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -745,9 +744,9 @@ public sealed class InventoryLedgerPostingTests
             null,
             DateTimeOffset.UtcNow);
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => PostAsync(factory, Batch(s, entry)));
+        var exception = await Assert.ThrowsAsync<WmsDomainException>(() => PostAsync(factory, Batch(s, entry)));
 
-        Assert.Equal("Handling units are not supported until the HandlingUnit aggregate exists.", exception.Message);
+        Assert.Equal(WmsErrorCodes.HandlingUnitInvalid, exception.Code);
         Assert.Equal(0, await MovementCountAsync(database));
         Assert.Equal(0, await BalanceCountAsync(database));
     }

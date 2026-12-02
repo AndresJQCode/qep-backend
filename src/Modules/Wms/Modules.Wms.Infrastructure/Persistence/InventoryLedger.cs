@@ -37,8 +37,6 @@ internal sealed class InventoryLedger(
             throw new InvalidOperationException("InventoryLedger.PostAsync requires the transaction from BeginTransactionAsync.");
         }
 
-        EnsureNoHandlingUnits(batch);
-
         var tenantId = batch.TenantId;
         var locations = await LoadLocationsAsync(batch, cancellationToken);
         var variants = await LoadVariantRulesAsync(batch, cancellationToken);
@@ -64,6 +62,9 @@ internal sealed class InventoryLedger(
             await unitOfWork.FlushAsync(cancellationToken);
         }
 
+        // Spec T7 §5.3.2 (§7): las placas del lote, por id, antes que cualquier saldo.
+        var units = await LockHandlingUnitsAsync(batch, cancellationToken);
+
         if (carried.Count > 0)
         {
             await LockAndRevalidateCarriedAsync(batch, carried, locations, cancellationToken);
@@ -75,6 +76,11 @@ internal sealed class InventoryLedger(
         {
             await ApplyDeltaAsync(
                 tenantId, key, delta, reservedDelta, locations[key.LocationId], lotsById, saleDebitKeys.Contains(key), cancellationToken);
+        }
+
+        if (units.Count > 0)
+        {
+            await EnsureOneLocationPerUnitAsync(tenantId, units, cancellationToken);
         }
 
         var rests = MoveCarriedReservations(batch, carried, locations);
@@ -121,17 +127,68 @@ internal sealed class InventoryLedger(
         entry.Reason == MovementReason.Ship
         && entry.Document?.Type is InventoryDocumentTypes.Order or InventoryDocumentTypes.PosSale;
 
-    // D-12, temporal: la unidad logística ya es dimensión de la clave, pero sin el agregado HandlingUnit nadie verifica «una unidad, una
-    // ubicación» ni bloquea la fila de la unidad (spec §6.3). Ningún endpoint de WMS-D puede mandar una, así que no es un código de
-    // negocio. Se exceptúa el reverso: copia las unidades del movimiento guardado, que ya aceptó el ledger (o sembró una prueba), y sin
-    // ellas compensaría el saldo suelto. Lo retira el corte que crea las unidades.
-    private static void EnsureNoHandlingUnits(LedgerBatch batch)
+    // Spec T7 §5.3.2 y §5.3.4: toda placa del lote se bloquea por id ascendente (quien llama pudo tomarlas antes: es idempotente dentro de
+    // la transacción) y se carga rastreada, así que una placa que quien llama movió (MoveTo) se ve con su ubicación nueva aunque no se
+    // haya enviado. Una placa que no existe en el tenant es 422 wms.handling_unit.invalid; una cerrada no recibe nada.
+    private async Task<IReadOnlyDictionary<Guid, HandlingUnit>> LockHandlingUnitsAsync(LedgerBatch batch, CancellationToken ct)
     {
-        if (batch.Entries.Any(entry => entry.ReversesMovementId is null
-                && (entry.From.HandlingUnitId is not null || entry.To.HandlingUnitId is not null))
-            || batch.ReservationShifts.Any(shift => shift.Key.HandlingUnitId is not null))
+        var ids = batch.Entries.SelectMany(entry => new[] { entry.From.HandlingUnitId, entry.To.HandlingUnitId })
+            .Concat(batch.ReservationShifts.Select(shift => shift.Key.HandlingUnitId))
+            .Where(id => id is not null)
+            .Select(id => id!.Value)
+            .Distinct()
+            .Order()
+            .ToArray();
+        if (ids.Length == 0)
         {
-            throw new InvalidOperationException("Handling units are not supported until the HandlingUnit aggregate exists.");
+            return new Dictionary<Guid, HandlingUnit>();
+        }
+
+        // Una placa abierta en esta transacción sigue sólo en el rastreador: el FOR UPDATE y la FK del saldo la buscan en la base.
+        if (dbContext.ChangeTracker.Entries<HandlingUnit>().Any(entry => entry.State == EntityState.Added))
+        {
+            await unitOfWork.FlushAsync(ct);
+        }
+
+        var tenantId = batch.TenantId;
+        await dbContext.Database.SqlQuery<Guid>(
+            $"""
+            SELECT id AS "Value" FROM wms.handling_units WHERE tenant_id = {tenantId} AND id = ANY({ids}) ORDER BY id FOR UPDATE
+            """).ToListAsync(ct);
+        var units = await dbContext.Set<HandlingUnit>()
+            .Where(unit => unit.TenantId == tenantId && ids.Contains(unit.Id))
+            .ToDictionaryAsync(unit => unit.Id, ct);
+        if (ids.Any(id => !units.ContainsKey(id)))
+        {
+            throw new WmsDomainException(WmsErrorCodes.HandlingUnitInvalid, "Esa placa no existe.");
+        }
+
+        var receiving = batch.Entries.Where(entry => entry.To.HandlingUnitId is not null).Select(entry => entry.To.HandlingUnitId!.Value)
+            .Concat(batch.ReservationShifts.Where(shift => shift.Quantity > 0m && shift.Key.HandlingUnitId is not null)
+                .Select(shift => shift.Key.HandlingUnitId!.Value));
+        if (receiving.Any(id => units[id].Status == HandlingUnitStatus.Closed))
+        {
+            throw new WmsDomainException(WmsErrorCodes.HandlingUnitClosed, "Esa placa está cerrada y vacía: abre otra.");
+        }
+
+        return units;
+    }
+
+    // Spec T7 §5.3.3: al final del lote, ninguna placa del lote puede tener saldo distinto de cero fuera de su current_location_id (lo que
+    // también impide tenerlo en dos ubicaciones). Lee los saldos que este lote acaba de escribir, en la misma transacción.
+    private async Task EnsureOneLocationPerUnitAsync(
+        Guid tenantId, IReadOnlyDictionary<Guid, HandlingUnit> units, CancellationToken ct)
+    {
+        var ids = units.Keys.ToArray();
+        var located = await dbContext.Database.SqlQuery<UnitLocationRow>(
+            $"""
+            SELECT DISTINCT handling_unit_id AS "HandlingUnitId", location_id AS "LocationId"
+            FROM wms.stock_balances
+            WHERE tenant_id = {tenantId} AND handling_unit_id = ANY({ids}) AND on_hand <> 0
+            """).ToListAsync(ct);
+        foreach (var row in located.Where(row => units[row.HandlingUnitId].CurrentLocationId != row.LocationId))
+        {
+            throw new HandlingUnitSplitLocationException(units[row.HandlingUnitId].Code);
         }
     }
 
@@ -537,7 +594,7 @@ internal sealed class InventoryLedger(
                 rests[reservation.Id] = rest.Id;
             }
 
-            reservation.TravelTo(locations[entry.To.LocationId].Id);
+            reservation.TravelTo(locations[entry.To.LocationId].Id, entry.To.HandlingUnitId);
         }
 
         return rests;
@@ -593,4 +650,6 @@ internal sealed class InventoryLedger(
 
     // Fuera de la clase no existe: es la forma de una fila para SqlQuery, por eso internal y no private (EF la instancia).
     internal sealed record BalanceRow(decimal OnHand, decimal Reserved);
+
+    internal sealed record UnitLocationRow(Guid HandlingUnitId, Guid LocationId);
 }
