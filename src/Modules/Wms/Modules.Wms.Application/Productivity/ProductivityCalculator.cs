@@ -71,7 +71,7 @@ public static class ProductivityPeriods
 /// líneas <c>Short</c> cuentan.</item>
 /// <item>Duración (§4.3, D-5): la suma de los tramos en que la persona la tuvo reclamada (de <c>Claimed</c>/<c>LeaseResumed</c> propio hasta el
 /// primer hecho que se la quita), con las horas del hecho (<c>occurred_at</c>), menos lo que cayó en <c>Paused</c> u <c>OffShift</c>. Un tramo
-/// al revés vale cero. Sin historial o sin señal no se descuenta nada.</item>
+/// al revés vale cero; los tramos que se solapan se unen antes de sumar y de descontar. Sin historial o sin señal no se descuenta nada.</item>
 /// <item>Día (§4.4, D-3): el <c>business_day</c> del turno de la persona que contiene el cierre; fuera de todo turno, la fecha local.</item>
 /// <item>Promedio (§4.8, D-6): quienes tienen al menos una tarea acreditada en el período, incluida la persona; tasas agregadas; con menos
 /// de <see cref="AverageMinimumOthers"/> personas además de quien consulta, <c>null</c>; las tres cifras en múltiplos de
@@ -210,8 +210,22 @@ public static class ProductivityCalculator
     private static long DurationSeconds(
         List<ProductivityTaskEvent> events, Guid member, List<(DateTimeOffset From, DateTimeOffset Until)> stops)
     {
-        DateTimeOffset? openedAt = null;
         var total = TimeSpan.Zero;
+        foreach (var (start, end) in Merge(Segments(events, member)))
+        {
+            total += Worked(start, end, stops);
+        }
+
+        return (long)Math.Round(total.TotalSeconds, MidpointRounding.AwayFromZero);
+    }
+
+    // Los tramos se arman en el orden del repo (recorded_at) pero se miden con occurred_at, así que pueden solaparse: un LeaseResumed con la
+    // hora del celular anterior al LeaseExpired del servidor. Un tramo al revés (reloj del celular atrasado dentro de la tolerancia del
+    // ledger) vale cero, nunca negativo, y no entra.
+    private static List<(DateTimeOffset Start, DateTimeOffset End)> Segments(List<ProductivityTaskEvent> events, Guid member)
+    {
+        var segments = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+        DateTimeOffset? openedAt = null;
         foreach (var value in events)
         {
             if (openedAt is not { } start)
@@ -228,22 +242,40 @@ public static class ProductivityCalculator
             var ends = SegmentEnds.Contains(value.Kind) || (value.Kind == TaskEventKind.Claimed && value.MemberId != member);
             if (ends)
             {
-                total += Worked(start, value.OccurredAt, stops);
+                if (value.OccurredAt > start)
+                {
+                    segments.Add((start, value.OccurredAt));
+                }
+
                 openedAt = null;
             }
         }
 
-        return (long)Math.Round(total.TotalSeconds, MidpointRounding.AwayFromZero);
+        return segments;
     }
 
-    // Un tramo al revés (reloj del celular atrasado dentro de la tolerancia del ledger) vale cero, nunca negativo.
-    private static TimeSpan Worked(DateTimeOffset start, DateTimeOffset end, List<(DateTimeOffset From, DateTimeOffset Until)> stops)
+    // Une los tramos que se solapan o se tocan, para no sumar dos veces el mismo minuto ni restar dos veces la misma pausa.
+    private static List<(DateTimeOffset Start, DateTimeOffset End)> Merge(List<(DateTimeOffset Start, DateTimeOffset End)> segments)
     {
-        if (end <= start)
+        var merged = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+        foreach (var segment in segments.OrderBy(value => value.Start))
         {
-            return TimeSpan.Zero;
+            if (merged.Count > 0 && segment.Start <= merged[^1].End)
+            {
+                var last = merged[^1];
+                merged[^1] = (last.Start, segment.End > last.End ? segment.End : last.End);
+            }
+            else
+            {
+                merged.Add(segment);
+            }
         }
 
+        return merged;
+    }
+
+    private static TimeSpan Worked(DateTimeOffset start, DateTimeOffset end, List<(DateTimeOffset From, DateTimeOffset Until)> stops)
+    {
         var worked = end - start;
         foreach (var (stopFrom, stopUntil) in stops)
         {

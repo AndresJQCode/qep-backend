@@ -162,6 +162,57 @@ public sealed class ProductivityCalculatorTests
         Assert.Equal(25 * 60L, OnlyDuration(Run([task])));
     }
 
+    /// <summary>El barrido vence el reclamo a las 10:15 (hora del servidor) y el celular lo retoma con un escaneo de las 10:05 (su hora),
+    /// guardado después: los tramos [10:00, 10:15] y [10:05, 10:08] se solapan y se cuentan una vez.</summary>
+    private static ProductivityTask ResumedBeforeTheExpiry() =>
+        Task(
+            At(10, 8),
+            [TaskLineStatus.Done],
+            E(TaskEventKind.Claimed, Me, At(10, 0)),
+            E(TaskEventKind.LeaseExpired, null, At(10, 15)),
+            E(TaskEventKind.LeaseResumed, Me, At(10, 5), recordedAt: At(10, 16)),
+            E(TaskEventKind.LineConfirmed, Me, At(10, 8), recordedAt: At(10, 16).AddSeconds(1)),
+            E(TaskEventKind.Completed, Me, At(10, 8), recordedAt: At(10, 16).AddSeconds(2)));
+
+    [Fact]
+    public void OverlappingSegmentsAreCountedOnce() =>
+        Assert.Equal(15 * 60L, OnlyDuration(Run([ResumedBeforeTheExpiry()])));
+
+    [Fact]
+    public void APauseOverTwoOverlappingSegmentsIsDiscountedOnce()
+    {
+        ProductivityAvailabilityChange[] availability =
+        [
+            new(Me, At(8, 0), OperatorAvailabilityState.Available),
+            new(Me, At(10, 6), OperatorAvailabilityState.Paused),
+            new(Me, At(10, 7), OperatorAvailabilityState.Available),
+        ];
+
+        // [10:00, 10:15] menos el minuto de pausa, que cae en los dos tramos y se resta una vez.
+        Assert.Equal(14 * 60L, OnlyDuration(Run([ResumedBeforeTheExpiry()], availability: availability)));
+    }
+
+    [Fact]
+    public void APauseSpanningTwoSeparateSegmentsIsDiscountedFromEach()
+    {
+        var task = Task(
+            At(10, 30),
+            [TaskLineStatus.Done],
+            E(TaskEventKind.Claimed, Me, At(10, 0)),
+            E(TaskEventKind.Unclaimed, Me, At(10, 10)),
+            E(TaskEventKind.Claimed, Me, At(10, 20)),
+            E(TaskEventKind.LineConfirmed, Me, At(10, 30)),
+            E(TaskEventKind.Completed, Me, At(10, 30)));
+        ProductivityAvailabilityChange[] availability =
+        [
+            new(Me, At(10, 5), OperatorAvailabilityState.Paused),
+            new(Me, At(10, 25), OperatorAvailabilityState.Available),
+        ];
+
+        // Tramos de 10 min cada uno; la pausa 10:05–10:25 se come 5 de cada uno y nada de la espera entre ellos.
+        Assert.Equal(10 * 60L, OnlyDuration(Run([task], availability: availability)));
+    }
+
     [Fact]
     public void NeedsRecoveryEndsTheSegment()
     {

@@ -183,6 +183,9 @@ o fuera de turno de `M`**.
   curso borra el reclamo, :518-550), `Unassigned`, `Held`, `Claimed` de otra persona, `Completed` o `Cancelled`.
 - Las horas son `occurred_at` (para las acciones del operario, la del escaneo; para las del servidor, la del servidor). Un tramo con fin
   anterior a su inicio (reloj del celular atrasado dentro de la tolerancia del ledger) vale cero, nunca negativo.
+- Como el orden es el de `recorded_at` y las horas las de `occurred_at`, dos tramos pueden **solaparse** (un `LeaseResumed` con la hora
+  del celular anterior al `LeaseExpired` del servidor: `[10:00, 10:15]` y `[10:05, 10:08]`). Los tramos se **unen** antes de sumar y de
+  descontar pausas, así que ese caso vale 15 min y no 18, y una pausa que cae en los dos se resta una vez.
 
 Así **las esperas entre tareas no cuentan** por construcción: sólo se mide mientras la tarea estaba reclamada. El tiempo entre un
 `LeaseExpired` y el `LeaseResumed` tardío tampoco cuenta.
@@ -461,6 +464,8 @@ TDD: RED antes que GREEN. El RED de compilación no levanta contenedores; la int
   heredado del cambio anterior).
 - `WithoutAvailabilityHistoryNothingIsDiscounted`.
 - `AScanBeforeTheClaimNeverGivesANegativeSegment`.
+- `OverlappingSegmentsAreCountedOnce`, `APauseOverTwoOverlappingSegmentsIsDiscountedOnce` y
+  `APauseSpanningTwoSeparateSegmentsIsDiscountedFromEach`.
 - `ANightShiftTaskBelongsToTheShiftDay` y `ATaskOutsideAnyShiftBelongsToItsLocalDate`.
 - `TheWarehouseAverageNeedsThreePeopleBesidesMe`: con 3 personas en total, `null`; con 4, el promedio.
   `WithoutTasksOfMyOwnTheAverageStillNeedsThreeOthers`.
