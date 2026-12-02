@@ -696,11 +696,8 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
         var (scene, vacation) = await ApprovedWithAnExternalAsync();
 
         // Hr records a raise on the 5th: what the approved quincena would calculate today is no longer what it stored.
-        var raise = await scene.Tenant.Payroll.PostAsJsonAsync(
-            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/salaries",
-            new { effectiveDate = "2026-12-05", amount = 3_200_000m },
-            Ct);
-        Assert.True(raise.StatusCode == HttpStatusCode.OK || raise.StatusCode == HttpStatusCode.Created, await BodyAsync(raise));
+        // Written behind the guard: the Hr API itself now refuses a raise that reaches an approved quincena (dce30a861).
+        await InsertSalaryBehindTheGuardAsync(_fixture.Factory, scene.ContractId, "2026-12-05", 3_200_000m);
 
         var response = await UpdateAsync(
             scene, vacation.GetProperty("id").GetGuid(), ExternalBody("2026-12-10", "2026-12-22", businessDays: 9), Etag(vacation));

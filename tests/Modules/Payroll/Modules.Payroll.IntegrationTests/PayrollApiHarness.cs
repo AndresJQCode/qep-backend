@@ -176,6 +176,31 @@ internal static class PayrollApiHarness
         return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    /// <summary>
+    /// Un aumento de salario escrito directo en <c>hr.salary_records</c>, sin pasar por la API de Hr. Desde dce30a861 (2026-11-28) la API
+    /// rechaza con <c>hr.salary.used_by_payroll</c> un alta cuyo rango alcanza una nómina aprobada o cerrada; las pruebas que necesitan
+    /// que Hr haya movido el dato <em>después</em> de aprobar (la huella ya no coincide) lo simulan por acá, como un dato que llegó antes
+    /// de la regla.
+    /// </summary>
+    public static async Task InsertSalaryBehindTheGuardAsync(QepApiFactory factory, Guid contractId, string effectiveDate, decimal amount)
+    {
+        var connectionString = factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var insert = new NpgsqlCommand(
+            """
+            INSERT INTO hr.salary_records
+                (id, contract_id, effective_date, amount, teleworker, below_minimum_acknowledged, created_at, updated_at)
+            VALUES (@id, @contract, CAST(@effective AS date), @amount, false, false, now(), now())
+            """,
+            connection);
+        insert.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        insert.Parameters.AddWithValue("contract", contractId);
+        insert.Parameters.AddWithValue("effective", effectiveDate);
+        insert.Parameters.AddWithValue("amount", amount);
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
     // El stub concede sólo los defaults de tenancy cuando X-Permissions no está, así que el permiso
     // de hr se pide explícito: cada 403 queda atribuible al permiso o al tenant.
     public static HttpClient CreateClient(
