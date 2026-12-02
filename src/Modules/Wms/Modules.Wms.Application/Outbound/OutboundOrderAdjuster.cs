@@ -13,7 +13,11 @@ namespace Modules.Wms.Application;
 /// su asignación se cierra sin volver a la demanda y la mercancía vuelve por un <c>Putaway</c> de devolución (la placa se rompe, §5.11); lo que sube o es
 /// nuevo vuelve a contar como demanda y lo pide <see cref="OutboundAllocator"/> (repick). Las líneas abiertas del <c>Pack</c> cuya clave perdió algo
 /// suelto se cancelan y <see cref="OutboundPackPlanner"/> vuelve a cubrir lo que quede. Una sola llamada al ledger (la del alocador, con lo soltado en el
-/// mismo lote). Orden de bloqueos: novedad → documento → <c>Pack</c> → <c>task-seq</c> → saldos.
+/// mismo lote). Orden de bloqueos: novedad → documento → <c>Pack</c> → <c>CrossDock</c> por id → <c>task-seq</c> → saldos.
+/// <para>T8 §5.6: lo cruzado que sigue en el muelle también sirve para bajar una línea: se suelta, se cancela la línea del <c>CrossDock</c> que lo lleva
+/// y vuelve por un <c>Putaway</c>. Primero lo que cabe entero en lo que sobra, porque no está empacado; una fila más grande, sólo si empaque no
+/// alcanza (plan V-10): se suelta entera, porque la línea de una tarea no se achica, y su resto vuelve a ser demanda. Si el <c>CrossDock</c> queda
+/// cerrado, pasa por <see cref="TaskClosedNotifier"/>, siempre al final.</para>
 /// </summary>
 public sealed class OutboundOrderAdjuster(
     IWarehouseTaskRepository tasks,
@@ -25,6 +29,7 @@ public sealed class OutboundOrderAdjuster(
     OutboundReturns returns,
     OutboundAllocator allocator,
     OutboundPackPlanner packPlanner,
+    TaskClosedNotifier closed,
     IWmsUnitOfWork unitOfWork)
 {
     private const string AdjustReason = "El pedido cambió en Quotations";
@@ -61,7 +66,27 @@ public sealed class OutboundOrderAdjuster(
             pack = await tasks.GetAsync(order.TenantId, packId, cancellationToken);
         }
 
-        var (releases, returning, released, looseKeys) = await TakeExcessAsync(order, seen, cancellationToken);
+        var crossDocks = await LockCrossDocksAsync(order, cancellationToken);
+        var (releases, returning, released, looseKeys, docked) = await TakeExcessAsync(order, seen, crossDocks, cancellationToken);
+        var taken = docked.Select(item => item.RowId).ToHashSet();
+        var before = crossDocks.ToDictionary(task => task.Id, task => task.Status);
+        foreach (var task in crossDocks)
+        {
+            foreach (var line in task.Lines
+                .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is { } carried && taken.Contains(carried))
+                .ToList())
+            {
+                task.CancelLine(line.Id, AdjustReason, member, now);
+            }
+        }
+
+        if (docked.Count > 0)
+        {
+            // Lo que salió del muelle deja de venir en camino.
+            order.ApplyReplenishment(
+                [.. docked.GroupBy(item => item.LineId).Select(group => new OutboundLineReplenishment(group.Key, 0m, group.Sum(item => item.Quantity)))]);
+        }
+
         if (pack is not null)
         {
             foreach (var line in pack.Lines
@@ -83,6 +108,13 @@ public sealed class OutboundOrderAdjuster(
                 new DemandLine(order.TenantId, order.OwnerId, line.VariantId, quantity, InventoryDocumentTypes.Order, order.OrderId, orderLineId),
                 order.WarehouseId,
                 cancellationToken);
+        }
+
+        foreach (var item in docked.Where(item => item.StillNeeded > 0m))
+        {
+            var orderLineId = order.Lines.Single(line => line.Id == item.LineId).OrderLineId;
+            await demandReservations.RestoreAsync(
+                order.TenantId, InventoryDocumentTypes.Order, order.OrderId, orderLineId, item.StillNeeded, cancellationToken);
         }
 
         // task-seq antes que los saldos (§7): los Putaway de devolución y lo que el alocador numere.
@@ -108,15 +140,48 @@ public sealed class OutboundOrderAdjuster(
 
         await packPlanner.SyncAsync(order, now, cancellationToken);
         await demandReservations.EnqueueChangesAsync(cancellationToken);
+        foreach (var task in crossDocks)
+        {
+            await closed.NotifyIfClosedAsync(before[task.Id], new TaskClosed(task, member, null, now, now), cancellationToken);
+        }
     }
 
-    // Lo que sobra por línea, de las filas del pedido en estaciones y carriles: primero lo suelto, después lo empacado; la última fila a medias se
-    // parte. Devuelve lo soltado por clave (para el ReservationShift), los saldos que vuelven a almacenamiento, lo soltado por línea del pedido y las
-    // claves sueltas que perdieron algo (sus líneas abiertas del Pack ya no alcanzan).
-    private async Task<(Dictionary<StockKey, decimal> Releases, List<ReturnStock> Returning, Dictionary<Guid, decimal> Released,
-        HashSet<(Guid Location, Guid Variant, Guid? Lot)> LooseKeys)> TakeExcessAsync(
-        OutboundOrder order, OrderChangedSnapshot seen, CancellationToken cancellationToken)
+    // Los CrossDock abiertos del pedido, bloqueados por id ascendente y rastreados.
+    private async Task<IReadOnlyList<WarehouseTask>> LockCrossDocksAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
+        var found = new List<WarehouseTask>();
+        foreach (var task in (await tasks.ListOfOrderAsync(order.TenantId, order.Id, WarehouseTaskType.CrossDock, cancellationToken))
+            .Where(task => task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+            .OrderBy(task => task.Id))
+        {
+            if (await tasks.LockAsync(order.TenantId, task.Id, cancellationToken)
+                && await tasks.GetAsync(order.TenantId, task.Id, cancellationToken) is
+                    { Status: not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled) } tracked)
+            {
+                found.Add(tracked);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Una fila que se soltó en el muelle: la línea del pedido, cuánto y qué parte de eso el pedido todavía necesita.</summary>
+    private sealed record DockRelease(Guid RowId, Guid LineId, decimal Quantity, decimal StillNeeded);
+
+    // Lo que sobra por línea, de las filas del pedido en el muelle (las de sus CrossDock abiertos), en estaciones y en carriles: lo del muelle que
+    // cabe entero, lo suelto, lo empacado y, si no alcanza, lo del muelle que no cabe; la última fila a medias de una estación se parte. Devuelve lo
+    // soltado por clave (para el ReservationShift), los saldos que vuelven a almacenamiento, lo soltado por línea del pedido, las claves sueltas que
+    // perdieron algo (sus líneas abiertas del Pack ya no alcanzan) y lo soltado en el muelle.
+    private async Task<(Dictionary<StockKey, decimal> Releases, List<ReturnStock> Returning, Dictionary<Guid, decimal> Released,
+        HashSet<(Guid Location, Guid Variant, Guid? Lot)> LooseKeys, List<DockRelease> Docked)> TakeExcessAsync(
+        OutboundOrder order, OrderChangedSnapshot seen, IReadOnlyList<WarehouseTask> crossDocks, CancellationToken cancellationToken)
+    {
+        var atDock = crossDocks
+            .SelectMany(task => task.Lines)
+            .Where(line => line.ReservationId is not null)
+            .Select(line => (line.ReservationId!.Value, line.FromLocationId.Value))
+            .ToHashSet();
+        var docked = new List<DockRelease>();
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
         var located = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
@@ -131,6 +196,19 @@ public sealed class OutboundOrderAdjuster(
             if (left <= 0m)
             {
                 continue;
+            }
+
+            var waiting = located
+                .Where(row => row.DemandLineId == line.OrderLineId && atDock.Contains((row.Id, row.LocationId!.Value)))
+                .OrderBy(row => row.Id)
+                .ToList();
+            foreach (var row in waiting.ToList())
+            {
+                if (row.Quantity <= left)
+                {
+                    left -= ReleaseAtDock(row, line, left);
+                    waiting.Remove(row);
+                }
             }
 
             var rows = located
@@ -167,13 +245,31 @@ public sealed class OutboundOrderAdjuster(
                 left -= take;
             }
 
+            foreach (var row in waiting)
+            {
+                if (left > 0m)
+                {
+                    left -= ReleaseAtDock(row, line, left);
+                }
+            }
+
             if (left > 0m)
             {
                 throw NotAdjustable("Lo que sobra del pedido no está todo en empaque: espera a que llegue o cancela el pedido de salida.");
             }
         }
 
-        return (releases, returning, released, looseKeys);
+        return (releases, returning, released, looseKeys, docked);
+
+        decimal ReleaseAtDock(Reservation row, OutboundOrderLine line, decimal left)
+        {
+            row.Close();
+            var key = new StockKey(row.OwnerId, row.LocationId!.Value, row.VariantId, row.LotId?.Value, StockStatus.Available);
+            releases[key] = releases.GetValueOrDefault(key) + row.Quantity;
+            returning.Add(new ReturnStock(row.LocationId!.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+            docked.Add(new DockRelease(row.Id, line.Id, row.Quantity, Math.Max(0m, row.Quantity - left)));
+            return Math.Min(left, row.Quantity);
+        }
     }
 
     private static WmsDomainException NotAdjustable(string message) => new(WmsErrorCodes.IncidentResolutionNotAllowed, message);

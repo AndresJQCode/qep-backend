@@ -44,7 +44,7 @@ public sealed class OutboundPartialDispatchDisabledException()
 /// <summary>
 /// Spec T7 §5.9 (O-4, D-12, D-13): el supervisor despacha un pedido corto con lo que hay. Orden: permiso → validación → candado del documento →
 /// pedido → interruptor (422 <c>wms.outbound.partial_dispatch_disabled</c>) → versión → pedido <c>Short</c> (si no, la transición inválida) →
-/// tareas abiertas del pedido por id: nada en la mano (422 <c>wms.task.stock_in_hand</c>) y ningún <c>Replenish</c> abierto (la transición
+/// tareas abiertas del pedido por id: nada en la mano (422 <c>wms.task.stock_in_hand</c>) y ningún <c>Replenish</c> ni <c>CrossDock</c> (T8) abierto (la transición
 /// inválida: lo que viene en camino todavía puede llegar) → cada línea renuncia a lo que no está asignado, su demanda restante se cierra (no se
 /// va a despachar) → el pedido queda <c>Partial</c> y recalcula → <see cref="OutboundPackPlanner"/> crea el <c>Pack</c> si llegó a <c>Picked</c>
 /// → auditoría <c>wms.outbound.short_accepted</c>. Sin ledger: lo asignado sigue donde está.
@@ -140,7 +140,7 @@ public sealed class AcceptShortOutboundOrderHandler(
                 throw new TaskStockInHandException(task.QuantityInHand);
             }
 
-            if (task.Type == WarehouseTaskType.Replenish)
+            if (task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.CrossDock)
             {
                 throw new OutboundTransitionException(order.Status.ToString(), nameof(OutboundAction.AcceptShort));
             }

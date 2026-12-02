@@ -304,6 +304,10 @@ public sealed class Warehouse
 
     public Location? FindLocation(LocationId id) => _locations.FirstOrDefault(l => l.Id == id);
 
+    /// <summary>T8 (D-3 y revisión T8a #3): si la ubicación es el muelle. Por identidad (la recepción usa <see cref="ReceivingDockId"/> aunque le
+    /// editen el rol) y por rol (un muelle que ya no es el de la bodega conserva su mercancía).</summary>
+    public bool IsReceiving(LocationId id) => id == ReceivingDockId || FindLocation(id)?.Role == LocationRole.Receiving;
+
     private static string NormalizeName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

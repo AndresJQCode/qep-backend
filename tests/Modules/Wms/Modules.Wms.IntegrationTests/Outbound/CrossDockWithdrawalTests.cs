@@ -1,0 +1,195 @@
+using System.Net;
+using System.Net.Http.Json;
+using Modules.Wms.Application;
+using Modules.Wms.IntegrationTests.Inbound;
+using static Modules.Wms.IntegrationTests.Outbound.CrossDockClosingTests;
+using static Modules.Wms.IntegrationTests.Outbound.CrossDockTaskTests;
+using static Modules.Wms.IntegrationTests.Outbound.OutboundPackingApiTests;
+using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
+using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
+using static Modules.Wms.IntegrationTests.WmsApiHarness;
+
+namespace Modules.Wms.IntegrationTests.Outbound;
+
+/// <summary>Spec T8 §5.6: cancelar el pedido, <c>accept-short</c> y <c>Adjust</c> con mercancía cruzada en el muelle.</summary>
+public sealed class CrossDockWithdrawalTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // El muelle es el de la bodega, no el que diga el rol (que se puede editar).
+    [Theory]
+    [InlineData(0, "Receiving")]
+    [InlineData(2, "Storage")]
+    public async Task CancellingTheOrderReturnsWhatWasAtTheDock(int moved, string dockRole)
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, task, client) = await ClaimedAsync(f, 5m);
+        using var _c = client;
+        if (moved > 0)
+        {
+            await OkAsync(await ConfirmRawAsync(client, task, moved, f.Outbound.Packing));
+        }
+
+        await ExecuteAsync(
+            f.Outbound.Database, "UPDATE wms.locations SET role = @r WHERE id = @id", ("r", dockRole), ("id", f.Outbound.Setup.Receiving));
+        var cancelled = await f.Outbound.CancelRawAsync(order.Id, (await f.Outbound.GetAsync(order.Id)).Version);
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal($"Available|{5 - moved}|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((decimal)moved, await ScalarAsync<decimal>(
+            f.Outbound.Database,
+            """
+            SELECT coalesce(sum(l.quantity_planned), 0) FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id
+            WHERE t.type = 'Putaway' AND t.source_id = @s AND l.from_location_id = @p
+            """,
+            ("s", order.Id),
+            ("p", f.Outbound.Packing)));
+        Assert.Equal(0m, await f.Outbound.TotalReservedAsync());
+        Assert.Equal(moved > 0 ? "Done" : "Cancelled", (await GetAsync(f.Outbound.Manager, task.Id)).Status);
+    }
+
+    // H-10: lo que viene en camino todavía puede llegar.
+    [Fact]
+    public async Task AcceptShortWithAnOpenCrossDockIs422()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await f.Outbound.StockAsync(f.Outbound.Bin, 1m);
+        var order = await f.ShortOrderAsync(5m);
+        await f.ReceiveAsync(2m);
+        await ExecuteAsync(f.Outbound.Database, "UPDATE wms.settings SET partial_dispatch_enabled = true");
+        var current = await f.Outbound.GetAsync(order.Id);
+        Assert.Equal("Short", current.Status);
+
+        var response = await f.Outbound.Manager.PostAsJsonAsync(
+            $"{f.Outbound.Url}/outbound-orders/{order.Id}/accept-short", new { version = current.Version, note = "Va lo que hay" }, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.outbound.invalid_transition", await CodeOfAsync(response));
+        Assert.Equal((2m, 2m), (await f.Outbound.GetAsync(order.Id)) is var dto ? (dto.QuantityAwaiting, dto.QuantityShort) : default);
+    }
+
+    // La fila del muelle se suelta entera: no hay cómo achicar la línea de una tarea. Lo que sobraba de ella vuelve a ser demanda.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public async Task AdjustReleasesWhatWasAtTheDock(int received)
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, _, incidentId) = await ChangedOrderAsync(f, (a, b) => [a with { Quantity = 3m }, b]);
+        await ReceiveBothAsync(f, received, 0m, null);
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal($"Available|{received}|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal(0m, await f.Outbound.ReservedAtAsync(f.Outbound.Setup.Receiving));
+        Assert.Equal("Cancelled", await ScalarAsync<string>(f.Outbound.Database, "SELECT status FROM wms.tasks WHERE type = 'CrossDock'"));
+        var line = (await f.Outbound.GetAsync(order.Id)).Lines.Single(candidate => candidate.VariantId == f.Variant);
+        Assert.Equal((3m, 0m, 0m, 3m), (line.QuantityRequested, line.QuantityAllocated, line.QuantityAwaiting, line.QuantityShort));
+        await AssertInvariantAsync(f, order);
+    }
+
+    // Revisión T8a #5: la línea del pedido desaparece con su mercancía en el muelle y la otra ya confirmada. Cortar la última línea abierta cierra
+    // la tarea, y su cierre cuenta lo que sí llegó a empaque sin tocar la línea cancelada.
+    [Fact]
+    public async Task AdjustThatDropsALineMidCrossDockClosesItWithWhatArrived()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (a, _) => [a]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await ConfirmRawAsync(client, task, 5m, f.Outbound.Packing, line: 0));
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal("Done", (await GetAsync(f.Outbound.Manager, task.Id)).Status);
+        var dto = await f.Outbound.GetAsync(order.Id);
+        Assert.Equal("Picked", dto.Status);
+        Assert.Equal(("Cancelled", 0m), dto.Lines.Single(line => line.VariantId == other) is var dropped ? (dropped.LineStatus, dropped.QuantityAwaiting) : default);
+        Assert.Equal((5m, 5m), dto.Lines.Single(line => line.VariantId == f.Variant) is var kept ? (kept.QuantityAllocated, kept.QuantityPicked) : default);
+        Assert.Equal("Available|1|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Contains(await PacksAsync(f.Outbound, order.Id), pack => pack.Status == "Ready");
+    }
+
+    /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta
+    /// y el supervisor cancela el <c>Pack</c>, así que el pedido queda corto por todo.</summary>
+    private static async Task<(OutboundOrderDto Order, Guid Other, Guid IncidentId)> ChangedOrderAsync(
+        CrossDockFixture f, Func<WmsOrderLine, WmsOrderLine, IReadOnlyList<WmsOrderLine>> change)
+    {
+        var o = f.Outbound;
+        var other = await CreateVariantAsync(o.Factory, "V-OTRA", null, [12]);
+        await o.StockAsync(o.Bin, 5m);
+        await o.StockAsync(o.Bin, 1m, other);
+        var source = await o.ReservedOrderAsync([o.Line(5m), o.Line(1m, other)]);
+        var released = await o.ReleaseAsync(source.Id);
+        await o.AllocateAsync(released.Id, released.Version);
+        var (_, picker) = await SeedPickerAsync(o, "01900000-0000-7000-8000-000000000017");
+        using var _p = picker;
+        var pick = await NextAsync(picker, o.WarehouseId);
+        for (var line = 0; line < 2; line++)
+        {
+            await OkAsync(await TakeRawAsync(picker, pick, line, pick.Lines[line].QuantityPlanned));
+        }
+
+        await OkAsync(await DeliverRawAsync(picker, pick, o.Packing));
+        var (_, packer) = await SeedPackerAsync(o);
+        using var _k = packer;
+        var (pack, box) = await OpenBoxAsync(packer, await NextAsync(packer, o.WarehouseId), o.Packing);
+        for (var line = 0; line < 2; line++)
+        {
+            pack = await OkAsync(await PackRawAsync(packer, pack, line, box, pack.Lines[line].QuantityPlanned));
+        }
+
+        pack = await OkAsync(await CloseBoxRawAsync(packer, pack, box));
+        o.Orders.Update(source.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = change(current.Lines.Single(line => line.VariantId == o.Variant), current.Lines.Single(line => line.VariantId == other)),
+        });
+        var incidentId = (await ProblemOfAsync(await FinishRawAsync(packer, pack))).GetProperty("incidentId").GetGuid();
+        await ActionAsync(o.Manager, pack.Id, "cancel", new { reason = "Se rehace", version = (await GetAsync(o.Manager, pack.Id)).Version });
+        var current = await o.GetAsync(released.Id);
+        Assert.Equal(("Short", 6m), (current.Status, current.QuantityShort));
+        return (current, other, incidentId);
+    }
+
+    private static async Task ReceiveBothAsync(CrossDockFixture f, decimal quantity, decimal otherQuantity, Guid? other)
+    {
+        var lines = new List<(Guid, Guid?, decimal)> { ReceivingFixture.Line(f.Variant, quantity) };
+        if (other is not null)
+        {
+            lines.Add(ReceivingFixture.Line(other, otherQuantity));
+        }
+
+        var document = await f.Receiving.OpenDocumentAsync(f.Receiving.ConfirmedOrder([.. lines]).Id);
+        var receipt = await f.Receiving.StartReceiptAsync(document.Id);
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(f.Variant, quantity));
+        if (other is { } variant)
+        {
+            await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(variant, otherQuantity));
+        }
+
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+    }
+
+    private static async Task<(TaskDto Task, HttpClient Client)> ClaimBothAsync(CrossDockFixture f)
+    {
+        var (_, client) = await SeedOperatorAsync(f.Outbound.Factory);
+        var task = await NextCrossDockAsync(f, client);
+        Assert.Equal([5m, 1m], task.Lines.Select(line => line.QuantityPlanned));
+        return (task, client);
+    }
+
+    private static async Task<HttpResponseMessage> AdjustRawAsync(CrossDockFixture f, Guid incidentId)
+    {
+        var incident = (await f.Outbound.Manager.GetFromJsonAsync<IncidentDto>($"{f.Outbound.Url}/incidents/{incidentId}", Ct))!;
+        return await f.Outbound.Manager.PostAsJsonAsync(
+            $"{f.Outbound.Url}/incidents/{incidentId}/resolve", new { version = incident.Version, resolution = "Adjust" }, Ct);
+    }
+
+    private static async Task AdjustAsync(CrossDockFixture f, Guid incidentId)
+    {
+        var response = await AdjustRawAsync(f, incidentId);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+    }
+}
