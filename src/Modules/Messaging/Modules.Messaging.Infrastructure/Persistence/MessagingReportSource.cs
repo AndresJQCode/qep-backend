@@ -251,7 +251,41 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         return [.. rows.Select(row => new ReportResolutionRow(Enum.Parse<ConversationChannel>(row.Channel), row.ChatbotId, row.Resolved))];
     }
 
+    public async Task<AttendedContactCounts> AttendedContactsAsync(
+        Guid tenantId, AttendedContactsWindows windows, ConversationChannel? channel, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        var channelName = channel?.ToString();
+
+        // El día 31 el mes empieza antes que los últimos 30 días: el barrido arranca en el menor de los dos inicios. Entra por
+        // IX_messages_tenant_created; la respuesta humana es la misma definición que el tiempo de asesor (HumanReply).
+        var scanStart = windows.Last30DaysStartUtc < windows.ThisMonthStartUtc ? windows.Last30DaysStartUtc : windows.ThisMonthStartUtc;
+        var row = await dbContext.Database.SqlQuery<AttendedSql>(FormattableStringFactory.Create(
+            $$"""
+            SELECT count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {3})::int AS "Today",
+                   count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {4})::int AS "Last7Days",
+                   count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {5})::int AS "Last30Days",
+                   count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {6})::int AS "ThisMonth"
+            FROM messaging.messages m
+            JOIN messaging.conversations c ON c.id = m.conversation_id
+            WHERE m.tenant_id = {0} AND m.created_at >= {1} AND m.created_at < {2} AND {{HumanReply("m")}}
+              AND ({7}::text IS NULL OR c.channel = {7}::text)
+            """,
+            tenantId, scanStart, windows.EndExclusiveUtc, windows.TodayStartUtc, windows.Last7DaysStartUtc, windows.Last30DaysStartUtc,
+            windows.ThisMonthStartUtc, channelName)).SingleAsync(cancellationToken);
+
+        return new AttendedContactCounts(row.Today, row.Last7Days, row.Last30Days, row.ThisMonth);
+    }
+
     // EF materializa estos tipos por nombre de columna (alias entre comillas).
+    private sealed class AttendedSql
+    {
+        public int Today { get; set; }
+        public int Last7Days { get; set; }
+        public int Last30Days { get; set; }
+        public int ThisMonth { get; set; }
+    }
+
     private sealed class SessionRow
     {
         public Guid ConversationId { get; set; }

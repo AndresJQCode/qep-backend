@@ -76,16 +76,17 @@ public sealed class MessagingReportApiTests
         var id = Guid.CreateVersion7();
         var apiKey = sentByKind == 4;
         var chatbot = sentByKind == 2 ? Guid.CreateVersion7() : (object)DBNull.Value;
+        var agent = sentByKind == 3 ? Guid.CreateVersion7() : (object)DBNull.Value;
         await ExecuteAsync(f.ConnectionString,
             """
             INSERT INTO messaging.messages (id, conversation_id, tenant_id, connection_id, occurred_at, direction, kind, status, text, details,
-                                            sent_by_member_id, sent_by_kind, sent_by_chatbot_id, created_at, sent_by_api_key_id, sent_by_api_key_name)
-            VALUES (@id, @conv, @t, @c, @occurred, @direction, @kind, @status, 'hola', @details::jsonb, @member, @sentByKind, @chatbot, @at, @keyId, @keyName)
+                                            sent_by_member_id, sent_by_kind, sent_by_chatbot_id, sent_by_agent_id, created_at, sent_by_api_key_id, sent_by_api_key_name)
+            VALUES (@id, @conv, @t, @c, @occurred, @direction, @kind, @status, 'hola', @details::jsonb, @member, @sentByKind, @chatbot, @agent, @at, @keyId, @keyName)
             """,
             ("id", id), ("conv", conversationId), ("t", f.Tenant.TenantId), ("c", instagram ? f.InstagramConnection : f.Connection),
             ("occurred", at.AddDays(-2).ToUniversalTime()), ("direction", direction), ("kind", kind), ("status", status),
             ("details", (object?)details ?? DBNull.Value), ("member", (object?)member ?? DBNull.Value),
-            ("sentByKind", sentByKind), ("chatbot", chatbot), ("at", at.ToUniversalTime()),
+            ("sentByKind", sentByKind), ("chatbot", chatbot), ("agent", agent), ("at", at.ToUniversalTime()),
             ("keyId", apiKey ? (object)Guid.CreateVersion7() : DBNull.Value), ("keyName", apiKey ? (object)"ERP" : DBNull.Value));
         return id;
     }
@@ -447,6 +448,135 @@ public sealed class MessagingReportApiTests
         Assert.Equal(0, advisor.GetProperty("unansweredSessions").GetInt32());
         Assert.Equal(300, advisor.GetProperty("medianSeconds").GetInt64());
         Assert.Equal(0, report.GetProperty("firstResponse").GetProperty("unansweredSessions").GetInt32());
+    }
+
+    /// <summary>Cada ventana como <c>Ventana:desde..hasta=contactos</c>, en el orden del contrato.</summary>
+    private static string[] Attended(JsonElement report) =>
+        [.. report.GetProperty("attendedContacts").EnumerateArray().Select(w =>
+            $"{w.GetProperty("window").GetString()}:{w.GetProperty("from").GetString()}..{w.GetProperty("to").GetString()}={w.GetProperty("contacts").GetInt32()}")];
+
+    [Fact]
+    public async Task AttendedContactsCountConversationsWithAHumanReplyInEachWindow()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        // Hoy es el 28 de octubre en Bogotá: hoy = 28; 7 días = 22–28; 30 días = 29 sep–28; este mes = 1–28.
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        var campaign = await CampaignAsync(f, laura);
+        await TemplateAsync(f, "qep_cobro", "BillingReminder");
+
+        // A y B: a ambos lados de la medianoche de Bogotá del 27 al 28 (04:59Z y 05:00Z del 28): A es de hoy, B de ayer.
+        var a = await ConversationAsync(f, "573000000081", Bog(10, 20, 9));
+        await MessageAsync(f, a, new DateTimeOffset(2026, 10, 28, 5, 0, 0, TimeSpan.Zero), 2, member: laura);
+        var b = await ConversationAsync(f, "573000000082", Bog(10, 20, 9));
+        await MessageAsync(f, b, new DateTimeOffset(2026, 10, 28, 4, 59, 0, TimeSpan.Zero), 2, member: laura);
+
+        // C: abierta hace 40 días y nunca resuelta; el contacto escribe hoy y Laura le responde tres veces: cuenta una.
+        var c = await ConversationAsync(f, "573000000083", Bog(9, 18, 9));
+        await InboundAsync(f, c, Bog(9, 18, 9));
+        await InboundAsync(f, c, Bog(10, 28, 10));
+        await MessageAsync(f, c, Bog(10, 28, 10, 5), 2, member: laura);
+        await MessageAsync(f, c, Bog(10, 28, 10, 6), 2, member: laura);
+        await MessageAsync(f, c, Bog(10, 28, 10, 7), 2, member: laura);
+
+        // D: la misma persona por WhatsApp y por Instagram el 25: son dos conversaciones, dos usuarios.
+        var dWhatsApp = await ConversationAsync(f, "573000000084", Bog(10, 25, 9));
+        await MessageAsync(f, dWhatsApp, Bog(10, 25, 9), 2, member: laura);
+        var dInstagram = await ConversationAsync(f, "17841400000000084", Bog(10, 25, 9), instagram: true);
+        await MessageAsync(f, dInstagram, Bog(10, 25, 9), 2, member: laura, instagram: true);
+
+        // E (5 de octubre): 30 días y este mes. F (30 de septiembre): sólo 30 días. G (28 de septiembre): ninguna.
+        var e = await ConversationAsync(f, "573000000085", Bog(10, 5, 9));
+        await MessageAsync(f, e, Bog(10, 5, 9), 2, member: laura);
+        var fConversation = await ConversationAsync(f, "573000000086", Bog(9, 30, 9));
+        await MessageAsync(f, fConversation, Bog(9, 30, 9), 2, member: laura);
+        var g = await ConversationAsync(f, "573000000087", Bog(9, 28, 9));
+        await MessageAsync(f, g, Bog(9, 28, 9), 2, member: laura);
+
+        // Hoy, nada de esto es atención: importado, campaña, fallido, clave de API, cobro automático, programado, eco y sólo entrante.
+        var imported = await ConversationAsync(f, "573000000088", Bog(10, 28, 9));
+        await MarkImportedAsync(f, await MessageAsync(f, imported, Bog(10, 28, 9), 2, member: laura));
+        var campaigned = await ConversationAsync(f, "573000000089", Bog(10, 28, 9));
+        await RecipientAsync(f, campaign, campaigned, await MessageAsync(f, campaigned, Bog(10, 28, 9), 2, kind: 11, member: laura));
+        var failed = await ConversationAsync(f, "573000000090", Bog(10, 28, 9));
+        await MessageAsync(f, failed, Bog(10, 28, 9), 2, member: laura, status: 4);
+        var apiKey = await ConversationAsync(f, "573000000091", Bog(10, 28, 9));
+        await MessageAsync(f, apiKey, Bog(10, 28, 9), 2, sentByKind: 4);
+        var billing = await ConversationAsync(f, "573000000092", Bog(10, 28, 9));
+        await InboundAsync(f, billing, Bog(10, 28, 8));
+        await TemplateSendAsync(f, billing, Bog(10, 28, 9), laura, "qep_cobro");
+        var scheduled = await ConversationAsync(f, "573000000093", Bog(10, 28, 9));
+        await InboundAsync(f, scheduled, Bog(10, 28, 8));
+        await ScheduledSendAsync(f, scheduled, Bog(10, 28, 9), laura);
+        var echo = await ConversationAsync(f, "573000000094", Bog(10, 28, 9));
+        await InboundAsync(f, echo, Bog(10, 28, 8));
+        await MessageAsync(f, echo, Bog(10, 28, 9), 2);
+        var onlyInbound = await ConversationAsync(f, "573000000095", Bog(10, 28, 9));
+        await InboundAsync(f, onlyInbound, Bog(10, 28, 9));
+
+        // El 20, una conversación la responde sólo el chatbot y otra sólo un agente de IA: primera respuesta, nunca asesor ni atención.
+        var bot = await ConversationAsync(f, "573000000096", Bog(10, 20, 9));
+        await InboundAsync(f, bot, Bog(10, 20, 9));
+        await MessageAsync(f, bot, Bog(10, 20, 9, 1), 2, sentByKind: 2);
+        var agent = await ConversationAsync(f, "573000000097", Bog(10, 20, 10));
+        await InboundAsync(f, agent, Bog(10, 20, 10));
+        await MessageAsync(f, agent, Bog(10, 20, 10, 2), 2, sentByKind: 3);
+
+        string[] both =
+        [
+            "Today:2026-10-28..2026-10-28=2", "Last7Days:2026-10-22..2026-10-28=5",
+            "Last30Days:2026-09-29..2026-10-28=7", "ThisMonth:2026-10-01..2026-10-28=6",
+        ];
+        Assert.Equal(both, Attended(await GetOkAsync(f, "from=2026-10-28&to=2026-10-28&groupBy=day")));
+        // Independientes del periodo y de la agrupación.
+        Assert.Equal(both, Attended(await GetOkAsync(f, "from=2026-08-01&to=2026-08-31&groupBy=week")));
+
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=0", "Last7Days:2026-10-22..2026-10-28=1",
+                "Last30Days:2026-09-29..2026-10-28=1", "ThisMonth:2026-10-01..2026-10-28=1",
+            ],
+            Attended(await GetOkAsync(f, "from=2026-10-28&to=2026-10-28&groupBy=day&channel=Instagram")));
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=2", "Last7Days:2026-10-22..2026-10-28=4",
+                "Last30Days:2026-09-29..2026-10-28=6", "ThisMonth:2026-10-01..2026-10-28=5",
+            ],
+            Attended(await GetOkAsync(f, "from=2026-10-28&to=2026-10-28&groupBy=day&channel=WhatsApp")));
+
+        var botDay = await GetOkAsync(f, "from=2026-10-20&to=2026-10-20&groupBy=day");
+        var first = botDay.GetProperty("firstResponse");
+        Assert.Equal(2, first.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(90, first.GetProperty("averageSeconds").GetInt64());
+        var advisor = botDay.GetProperty("advisorResponse");
+        Assert.Equal(0, advisor.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, advisor.GetProperty("unansweredSessions").GetInt32());
+    }
+
+    [Fact]
+    public async Task AttendedContactsAreFourZeroWindowsWithoutDataAndDoNotLeakAcrossTenants()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var mine = await ArrangeAsync(database);
+        using var other = await ArrangeAsync(database, line: 2);
+        var (ajeno, _) = await SeedMemberAsync(other.ConnectionString, other.Tenant.TenantId, "Asesor Ajeno", "advisor");
+        var conversation = await ConversationAsync(other, "573000000098", Bog(10, 28, 9));
+        await MessageAsync(other, conversation, Bog(10, 28, 9), 2, member: ajeno);
+
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=0", "Last7Days:2026-10-22..2026-10-28=0",
+                "Last30Days:2026-09-29..2026-10-28=0", "ThisMonth:2026-10-01..2026-10-28=0",
+            ],
+            Attended(await GetOkAsync(mine, "from=2026-10-05&to=2026-10-11&groupBy=day")));
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=1", "Last7Days:2026-10-22..2026-10-28=1",
+                "Last30Days:2026-09-29..2026-10-28=1", "ThisMonth:2026-10-01..2026-10-28=1",
+            ],
+            Attended(await GetOkAsync(other, "from=2026-10-05&to=2026-10-11&groupBy=day")));
     }
 
     [Fact]

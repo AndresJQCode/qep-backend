@@ -106,7 +106,20 @@ public sealed record MessagingReportChatbotChannelDto(string Channel, int Resolv
 /// </summary>
 public sealed record MessagingReportChatbotDto(Guid? ChatbotId, string DisplayName, IReadOnlyList<MessagingReportChatbotChannelDto> Channels);
 
-/// <summary>Spec 2026-10-28: el contrato de <c>GET /messaging/reports/summary</c>.</summary>
+/// <summary>
+/// Spec 2026-12-02 § B: usuarios atendidos en una ventana. Usuario = conversación (contacto en una conexión, DP-8); atendido = al menos
+/// una respuesta humana con <c>created_at</c> en la ventana, contada por mensajes y no por sesiones, para no perder a quien escribe en una
+/// conversación que sigue abierta (DP-9). Decisiones de BFF: las cuatro ventanas viajan siempre, en orden y aun en 0 (si una faltara la
+/// pantalla tendría que conocer las ventanas); <c>Window</c> va por nombre (<c>Today</c>, <c>Last7Days</c>, <c>Last30Days</c>,
+/// <c>ThisMonth</c>) porque el texto es del frontend; <c>From</c>/<c>To</c> llegan calculados en días del tenant para que la pantalla no
+/// haga calendario ni zona horaria. Los conteos no se suman entre sí: un usuario está en varias ventanas.
+/// </summary>
+public sealed record MessagingAttendedContactsDto(string Window, DateOnly From, DateOnly To, int Contacts);
+
+/// <summary>
+/// Spec 2026-10-28: el contrato de <c>GET /messaging/reports/summary</c>. <c>AttendedContacts</c> (spec 2026-12-02) no depende de
+/// <c>from</c>/<c>to</c> ni de <c>groupBy</c>: está anclado en el hoy del tenant; sí respeta <c>channel</c> (DP-10).
+/// </summary>
 public sealed record MessagingReportSummaryDto(
     MessagingReportPeriodDto Period,
     MessagingReportPreviousDto Previous,
@@ -117,4 +130,5 @@ public sealed record MessagingReportSummaryDto(
     ResponseTimeDto AdvisorResponse,
     IReadOnlyList<MessagingReportAdvisorDto> Advisors,
     IReadOnlyList<string> ChannelsWithData,
-    IReadOnlyList<MessagingReportChatbotDto> Chatbots);
+    IReadOnlyList<MessagingReportChatbotDto> Chatbots,
+    IReadOnlyList<MessagingAttendedContactsDto> AttendedContacts);

@@ -33,7 +33,8 @@ public static class MessagingReportAggregator
         IReadOnlyDictionary<Guid, string> memberNames,
         IReadOnlyCollection<ConversationChannel>? channelsWithData = null,
         IReadOnlyList<ReportResolutionRow>? resolutions = null,
-        IReadOnlyDictionary<Guid, string>? chatbotNames = null)
+        IReadOnlyDictionary<Guid, string>? chatbotNames = null,
+        IReadOnlyList<MessagingAttendedContactsDto>? attendedContacts = null)
     {
         var now = Measure(currentData, current, timeZone, scheduleOf);
         var before = Measure(previousData, previous, timeZone, scheduleOf);
@@ -48,7 +49,8 @@ public static class MessagingReportAggregator
             ResponseTime(now.Advisor, before.Advisor),
             Advisors(now, memberNames),
             ChannelNames(channelsWithData),
-            Chatbots(resolutions ?? [], chatbotNames ?? new Dictionary<Guid, string>()));
+            Chatbots(resolutions ?? [], chatbotNames ?? new Dictionary<Guid, string>()),
+            attendedContacts ?? []);
     }
 
     /// <summary>Spec 2026-10-28 D-13: orden fijo WhatsApp, Instagram; sólo los presentes.</summary>
