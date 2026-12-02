@@ -5,6 +5,8 @@ namespace Modules.Wms.Application;
 /// configuradas» y las cuatro virtuales (SUPPLIER, CUSTOMER, ADJUSTMENT, TRANSIT) existen siempre, así que contarlas haría que una
 /// bodega recién creada dijera tener ubicaciones que nadie configuró. Por lo mismo tampoco cuenta HANDLING (T6, V-25): es física,
 /// pero la crea y la cuida el sistema.
+/// <para><c>CrossDockEnabled</c> y <c>CrossDockMaxWaitHours</c> (spec T8 §6.3) viajan con la bodega porque el formulario que los edita
+/// (<c>PUT …/cross-dock</c>) usa la versión de la bodega: con una lectura aparte la pantalla podría tener dos versiones distintas.</para>
 /// </summary>
 public sealed record WarehouseDto(
     Guid Id,
@@ -18,7 +20,9 @@ public sealed record WarehouseDto(
     long Version,
     int LocationCount,
     bool IsPrincipal,
-    Guid? GeneralLocationId);
+    Guid? GeneralLocationId,
+    bool CrossDockEnabled = false,
+    int CrossDockMaxWaitHours = 24);
 
 public sealed record WarehousesDto(IReadOnlyList<WarehouseDto> Items);
 

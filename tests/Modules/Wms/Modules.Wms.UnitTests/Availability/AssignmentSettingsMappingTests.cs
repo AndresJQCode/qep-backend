@@ -43,7 +43,7 @@ public sealed class AssignmentSettingsMappingTests
         Assert.Equal(["tenant_id", "task_type"], modes.FindPrimaryKey()!.Properties.Select(property => property.GetColumnName()));
         var checks = modes.GetCheckConstraints().ToDictionary(check => check.Name!, check => check.Sql);
         Assert.Equal("mode IN ('Automatic','Manual','Free')", checks["CK_task_assignment_modes_mode"]);
-        Assert.Equal("task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')", checks["CK_task_assignment_modes_type"]);
+        Assert.Equal("task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange','CrossDock')", checks["CK_task_assignment_modes_type"]);
         var foreignKey = Assert.Single(modes.GetForeignKeys());
         Assert.Equal(typeof(WmsSettings), foreignKey.PrincipalEntityType.ClrType);
         Assert.Equal(DeleteBehavior.Cascade, foreignKey.DeleteBehavior);
