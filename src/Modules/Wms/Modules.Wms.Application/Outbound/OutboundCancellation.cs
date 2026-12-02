@@ -107,8 +107,10 @@ public sealed class OutboundCancellation(
         var shifts = new Dictionary<StockKey, decimal>();
         foreach (var reservation in located)
         {
+            // T7 §5.3.6: una asignación dentro de una placa se suelta en la clave de la placa; sin la unidad caería en la suelta y descuadraría.
             var key = new StockKey(
-                reservation.OwnerId, reservation.LocationId!.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available);
+                reservation.OwnerId, reservation.LocationId!.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available,
+                reservation.HandlingUnitId);
             shifts[key] = shifts.GetValueOrDefault(key) - reservation.Quantity;
             reservation.Close();
         }

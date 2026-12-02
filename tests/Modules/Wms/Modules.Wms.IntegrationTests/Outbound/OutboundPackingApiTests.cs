@@ -531,6 +531,32 @@ public sealed class OutboundPackingApiTests
             await ScalarAsync<long>(f.Database, "SELECT source_version FROM wms.outbound_orders WHERE id = @o", ("o", allocated.Id)));
     }
 
+    // --- T7a 1.11: cancelar con placas ---
+
+    [Fact]
+    public async Task CancellingAnOrderWithBoxesReleasesWithTheUnit()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        await OkAsync(await PackRawAsync(packer, opened, 0, box, 3));
+        var current = await f.GetAsync(allocated.Id);
+
+        var response = await f.CancelRawAsync(allocated.Id, current.Version);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        // Cada asignación se suelta en su clave: la de la placa en la placa, la suelta en la estación. Nada queda apartado ni se pierde.
+        Assert.Equal((0m, 0m, 0m), (await InUnitAsync(f, box, "reserved"), await LooseAtAsync(f, f.Packing, "reserved"), await f.TotalReservedAsync()));
+        Assert.Equal((3m, 2m), (await InUnitAsync(f, box), await LooseAtAsync(f, f.Packing)));
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @o AND status = 'Open'", ("o", order.Id)));
+        // El Pack sin nada en la mano lo cierra el sistema: lo empacado queda Short (DA-35) y la tarea Done.
+        Assert.Equal("Done", (await GetAsync(f.Manager, pack.Id)).Status);
+        Assert.Equal("Cancelled", (await f.GetAsync(allocated.Id)).Status);
+    }
+
     // --- T7a 1.10: faltante y sobrante en empaque ---
 
     internal static Task<long> CountTasksOfAsync(OutboundFixture f, Guid location) =>
