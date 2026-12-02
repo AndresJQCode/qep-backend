@@ -214,7 +214,7 @@ public sealed class MessagingReportApiTests
         await InboundAsync(f, c, Bog(10, 6, 11), instagram: true);
         await MessageAsync(f, c, Bog(10, 6, 11, 5), 2, instagram: true);
 
-        // D: el negocio escribió primero (campaña) y el contacto no ha contestado: cuenta como conversación, sin reloj.
+        // D: el negocio escribió primero (campaña) y el contacto no ha contestado: no es conversación hasta que escriba (spec 2026-12-02 DP-12).
         var d = await ConversationAsync(f, "573000000004", Bog(10, 6, 8));
         var outboundFirst = await MessageAsync(f, d, Bog(10, 6, 8), 2, kind: 11, member: laura);
         await RecipientAsync(f, campaign, d, outboundFirst);
@@ -246,7 +246,7 @@ public sealed class MessagingReportApiTests
         Assert.False(report.GetProperty("businessHoursApplied").GetBoolean());
 
         var current = report.GetProperty("totals").GetProperty("current");
-        Assert.Equal(7, current.GetProperty("conversations").GetInt32());
+        Assert.Equal(6, current.GetProperty("conversations").GetInt32());
         Assert.Equal(4, current.GetProperty("newContacts").GetInt32());
         Assert.Equal(3, current.GetProperty("newContactsByChannel").GetProperty("whatsApp").GetInt32());
         Assert.Equal(1, current.GetProperty("newContactsByChannel").GetProperty("instagram").GetInt32());
@@ -259,7 +259,7 @@ public sealed class MessagingReportApiTests
         Assert.Equal(7, series.Length);
         Assert.Equal(["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10", "2026-10-11"],
             series.Select(p => p.GetProperty("start").GetString()));
-        Assert.Equal([2, 2, 1, 1, 0, 0, 1], series.Select(p => p.GetProperty("conversations").GetInt32()));
+        Assert.Equal([2, 1, 1, 1, 0, 0, 1], series.Select(p => p.GetProperty("conversations").GetInt32()));
         Assert.Equal([2, 1, 0, 0, 0, 0, 1], series.Select(p => p.GetProperty("newContacts").GetInt32()));
 
         var first = report.GetProperty("firstResponse");
@@ -294,7 +294,7 @@ public sealed class MessagingReportApiTests
 
         var weekly = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=week");
         Assert.Equal(1, weekly.GetProperty("series").GetArrayLength());
-        Assert.Equal(7, weekly.GetProperty("series")[0].GetProperty("conversations").GetInt32());
+        Assert.Equal(6, weekly.GetProperty("series")[0].GetProperty("conversations").GetInt32());
     }
 
     [Fact]
@@ -366,6 +366,55 @@ public sealed class MessagingReportApiTests
         Assert.Equal(2, first.GetProperty("answeredSessions").GetInt32());
         Assert.Equal(2, first.GetProperty("unansweredSessions").GetInt32());
         Assert.Equal(750, first.GetProperty("averageSeconds").GetInt64());
+    }
+
+    [Fact]
+    public async Task ACampaignOrNoticeConversationCountsFromTheContactsFirstInbound()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        var campaign = await CampaignAsync(f, laura);
+        await TemplateAsync(f, "qep_cita", "AppointmentReminder");
+
+        // E: una campaña abre la conversación el 5 y el contacto nunca contesta: no es conversación ni da canal con datos.
+        var e = await ConversationAsync(f, "573000000075", Bog(10, 5, 8));
+        await RecipientAsync(f, campaign, e, await MessageAsync(f, e, Bog(10, 5, 8), 2, kind: 11, member: laura));
+
+        var onlyCampaign = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=day");
+        Assert.Equal(0, onlyCampaign.GetProperty("totals").GetProperty("current").GetProperty("conversations").GetInt32());
+        Assert.Empty(Channels(onlyCampaign));
+
+        // A: campaña el 5; el contacto escribe el 7 a las 10:00 y Laura responde a las 10:05: cuenta el 7, con su reloj.
+        var a = await ConversationAsync(f, "573000000071", Bog(10, 5, 9));
+        await RecipientAsync(f, campaign, a, await MessageAsync(f, a, Bog(10, 5, 9), 2, kind: 11, member: laura));
+        await InboundAsync(f, a, Bog(10, 7, 10));
+        await MessageAsync(f, a, Bog(10, 7, 10, 5), 2, member: laura);
+
+        // B: el recordatorio de cita abre la conversación el 6 y el contacto no escribe: no cuenta.
+        var b = await ConversationAsync(f, "573000000072", Bog(10, 6, 9));
+        await TemplateSendAsync(f, b, Bog(10, 6, 9), laura, "qep_cita");
+
+        // C: un asesor abre la conversación a mano el 6 y el contacto no escribe: cuenta (S3).
+        var c = await ConversationAsync(f, "573000000073", Bog(10, 6, 10));
+        await MessageAsync(f, c, Bog(10, 6, 10), 2, member: laura);
+
+        // D: campaña en el periodo anterior (el 4) y el contacto escribe el 8: cuenta el 8, no en el anterior.
+        var d = await ConversationAsync(f, "573000000074", Bog(10, 4, 9));
+        await RecipientAsync(f, campaign, d, await MessageAsync(f, d, Bog(10, 4, 9), 2, kind: 11, member: laura));
+        await InboundAsync(f, d, Bog(10, 8, 9));
+
+        var report = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=day");
+
+        Assert.Equal(3, report.GetProperty("totals").GetProperty("current").GetProperty("conversations").GetInt32());
+        Assert.Equal(0, report.GetProperty("totals").GetProperty("previous").GetProperty("conversations").GetInt32());
+        Assert.Equal(2, report.GetProperty("totals").GetProperty("current").GetProperty("newContacts").GetInt32());
+        Assert.Equal([0, 1, 1, 1, 0, 0, 0], report.GetProperty("series").EnumerateArray().Select(p => p.GetProperty("conversations").GetInt32()));
+        var advisor = report.GetProperty("advisorResponse");
+        Assert.Equal(1, advisor.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(300, advisor.GetProperty("medianSeconds").GetInt64());
+        Assert.Equal(1, advisor.GetProperty("unansweredSessions").GetInt32());
     }
 
     [Fact]

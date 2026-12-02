@@ -41,7 +41,8 @@ Response time only means something against the schedule the business promises, s
   integration, unless there is Instagram data in the period (connected, then disconnected). The backend says
   which channels had activity; the browser never infers it. It is a top-level array of `"WhatsApp"` /
   `"Instagram"`, in that fixed order, only those present: channels with at least one **session** (same
-  definition as `totals.conversations`: conversation created or `Reopened`, by `created_at`) in the current
+  definition as `totals.conversations`: conversation created or `Reopened`, by `created_at`, with the S3 rule of
+  2026-12-02 for imported and campaign/notice conversations; both read the same SQL fragment) in the current
   **or** the previous period. It **ignores the `channel` filter**, so the options stay stable when the user
   filters by one channel. `[]` when there is no data. One extra tenant/`created_at`-bounded query over the
   contiguous previous+current range (`IMessagingReportSource.ChannelsWithDataAsync`), served by the report indexes.
@@ -114,6 +115,12 @@ For a tenant, in `[Start, EndExclusive)` (tenant-local days → UTC via `calenda
   manual advisor reopen) is **not a response-time session**: no response clock exists. It still counts as
   a **conversation** (D-3) but is excluded from unanswered and from both response-time distributions.
   Decided (owner): a manual reopen without inbound counts as a conversation but not as a response-time session.
+  **Changed 2026-12-02 (owner, DP-12 of [the review spec](2026-12-02-reporteria-mensajeria-design.md)):** a
+  conversation opened by a campaign or an automatic template notice (its first message is that send) is not a
+  conversation when it is created; its first session starts at the contact's first inbound, like an imported
+  one. Only a conversation an advisor opens by hand still counts from its creation. The same review changed S2
+  (a reaction is never the start inbound, DP-4) and S4/S5 (automatic templates and scheduled sends are not
+  responses, DP-2).
 - S4 **First response**: first `direction = 2` message in the session after the start inbound, excluding
   campaign messages (`message_id IN campaign_recipients`) and `kind = 13`/`direction = 3`. Status `Failed`
   outbounds do **not** count (nothing reached the contact). **First advisor response**: the same with
@@ -223,9 +230,11 @@ bad value is a 422 with `errors`, as `ReportingFilters.cs:24-27`). Permission `m
 (Application), source port `IMessagingReportSource` implemented in Infrastructure with raw SQL (like
 `OrdersReportSource`), tz from `ITenantClock`.
 
-Validation (FluentValidation, 422 with `errors`): `from`/`to` required, `from ≤ to`, `to` ≤ tenant today,
+Validation (FluentValidation, 422 with `errors`): `from`/`to` required, `from ≤ to`,
 range within D-9, `groupBy` and `channel` known. Codes: `messaging.report.range_invalid`,
 `messaging.report.range_too_large`, `messaging.report.group_by_invalid`, `messaging.report.channel_invalid`.
+A `to` after the tenant's today is **accepted** (owner, 2026-12-02, DP-7 of the review spec: the code wins): the
+future days come back as zeros. This spec used to ask for a 422 there, and the validator never had it.
 
 ```json
 {
@@ -334,7 +343,7 @@ Backend unit (`tests/…Messaging.UnitTests`):
   definition S7; new vs returning (S9); advisor attribution (S10); buckets boundaries (299/300/899/900…);
   nearest-rank median/p90; null (not 0) with no data; zero-filled series for day/week/month incl. ISO
   week starting Monday and clipped edges.
-- Validator tests: ranges, `groupBy`, `channel`, `from > to`, future `to`.
+- Validator tests: ranges, `groupBy`, `channel`, `from > to` (a future `to` is valid, DP-7 of 2026-12-02).
 
 Backend integration (Testcontainers, harness like `ReportingApiHarness`):
 - SQL: sessions via `Reopened` events (ingestion and manual), `LEAD` end bounds, campaign join exclusion,
