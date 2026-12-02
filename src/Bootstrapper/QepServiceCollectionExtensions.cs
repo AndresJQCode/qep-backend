@@ -2254,6 +2254,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<IQueryHandler<ListBusinessHoursQuery, BusinessHoursListDto>, ListBusinessHoursHandler>();
         // Spec 2026-10-28: reporte de mensajería; el validador entra con AddValidatorsFromAssemblyContaining de arriba.
         services.AddScoped<IQueryHandler<GetMessagingReportSummaryQuery, MessagingReportSummaryDto>, GetMessagingReportSummaryHandler>();
+        services.AddScoped<IQueryHandler<GetMessagingWaitsReportQuery, MessagingWaitsReportDto>, GetMessagingWaitsReportHandler>();
         services.AddScoped<ICommandHandler<CreateBusinessHoursCommand, BusinessHoursDto>, CreateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<UpdateBusinessHoursCommand, BusinessHoursDto>, UpdateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<DeleteBusinessHoursCommand, bool>, DeleteBusinessHoursHandler>();

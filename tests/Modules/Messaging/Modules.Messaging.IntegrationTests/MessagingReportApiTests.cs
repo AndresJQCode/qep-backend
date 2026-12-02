@@ -19,9 +19,10 @@ public sealed class MessagingReportApiTests
 
     private static readonly DateTimeOffset NowUtc = new(2026, 10, 28, 20, 0, 0, TimeSpan.Zero);
 
-    private static DateTimeOffset Bog(int month, int day, int hour, int minute = 0) => new(2026, month, day, hour, minute, 0, TimeSpan.FromHours(-5));
+    // Los ayudantes de siembra son internal: los reutiliza MessagingReportWaitsTests.
+    internal static DateTimeOffset Bog(int month, int day, int hour, int minute = 0) => new(2026, month, day, hour, minute, 0, TimeSpan.FromHours(-5));
 
-    private sealed record Fixture(
+    internal sealed record Fixture(
         QepApiFactory Base, WebApplicationFactory<Program> Factory, string ConnectionString, RegisteredTenant Tenant, Guid Connection, Guid InstagramConnection, HttpClient Client)
         : IDisposable
     {
@@ -35,7 +36,7 @@ public sealed class MessagingReportApiTests
         }
     }
 
-    private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool enableMessaging = true, string[]? permissions = null, int line = 1)
+    internal static async Task<Fixture> ArrangeAsync(TestDatabase database, bool enableMessaging = true, string[]? permissions = null, int line = 1)
     {
         var connectionString = database.GetConnectionString();
         var baseFactory = FactoryFor(connectionString);
@@ -52,7 +53,7 @@ public sealed class MessagingReportApiTests
         return new Fixture(baseFactory, factory, connectionString, tenant, whatsApp, instagram, client);
     }
 
-    private static async Task<Guid> ConversationAsync(
+    internal static async Task<Guid> ConversationAsync(
         Fixture f, string key, DateTimeOffset createdAt, bool instagram = false, Guid? assigned = null)
     {
         var id = Guid.CreateVersion7();
@@ -69,7 +70,7 @@ public sealed class MessagingReportApiTests
         return id;
     }
 
-    private static async Task<Guid> MessageAsync(
+    internal static async Task<Guid> MessageAsync(
         Fixture f, Guid conversationId, DateTimeOffset at, short direction, short kind = 1, short sentByKind = 1,
         Guid? member = null, short status = 1, string? details = null, bool instagram = false)
     {
@@ -91,20 +92,20 @@ public sealed class MessagingReportApiTests
         return id;
     }
 
-    private static async Task InboundAsync(Fixture f, Guid conversationId, DateTimeOffset at, bool instagram = false) =>
+    internal static async Task InboundAsync(Fixture f, Guid conversationId, DateTimeOffset at, bool instagram = false) =>
         await MessageAsync(f, conversationId, at, direction: 1, instagram: instagram);
 
     private static async Task ReopenedAsync(Fixture f, Guid conversationId, DateTimeOffset at) =>
         await MessageAsync(f, conversationId, at, direction: 3, kind: 13, status: 2, details: """{"type":"Reopened"}""");
 
     /// <summary>El <c>details</c> sale del serializador real: la consulta lee <c>chatbotId</c> por nombre, y un literal aquí no se enteraría de un renombre.</summary>
-    private static async Task<Guid> ResolvedAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid? chatbot = null, Guid? member = null, bool instagram = false) =>
+    internal static async Task<Guid> ResolvedAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid? chatbot = null, Guid? member = null, bool instagram = false) =>
         await MessageAsync(
             f, conversationId, at, direction: 3, kind: 13, status: 2,
             details: ConversationEventJson.Serialize(new ConversationEvent(ConversationEventType.Resolved, Actor: member, ChatbotId: chatbot)),
             instagram: instagram);
 
-    private static async Task MarkImportedAsync(Fixture f, Guid messageId) =>
+    internal static async Task MarkImportedAsync(Fixture f, Guid messageId) =>
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.messages SET imported = true WHERE id = @id", ("id", messageId));
 
     private static async Task<Guid> ChatbotAsync(Fixture f, string name)
@@ -124,7 +125,7 @@ public sealed class MessagingReportApiTests
         [.. report.GetProperty("chatbots").EnumerateArray().SelectMany(chatbot => chatbot.GetProperty("channels").EnumerateArray().Select(bar =>
             $"{chatbot.GetProperty("displayName").GetString()}:{bar.GetProperty("channel").GetString()}:{bar.GetProperty("resolvedByChatbot").GetInt32()}/{bar.GetProperty("resolvedTotal").GetInt32()}"))];
 
-    private static async Task<Guid> CampaignAsync(Fixture f, Guid createdBy)
+    internal static async Task<Guid> CampaignAsync(Fixture f, Guid createdBy)
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(f.ConnectionString,
@@ -137,7 +138,7 @@ public sealed class MessagingReportApiTests
         return id;
     }
 
-    private static async Task RecipientAsync(Fixture f, Guid campaignId, Guid conversationId, Guid messageId) =>
+    internal static async Task RecipientAsync(Fixture f, Guid campaignId, Guid conversationId, Guid messageId) =>
         await ExecuteAsync(f.ConnectionString,
             """
             INSERT INTO messaging.campaign_recipients (id, campaign_id, tenant_id, customer_id, customer_name, wa_id, status, message_id, conversation_id,
@@ -148,7 +149,7 @@ public sealed class MessagingReportApiTests
             ("message", messageId), ("conv", conversationId));
 
     /// <summary>Una plantilla de la conexión de WhatsApp con su <c>kind</c>: el reporte la casa por nombre e idioma con el <c>details</c> del mensaje.</summary>
-    private static async Task TemplateAsync(Fixture f, string name, string kind) =>
+    internal static async Task TemplateAsync(Fixture f, string name, string kind) =>
         await ExecuteAsync(f.ConnectionString,
             """
             INSERT INTO messaging.message_templates (id, tenant_id, connection_id, meta_template_id, name, language, category, parameter_format, status, components, kind, created_at, updated_at)
@@ -157,13 +158,13 @@ public sealed class MessagingReportApiTests
             ("id", Guid.CreateVersion7()), ("t", f.Tenant.TenantId), ("c", f.Connection), ("name", name), ("kind", kind));
 
     /// <summary>Un envío de plantilla de un miembro, con el <c>details</c> que escribe <see cref="TemplateDetailsJson.Serialize"/>.</summary>
-    private static async Task<Guid> TemplateSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member, string name) =>
+    internal static async Task<Guid> TemplateSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member, string name) =>
         await MessageAsync(
             f, conversationId, at, 2, kind: 11, member: member,
             details: TemplateDetailsJson.Serialize(name, "es", "UTILITY", new Dictionary<string, string>(), null));
 
     /// <summary>Un mensaje programado que ya salió: la fila de <c>scheduled_messages</c> apunta al mensaje por <c>sent_message_id</c>.</summary>
-    private static async Task<Guid> ScheduledSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member)
+    internal static async Task<Guid> ScheduledSendAsync(Fixture f, Guid conversationId, DateTimeOffset at, Guid member)
     {
         var messageId = await MessageAsync(f, conversationId, at, 2, member: member);
         await ExecuteAsync(f.ConnectionString,
