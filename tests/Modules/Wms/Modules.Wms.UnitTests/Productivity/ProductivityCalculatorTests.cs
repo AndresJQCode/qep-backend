@@ -17,6 +17,7 @@ public sealed class ProductivityCalculatorTests
     private static readonly Guid Me = Guid.CreateVersion7();
     private static readonly Guid Other = Guid.CreateVersion7();
     private static readonly Guid Third = Guid.CreateVersion7();
+    private static readonly Guid Fourth = Guid.CreateVersion7();
     private static readonly Guid Supervisor = Guid.CreateVersion7();
 
     /// <summary>Hora de Bogotá del día <paramref name="day"/> de diciembre de 2026 (el 1 es martes).</summary>
@@ -317,12 +318,27 @@ public sealed class ProductivityCalculatorTests
     }
 
     [Fact]
-    public void TheWarehouseAverageNeedsThreePeople()
+    public void TheWarehouseAverageNeedsThreePeopleBesidesMe()
     {
-        ProductivityTask[] two = [Worked(Me, At(10, 0), At(10, 10)), Worked(Other, At(10, 0), At(10, 20))];
+        // D-6 (decisión del owner, 2026-12-02): 3 personas además de quien consulta; con la persona, 4.
+        ProductivityTask[] three =
+        [
+            Worked(Me, At(10, 0), At(10, 10)),
+            Worked(Other, At(10, 0), At(10, 20)),
+            Worked(Third, At(10, 0), At(10, 30)),
+        ];
 
-        Assert.Null(Run(two).WarehouseAverage);
-        Assert.NotNull(Run([.. two, Worked(Third, At(10, 0), At(10, 30))]).WarehouseAverage);
+        Assert.Null(Run(three).WarehouseAverage);
+        Assert.NotNull(Run([.. three, Worked(Fourth, At(10, 0), At(10, 40))]).WarehouseAverage);
+    }
+
+    [Fact]
+    public void WithoutTasksOfMyOwnTheAverageStillNeedsThreeOthers()
+    {
+        ProductivityTask[] others = [Worked(Other, At(10, 0), At(10, 20)), Worked(Third, At(10, 0), At(10, 30))];
+
+        Assert.Null(Run(others).WarehouseAverage);
+        Assert.NotNull(Run([.. others, Worked(Fourth, At(10, 0), At(10, 40))]).WarehouseAverage);
     }
 
     [Fact]
@@ -334,12 +350,30 @@ public sealed class ProductivityCalculatorTests
             Worked(Other, At(10, 0), At(10, 50), lines: 9),
             Worked(Third, At(10, 0), At(10, 10), lines: 2),
             Worked(Third, At(11, 0), At(11, 10), lines: 2),
+            Worked(Fourth, At(10, 0), At(10, 20)),
         ];
 
-        var average = Run(tasks).WarehouseAverage;
+        var result = Run(tasks);
 
-        // 4 tareas / 3 personas = 1,33; 14 líneas en 80 min = 10,5 por hora (el promedio de los promedios sería 9,6); 80 min / 4 tareas = 20.
-        Assert.Equal(new ProductivityFiguresDto(1, 11, 20), average);
+        // 5 tareas / 4 personas = 1,25 → 0; 15 líneas en 100 min = 9 por hora → 10 (el promedio de los promedios sería otro);
+        // 100 min / 5 tareas = 20. Las cifras del promedio van en múltiplos de 5; las mías no.
+        Assert.Equal(new ProductivityFiguresDto(0, 10, 20), result.WarehouseAverage);
+        Assert.Equal(new ProductivityFiguresDto(1, 6, 10), result.Mine);
+    }
+
+    [Fact]
+    public void TheAverageIsRoundedToFivesAwayFromZero()
+    {
+        ProductivityTask[] tasks =
+        [
+            Worked(Me, At(10, 0), At(10, 10)),
+            Worked(Other, At(10, 0), At(10, 10)),
+            Worked(Third, At(10, 0), At(10, 15)),
+            Worked(Fourth, At(10, 0), At(10, 15)),
+        ];
+
+        // 50 min / 4 tareas = 12,5 → 15 (al par daría 10); 4 líneas en 50 min = 4,8 por hora → 5; 1 tarea por persona → 0.
+        Assert.Equal(new ProductivityFiguresDto(0, 5, 15), Run(tasks).WarehouseAverage);
     }
 
     [Fact]

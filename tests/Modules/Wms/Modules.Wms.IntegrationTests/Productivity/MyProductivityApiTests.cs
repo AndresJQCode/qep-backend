@@ -23,6 +23,7 @@ namespace Modules.Wms.IntegrationTests.Productivity;
 public sealed class MyProductivityApiTests
 {
     private const string ThirdOperatorSubject = "01900000-0000-7000-8000-000000000005";
+    private const string FourthOperatorSubject = "01900000-0000-7000-8000-000000000007";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -252,23 +253,26 @@ public sealed class MyProductivityApiTests
         var me = await SeedOperatorAsync(f.Factory);
         var second = await SeedOperatorAsync(f.Factory, SecondOperatorSubject);
         var third = await SeedOperatorAsync(f.Factory, ThirdOperatorSubject);
+        var fourth = await SeedOperatorAsync(f.Factory, FourthOperatorSubject);
 
         var mine = await WorkAsync(f, me, Local(12, 1, 10, 0), Local(12, 1, 10, 10));
         await WorkAsync(f, second, Local(12, 1, 10, 20), Local(12, 1, 10, 30));
         await WorkAsync(f, second, Local(12, 1, 10, 40), Local(12, 1, 10, 50));
         await WorkAsync(f, third, Local(12, 1, 11, 0), Local(12, 1, 11, 10));
-        f.Clock.UtcNow = Local(12, 1, 11, 30);
+        await WorkAsync(f, fourth, Local(12, 1, 11, 20), Local(12, 1, 11, 30));
+        f.Clock.UtcNow = Local(12, 1, 11, 40);
 
         var day = await ReadProductivityAsync(me.Client, f.Setup.WarehouseId);
 
-        Assert.Equal(1, day.Mine.TasksCompleted);
+        // Mis cifras no se redondean a 5: 1 línea en 10 min = 6 por hora.
+        Assert.Equal(new ProductivityFiguresDto(1, 6, 10), day.Mine);
         Assert.Equal(mine.Id, Assert.Single(day.Completed).TaskId);
-        // 4 tareas / 3 personas = 1,33; 4 líneas en 40 min = 6 por hora; 10 min por tarea.
-        Assert.Equal(new ProductivityFiguresDto(1, 6, 10), day.WarehouseAverage);
+        // 5 tareas / 4 personas = 1,25 → 0; 5 líneas en 50 min = 6 por hora → 5; 10 min por tarea → 10 (múltiplos de 5, D-6).
+        Assert.Equal(new ProductivityFiguresDto(0, 5, 10), day.WarehouseAverage);
     }
 
     [Fact]
-    public async Task TheAverageIsHiddenUnderThreePeople()
+    public async Task TheAverageNeedsThreePeopleBesidesMe()
     {
         var f = await OpenFloorAsync(Local(12, 1, 10, 0));
         await using var _ = f.Database;
@@ -276,18 +280,20 @@ public sealed class MyProductivityApiTests
         var me = await SeedOperatorAsync(f.Factory);
         var second = await SeedOperatorAsync(f.Factory, SecondOperatorSubject);
         var third = await SeedOperatorAsync(f.Factory, ThirdOperatorSubject);
+        var fourth = await SeedOperatorAsync(f.Factory, FourthOperatorSubject);
 
         await WorkAsync(f, me, Local(12, 1, 10, 0), Local(12, 1, 10, 10));
         await WorkAsync(f, second, Local(12, 1, 10, 20), Local(12, 1, 10, 50));
-        f.Clock.UtcNow = Local(12, 1, 11, 0);
-        var withTwo = await ReadProductivityAsync(me.Client, f.Setup.WarehouseId);
         await WorkAsync(f, third, Local(12, 1, 11, 0), Local(12, 1, 11, 20));
-        f.Clock.UtcNow = Local(12, 1, 11, 30);
+        f.Clock.UtcNow = Local(12, 1, 11, 25);
         var withThree = await ReadProductivityAsync(me.Client, f.Setup.WarehouseId);
+        await WorkAsync(f, fourth, Local(12, 1, 11, 30), Local(12, 1, 11, 45));
+        f.Clock.UtcNow = Local(12, 1, 12, 0);
+        var withFour = await ReadProductivityAsync(me.Client, f.Setup.WarehouseId);
 
-        Assert.Null(withTwo.WarehouseAverage);
-        // 3 tareas / 3 personas; 3 líneas en 60 min; 20 min por tarea.
-        Assert.Equal(new ProductivityFiguresDto(1, 3, 20), withThree.WarehouseAverage);
+        Assert.Null(withThree.WarehouseAverage);
+        // 4 tareas / 4 personas = 1 → 0; 4 líneas en 75 min = 3,2 por hora → 5; 75 min / 4 tareas = 18,75 → 20.
+        Assert.Equal(new ProductivityFiguresDto(0, 5, 20), withFour.WarehouseAverage);
     }
 
     [Fact]

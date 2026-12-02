@@ -28,7 +28,8 @@ public sealed record ProductivityShift(Guid MemberId, DateOnly BusinessDay, Date
 /// <summary>Un cambio del historial de disponibilidad de una persona.</summary>
 public sealed record ProductivityAvailabilityChange(Guid MemberId, DateTimeOffset OccurredAt, OperatorAvailabilityState State);
 
-/// <summary>Lo calculado para la persona: sus cifras, el promedio de la bodega (<c>null</c> con menos de 3 personas) y su lista.</summary>
+/// <summary>Lo calculado para la persona: sus cifras, el promedio de la bodega (<c>null</c> con menos de 3 personas además de ella) y su
+/// lista.</summary>
 public sealed record ProductivityComputation(
     ProductivityFiguresDto Mine,
     ProductivityFiguresDto? WarehouseAverage,
@@ -73,7 +74,8 @@ public static class ProductivityPeriods
 /// al revés vale cero. Sin historial o sin señal no se descuenta nada.</item>
 /// <item>Día (§4.4, D-3): el <c>business_day</c> del turno de la persona que contiene el cierre; fuera de todo turno, la fecha local.</item>
 /// <item>Promedio (§4.8, D-6): quienes tienen al menos una tarea acreditada en el período, incluida la persona; tasas agregadas; con menos
-/// de <see cref="AverageMinimumPeople"/>, <c>null</c>.</item>
+/// de <see cref="AverageMinimumOthers"/> personas además de quien consulta, <c>null</c>; las tres cifras en múltiplos de
+/// <see cref="AverageGranularity"/>.</item>
 /// </list>
 /// </summary>
 public static class ProductivityCalculator
@@ -81,8 +83,13 @@ public static class ProductivityCalculator
     /// <summary>§4.10: la lista trae a lo sumo estas tareas, la más reciente primero.</summary>
     public const int ListLimit = 100;
 
-    /// <summary>§4.8 (D-6): con menos personas el promedio individualizaría a alguien.</summary>
-    public const int AverageMinimumPeople = 3;
+    /// <summary>§4.8 (D-6, decisión del owner 2026-12-02): personas con tareas acreditadas, <b>sin contar a quien consulta</b>, que exige el
+    /// promedio. Con menos, quien consulta podría acercarse a las cifras de alguien en particular.</summary>
+    public const int AverageMinimumOthers = 3;
+
+    /// <summary>§4.8 (D-6): las tres cifras del promedio van en múltiplos de este valor, para que consultas repetidas (antes y después de
+    /// que alguien cierre una tarea) no despejen las cifras de una persona. Las cifras propias no se redondean así.</summary>
+    public const int AverageGranularity = 5;
 
     private static readonly HashSet<TaskEventKind> LineWork =
     [
@@ -152,6 +159,7 @@ public static class ProductivityCalculator
 
         var mine = credited.Where(item => item.MemberId == memberId).ToList();
         var people = credited.Select(item => item.MemberId).Distinct().Count();
+        var others = credited.Where(item => item.MemberId != memberId).Select(item => item.MemberId).Distinct().Count();
         var list = mine
             .OrderByDescending(item => item.Task.CompletedAt)
             .ThenByDescending(item => item.Task.TaskId)
@@ -161,8 +169,8 @@ public static class ProductivityCalculator
             .ToList();
 
         return new ProductivityComputation(
-            Figures(mine, people: 1),
-            people >= AverageMinimumPeople ? Figures(credited, people) : null,
+            Figures(mine, people: 1, granularity: 1),
+            others >= AverageMinimumOthers ? Figures(credited, people, AverageGranularity) : null,
             list,
             mine.Count > ListLimit);
     }
@@ -250,18 +258,20 @@ public static class ProductivityCalculator
         return worked;
     }
 
-    private static ProductivityFiguresDto Figures(IReadOnlyCollection<CreditedTask> items, int people)
+    private static ProductivityFiguresDto Figures(IReadOnlyCollection<CreditedTask> items, int people, int granularity)
     {
         var tasks = items.Count;
         var lines = items.Sum(item => item.LineCount);
         var seconds = items.Sum(item => item.Seconds);
         return new ProductivityFiguresDto(
-            Round(people == 0 ? 0 : (decimal)tasks / people),
-            seconds == 0 ? 0 : Round(lines * 3600m / seconds),
-            tasks == 0 ? 0 : Round(seconds / 60m / tasks));
+            Round(people == 0 ? 0 : (decimal)tasks / people, granularity),
+            seconds == 0 ? 0 : Round(lines * 3600m / seconds, granularity),
+            tasks == 0 ? 0 : Round(seconds / 60m / tasks, granularity));
     }
 
-    private static int Round(decimal value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+    // Al múltiplo de granularity más cercano, con el valor sin redondear (no se redondea dos veces): 12,5 con 5 es 15.
+    private static int Round(decimal value, int granularity) =>
+        (int)(Math.Round(value / granularity, MidpointRounding.AwayFromZero) * granularity);
 
     private sealed record CreditedTask(Guid MemberId, ProductivityTask Task, int LineCount, long Seconds);
 }

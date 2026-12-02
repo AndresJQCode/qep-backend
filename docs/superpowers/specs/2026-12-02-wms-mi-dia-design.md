@@ -246,15 +246,19 @@ duración por tarea va en segundos para que la app la formatee («9 min», «1 h
 - **Cifras:** `tasksCompleted` = total de tareas / número de personas; `linesPerHour` = total de líneas / total de horas; `avgTaskMinutes` =
   total de minutos / total de tareas. Las tasas son agregadas (no el promedio de los promedios), así que una persona con una sola tarea
   rarísima no mueve la cifra.
-- **Mínimo de 3 personas.** Con menos, `warehouseAverage` es `null`. Con 2 (`M` y otra), `M` despejaría las cifras exactas de la otra
-  restando las suyas: eso sí individualiza a alguien (dato personal según la Ley 1581 de 2012, art. 3). Con 3 o más, lo único que `M` puede
-  despejar es la suma de los demás. **Propuesta, D-6.**
+- **Mínimo de 3 personas además de `M`** (4 con `M`). Con menos, `warehouseAverage` es `null`. Con 2 (`M` y otra), `M` despejaría las
+  cifras exactas de la otra restando las suyas: eso sí individualiza a alguien (dato personal según la Ley 1581 de 2012, art. 3). Se cuentan
+  las personas distintas de `M` con tareas acreditadas; si `M` no terminó nada, la población son esas otras y el mínimo sigue siendo 3.
+- **Cifras gruesas.** Las tres cifras del promedio se redondean al múltiplo de 5 más cercano (`MidpointRounding.AwayFromZero`, sobre el valor
+  sin redondear: 12,5 → 15), para que comparar dos consultas seguidas (antes y después de que alguien cierre una tarea) no aísle a nadie.
+  Las cifras propias (`mine`) no se redondean a 5.
+- **Decisión del owner, D-6 (2026-12-02, Ley 1581).**
 - Ninguna parte de la respuesta lleva ids, nombres ni cifras de otra persona; tampoco el tamaño de la población.
 
-Lectura legal (no es asesoría jurídica): el promedio agregado con mínimo de 3 no permite asociar las cifras a una persona determinada, así que
-no veo motivo para mandar la tarjeta a «Bloqueadas». Que la empresa trate la productividad de sus empleados (finalidad, aviso de privacidad)
-es responsabilidad del tenant como responsable del tratamiento, y no cambia con esta pantalla, que sólo le muestra a cada uno lo suyo. Si el
-owner tiene dudas, D-6 es la que va a «Bloqueadas».
+Lectura legal (no es asesoría jurídica): el promedio agregado, con al menos 3 personas además de quien consulta y en cifras gruesas, no
+permite asociar las cifras a una persona determinada. Que la empresa trate la productividad de sus empleados (finalidad, aviso de
+privacidad) es responsabilidad del tenant como responsable del tratamiento, y no cambia con esta pantalla, que sólo le muestra a cada uno
+lo suyo.
 
 ### 4.9 Otra bodega
 
@@ -355,7 +359,7 @@ despliegue y congela el descuento de pausas al momento del cierre. Se reconsider
   "to": "2026-12-01",
   "timeZone": "America/Bogota",      // zona con la que se cortaron los días y para mostrar las horas
   "mine": { "tasksCompleted": 7, "linesPerHour": 42, "avgTaskMinutes": 11 },
-  "warehouseAverage": { "tasksCompleted": 6, "linesPerHour": 38, "avgTaskMinutes": 12 },  // null con menos de 3 personas
+  "warehouseAverage": { "tasksCompleted": 5, "linesPerHour": 40, "avgTaskMinutes": 10 },  // múltiplos de 5; null sin 3 personas además de quien consulta
   "completed": [
     {
       "taskId": "0193…",
@@ -373,8 +377,8 @@ despliegue y congela el descuento de pausas al momento del cierre. Se reconsider
 ```csharp
 /// Motivos en el DTO (BFF): las cifras van redondeadas porque la pantalla dibuja enteros y no calcula; from/to/timeZone porque el
 /// subtítulo muestra el día del negocio (que con turnos de noche no es la fecha del celular); warehouseAverage es null, y no ceros, cuando
-/// hay menos de 3 personas, para no individualizar a nadie (Ley 1581); completedTruncated explica por qué la lista puede ser más corta que
-/// tasksCompleted.
+/// no hay al menos 3 personas además de quien consulta, y va en múltiplos de 5, para no individualizar a nadie (Ley 1581, D-6);
+/// completedTruncated explica por qué la lista puede ser más corta que tasksCompleted.
 public sealed record MyProductivityDto(
     string Period,
     DateOnly From,
@@ -411,7 +415,7 @@ módulo.
 | 1 | `tasksCompleted`, `linesPerHour`, `avgTaskMinutes` en la raíz | dentro de **`mine`** | simetría con `warehouseAverage` (mismo tipo); es el modelo que Android ya escribió (`Productivity.mine`) |
 | 2 | — | **`period`, `from`, `to`, `timeZone`** | `from`/`to` los pidió Android; `timeZone` para formatear «terminó 10:32» con la zona del negocio; `period` devuelve lo que se calculó |
 | 3 | `completed[]`: id, tipo, código, hora de cierre, duración | `taskId`, `type`, **`number`**, `completedAt`, **`durationSeconds`**, más **`lineCount`** | `number` es el nombre del código en todo el módulo (`TaskSummaryDto.Number`); `lineCount` lo pidió Android; la unidad de la duración queda explícita |
-| 4 | `warehouseAverage` siempre | **nullable** (`null` con menos de 3 personas) | Ley 1581 (§4.8) |
+| 4 | `warehouseAverage` siempre | **nullable** (`null` sin 3 personas además de quien consulta) y en múltiplos de 5 | Ley 1581 (§4.8, D-6) |
 | 5 | — | **`completedTruncated`** y tope de 100, la más reciente primero | la lista no crece sin tope en la semana |
 | 6 | `period=today\|week` obligatorio | sin distinguir mayúsculas; **ausente = `today`**; inválido = 422 | la tarjeta no decía qué hacer sin él |
 | 7 | — | 403 también **sin permiso de tipo de tarea** | como las demás rutas del operario |
@@ -458,8 +462,9 @@ TDD: RED antes que GREEN. El RED de compilación no levanta contenedores; la int
 - `WithoutAvailabilityHistoryNothingIsDiscounted`.
 - `AScanBeforeTheClaimNeverGivesANegativeSegment`.
 - `ANightShiftTaskBelongsToTheShiftDay` y `ATaskOutsideAnyShiftBelongsToItsLocalDate`.
-- `TheWarehouseAverageNeedsThreePeople`: con 2 personas, `null`; con 3, las tasas agregadas.
-- `TheAverageRatesArePooled` y `RoundingIsAwayFromZero`.
+- `TheWarehouseAverageNeedsThreePeopleBesidesMe`: con 3 personas en total, `null`; con 4, el promedio.
+  `WithoutTasksOfMyOwnTheAverageStillNeedsThreeOthers`.
+- `TheAverageRatesArePooled`, `TheAverageIsRoundedToFivesAwayFromZero` y `RoundingIsAwayFromZero`.
 - `TheListIsNewestFirstAndCutAtOneHundred` (`completedTruncated`).
 - `WeekRunsFromMonday` y «Hoy» (§4.4): turno abierto, último turno cerrado hoy, sin turno.
 
@@ -475,7 +480,7 @@ tareas reales por la API (reclamar, confirmar, faltante, entregar, contar) y dis
 | `ThePauseIsDiscountedFromTheTaskInHand` | reclama, `Paused` 15 min, vuelve a `Available`, confirma: la duración excluye la pausa |
 | `ATaskInAnotherWarehouseDoesNotCount` | la tarea de la bodega B no sale pidiendo la A, y sí pidiendo la B |
 | `AnotherOperatorsTasksAreNotMine` | lo de otro operario no sale en `mine` ni en `completed`, y sí en el promedio |
-| `TheAverageIsHiddenUnderThreePeople` | con 2 personas `warehouseAverage` es `null`; con 3, las cifras agregadas |
+| `TheAverageNeedsThreePeopleBesidesMe` | con 3 personas en total `warehouseAverage` es `null`; con 4, las cifras agregadas en múltiplos de 5 |
 | `ASupervisorCloseIsNotCredited` | el supervisor cancela la última línea de la tarea de `M`: no cuenta para ninguno |
 | `WeekRunsFromMondayToToday` | `from` = lunes, `to` = hoy; lo del domingo anterior no entra |
 | `AForeignTenantIsForbidden` | tenant ajeno → 403 `authorization.denied` |
@@ -503,9 +508,10 @@ celular, por eso el subtítulo sale de `from`.
 4. **D-4 «Semana».** *Recomiendo:* de lunes a «Hoy» (§4.5). Alternativa: los últimos 7 días.
 5. **D-5 Tiempo sin señal.** *Recomiendo:* no se descuenta (no hay historial de señal y el vencimiento del reclamo ya corta el tramo, §4.3).
    Alternativa: historiar la señal (migración y cambio de la regla R3 que la deja fuera del historial), que no vale para esta pantalla.
-6. **D-6 Promedio de la bodega y Ley 1581.** *Recomiendo:* población = quienes terminaron al menos una tarea en esa bodega y período,
-   incluida la persona; tasas agregadas; **mínimo 3 personas**, si no `null`; sin ids, nombres ni tamaño de la población (§4.8). Con eso no
-   veo dudas legales que la manden a «Bloqueadas»; si el owner las tiene, ésta es la que se bloquea.
+6. **D-6 Promedio de la bodega y Ley 1581. Decidida por el owner (2026-12-02):** población = quienes terminaron al menos una tarea en esa
+   bodega y período, incluida la persona; tasas agregadas; **al menos 3 personas además de quien consulta** (4 con ella), si no `null`; las
+   tres cifras en **múltiplos de 5** (`AwayFromZero`) para que consultas repetidas no aíslen a nadie; `mine` no se redondea a 5; sin ids,
+   nombres ni tamaño de la población (§4.8). La propuesta original (mínimo 3 personas en total, cifras exactas) queda reemplazada.
 7. **D-7 Unidades.** *Recomiendo:* cifras enteras redondeadas en el servidor y la duración por tarea en segundos (§4.7).
 8. **D-8 Zona horaria.** *Recomiendo:* la zona efectiva de la bodega (la del tenant salvo que el horario de la bodega fije otra), la misma
    de los turnos (§4.6).
