@@ -12,12 +12,18 @@ namespace Modules.Messaging.Application;
 /// <c>errors</c>, no un 400 opaco del binder.
 /// </summary>
 public sealed record GetMessagingReportSummaryQuery(Guid TenantId, DateOnly? From, DateOnly? To, string? GroupBy, string? Channel)
-    : IQuery<MessagingReportSummaryDto>;
+    : MessagingReportFilter(From, To, GroupBy, Channel), IQuery<MessagingReportSummaryDto>;
+
+/// <summary>El filtro que comparten <c>/reports/summary</c> y <c>/reports/waits/summary</c>.</summary>
+public abstract record MessagingReportFilter(DateOnly? From, DateOnly? To, string? GroupBy, string? Channel);
+
+public sealed class GetMessagingReportSummaryValidator : MessagingReportFilterValidator<GetMessagingReportSummaryQuery>;
 
 /// <summary>La clave de <c>errors</c> es el nombre del query string (<c>OverridePropertyName</c>). El tope del rango va en el handler: su 422 lleva código.</summary>
-public sealed class GetMessagingReportSummaryValidator : AbstractValidator<GetMessagingReportSummaryQuery>
+public abstract class MessagingReportFilterValidator<TQuery> : AbstractValidator<TQuery>
+    where TQuery : MessagingReportFilter
 {
-    public GetMessagingReportSummaryValidator()
+    protected MessagingReportFilterValidator()
     {
         RuleFor(query => query.From).NotNull().OverridePropertyName("from").WithMessage("from is required (yyyy-MM-dd).");
         RuleFor(query => query.To).NotNull().OverridePropertyName("to").WithMessage("to is required (yyyy-MM-dd).");
@@ -40,6 +46,9 @@ public static class MessagingReportRange
     public const int MaxWeeks = 53;
     public const int MaxMonths = 24;
 
+    /// <summary>Spec 2026-12-02 (esperas) D-11: las esperas crecen con los mensajes y no con las sesiones; sólo baja el tope de meses.</summary>
+    public const int MaxWaitsMonths = 12;
+
     public static bool TryParseGrouping(string? text, out ReportGrouping grouping)
     {
         grouping = default;
@@ -49,12 +58,43 @@ public static class MessagingReportRange
     public static ReportGrouping ParseGrouping(string text) =>
         TryParseGrouping(text, out var grouping) ? grouping : throw new ArgumentException("Unknown grouping.", nameof(text));
 
-    public static bool IsWithinLimit(DateOnly from, DateOnly to, ReportGrouping groupBy) => groupBy switch
+    public static bool IsWithinLimit(DateOnly from, DateOnly to, ReportGrouping groupBy) => IsWithinLimit(from, to, groupBy, MaxMonths);
+
+    public static bool IsWithinWaitsLimit(DateOnly from, DateOnly to, ReportGrouping groupBy) => IsWithinLimit(from, to, groupBy, MaxWaitsMonths);
+
+    private static bool IsWithinLimit(DateOnly from, DateOnly to, ReportGrouping groupBy, int maxMonths) => groupBy switch
     {
         ReportGrouping.Day => to.DayNumber - from.DayNumber + 1 <= MaxDays,
         ReportGrouping.Week => MessagingReportAggregator.BucketStarts(from, to, groupBy).Count <= MaxWeeks,
-        _ => MessagingReportAggregator.BucketStarts(from, to, groupBy).Count <= MaxMonths,
+        _ => MessagingReportAggregator.BucketStarts(from, to, groupBy).Count <= maxMonths,
     };
+}
+
+/// <summary>Lo que los dos reportes de mensajería resuelven igual antes de agregar: los periodos y el horario de cada conexión.</summary>
+internal static class MessagingReportSetup
+{
+    /// <summary>D-4: el periodo anterior tiene los mismos días, justo antes.</summary>
+    public static (ReportWindow Current, ReportWindow Previous) Windows(TenantCalendar calendar, DateOnly from, DateOnly to)
+    {
+        var days = to.DayNumber - from.DayNumber + 1;
+        return (Window(calendar, from, to), Window(calendar, from.AddDays(-days), from.AddDays(-1)));
+    }
+
+    /// <summary>Asignación de la conexión → predeterminado del tenant → ninguno (de corrido), la misma cadena que <c>IBusinessHours</c> (D-H4).</summary>
+    public static async Task<Func<Guid, BusinessHoursSchedule?>> ScheduleResolverAsync(
+        IBusinessHoursRepository businessHours, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var schedules = await businessHours.ListAsync(tenantId, cancellationToken);
+        var assignments = (await businessHours.ListAssignmentsAsync(tenantId, cancellationToken)).ToDictionary(row => row.ConnectionId, row => row.ScheduleId);
+        var byId = schedules.ToDictionary(schedule => schedule.Id);
+        var fallback = schedules.FirstOrDefault(schedule => schedule.IsDefault);
+        return connectionId => assignments.TryGetValue(connectionId, out var scheduleId) && byId.TryGetValue(scheduleId, out var assigned)
+            ? assigned
+            : fallback;
+    }
+
+    private static ReportWindow Window(TenantCalendar calendar, DateOnly from, DateOnly to) =>
+        new(from, to, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to));
 }
 
 /// <summary>
@@ -129,10 +169,7 @@ public sealed class GetMessagingReportSummaryHandler(
         ConversationChannel? channel = query.Channel is null ? null : Enum.Parse<ConversationChannel>(query.Channel);
         var calendar = await tenantClock.GetAsync(query.TenantId, cancellationToken);
 
-        // D-4: el periodo anterior tiene los mismos días, justo antes.
-        var days = to.DayNumber - from.DayNumber + 1;
-        var current = Window(calendar, from, to);
-        var previous = Window(calendar, from.AddDays(-days), from.AddDays(-1));
+        var (current, previous) = MessagingReportSetup.Windows(calendar, from, to);
 
         var currentData = await source.LoadAsync(query.TenantId, current, channel, calendar.UtcNow, cancellationToken);
         var previousData = await source.LoadAsync(query.TenantId, previous, channel, calendar.UtcNow, cancellationToken);
@@ -143,7 +180,7 @@ public sealed class GetMessagingReportSummaryHandler(
 
         var channelsWithData = await source.ChannelsWithDataAsync(query.TenantId, previous.StartUtc, current.EndExclusiveUtc, cancellationToken);
 
-        var schedules = await ScheduleResolverAsync(query.TenantId, cancellationToken);
+        var schedules = await MessagingReportSetup.ScheduleResolverAsync(businessHours, query.TenantId, cancellationToken);
         var memberIds = currentData.Sessions
             .SelectMany(s => new[] { s.FirstMemberId, s.AssignedMemberId })
             .OfType<Guid>()
@@ -172,20 +209,5 @@ public sealed class GetMessagingReportSummaryHandler(
         return new AttendedContactsWindows(
             StartOf(AttendedWindow.Today), StartOf(AttendedWindow.Last7Days), StartOf(AttendedWindow.Last30Days), StartOf(AttendedWindow.ThisMonth),
             calendar.EndOfDayExclusiveUtc(calendar.Today));
-    }
-
-    private static ReportWindow Window(TenantCalendar calendar, DateOnly from, DateOnly to) =>
-        new(from, to, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to));
-
-    /// <summary>Asignación de la conexión → predeterminado del tenant → ninguno (de corrido), la misma cadena que <c>IBusinessHours</c> (D-H4).</summary>
-    private async Task<Func<Guid, BusinessHoursSchedule?>> ScheduleResolverAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        var schedules = await businessHours.ListAsync(tenantId, cancellationToken);
-        var assignments = (await businessHours.ListAssignmentsAsync(tenantId, cancellationToken)).ToDictionary(row => row.ConnectionId, row => row.ScheduleId);
-        var byId = schedules.ToDictionary(schedule => schedule.Id);
-        var fallback = schedules.FirstOrDefault(schedule => schedule.IsDefault);
-        return connectionId => assignments.TryGetValue(connectionId, out var scheduleId) && byId.TryGetValue(scheduleId, out var assigned)
-            ? assigned
-            : fallback;
     }
 }

@@ -22,9 +22,20 @@ internal static class MessagingReportEndpoints
             .Produces<MessagingReportSummaryDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Spec 2026-12-02 (esperas) D-8: ruta aparte, para que su costo no frene a /summary.
+        group.MapGet("/waits/summary", WaitsSummaryAsync)
+            .RequireAuthorization(MessagingPermissions.ConversationRead)
+            .Produces<MessagingWaitsReportDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> SummaryAsync(
         Guid tenantId, DateOnly? from, DateOnly? to, string? groupBy, string? channel, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetMessagingReportSummaryQuery(tenantId, from, to, groupBy, channel), cancellationToken));
+
+    private static async Task<IResult> WaitsSummaryAsync(
+        Guid tenantId, DateOnly? from, DateOnly? to, string? groupBy, string? channel, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetMessagingWaitsReportQuery(tenantId, from, to, groupBy, channel), cancellationToken));
 }
