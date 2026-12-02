@@ -271,7 +271,10 @@ public sealed class CancelTaskValidator : AbstractValidator<CancelTaskCommand>
 /// <summary>Cancelar la tarea. En un <c>Pick</c> de un pedido de salida lo no tomado de cada línea que estaba abierta se suelta, sin re-asignar
 /// (T6 §5.9, D-16).</summary>
 public sealed class CancelTaskHandler(
-    SupervisorTaskRunner runner, PickCancellationReleaser pickReleaser, IValidator<CancelTaskCommand> validator)
+    SupervisorTaskRunner runner,
+    PickCancellationReleaser pickReleaser,
+    PackCancellationResync packResync,
+    IValidator<CancelTaskCommand> validator)
     : ICommandHandler<CancelTaskCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(CancelTaskCommand command, CancellationToken cancellationToken)
@@ -292,7 +295,11 @@ public sealed class CancelTaskHandler(
             },
             SupervisorTaskRunner.ReasonFields(command.Reason),
             cancellationToken,
-            afterMutate: (task, actor, now) => pickReleaser.ReleaseAsync(task, open, actor, now, cancellationToken));
+            afterMutate: async (task, actor, now) =>
+            {
+                await pickReleaser.ReleaseAsync(task, open, actor, now, cancellationToken);
+                await packResync.ResyncAsync(task, now, cancellationToken);
+            });
     }
 }
 
@@ -312,7 +319,10 @@ public sealed class CancelTaskLineValidator : AbstractValidator<CancelTaskLineCo
 
 /// <summary>Cancelar una línea. En un <c>Pick</c> de un pedido de salida lo que la línea no tomó se suelta, sin re-asignar (T6 §5.9, D-16).</summary>
 public sealed class CancelTaskLineHandler(
-    SupervisorTaskRunner runner, PickCancellationReleaser pickReleaser, IValidator<CancelTaskLineCommand> validator)
+    SupervisorTaskRunner runner,
+    PickCancellationReleaser pickReleaser,
+    PackCancellationResync packResync,
+    IValidator<CancelTaskLineCommand> validator)
     : ICommandHandler<CancelTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(CancelTaskLineCommand command, CancellationToken cancellationToken)
@@ -340,6 +350,10 @@ public sealed class CancelTaskLineHandler(
             },
             fields,
             cancellationToken,
-            afterMutate: (task, actor, now) => pickReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken));
+            afterMutate: async (task, actor, now) =>
+            {
+                await pickReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken);
+                await packResync.ResyncAsync(task, now, cancellationToken);
+            });
     }
 }

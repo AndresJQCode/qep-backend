@@ -1671,8 +1671,16 @@ public sealed class WarehouseTask
     /// </summary>
     private void CloseIfFinished(Guid by, DateTimeOffset now, DateTimeOffset recordedAt, string? cancelReason = null)
     {
-        // Spec T7 §5.4 (plan V-2): un Pack no cierra al empacar la última unidad; cierra con finish, que compara el pedido con Quotations.
-        if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand || Type == WarehouseTaskType.Pack)
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand)
+        {
+            return;
+        }
+
+        // Spec T7 §5.4 (plan V-2): un Pack no cierra al empacar la última unidad; cierra con finish, que compara el pedido con Quotations. La
+        // excepción es la cancelación de su última línea abierta sin nada empacado (revisión T7a #4): cierra Cancelled. Con algo empacado sigue
+        // abierto: lo que está en placas espera a finish.
+        if (Type == WarehouseTaskType.Pack
+            && (cancelReason is null || _lines.Exists(line => line.Status is TaskLineStatus.Done or TaskLineStatus.Short)))
         {
             return;
         }
