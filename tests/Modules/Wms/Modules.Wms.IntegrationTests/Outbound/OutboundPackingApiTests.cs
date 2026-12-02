@@ -529,6 +529,93 @@ public sealed class OutboundPackingApiTests
         Assert.Equal(
             order.Version + 1,
             await ScalarAsync<long>(f.Database, "SELECT source_version FROM wms.outbound_orders WHERE id = @o", ("o", allocated.Id)));
+    }
 
+    // --- T7a 1.10: faltante y sobrante en empaque ---
+
+    internal static Task<long> CountTasksOfAsync(OutboundFixture f, Guid location) =>
+        ScalarAsync<long>(
+            f.Database,
+            "SELECT count(*) FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id WHERE t.type = 'Count' AND l.from_location_id = @l",
+            ("l", location));
+
+    [Fact]
+    public async Task APackShortReleasesCountsAndReallocates()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 3));
+        // Hay otras 2 en el bin: la re-asignación las pide ahí (nunca otra vez en la estación).
+        await f.StockAsync(f.Bin, 2);
+
+        // En la estación sólo estaban las 3 que ya empacó: faltan 2.
+        var shorted = await OkAsync(await ShortRawAsync(packer, packed, 0, 3, "PackShort"));
+
+        Assert.Equal(("Short", 3m), (shorted.Lines[0].LineStatus, shorted.Lines[0].QuantityPacked));
+        Assert.Equal("InProgress", shorted.Status);
+        Assert.Equal(1L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.incidents WHERE type = 'PackShort'"));
+        Assert.Equal(1L, await CountTasksOfAsync(f, f.Packing));
+        // Lo que faltaba se soltó en la estación y se pidió en el bin; lo empacado sigue en la placa con su reserva.
+        Assert.Equal((0m, 3m, 2m), (await LooseAtAsync(f, f.Packing, "reserved"), await InUnitAsync(f, box, "reserved"), await f.ReservedAtAsync(f.Bin)));
+        Assert.Equal(5m, await f.TotalReservedAsync());
+        var outbound = await f.GetAsync(allocated.Id);
+        Assert.Equal((3m, 5m), (outbound.Lines[0].QuantityPicked, outbound.Lines[0].QuantityAllocated));
+        Assert.Contains((await PicksAsync(f, allocated.Id)), pick => pick.Status == "Ready");
+        Assert.NotEqual(Guid.Empty, order.Id);
+    }
+
+    [Fact]
+    public async Task ARepickAddsLinesToTheOpenPack()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, allocated, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 3));
+        await f.StockAsync(f.Bin, 2);
+        await OkAsync(await ShortRawAsync(packer, packed, 0, 3, "PackShort"));
+        var (_, picker) = await SeedPickerAsync(f, SecondOperatorSubject);
+        using var _k = picker;
+
+        var repick = await NextAsync(picker, f.WarehouseId);
+        Assert.Equal("Pick", repick.Type);
+        await OkAsync(await TakeRawAsync(picker, repick, 0, 2));
+        await OkAsync(await DeliverRawAsync(picker, repick, f.Packing));
+
+        var packs = await PacksAsync(f, allocated.Id);
+        Assert.Equal(2, Assert.Single(packs).Lines);
+        Assert.Equal("Picked", (await f.GetAsync(allocated.Id)).Status);
+        var refreshed = await GetAsync(f.Manager, pack.Id);
+        Assert.Equal(("Short", "Open", 2m), (refreshed.Lines[0].LineStatus, refreshed.Lines[1].LineStatus, refreshed.Lines[1].QuantityRemaining));
+    }
+
+    [Fact]
+    public async Task APackOverCreatesACountOfTheStation()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, _, packer) = await ClaimedPackAsync(f, 2);
+        using var _p = packer;
+        object Body(Guid location) => new
+        {
+            warehouseId = f.WarehouseId,
+            type = "PackOver",
+            locationId = location,
+            variantId = f.Variant,
+            quantity = 1,
+            note = "Sobró una unidad",
+            occurredAt = DateTimeOffset.UtcNow,
+            deviceId = Device,
+        };
+
+        var response = await PostKeyedAsync(packer, $"{WmsUrl()}/incidents", Body(f.Packing));
+
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await BodyAsync(response));
+        Assert.Equal(1L, await CountTasksOfAsync(f, f.Packing));
+        // Sin Move de devolución: el ledger no tiene ese sobrante (D-21).
+        Assert.Equal(0L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.tasks WHERE type = 'Move'"));
+        // Fuera de una estación de empaque no se declara.
+        Assert.Equal("wms.incident.type_not_allowed", await CodeOfAsync(await PostKeyedAsync(packer, $"{WmsUrl()}/incidents", Body(f.Bin))));
     }
 }

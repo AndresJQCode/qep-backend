@@ -1230,6 +1230,54 @@ public sealed class WarehouseTask
         MarkDone(memberId, scannedAt, now);
     }
 
+    /// <summary>Spec T7 §5.4 paso 5 (plan V-5): en un empaque, <paramref name="quantityFound"/> es lo que <b>sí está</b> de la línea (lo ya empacado
+    /// más lo que hay por empacar en la estación): entre lo confirmado y lo planeado, sin llegar a lo planeado. No confirma nada (confirmar es meter
+    /// en placa); la línea queda <c>Short</c> con un <c>LineShort</c> por lo que falta (<c>planeado − encontrado</c>), que se devuelve. Lo encontrado
+    /// sin empacar sigue asignado en la estación y lo recoge otra línea del mismo <c>Pack</c>. Mismo lease, reanudación, DA-32, ventana y piso que
+    /// <see cref="ConfirmLine"/>.</summary>
+    public decimal ShortPackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantityFound,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("short-line");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "short-line",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantityFound < line.QuantityConfirmed)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskLineInvalid, "Lo encontrado no puede ser menos de lo que ya empacaste de la línea.");
+                }
+
+                if (quantityFound >= line.QuantityPlanned)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskLineInvalid, "Si está todo lo de la línea, empácalo en vez de declarar un faltante.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        var missing = line.QuantityPlanned - quantityFound;
+        line.MarkShort();
+        Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
+        return missing;
+    }
+
     private void EnsurePack(string action)
     {
         if (Type != WarehouseTaskType.Pack)
