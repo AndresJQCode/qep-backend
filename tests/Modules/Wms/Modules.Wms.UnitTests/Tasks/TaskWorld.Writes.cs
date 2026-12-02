@@ -401,6 +401,17 @@ internal sealed partial class TaskWorld
                     .OfType<WarehouseTask>(),
             ]);
 
+        public Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick).Select(task => (Guid?)task.Id).FirstOrDefault());
+
+        public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
+
+        private IEnumerable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
+            world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type
+                && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId
+                && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled));
+
         public Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
             Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Guid>>(

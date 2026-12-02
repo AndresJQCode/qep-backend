@@ -17,12 +17,14 @@ namespace Modules.Wms.Application;
 /// <para>Lo que la re-asignación aparta se audita como la asignación a mano (<c>wms.outbound.allocated</c>, sólo si apartó algo): con el
 /// actor humano de la petición que cerró la tarea o, sin él (un cierre del sistema, <c>ActorMemberId</c> vacío), con el de sistema.</para>
 /// <para>Corre bajo el candado <c>inventory-document:Order:{id}</c> que tomó quien cierra la tarea (<see cref="TaskDocumentLock"/>).</para>
+/// <para>T6 §5.6: al final, con o sin re-asignación, <see cref="OutboundPickPlanner"/> lleva lo que llegó al picking al <c>Pick</c> del pedido.</para>
 /// </summary>
 public sealed class OutboundReplenishClosedHook(
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
     OutboundAllocator allocator,
+    OutboundPickPlanner pickPlanner,
     IWmsAuditRecorder auditRecorder,
     IExecutionContext executionContext) : ITaskClosedHook
 {
@@ -105,6 +107,12 @@ public sealed class OutboundReplenishClosedHook(
                     },
                     closed.Now);
             }
+
+            // La pasada de asignación ya sincronizó el Pick del pedido (OutboundAllocator llama al planificador).
+            return;
         }
+
+        // T6 §5.6: lo que llegó al picking pasa al Pick (o lo crea) y, sin otro Replenish abierto, el Pick que esperaba vuelve al pool.
+        await pickPlanner.SyncAsync(order, null, closed.Now, cancellationToken);
     }
 }

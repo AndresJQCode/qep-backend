@@ -65,8 +65,9 @@ public interface IOutboundReservations
     Task<IReadOnlyDictionary<Guid, Reservation>> GetManyAsync(
         Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken);
 
-    /// <summary>De esas asignaciones, las que una línea abierta de una tarea abierta va a mover: están en la reserva esperando un
-    /// <c>Replenish</c> (<c>Kind = Reserve</c> en la ficha del pedido).</summary>
+    /// <summary>De esas asignaciones, las que una línea abierta de un <c>Replenish</c> abierto va a mover: están en la reserva esperando la
+    /// reposición (<c>Kind = Reserve</c> en la ficha del pedido). Las líneas de un <c>Pick</c> no cuentan (T6, V-10): también apuntan a
+    /// asignaciones, pero en picking.</summary>
     Task<IReadOnlySet<Guid>> ListAwaitingReplenishmentAsync(
         Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken);
 }

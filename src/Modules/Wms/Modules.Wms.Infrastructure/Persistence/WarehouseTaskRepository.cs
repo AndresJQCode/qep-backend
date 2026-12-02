@@ -92,6 +92,25 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .Select(task => task.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken)
+    {
+        var ids = await OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick)
+            .Select(task => task.Id)
+            .Take(1)
+            .ToListAsync(cancellationToken);
+        return ids.Count == 0 ? null : ids[0];
+    }
+
+    public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+        OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
+
+    private IQueryable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
+        OfTenant(tenantId).Where(task => task.Type == type
+            && task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId == outboundOrderId
+            && task.Status != WarehouseTaskStatus.Done
+            && task.Status != WarehouseTaskStatus.Cancelled);
+
     // Dos colecciones: en consultas separadas, para no multiplicar líneas por eventos.
     public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         WithLines(dbContext.Set<WarehouseTask>().AsNoTracking())

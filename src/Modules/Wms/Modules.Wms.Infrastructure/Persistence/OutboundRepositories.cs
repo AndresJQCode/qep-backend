@@ -156,7 +156,7 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
             FROM wms.task_lines tl
             JOIN wms.tasks t ON t.id = tl.task_id
             WHERE t.tenant_id = {tenantId} AND tl.reservation_id = ANY({ids})
-              AND tl.line_status = 'Open' AND t.status NOT IN ('Done', 'Cancelled')
+              AND tl.line_status = 'Open' AND t.status NOT IN ('Done', 'Cancelled') AND t.type = 'Replenish'
             """).ToListAsync(cancellationToken);
         return rows.ToHashSet();
     }

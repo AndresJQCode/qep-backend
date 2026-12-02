@@ -75,6 +75,13 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
         Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T6 §5.6: el id del <c>Pick</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) de un pedido de salida, leído de la base (lo
+    /// que esta transacción no envió no se ve). A lo sumo uno: <c>IX_tasks_open_pick</c>.</summary>
+    Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
+    Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
     /// <summary>Con líneas y eventos, sin rastreo: la ficha del supervisor. Los eventos vienen sin orden: los de una misma transacción
     /// comparten fecha, así que quien los muestra ordena por <c>recorded_at</c>, tipo (orden del enum) e id.</summary>
     Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
