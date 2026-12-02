@@ -280,9 +280,11 @@ internal static class WmsTaskNoticePlanner
         }
 
         // T6 V-4 (aprobada por el owner, 2026-12-01): el reclamo venció con mercancía en la mano. No hay LeaseExpired, así que el
-        // reclamante oye «NeedsRecovery»: la tarea sigue siendo suya y la app le pide retomarla. Sólo en vivo.
-        if (before is { Status: WarehouseTaskStatus.InProgress, ClaimedByMemberId: { } holder }
-            && after.Status == WarehouseTaskStatus.NeedsRecovery
+        // reclamante oye «NeedsRecovery»: la tarea sigue siendo suya y la app le pide retomarla. Sólo en vivo. Revisión final: también desde
+        // Ready o Assigned, cuando la toma tardía de quien está ocupado en otra la deja así (KeepStockInHandWithItsClaimant conserva el
+        // reclamo).
+        if (before is { Status: not WarehouseTaskStatus.NeedsRecovery }
+            && after is { Status: WarehouseTaskStatus.NeedsRecovery, ClaimedByMemberId: { } holder }
             && events.Any(value => value.Kind == TaskEventKind.NeedsRecovery))
         {
             live.Add(new LiveTaskNotice(after.TenantId, after.TaskId, holder, "NeedsRecovery"));

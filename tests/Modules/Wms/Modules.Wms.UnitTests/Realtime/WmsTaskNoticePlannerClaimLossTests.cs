@@ -77,6 +77,34 @@ public sealed class WmsTaskNoticePlannerClaimLossTests
         Assert.Equal(task.WarehouseId.Value, Assert.Single(plan.Warehouses).WarehouseId);
     }
 
+    // Revisión final: la toma tardía de quien está ocupado en otra la pasa de Ready (o Assigned) a NeedsRecovery
+    // (KeepStockInHandWithItsClaimant). Es la misma transición de V-4: el reclamante la oye en vivo y el tablero se relee.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALateTakeToNeedsRecoveryNoticesTheClaimantLiveAndTheWarehouse(bool assigned)
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, "TSK-20261201-0004", WarehouseId.New(), OwnerId.New(),
+            [WarehouseTaskLine.CreatePick(Guid.NewGuid(), null, LocationId.New(), 5, null)], Guid.NewGuid(), null, Now);
+        if (assigned)
+        {
+            task.Assign(X, Supervisor, null, Now);
+        }
+
+        task.Claim(X, Device, Now);
+        var token = task.LeaseToken!.Value;
+        Assert.True(task.ExpireLease(Now.AddMinutes(16)));
+
+        var plan = Plan(
+            task, () => task.TakeLine(X, token, Device, task.Lines[0].Id, 2, null, Now.AddMinutes(17), memberIsBusy: true));
+
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Equal([(X, "NeedsRecovery")], plan.Live.Select(value => (value.MemberId, value.Kind)));
+        Assert.Empty(plan.Bell);
+        Assert.Equal(task.WarehouseId.Value, Assert.Single(plan.Warehouses).WarehouseId);
+    }
+
     // T6: tomar es avance de una línea, como confirmar: no relee el tablero de la bodega.
     [Fact]
     public void ATakeIsLineProgressAndDoesNotTouchTheWarehouseTopic()
