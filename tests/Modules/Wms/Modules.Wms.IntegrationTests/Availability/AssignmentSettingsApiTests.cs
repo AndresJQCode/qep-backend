@@ -42,7 +42,7 @@ public sealed class AssignmentSettingsApiTests
 
         var settings = await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct));
 
-        Assert.Equal([("Move", "Free"), ("Count", "Free"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free")], ModesOf(settings));
+        Assert.Equal([("Move", "Free"), ("Count", "Free"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free"), ("Exchange", "Free")], ModesOf(settings));
         Assert.Equal(10, settings.GetProperty("signalLostMinutes").GetInt32());
         Assert.Equal(30, settings.GetProperty("inactivityMinutes").GetInt32());
         Assert.Equal(0, settings.GetProperty("version").GetInt64());
@@ -69,7 +69,7 @@ public sealed class AssignmentSettingsApiTests
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.settings.updated", TenantId));
         var read = await JsonOfAsync(await CreateReader(factory).GetAsync(SettingsUrl, Ct));
         Assert.Equal(
-            [("Move", "Free"), ("Count", "Manual"), ("Putaway", "Automatic"), ("Replenish", "Free"), ("Pick", "Free")], ModesOf(read));
+            [("Move", "Free"), ("Count", "Manual"), ("Putaway", "Automatic"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free"), ("Exchange", "Free")], ModesOf(read));
         Assert.Equal((15, 30), (read.GetProperty("signalLostMinutes").GetInt32(), read.GetProperty("inactivityMinutes").GetInt32()));
         // Las otras secciones siguen igual.
         Assert.False(read.GetProperty("receivingEnabled").GetBoolean());
@@ -90,7 +90,7 @@ public sealed class AssignmentSettingsApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var settings = await JsonOfAsync(response);
         Assert.Equal(
-            [("Move", "Manual"), ("Count", "Manual"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free")], ModesOf(settings));
+            [("Move", "Manual"), ("Count", "Manual"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free"), ("Exchange", "Free")], ModesOf(settings));
         Assert.Equal(2, settings.GetProperty("version").GetInt64());
     }
 
