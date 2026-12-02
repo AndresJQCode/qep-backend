@@ -127,7 +127,8 @@ public sealed class ConfirmTaskLineHandler(
 
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
             new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.Quantity,
             null,

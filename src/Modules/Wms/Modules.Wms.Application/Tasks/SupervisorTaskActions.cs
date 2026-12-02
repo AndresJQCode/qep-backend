@@ -298,7 +298,7 @@ public sealed class CancelTaskHandler(
             afterMutate: async (task, actor, now) =>
             {
                 await pickReleaser.ReleaseAsync(task, open, actor, now, cancellationToken);
-                await packResync.ResyncAsync(task, now, cancellationToken);
+                await packResync.ResyncAsync(task, actor, now, cancellationToken);
             });
     }
 }
@@ -353,7 +353,7 @@ public sealed class CancelTaskLineHandler(
             afterMutate: async (task, actor, now) =>
             {
                 await pickReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken);
-                await packResync.ResyncAsync(task, now, cancellationToken);
+                await packResync.ResyncAsync(task, actor, now, cancellationToken);
             });
     }
 }

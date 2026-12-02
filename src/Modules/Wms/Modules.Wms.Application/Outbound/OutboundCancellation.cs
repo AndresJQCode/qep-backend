@@ -26,6 +26,7 @@ public sealed class OutboundCancellation(
     IWmsAuditRecorder auditRecorder,
     IWarehouseTaskRepository tasks,
     TaskClosedNotifier closed,
+    OutboundReturns returns,
     IClock clock) : IOutboundCancellation
 {
     private const string CancelledReason = "Pedido de salida cancelado";
@@ -70,7 +71,8 @@ public sealed class OutboundCancellation(
             }
 
             var task = await tasks.GetAsync(order.TenantId, taskId, cancellationToken);
-            if (task is null || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+            // T7 §5.11: un Putaway de devolución mueve stock que ya no es del pedido; sigue su curso.
+            if (task is null || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled || task.Type == WarehouseTaskType.Putaway)
             {
                 continue;
             }
@@ -89,6 +91,20 @@ public sealed class OutboundCancellation(
                 continue;
             }
 
+            // T7 §5.10: una Exchange abierta sólo pierde lo que traía para el pedido (la asignación de A se suelta abajo); devolver lo equivocado
+            // sigue, porque está físicamente en la estación y el ledger ya lo dice.
+            if (task.Type == WarehouseTaskType.Exchange
+                && task.Lines.Any(line => line.Status == TaskLineStatus.Open && line.ReservationId is null))
+            {
+                foreach (var bring in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null).ToList())
+                {
+                    task.CancelLine(bring.Id, CancelledReason, Guid.Empty, now);
+                }
+
+                await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
+                continue;
+            }
+
             task.Cancel(CancelledReason, Guid.Empty, now);
             await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
         }
@@ -104,6 +120,18 @@ public sealed class OutboundCancellation(
         await CancelOpenTasksAsync(order, now, cancellationToken);
 
         var located = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
+
+        // T7 §5.11 (D-22): lo que estaba en estaciones o carriles vuelve por un Putaway por saldo. task-seq y las placas antes que los saldos.
+        var returning = await returns.OfOrderAsync(order, located, cancellationToken);
+        await returns.CreateAsync(order, returning, now, cancellationToken);
+        var boxes = await returns.BoxesOfAsync(order, cancellationToken);
+        await returns.SealAsync(
+            order.TenantId,
+            [.. boxes.Select(unit => unit.Id)],
+            returning.Where(item => item.HandlingUnitId is not null).Select(item => item.HandlingUnitId!.Value).ToHashSet(),
+            now,
+            cancellationToken);
+
         var shifts = new Dictionary<StockKey, decimal>();
         foreach (var reservation in located)
         {

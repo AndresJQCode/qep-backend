@@ -116,6 +116,16 @@ public sealed class WarehouseTaskLine
     public static WarehouseTaskLine CreatePutaway(Guid variantId, LotId? lotId, LocationId dock, decimal quantity) =>
         Create(variantId, lotId, StockStatus.Received, dock, null, quantity);
 
+    /// <summary>La línea de un <c>Putaway</c> de devolución (spec T7 §5.11, D-22): un saldo <c>Available</c> del pedido en una estación o un carril, sin
+    /// destino (lo sugiere el servidor al reclamar) y, si estaba en una placa, con la placa de origen: confirmar mueve <c>(origen, placa) → (bin,
+    /// suelto)</c>.</summary>
+    public static WarehouseTaskLine CreateReturn(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? handlingUnitId)
+    {
+        var line = Create(variantId, lotId, StockStatus.Available, from, null, quantity);
+        line.HandlingUnitId = handlingUnitId;
+        return line;
+    }
+
     /// <summary>La línea de un picking (spec T6 §5.6): de un bin de picking, sin destino (se escoge al entregar), <c>Available</c>, con
     /// el lote y la asignación que viaja con la mercancía.</summary>
     public static WarehouseTaskLine CreatePick(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? reservationId) =>

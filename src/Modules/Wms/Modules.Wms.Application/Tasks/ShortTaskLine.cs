@@ -396,7 +396,7 @@ public sealed class ShortTaskLineHandler(
             ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value
             : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
             new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.QuantityFound,
             null,

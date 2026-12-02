@@ -195,6 +195,34 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>La devolución a almacenamiento de lo que un pedido de salida tenía en empaque o en el carril (spec T7 §5.11, D-22): un
+    /// <c>Putaway</c> publicado y del sistema, con el pedido como origen (toma su candado del documento). Cada línea es un saldo <c>Available</c> sin
+    /// destino (<see cref="WarehouseTaskLine.CreateReturn"/>); el destino lo sugiere el servidor al reclamar, como en la recepción.</summary>
+    public static WarehouseTask CreateReturnPutaway(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Available || line.VariantId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de una devolución es un saldo disponible de una variante, sin destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
     /// <summary>El reabastecimiento de un pedido de salida (spec T5 §5.5, D-6): una tarea por línea del pedido, nace publicada, sin
     /// asignado y del sistema (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea lleva de una ubicación de reserva al bin de
     /// picking que escogió la estrategia y apunta a la asignación que viaja con la mercancía (<see cref="WarehouseTaskLine.ReservationId"/>).

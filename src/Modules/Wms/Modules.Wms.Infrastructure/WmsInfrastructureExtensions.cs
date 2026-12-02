@@ -95,6 +95,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<PickReleases>();
         services.AddScoped<PickCancellationReleaser>();
         services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
+        // T7 §5.11: los Putaway de devolución de lo que un pedido tenía en empaque o en el carril.
+        services.AddScoped<OutboundReturns>();
         services.AddScoped<OutboundCancellation>();
         services.AddScoped<IOutboundCancellation>(provider => provider.GetRequiredService<OutboundCancellation>());
         services.AddScoped<OutboundOrderComposer>();
