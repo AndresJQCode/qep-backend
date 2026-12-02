@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -141,6 +142,44 @@ public sealed class OutboundAllocationApiTests
         var allocations = dto.Lines.Single().Allocations;
         Assert.Equal([("EARLY", 3m), ("LATE", 2m)], allocations.OrderBy(a => a.ExpiresOn).Select(a => (a.LotCode!, a.Quantity)));
         Assert.Equal(0m, await f.ReservedAtAsync(blocked.Id, lot: early));
+    }
+
+    // T6 §5.2: lo que está en la mano (HANDLING) o ya entregado en empaque (Packing) no se vuelve a apartar ni se sugiere para guardar;
+    // los lectores filtran por banderas y las dos nacen sin almacenamiento ni picking.
+    [Fact]
+    public async Task HandlingIsNeverAnAllocationOrPutawayCandidate()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var handling = await ScalarAsync<Guid>(f.Database, "SELECT handling_location_id FROM wms.warehouses WHERE id = @w", ("w", f.WarehouseId));
+        var zone = await f.Manager.PostAsJsonAsync(
+            $"{f.Url}/warehouses/{f.WarehouseId}/locations",
+            new LocationRequest(null, "PK", "Zone", "Storage", false, false, null, null, null, 0, null),
+            Ct);
+        zone.EnsureSuccessStatusCode();
+        var packingResponse = await f.Manager.PostAsJsonAsync(
+            $"{f.Url}/warehouses/{f.WarehouseId}/locations",
+            new LocationRequest((await zone.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id, "PACK-1", "Bin", "Packing", false, false, null, null, null, 0, null),
+            Ct);
+        packingResponse.EnsureSuccessStatusCode();
+        var packing = (await packingResponse.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id;
+        await f.StockAsync(handling, 4);
+        await f.StockAsync(packing, 6);
+        var order = await f.ReservedOrderAsync([f.Line(5)]);
+        var released = await f.ReleaseAsync(order.Id);
+
+        var dto = await f.AllocateAsync(released.Id, released.Version);
+
+        Assert.Equal("Short", dto.Status);
+        Assert.Equal(0m, dto.QuantityAllocated);
+        Assert.Empty(dto.Lines.Single().Allocations);
+        Assert.Equal(0m, await f.ReservedAtAsync(handling));
+        Assert.Equal(0m, await f.ReservedAtAsync(packing));
+
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var candidates = await scope.ServiceProvider.GetRequiredService<IPutawayCandidateReader>().FindAsync(
+            OutboundFixture.Tenant, f.WarehouseId, f.Setup.OwnerId, f.Variant, null, [], null, Ct);
+        Assert.Contains(candidates, candidate => candidate.Id.Value == f.Bin);
+        Assert.DoesNotContain(candidates, candidate => candidate.Id.Value == handling || candidate.Id.Value == packing);
     }
 
     [Fact]

@@ -62,12 +62,13 @@ public sealed class WarehouseApiTests
         var root = document.RootElement;
         var id = root.GetProperty("id").GetGuid();
         Assert.Equal("BOG", root.GetProperty("code").GetString());
+        // La zona de recepción y su muelle. HANDLING (T6) es física pero del sistema: nadie la configuró, así que no cuenta (V-25).
         Assert.Equal(2, root.GetProperty("locationCount").GetInt32());
         Assert.Equal(1, root.GetProperty("version").GetInt64());
         Assert.Equal($"/api/v1/tenants/{TenantId}/wms/warehouses/{id}", response.Headers.Location?.ToString());
 
         var locations = await LocationsAsync(factory, id);
-        Assert.Equal(6, locations.Count);
+        Assert.Equal(7, locations.Count);
         Assert.Equal(4, locations.Count(location => location.IsVirtual));
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.warehouse.created", id.ToString()));
     }

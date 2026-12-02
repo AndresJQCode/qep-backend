@@ -27,7 +27,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`
   por el tenant, sólo los ajustes abiertos: `Proposed` y `Approved`, que todavía pueden contabilizarse), `wms.lots` y
   `wms.task_lines` (unida a `wms.tasks` por el tenant: líneas `line_status = 'Open'` de tareas `Planned`, `Ready`,
-  `Assigned` o `InProgress`; un estado de tarea nuevo que todavía pueda confirmar entra en esa lista),
+  `Assigned`, `InProgress`, `Blocked` o `NeedsRecovery` (T6: el picking abandonado con mercancía en la mano sigue abierto); un estado
+  de tarea nuevo que todavía pueda confirmar entra en esa lista),
   `wms.incidents` (`tenant_id`, `variant_id` y `status IN ('Open', 'InReview')`: una novedad abierta puede escribir al ledger al
   resolverse, DA-51), `wms.outbound_order_lines` (unida a `wms.outbound_orders` por el tenant: `outbound_orders.status <> 'Cancelled'`
   y `line_status <> 'Cancelled'`; una variante con una línea de pedido de salida viva no se borra, T5 DA-37), y
@@ -37,7 +38,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   producto corre el checker real contra el esquema migrado y se cae con ese 500, que no se parece a la causa. Se cambia
   junto con el checker y sus pruebas: `CatalogVariantUsageCheckerTests` (que arma réplicas mínimas de las tablas, a
   mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y sus
-  hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…`, `…AnOpenIncident…` y `…ALiveOutboundLine…`) y las
+  hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…`, `…AnOpenIncident…` y `…ALiveOutboundLine…`, más
+  `CatalogRefusesToDeleteAVariantInANeedsRecoveryTask`) y las
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),
   que resuelven el checker real del contenedor y lo corren contra el esquema de las migraciones.
 - **`LockNextCandidateAsync` (Wms, tareas) lee `wms.incidents.verification_task_id` y `reported_by` por nombre** para no ofrecerle a

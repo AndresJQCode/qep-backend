@@ -28,6 +28,20 @@ internal sealed class OutboundOrderRepository(WmsDbContext dbContext) : IOutboun
             .Select(order => (Guid?)order.OrderId)
             .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
+    {
+        if (dbContext.Set<OutboundOrder>().Local.FirstOrDefault(order => order.TenantId == tenantId && order.Id == id) is { } tracked)
+        {
+            return tracked.Status;
+        }
+
+        return await dbContext.Set<OutboundOrder>()
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId && order.Id == id)
+            .Select(order => (OutboundOrderStatus?)order.Status)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public Task<OutboundOrder?> FindActiveByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         dbContext.Set<OutboundOrder>()
             .Include(order => order.Lines)
@@ -156,7 +170,7 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
             FROM wms.task_lines tl
             JOIN wms.tasks t ON t.id = tl.task_id
             WHERE t.tenant_id = {tenantId} AND tl.reservation_id = ANY({ids})
-              AND tl.line_status = 'Open' AND t.status NOT IN ('Done', 'Cancelled')
+              AND tl.line_status = 'Open' AND t.status NOT IN ('Done', 'Cancelled') AND t.type = 'Replenish'
             """).ToListAsync(cancellationToken);
         return rows.ToHashSet();
     }

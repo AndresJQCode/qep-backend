@@ -28,7 +28,8 @@ public sealed record ReleasableOrderDto(
 public sealed record ReleasableOrderPageDto(IReadOnlyList<ReleasableOrderDto> Items, int Page, int PageSize, int TotalCount);
 
 /// <summary>Los totales (<c>QuantityShort</c> incluido) los calcula el servidor: la pantalla no puede saber qué falta sin conocer reservas,
-/// reposiciones y estados (BFF).</summary>
+/// reposiciones y estados (BFF). T6 §6.3: <c>QuantityPicked</c> (entregado en empaque) y <c>QuantityInHand</c> (en la mano de un operario) también:
+/// la pantalla no sabe qué ubicación es <c>HANDLING</c> ni que el estado del <c>Pick</c> no dice qué hay en la mano.</summary>
 public sealed record OutboundOrderSummaryDto(
     Guid Id,
     Guid OrderId,
@@ -48,16 +49,22 @@ public sealed record OutboundOrderSummaryDto(
     string ReleasedVia,
     DateTimeOffset ReleasedAt,
     bool SourceChanged,
-    long Version);
+    long Version,
+    decimal QuantityPicked = 0,
+    decimal QuantityInHand = 0);
 
 public sealed record OutboundOrderPageDto(IReadOnlyList<OutboundOrderSummaryDto> Items, int Page, int PageSize, int TotalCount);
 
-/// <summary>Lo apartado de una línea en una ubicación y lote. <c>Kind</c> dice si está en picking (<c>Pickable</c>) o en reserva esperando
-/// reposición (<c>Reserve</c>, T5d): una asignación que una línea abierta de un <c>Replenish</c> va a mover. Al confirmarse viaja al bin de picking y pasa a
-/// <c>Pickable</c>.</summary>
+/// <summary>Lo apartado de una línea en una ubicación y lote. <c>Kind</c> dice si está en picking (<c>Pickable</c>), en reserva esperando
+/// reposición (<c>Reserve</c>, T5d: una asignación que una línea abierta de un <c>Replenish</c> va a mover; al confirmarse viaja al bin de picking y
+/// pasa a <c>Pickable</c>), en la mano de un operario (<c>InHand</c>, en <c>HANDLING</c>, T6) o entregada en una estación de empaque
+/// (<c>Picked</c>, T6). El servidor lo decide: la pantalla no conoce los roles de las ubicaciones.</summary>
 public sealed record OutboundAllocationDto(
     Guid LocationId, string LocationCode, Guid? LotId, string? LotCode, DateOnly? ExpiresOn, decimal Quantity, string Kind);
 
+/// <summary>T6 §5.11 (BFF): por línea, lo que salió del bin (<c>QuantityTaken</c> = en la mano + entregado), lo que está en la mano
+/// (<c>QuantityInHand</c>, filas en <c>HANDLING</c>) y lo entregado en empaque (<c>QuantityPicked</c>). Una decisión sobre el pedido (despacho
+/// parcial, empaque, cancelación) se toma por estas cantidades, nunca por el estado de su <c>Pick</c>.</summary>
 public sealed record OutboundOrderLineDto(
     Guid Id,
     Guid OrderLineId,
@@ -71,7 +78,10 @@ public sealed record OutboundOrderLineDto(
     decimal QuantityAwaiting,
     decimal QuantityShort,
     string LineStatus,
-    IReadOnlyList<OutboundAllocationDto> Allocations);
+    IReadOnlyList<OutboundAllocationDto> Allocations,
+    decimal QuantityTaken = 0,
+    decimal QuantityInHand = 0,
+    decimal QuantityPicked = 0);
 
 public sealed record OutboundOrderDto(
     Guid Id,

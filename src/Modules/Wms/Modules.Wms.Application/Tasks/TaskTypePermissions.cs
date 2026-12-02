@@ -11,6 +11,7 @@ public static class TaskTypePermissions
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => WmsPermissions.PutawayPerform,
         WarehouseTaskType.Count => WmsPermissions.CountPerform,
+        WarehouseTaskType.Pick => WmsPermissions.PickPerform,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

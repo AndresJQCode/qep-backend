@@ -784,28 +784,32 @@ public sealed class WarehouseTaskLeaseTests
     }
 
     [Fact]
-    public void CancellingAPartiallyConfirmedOnlyLineCancelsTheTaskAndKeepsWhatWasConfirmed()
+    public void CancellingAPartiallyConfirmedOnlyLineClosesTheTaskDoneAndKeepsWhatWasConfirmed()
     {
         var (task, token) = Claimed();
         task.ConfirmLine(Member, token, Device, task.Lines[0].Id, 2, Now);
 
         task.CancelLine(task.Lines[0].Id, "sin stock", Supervisor, Now);
 
-        // Spec §6.3: cuenta el estado de las líneas, y ninguna quedó Done.
-        Assert.Equal(WarehouseTaskStatus.Cancelled, task.Status);
+        // T6 DA-35 (D-5): la línea movió stock, así que cierra Short y la tarea Done. Una tarea Cancelled nunca movió stock.
+        Assert.Equal(WarehouseTaskStatus.Done, task.Status);
+        Assert.Equal(TaskLineStatus.Short, task.Lines[0].Status);
         Assert.Equal(2, task.Lines[0].QuantityConfirmed);
     }
 
     [Fact]
-    public void CancellingATaskKeepsItsConfirmedLinesAsDone()
+    public void CancellingATaskWithAConfirmedLineClosesItDoneWithoutACancelledEvent()
     {
         var (task, token) = Claimed(null, Line(), Line());
         task.ConfirmLine(Member, token, Device, task.Lines[0].Id, 5, Now);
 
         task.Cancel("se acabó el turno", Supervisor, Now);
 
-        Assert.Equal(WarehouseTaskStatus.Cancelled, task.Status);
+        // T6 V-6 (aprobada por el owner, 2026-12-01): LineCancelled con el motivo por línea abierta y Completed, sin Cancelled.
+        Assert.Equal(WarehouseTaskStatus.Done, task.Status);
         Assert.Equal([TaskLineStatus.Done, TaskLineStatus.Cancelled], task.Lines.Select(line => line.Status));
+        Assert.Equal([TaskEventKind.LineCancelled, TaskEventKind.Completed], task.Events.TakeLast(2).Select(e => e.Kind));
+        Assert.Null(task.CancelReason);
         Assert.Null(task.Lines[0].CancelReason);
     }
 }

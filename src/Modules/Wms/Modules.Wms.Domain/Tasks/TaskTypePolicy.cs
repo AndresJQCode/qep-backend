@@ -12,6 +12,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => 3,
         WarehouseTaskType.Putaway => 5,
+        WarehouseTaskType.Pick => 7,
         WarehouseTaskType.Replenish => 8,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -20,16 +21,17 @@ public static class TaskTypePolicy
     /// ubicación.</summary>
     public static TimeSpan LeaseDuration(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => TimeSpan.FromMinutes(15),
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick => TimeSpan.FromMinutes(15),
         WarehouseTaskType.Count => TimeSpan.FromMinutes(30),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
-    /// <summary>Si se puede confirmar en un destino distinto del planeado, con motivo.</summary>
+    /// <summary>Si se puede confirmar en un destino distinto del planeado, con motivo. Un <c>Pick</c> no tiene destino planeado: lo escoge
+    /// al entregar, entre estaciones de empaque, y eso no es un «override».</summary>
     public static bool AllowsDestinationOverride(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway => true,
-        WarehouseTaskType.Count or WarehouseTaskType.Replenish => false,
+        WarehouseTaskType.Count or WarehouseTaskType.Replenish or WarehouseTaskType.Pick => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -40,15 +42,17 @@ public static class TaskTypePolicy
         WarehouseTaskType.Move => MovementReason.InternalMove,
         WarehouseTaskType.Putaway => MovementReason.Putaway,
         WarehouseTaskType.Replenish => MovementReason.Replenish,
+        WarehouseTaskType.Pick => MovementReason.Pick,
         WarehouseTaskType.Count => throw new ArgumentOutOfRangeException(nameof(type), "A count never moves stock."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
     /// <summary>Si la línea se cierra contando (<c>count</c>) en vez de confirmando un movimiento (<c>confirm</c>, <c>short</c>).
-    /// Un tipo nuevo decide aquí con cuál de las dos acciones cierra sus líneas.</summary>
+    /// Un tipo nuevo decide aquí con cuál de las dos acciones cierra sus líneas. Un <c>Pick</c> no cuenta; tampoco confirma: toma y entrega
+    /// (<see cref="IsTwoStep"/>).</summary>
     public static bool ConfirmsByCount(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => false,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick => false,
         WarehouseTaskType.Count => true,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -56,20 +60,30 @@ public static class TaskTypePolicy
     /// <summary>El estado con que el stock queda en el destino. Un movimiento lo conserva; el almacenamiento dirigido es lo que vuelve
     /// disponible lo recibido (D-04 del diseño general): sin esto el stock llegaría al bin todavía <c>Received</c> y nunca sería
     /// <c>pickable</c>. Lo usan los tres sitios que arman un <c>LedgerEntry</c> desde una línea (<c>confirm</c>, <c>short</c> y aceptar
-    /// un <c>SyncConflict</c>). Un tipo nuevo decide aquí.</summary>
+    /// un <c>SyncConflict</c>). Un tipo nuevo decide aquí. Un <c>Pick</c> mueve una asignación, que sólo viaja <c>Available</c>.</summary>
     public static StockStatus DestinationStatus(WarehouseTaskType type, StockStatus lineStatus) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => lineStatus,
-        WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => StockStatus.Available,
+        WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick => StockStatus.Available,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
     /// <summary>Si otras tareas pueden esperar a una de este tipo (spec T5 §5.7): sólo entonces quien la cierra bloquea antes a sus
-    /// dependientes, y los demás tipos no pagan la consulta. <c>Replenish</c> hoy; <c>Pick</c> con T6. Un tipo nuevo decide aquí.</summary>
+    /// dependientes, y los demás tipos no pagan la consulta. <c>Replenish</c> hoy; <c>Pick</c> cuando llegue su dependiente real, el
+    /// <c>Pack</c> de T7. Un tipo nuevo decide aquí.</summary>
     public static bool CanHaveDependents(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Replenish => true,
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Count => false,
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Count or WarehouseTaskType.Pick => false,
+        _ => throw new ArgumentOutOfRangeException(nameof(type)),
+    };
+
+    /// <summary>Spec T6 §5.3: si el tipo se hace en dos pasos (tomar del bin a <c>HANDLING</c>, entregar en el destino). Es lo único que
+    /// mira el dominio para las reglas de stock en mano. Un tipo nuevo decide aquí.</summary>
+    public static bool IsTwoStep(WarehouseTaskType type) => type switch
+    {
+        WarehouseTaskType.Pick => true,
+        WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

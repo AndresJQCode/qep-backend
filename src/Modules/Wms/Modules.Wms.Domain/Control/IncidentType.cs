@@ -35,4 +35,8 @@ public enum IncidentType
     /// <summary>En un almacenamiento dirigido, lo que había en el muelle no coincide con lo que la línea esperaba. Se declara con
     /// <c>short</c>: lo encontrado va al bin planeado y el <c>Count</c> del muelle verifica la diferencia (spec T4 §5.5, D-3).</summary>
     QtyMismatch,
+
+    /// <summary>En un picking, el bin no tenía todo lo asignado (spec T6 §5.5.2 y §5.8). Como <c>ShortMove</c>: lo encontrado se toma, la
+    /// línea queda <c>Short</c> y un <c>Count</c> ciego verifica el bin.</summary>
+    ShortPick,
 }

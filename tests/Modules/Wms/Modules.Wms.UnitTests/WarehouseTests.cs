@@ -16,7 +16,8 @@ public sealed class WarehouseTests
     {
         var warehouse = NewWarehouse();
 
-        Assert.Equal(6, warehouse.Locations.Count);
+        // Las cuatro virtuales, la zona de recepción, su muelle y HANDLING (T6).
+        Assert.Equal(7, warehouse.Locations.Count);
         foreach (var (code, role) in new[]
         {
             ("SUPPLIER", LocationRole.Supplier), ("CUSTOMER", LocationRole.Customer),
@@ -255,5 +256,138 @@ public sealed class WarehouseTests
 
         Assert.Same(first, second);
         Assert.Equal(count, warehouse.Locations.Count);
+    }
+
+    [Fact]
+    public void CreateAddsOneHandlingLocation()
+    {
+        var warehouse = NewWarehouse();
+
+        var handling = Assert.Single(warehouse.Locations, l => l.Role == LocationRole.Handling);
+        Assert.Equal("HANDLING", handling.Code);
+        Assert.Equal(LocationKind.Bin, handling.Kind);
+        Assert.False(handling.IsVirtual);
+        Assert.False(handling.AllowsStorage);
+        Assert.False(handling.AllowsPicking);
+        Assert.False(handling.AllowsNegative);
+        Assert.Null(handling.ParentId);
+        Assert.Equal("BOG/HANDLING", handling.Path);
+        Assert.Equal(handling.Id, warehouse.HandlingLocationId);
+    }
+
+    [Fact]
+    public void HandlingTakesTheFirstFreeCode()
+    {
+        // Una bodega de un pod viejo (V-20): sin HANDLING, y el usuario ya usó HANDLING y HANDLING-1.
+        var warehouse = WithoutHandling(NewWarehouse());
+        warehouse.AddLocation(LocationId.New(), null, "HANDLING", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+        warehouse.AddLocation(LocationId.New(), null, "HANDLING-1", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+        var handling = warehouse.EnsureHandlingLocation(Now);
+
+        Assert.Equal("HANDLING-2", handling.Code);
+        Assert.Equal(LocationRole.Handling, handling.Role);
+        Assert.Equal(handling.Id, warehouse.HandlingLocationId);
+    }
+
+    [Fact]
+    public void EnsureHandlingLocationIsIdempotent()
+    {
+        var warehouse = WithoutHandling(NewWarehouse());
+        var version = warehouse.Version;
+
+        var first = warehouse.EnsureHandlingLocation(Now.AddMinutes(1));
+        var count = warehouse.Locations.Count;
+        var second = warehouse.EnsureHandlingLocation(Now.AddMinutes(2));
+
+        Assert.Same(first, second);
+        Assert.Equal(count, warehouse.Locations.Count);
+        Assert.Single(warehouse.Locations, l => l.Role == LocationRole.Handling);
+        Assert.Equal(version + 1, warehouse.Version);
+        Assert.Equal(Now.AddMinutes(1), warehouse.UpdatedAt);
+
+        // La de una bodega nueva ya existe: no sube la versión.
+        var fresh = NewWarehouse();
+        var freshVersion = fresh.Version;
+        Assert.Equal(fresh.HandlingLocationId, fresh.EnsureHandlingLocation(Now.AddMinutes(1)).Id);
+        Assert.Equal(freshVersion, fresh.Version);
+    }
+
+    [Fact]
+    public void HandlingCannotBeEditedOrRemoved()
+    {
+        var warehouse = NewWarehouse();
+        var handling = warehouse.FindLocation(warehouse.HandlingLocationId!.Value)!;
+
+        var update = Assert.Throws<WmsDomainException>(() => warehouse.UpdateLocation(
+            handling.Id, handling.ParentId, handling.Code, handling.Kind, LocationRole.Storage, false, false,
+            handling.Capacity, handling.PutawayPriority, [], handling.Status, Now));
+        Assert.Equal(WmsErrorCodes.LocationVirtualImmutable, update.Code);
+
+        var remove = Assert.Throws<WmsDomainException>(() => warehouse.RemoveLocation(handling.Id));
+        Assert.Equal(WmsErrorCodes.LocationVirtualImmutable, remove.Code);
+        Assert.NotNull(warehouse.FindLocation(handling.Id));
+
+        // Se protege por identidad, no por código: una ubicación del usuario llamada HANDLING se edita y se borra.
+        var old = WithoutHandling(NewWarehouse("MED"));
+        var impostor = old.AddLocation(
+            LocationId.New(), null, "HANDLING", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+        old.EnsureHandlingLocation(Now);
+        old.UpdateLocation(
+            impostor.Id, null, "HANDLING", LocationKind.Zone, LocationRole.Picking, false, false, LocationCapacity.None, 1, [],
+            LocationStatus.Active, Now);
+        old.RemoveLocation(impostor.Id);
+        Assert.Null(old.FindLocation(impostor.Id));
+    }
+
+    [Fact]
+    public void HandlingRoleCannotBeSetThroughTheApi()
+    {
+        var warehouse = NewWarehouse();
+        var zone = warehouse.AddLocation(LocationId.New(), null, "A", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+        var add = Assert.Throws<WmsDomainException>(() => warehouse.AddLocation(
+            LocationId.New(), zone.Id, "B1", LocationKind.Bin, LocationRole.Handling, false, false, LocationCapacity.None, 0, [], Now));
+        Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, add.Code);
+
+        var update = Assert.Throws<WmsDomainException>(() => warehouse.UpdateLocation(
+            zone.Id, null, "A", LocationKind.Zone, LocationRole.Handling, false, false, LocationCapacity.None, 0, [],
+            LocationStatus.Active, Now));
+        Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, update.Code);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void PackingNeverAllowsStorageOrPicking(bool allowsStorage, bool allowsPicking)
+    {
+        var warehouse = NewWarehouse();
+        var zone = warehouse.AddLocation(LocationId.New(), null, "A", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+        var add = Assert.Throws<WmsDomainException>(() => warehouse.AddLocation(
+            LocationId.New(), zone.Id, "PACK-1", LocationKind.Bin, LocationRole.Packing, allowsStorage, allowsPicking,
+            LocationCapacity.None, 0, [], Now));
+        Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, add.Code);
+
+        var pack = warehouse.AddLocation(
+            LocationId.New(), zone.Id, "PACK-1", LocationKind.Bin, LocationRole.Packing, false, false, LocationCapacity.None, 0, [], Now);
+        Assert.Equal(LocationRole.Packing, pack.Role);
+
+        var update = Assert.Throws<WmsDomainException>(() => warehouse.UpdateLocation(
+            pack.Id, zone.Id, "PACK-1", LocationKind.Bin, LocationRole.Packing, allowsStorage, allowsPicking,
+            LocationCapacity.None, 0, [], LocationStatus.Active, Now));
+        Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, update.Code);
+    }
+
+    /// <summary>Simula una bodega que guardó un pod viejo después de la migración (V-20): sin la ubicación HANDLING ni su id.</summary>
+    private static Warehouse WithoutHandling(Warehouse warehouse)
+    {
+        var locations = (List<Location>)typeof(Warehouse)
+            .GetField("_locations", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(warehouse)!;
+        locations.RemoveAll(l => l.Role == LocationRole.Handling);
+        typeof(Warehouse).GetProperty(nameof(Warehouse.HandlingLocationId))!.SetValue(warehouse, null);
+        return warehouse;
     }
 }

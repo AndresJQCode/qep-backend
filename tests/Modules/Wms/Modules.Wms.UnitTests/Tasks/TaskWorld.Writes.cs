@@ -132,6 +132,11 @@ internal sealed partial class TaskWorld
 
     public TaskDocumentLock DocumentLock() => new(Repository(), new FakeOutbound(this), UnitOfWork());
 
+    /// <summary>T6 §5.9: el que suelta lo no tomado de un <c>Pick</c> cancelado. Las tareas de este mundo no son picking de un pedido de salida,
+    /// así que sale antes de tocar asignaciones o demanda (por eso no tienen doble).</summary>
+    public PickCancellationReleaser PickReleaser() =>
+        new(new FakeOutbound(this), new PickReleases(null!, null!), Repository(), Ledger(), null!);
+
     // Sólo responde por el pedido de Quotations de un pedido de salida: es lo único que el candado del documento le pide.
     private sealed class FakeOutbound(TaskWorld world) : Modules.Wms.Application.IOutboundOrderRepository
     {
@@ -139,6 +144,10 @@ internal sealed partial class TaskWorld
             Task.FromResult(world.OrderOfOutbound.TryGetValue(id, out var orderId) ? (Guid?)orderId : null);
 
         public void Add(Modules.Wms.Domain.Outbound.OutboundOrder order) => throw new NotSupportedException();
+
+        // Ningún pedido de salida existe en este mundo: la ficha de un Pick entrega en empaque.
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<Modules.Wms.Domain.Outbound.OutboundOrderStatus?>(null);
 
         public Task<Modules.Wms.Domain.Outbound.OutboundOrder?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -401,6 +410,17 @@ internal sealed partial class TaskWorld
                     .OfType<WarehouseTask>(),
             ]);
 
+        public Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick).Select(task => (Guid?)task.Id).FirstOrDefault());
+
+        public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
+
+        private IEnumerable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
+            world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type
+                && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId
+                && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled));
+
         public Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
             Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<Guid>>(
@@ -447,6 +467,28 @@ internal sealed partial class TaskWorld
 
         public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, id));
+
+        public Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(
+            Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskInHandRef>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.WarehouseId.Value == warehouseId && task.HasStockInHand
+                        && task.Status is not (WarehouseTaskStatus.InProgress or WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                    .Select(task => new TaskInHandRef(
+                        task.Id,
+                        task.Number,
+                        task.Type,
+                        task.Status,
+                        task.Status == WarehouseTaskStatus.NeedsRecovery ? task.ClaimedByMemberId : task.AssignedMemberId,
+                        task.QuantityInHand,
+                        task.LastActivityAt ?? task.CreatedAt)),
+            ]);
+
+        public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(
+            Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Tasks.Find(task =>
+                task.Status == WarehouseTaskStatus.NeedsRecovery && task.ClaimedByMemberId == memberId));
 
         public Task<WarehouseTask?> FindInProgressOfMemberAsync(
             Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>

@@ -136,10 +136,12 @@ public sealed class TaskForwardCompatibilityTests
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
         var board = (await response.Content.ReadFromJsonAsync<TaskBoardDto>(Ct))!;
         // Sólo los nombres que este build conoce, y sólo las filas que puede leer: la Ready de tipo Move.
-        Assert.Equal(["Planned", "Ready", "Assigned", "InProgress", "Done", "Cancelled", "Blocked"], board.ByStatus.Select(slice => slice.Status));
+        Assert.Equal(
+            ["Planned", "Ready", "Assigned", "InProgress", "Done", "Cancelled", "Blocked", "NeedsRecovery"],
+            board.ByStatus.Select(slice => slice.Status));
         Assert.Equal(1, board.ByStatus.Single(slice => slice.Status == "Ready").Count);
         Assert.Equal(0, board.ByStatus.Single(slice => slice.Status == "InProgress").Count);
-        Assert.Equal(["Move", "Count", "Putaway", "Replenish"], board.ByType.Select(slice => slice.Type));
+        Assert.Equal(["Move", "Count", "Putaway", "Replenish", "Pick"], board.ByType.Select(slice => slice.Type));
         Assert.Equal(1, board.ByType.Single(slice => slice.Type == "Move").Open);
         Assert.Empty(board.Operators);
         Assert.Empty(board.StaleAssignments);

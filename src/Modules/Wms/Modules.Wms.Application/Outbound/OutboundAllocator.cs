@@ -36,6 +36,7 @@ public sealed class OutboundAllocator(
     IWarehouseTaskRepository tasks,
     IWmsUnitOfWork unitOfWork,
     WmsNumberingDay numberingDay,
+    OutboundPickPlanner pickPlanner,
     IClock clock)
 {
     public const int MaxRounds = 3;
@@ -61,9 +62,15 @@ public sealed class OutboundAllocator(
             .Where(line => line.LineStatus != OutboundLineStatus.Cancelled && line.QuantityShort > 0m)
             .OrderBy(line => line.Position)
             .ToList();
+
+        // T6 §5.6.5: sin Pick abierto, el planificador puede crear uno al final; su número va en la misma numeración que los Replenish, antes de
+        // bloquear saldos. Se consulta antes de bloquear nada. Numerar no deja huecos (cuenta filas): un número que no se usa no se pierde.
+        var needsPickNumber = await tasks.FindOpenPickIdAsync(order.TenantId, order.Id, cancellationToken) is null;
         if (pending.Count == 0)
         {
-            return released.Count == 0 ? 0m : await ApplyAsync(order, [], [], actor, released, cancellationToken);
+            return released.Count == 0
+                ? 0m
+                : await ApplyAsync(order, [], await NumbersAsync(order, 0, needsPickNumber, cancellationToken), actor, released, cancellationToken);
         }
 
         var variantIds = pending.Select(line => line.VariantId).Distinct().ToList();
@@ -80,20 +87,13 @@ public sealed class OutboundAllocator(
             if (plan.All(entry => entry.Plan.Slices.Count == 0))
             {
                 // Nada que apartar: las líneas quedan Short y no se toca ningún saldo (salvo lo que quien llama soltó).
-                return await ApplyAsync(order, plan, [], actor, released, cancellationToken);
+                return await ApplyAsync(
+                    order, plan, await NumbersAsync(order, 0, needsPickNumber, cancellationToken), actor, released, cancellationToken);
             }
 
-            // §6.6: la numeración de tareas va antes que los saldos. Un solo lock para todas las tareas de esta vuelta.
+            // §6.6: la numeración de tareas va antes que los saldos. Un solo lock para todas las tareas de esta vuelta (y el Pick, T6 §5.6.5).
             var replenishing = plan.Count(entry => entry.Plan.ReserveQuantity > 0m);
-            IReadOnlyList<string> numbers = [];
-            if (replenishing > 0)
-            {
-                // La numeración cuenta filas guardadas: una tarea que esta transacción ya agregó (el Count que deja un faltante) tiene que estar
-                // enviada antes, o recibiría el mismo número.
-                await unitOfWork.FlushAsync(cancellationToken);
-                numbers = await tasks.NextNumbersAsync(
-                    order.TenantId, await numberingDay.OfAsync(order.TenantId, clock.UtcNow, cancellationToken), replenishing, cancellationToken);
-            }
+            var numbers = await NumbersAsync(order, replenishing, needsPickNumber, cancellationToken);
 
             var lockKeys = plan
                 .SelectMany(entry => entry.Plan.Slices.Select(slice => KeyOf(order, entry.Line.VariantId, slice)))
@@ -110,6 +110,22 @@ public sealed class OutboundAllocator(
 
         throw new ResourceConflictException(
             WmsErrorCodes.OutboundAllocationContended, "El stock cambió mientras se asignaba el pedido: reintenta.");
+    }
+
+    // Los números de los Replenish de la pasada y, al final, el del Pick que el planificador crearía. La numeración cuenta filas guardadas: una
+    // tarea que esta transacción ya agregó (el Count que deja un faltante) tiene que estar enviada antes, o recibiría el mismo número.
+    private async Task<IReadOnlyList<string>> NumbersAsync(
+        OutboundOrder order, int replenishing, bool needsPickNumber, CancellationToken cancellationToken)
+    {
+        var count = replenishing + (needsPickNumber ? 1 : 0);
+        if (count == 0)
+        {
+            return [];
+        }
+
+        await unitOfWork.FlushAsync(cancellationToken);
+        return await tasks.NextNumbersAsync(
+            order.TenantId, await numberingDay.OfAsync(order.TenantId, clock.UtcNow, cancellationToken), count, cancellationToken);
     }
 
     private async Task<Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)>> LoadTrackingAsync(
@@ -299,6 +315,9 @@ public sealed class OutboundAllocator(
         }
 
         await demandReservations.EnqueueChangesAsync(cancellationToken);
+
+        // T6 §5.6: lo apartado en picking pasa al Pick del pedido (agrega al abierto o crea uno con el número que sobró de la pasada).
+        await pickPlanner.SyncAsync(order, numberIndex < numbers.Count ? numbers[numberIndex] : null, now, cancellationToken);
         return applied;
     }
 

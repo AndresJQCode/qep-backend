@@ -557,6 +557,16 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The principal warehouse was changed by another request.", exception);
         }
+        // T6 (V-20, revisión del Bloque 2): dos transacciones aseguran a la vez la HANDLING de una bodega que un pod viejo creó sin ella. La
+        // segunda choca al confirmar la primera, por IX_locations_handling o por el código (HANDLING ya tomado): es una carrera, no un código
+        // repetido del usuario. Reintentar encuentra la que quedó.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.LocationHandlingIndex)
+            || (UniqueViolation.Is(exception, WmsDbContext.LocationCodeIndex)
+                && exception.Entries.Any(entry => entry.Entity is Location { Role: LocationRole.Handling } && entry.State == EntityState.Added)))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "The warehouse handling location was created by another request.", exception);
+        }
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.LocationCodeIndex))
         {
             throw new WmsDomainException(WmsErrorCodes.LocationCodeTaken, "A location with this code already exists in the warehouse.", exception);
@@ -614,6 +624,11 @@ internal sealed partial class WmsUnitOfWork(
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskMemberInProgressIndex))
         {
             throw new TaskMemberBusyException(null, exception);
+        }
+        // T6 §5.6: dos Pick abiertos del mismo pedido. El planificador corre bajo el candado del documento, así que llegar acá es un defecto.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskOpenPickIndex))
+        {
+            throw new InvalidOperationException("An outbound order already has an open pick task.", exception);
         }
         // Último recurso, como el número de ajuste: el lock de la numeración serializa las creaciones.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskNumberIndex))

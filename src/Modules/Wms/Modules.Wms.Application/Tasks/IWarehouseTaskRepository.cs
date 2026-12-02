@@ -14,8 +14,13 @@ public sealed record TaskTypeCount(WarehouseTaskType Type, int Count);
 public sealed record RenewableTaskLease(Guid TenantId, Guid TaskId, Guid ClaimedByMemberId, DateTimeOffset LeaseExpiresAt);
 
 /// <summary>Lo que <c>AcceptIntoStock</c> necesita de la línea de origen de una novedad: su destino (nulo si no tiene) y lo que todavía
-/// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea).</summary>
-public sealed record TaskLineFacts(Guid? ToLocationId, decimal Remaining, WarehouseTaskType TaskType = WarehouseTaskType.Move);
+/// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea) y su estado (T6, V-11: un
+/// <c>Replenish</c> abierto todavía puede llevar la asignación de esa línea).</summary>
+public sealed record TaskLineFacts(
+    Guid? ToLocationId,
+    decimal Remaining,
+    WarehouseTaskType TaskType = WarehouseTaskType.Move,
+    WarehouseTaskStatus TaskStatus = WarehouseTaskStatus.Done);
 
 /// <summary>De dónde viene una tarea, sin cargarla: lo que quien la va a cerrar necesita saber antes de bloquearla (spec T5 §6.6: si
 /// nació de un pedido de salida, el candado del documento va antes que la fila de la tarea).</summary>
@@ -23,6 +28,18 @@ public sealed record TaskOrigin(WarehouseTaskType Type, TaskSourceType SourceTyp
 
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);
+
+/// <summary>T6 V-5: una tarea abierta que no está en curso y tiene mercancía en la mano, para la lista <c>recovery</c> del tablero.
+/// <see cref="MemberId"/> es el reclamante (en <c>NeedsRecovery</c>) o el asignado (en <c>Assigned</c>); <see cref="Since"/> es su último
+/// hecho <c>NeedsRecovery</c> o <c>Assigned</c>.</summary>
+public sealed record TaskInHandRef(
+    Guid TaskId,
+    string Number,
+    WarehouseTaskType Type,
+    WarehouseTaskStatus Status,
+    Guid? MemberId,
+    decimal QuantityInHand,
+    DateTimeOffset Since);
 
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
@@ -62,6 +79,13 @@ public interface IWarehouseTaskRepository
     /// bloquea una por una en ese orden.</summary>
     Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
         Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T6 §5.6: el id del <c>Pick</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) de un pedido de salida, leído de la base (lo
+    /// que esta transacción no envió no se ve). A lo sumo uno: <c>IX_tasks_open_pick</c>.</summary>
+    Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
+    Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 
     /// <summary>Con líneas y eventos, sin rastreo: la ficha del supervisor. Los eventos vienen sin orden: los de una misma transacción
     /// comparten fecha, así que quien los muestra ordena por <c>recorded_at</c>, tipo (orden del enum) e id.</summary>
@@ -142,6 +166,11 @@ public interface IWarehouseTaskRepository
     /// <summary>Sin rastreo.</summary>
     Task<IReadOnlyList<WarehouseTask>> ListInProgressAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>T6 V-5: las tareas abiertas de la bodega que no están en curso y tienen mercancía en la mano (alguna línea con
+    /// <c>quantity_taken &gt; quantity_confirmed</c>), en orden de <see cref="TaskInHandRef.Since"/>; sólo de los valores que este build
+    /// conoce (<c>KnownTaskValues</c>). Todas: el tablero las lista completas.</summary>
+    Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
+
     /// <summary>Las publicadas que esperan a esa membresía (<c>Assigned</c>), sin rastreo; la que ya tiene en curso no viene.</summary>
     Task<IReadOnlyList<WarehouseTask>> ListAssignedToAsync(
         Guid tenantId, Guid warehouseId, Guid memberId, CancellationToken cancellationToken);
@@ -153,6 +182,11 @@ public interface IWarehouseTaskRepository
     /// <summary>La tarea en curso de la membresía, en cualquier bodega, sin rastreo: para cambiarla se bloquea y se carga con
     /// <see cref="GetAsync"/>.</summary>
     Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T6 §5.3 (V-2): la <c>NeedsRecovery</c> que la membresía tiene reclamada (tiene mercancía en la mano), en cualquier
+    /// bodega, sin rastreo y sólo de los valores que este build conoce (<c>KnownTaskValues</c>); la más antigua si hubiera más de una.
+    /// Para retomarla se bloquea y se carga con <see cref="GetAsync"/>.</summary>
+    Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
     /// <summary>Si la membresía reclamó alguna vez esa tarea (un hecho <c>Claimed</c> suyo en la historia), sin cargarla. Decide si una
     /// acción con el lease perdido deja novedad.</summary>

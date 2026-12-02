@@ -8,10 +8,19 @@ namespace Modules.Wms.Application;
 
 /// <summary>Lo que se mira, fuera de la novedad, para decidir si <c>AcceptIntoStock</c> tiene algo seguro que aplicar: el destino de la
 /// línea de origen, lo que le falta por confirmar (nulo si la línea ya no se encuentra), si la variante se controla por lote y el tipo
-/// de la tarea de la línea (un <c>Putaway</c> deja el stock <c>Available</c> en el destino).</summary>
+/// de la tarea de la línea (un <c>Putaway</c> deja el stock <c>Available</c> en el destino) y su estado (T6, V-11).</summary>
 internal sealed record AcceptIntoStockFacts(
-    Guid? LineDestination, decimal? LineRemaining, bool VariantIsLotTracked, WarehouseTaskType LineTaskType = WarehouseTaskType.Move)
+    Guid? LineDestination,
+    decimal? LineRemaining,
+    bool VariantIsLotTracked,
+    WarehouseTaskType LineTaskType = WarehouseTaskType.Move,
+    WarehouseTaskStatus LineTaskStatus = WarehouseTaskStatus.Done)
 {
+    /// <summary>T6 §5.10 (D-9): un <c>Replenish</c> abierto todavía puede llevar la asignación que la línea no confirmó; aceptar el
+    /// movimiento sin ella dejaría al siguiente <c>confirm</c> intentando llevar una fila que ya viajó.</summary>
+    public bool LineTaskStillCarriesAllocation =>
+        LineTaskType == WarehouseTaskType.Replenish && LineTaskStatus is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled);
+
     public static AcceptIntoStockFacts None { get; } = new(null, null, false);
 }
 
@@ -40,7 +49,8 @@ internal static class IncidentResolutionRules
             && !PayloadTargetsAnotherDestination(incident.RawPayload, destination)
             && (!facts.VariantIsLotTracked || incident.LotId is not null)
             && facts.LineRemaining is { } remaining
-            && incident.ActualQty <= remaining;
+            && incident.ActualQty <= remaining
+            && !facts.LineTaskStillCarriesAllocation;
     }
 
     // El cuerpo crudo de un confirm trae toLocationId; el de short o count no. Un valor que no se puede leer cuenta como otro destino:
@@ -213,7 +223,8 @@ public sealed class IncidentDtoComposer(
         lines.TryGetValue(lineId, out var line);
         var lotTracked = incident.VariantId is { } variant
             && (await profiles.FindAsync(incident.TenantId, variant, cancellationToken))?.Tracking == TrackingPolicy.Lot;
-        return new AcceptIntoStockFacts(line?.ToLocationId, line?.Remaining, lotTracked, line?.TaskType ?? WarehouseTaskType.Move);
+        return new AcceptIntoStockFacts(
+            line?.ToLocationId, line?.Remaining, lotTracked, line?.TaskType ?? WarehouseTaskType.Move, line?.TaskStatus ?? WarehouseTaskStatus.Done);
     }
 
     public async Task<IReadOnlyList<IncidentSummaryDto>> ComposeSummariesAsync(

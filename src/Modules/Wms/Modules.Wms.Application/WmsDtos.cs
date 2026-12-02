@@ -3,7 +3,8 @@ namespace Modules.Wms.Application;
 /// <summary>
 /// Una bodega para la lista y el formulario. <c>LocationCount</c> excluye las virtuales: la lista de bodegas muestra «ubicaciones
 /// configuradas» y las cuatro virtuales (SUPPLIER, CUSTOMER, ADJUSTMENT, TRANSIT) existen siempre, así que contarlas haría que una
-/// bodega recién creada dijera tener ubicaciones que nadie configuró.
+/// bodega recién creada dijera tener ubicaciones que nadie configuró. Por lo mismo tampoco cuenta HANDLING (T6, V-25): es física,
+/// pero la crea y la cuida el sistema.
 /// </summary>
 public sealed record WarehouseDto(
     Guid Id,

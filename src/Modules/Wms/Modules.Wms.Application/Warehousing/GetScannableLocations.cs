@@ -22,6 +22,6 @@ public sealed class GetScannableLocationsHandler(
         var warehouse = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
             ?? throw WmsNotFound.Warehouse(query.WarehouseId);
 
-        return LocationDtoMapper.ToScannable(warehouse.Locations);
+        return LocationDtoMapper.ToScannable(warehouse);
     }
 }

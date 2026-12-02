@@ -28,6 +28,8 @@ public sealed class OutboundCancellation(
     TaskClosedNotifier closed,
     IClock clock) : IOutboundCancellation
 {
+    private const string CancelledReason = "Pedido de salida cancelado";
+
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
 
     public async Task CancelBySourceAsync(Guid tenantId, Guid orderId, string reason, CancellationToken cancellationToken)
@@ -79,7 +81,15 @@ public sealed class OutboundCancellation(
             }
 
             var before = task.Status;
-            task.Cancel("Pedido de salida cancelado", Guid.Empty, now);
+            // T6 §5.9 (D-8): un Pick con mercancía en la mano no se cancela: deja de tomar y sigue abierto para entregarla a almacenamiento
+            // (DeliveryKind Storage); las filas que tiene en la mano se sueltan abajo con las demás.
+            if (task.Type == WarehouseTaskType.Pick && task.HasStockInHand)
+            {
+                task.StopTaking(CancelledReason, now);
+                continue;
+            }
+
+            task.Cancel(CancelledReason, Guid.Empty, now);
             await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
         }
     }

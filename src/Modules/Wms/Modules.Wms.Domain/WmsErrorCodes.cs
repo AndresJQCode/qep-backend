@@ -151,6 +151,10 @@ public static class WmsErrorCodes
     public const string TaskQuantityExceedsRemaining = "wms.task.quantity_exceeds_remaining";
     public const string TaskLineInvalid = "wms.task.line_invalid";
 
+    // Picking de dos pasos (spec T6 §6.4).
+    public const string TaskStockInHand = "wms.task.stock_in_hand";
+    public const string TaskNothingInHand = "wms.task.nothing_in_hand";
+
     // Novedades (spec 2026-11-26 §8).
     public const string IncidentTypeNotAllowed = "wms.incident.type_not_allowed";
     public const string IncidentInvalid = "wms.incident.invalid";

@@ -28,6 +28,30 @@ public sealed class WarehouseTaskDtoComposerTests
         Assert.Empty(dto.Events);
     }
 
+    // T6 §6.3: lo que hay en la mano lo calcula el servidor, por línea y en total; deliveryKind sólo existe en un Pick.
+    [Fact]
+    public async Task ThePickDetailShowsWhatIsInHandAndHowItIsDelivered()
+    {
+        var world = new TaskWorld();
+        var pick = world.AddPick(world.PickLine(4), world.PickLine(3));
+        pick.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        pick.TakeLine(TaskWorld.Member, pick.LeaseToken!.Value, TaskWorld.Device, pick.Lines[0].Id, 4, null, TaskWorld.Start);
+        pick.TakeLine(TaskWorld.Member, pick.LeaseToken!.Value, TaskWorld.Device, pick.Lines[1].Id, 1, null, TaskWorld.Start);
+        var move = world.AddTask();
+
+        var dto = await world.Composer().ComposeAsync(pick, TaskWorld.Member, withEvents: false, Ct);
+        var summary = (await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, [pick, move], Ct)).ToList();
+        var moveDto = await world.Composer().ComposeAsync(move, null, withEvents: false, Ct);
+
+        Assert.Equal((5m, "Packing"), (dto.QuantityInHand, dto.DeliveryKind));
+        Assert.Equal(
+            [(4m, 4m, 0m), (1m, 1m, 2m)],
+            dto.Lines.Select(line => (line.QuantityTaken, line.QuantityInHand, line.QuantityRemaining)));
+        Assert.Equal([5m, 0m], summary.Select(item => item.QuantityInHand));
+        Assert.Equal((0m, (string?)null), (moveDto.QuantityInHand, moveDto.DeliveryKind));
+        Assert.Equal((0m, 0m), (moveDto.Lines[0].QuantityTaken, moveDto.Lines[0].QuantityInHand));
+    }
+
     // M4: la composición corre con la tarea y los saldos bloqueados: sólo lee las ubicaciones de sus líneas, sin la bodega entera.
     [Fact]
     public async Task TheDetailReadsOnlyTheLocationsOfItsLines()

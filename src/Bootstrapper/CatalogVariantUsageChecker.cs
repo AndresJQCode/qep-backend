@@ -107,7 +107,7 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
             SELECT tl.variant_id
             FROM wms.task_lines tl
             JOIN wms.tasks t ON t.id = tl.task_id
-            WHERE t.tenant_id = {tenantId} AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress', 'Blocked')
+            WHERE t.tenant_id = {tenantId} AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress', 'Blocked', 'NeedsRecovery')
               AND tl.line_status = 'Open' AND tl.variant_id = ANY({ids})
             UNION
             SELECT i.variant_id

@@ -2,7 +2,8 @@
 #pragma warning disable CA1720
 namespace Modules.Wms.Domain.Outbound;
 
-/// <summary>Los estados del pedido de salida que T5 usa (spec T5 §5.2); <c>Picking</c> y los siguientes entran con su corte.</summary>
+/// <summary>Los estados del pedido de salida (spec T5 §5.2; <c>Picking</c> y <c>Picked</c>, T6 §5.11). Se persisten por nombre: un valor
+/// nuevo va al final y en <c>CK_outbound_orders_status</c>.</summary>
 public enum OutboundOrderStatus
 {
     /// <summary>Sin asignar todavía, o asignándose: alguna línea espera un reabastecimiento.</summary>
@@ -15,6 +16,12 @@ public enum OutboundOrderStatus
     Short,
 
     Cancelled,
+
+    /// <summary>Algo del pedido salió del bin: está en la mano de un operario o ya en empaque, sin todo entregado (T6 §5.11).</summary>
+    Picking,
+
+    /// <summary>Todas las líneas activas están entregadas en empaque (<c>picked = requested</c>): listo para T7.</summary>
+    Picked,
 }
 
 public enum OutboundLineStatus

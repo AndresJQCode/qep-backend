@@ -40,7 +40,10 @@ public sealed class TaskTypePolicyTests
         _ = TaskTypePolicy.ConfirmsByCount(type);
         _ = TaskTypePolicy.DestinationStatus(type, StockStatus.Received);
         _ = TaskTypePolicy.CanHaveDependents(type);
+        _ = TaskTypePolicy.IsTwoStep(type);
         _ = TaskTypePermissions.For(type);
+        _ = AssignmentModePolicy.Default(type);
+        _ = AssignmentRules.For(type);
         if (!TaskTypePolicy.ConfirmsByCount(type))
         {
             Assert.IsType<MovementReason>(TaskTypePolicy.MovementReasonOf(type));
@@ -72,6 +75,35 @@ public sealed class TaskTypePolicyTests
         Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Replenish, StockStatus.Available));
         Assert.Equal(WmsPermissions.PutawayPerform, TaskTypePermissions.For(WarehouseTaskType.Replenish));
         Assert.True(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Replenish));
+    }
+
+    // T6 §5.3: el picking de dos pasos. El destino se escoge al entregar entre estaciones de empaque (no es un «override»), la
+    // asignación viaja Available → Available y su dependiente real (el Pack) llega en T7.
+    [Fact]
+    public void PickPolicyCoversEveryMethod()
+    {
+        Assert.Equal(7, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Pick));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Pick));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Pick));
+        Assert.Equal(MovementReason.Pick, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Pick));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Pick));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Pick, StockStatus.Available));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Pick));
+        Assert.True(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Pick));
+        Assert.Equal(WmsPermissions.PickPerform, TaskTypePermissions.For(WarehouseTaskType.Pick));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Pick));
+        Assert.NotNull(AssignmentRules.For(WarehouseTaskType.Pick));
+    }
+
+    [Fact]
+    public void OnlyPickIsTwoStep()
+    {
+        foreach (var type in Enum.GetValues<WarehouseTaskType>())
+        {
+            Assert.Equal(type == WarehouseTaskType.Pick, TaskTypePolicy.IsTwoStep(type));
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => TaskTypePolicy.IsTwoStep((WarehouseTaskType)99));
     }
 
     [Fact]

@@ -111,6 +111,13 @@ public sealed class ReleaseOutboundOrderHandler(
                 WmsErrorCodes.OutboundWarehouseInvalid, "La bodega no tiene ubicaciones de picking activas; crea una para liberar pedidos a ella.");
         }
 
+        // Spec T6 D-14: sin estación de empaque activa no hay dónde entregar lo recogido.
+        if (!OutboundPackingStations.HasActive(warehouse))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.OutboundWarehouseInvalid, "La bodega no tiene una estación de empaque activa; crea una para liberar pedidos a ella.");
+        }
+
         var owner = await owners.GetSelfAsync(command.TenantId, cancellationToken);
         var now = clock.UtcNow;
         var outbound = OutboundOrder.Release(

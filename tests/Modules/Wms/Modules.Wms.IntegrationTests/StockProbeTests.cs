@@ -214,6 +214,29 @@ public sealed class StockProbeTests
         Assert.Empty(fromAnotherTenant);
     }
 
+    // T6 §5.3: un picking en NeedsRecovery sigue abierto (su línea todavía va a escribir en el ledger): protege la variante.
+    [Fact]
+    public async Task CatalogRefusesToDeleteAVariantInANeedsRecoveryTask()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var variant = await CreateVariantAsync(factory, "V-RECOVERY", null, [12]);
+        var task = Tasks.TaskTestSupport.NewPick(s with { VariantId = variant }, quantities: [5m, 5m]);
+        task.Claim(Guid.CreateVersion7(), "zebra-01", DateTimeOffset.UtcNow);
+        task.TakeLine(task.ClaimedByMemberId!.Value, task.LeaseToken!.Value, "zebra-01", task.Lines[0].Id, 2, null, DateTimeOffset.UtcNow);
+        Assert.True(task.ExpireLease(DateTimeOffset.UtcNow.AddMinutes(16)));
+        await Tasks.TaskTestSupport.SaveAsync(factory, task);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var checker = scope.ServiceProvider.GetRequiredService<Modules.Catalog.Application.IVariantUsageChecker>();
+        var used = await checker.FindUsedAsync(s.TenantId, [variant], Ct);
+
+        Assert.Equal(Modules.Wms.Domain.Tasks.WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Contains(variant, used);
+    }
+
     // DA-51: una novedad abierta (puede escribir al ledger al resolverse) protege la variante; la resuelta o rechazada, no.
     [Fact]
     public async Task TheRealCheckerSeesAnOpenIncidentAgainstTheMigratedSchema()

@@ -127,6 +127,8 @@ public sealed class CatalogVariantUsageCheckerTests
         var cancelled = Guid.CreateVersion7();
         var closedLine = Guid.CreateVersion7();
         var otherTenant = Guid.CreateVersion7();
+        // T6 §5.3: un Pick abandonado con mercancía en la mano sigue abierto y su línea todavía va a escribir en el ledger.
+        var needsRecovery = Guid.CreateVersion7();
 
         await AddTaskLineAsync(database, TenantId, "Planned", "Open", planned);
         await AddTaskLineAsync(database, TenantId, "Ready", "Open", ready);
@@ -136,14 +138,15 @@ public sealed class CatalogVariantUsageCheckerTests
         await AddTaskLineAsync(database, TenantId, "Cancelled", "Cancelled", cancelled);
         await AddTaskLineAsync(database, TenantId, "InProgress", "Cancelled", closedLine);
         await AddTaskLineAsync(database, OtherTenantId, "Ready", "Open", otherTenant);
+        await AddTaskLineAsync(database, TenantId, "NeedsRecovery", "Open", needsRecovery);
 
         await using var catalog = CatalogFor(database);
         var used = await new CatalogVariantUsageChecker(catalog).FindUsedAsync(
             TenantId,
-            [planned, ready, assigned, inProgress, done, cancelled, closedLine, otherTenant],
+            [planned, ready, assigned, inProgress, done, cancelled, closedLine, otherTenant, needsRecovery],
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(new HashSet<Guid> { planned, ready, assigned, inProgress }, used.ToHashSet());
+        Assert.Equal(new HashSet<Guid> { planned, ready, assigned, inProgress, needsRecovery }, used.ToHashSet());
     }
 
     // DA-51: una novedad abierta (Open o InReview) todavía puede escribir en el ledger al resolverse (un SyncConflict aceptado en el

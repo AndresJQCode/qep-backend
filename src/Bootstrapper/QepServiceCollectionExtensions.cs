@@ -1467,6 +1467,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ShortTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ShortTaskLineHandler>();
+        // Spec T6 §6.1: tomar y entregar un Pick.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.TakeTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.TakeTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeliverTaskCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.DeliverTaskHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();
@@ -3566,7 +3573,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.CountApprove,
                 WmsPermissions.TaskManage,
                 WmsPermissions.InventoryEventsManage,
-                WmsPermissions.OutboundManage
+                WmsPermissions.OutboundManage,
+                WmsPermissions.PickPerform
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3759,7 +3767,10 @@ public static class QepServiceCollectionExtensions
                 // que ya prendieron `wms` se les agrega a mano en la consola de roles.
                 WmsPermissions.ReceiptPerform,
                 WmsPermissions.PutawayPerform,
-                WmsPermissions.CountPerform
+                WmsPermissions.CountPerform,
+                // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida. Sólo llega a tenants nuevos:
+                // a los que ya prendieron `wms` se les agrega a mano en la consola de roles, como `wms.receipt.perform` en T4.
+                WmsPermissions.PickPerform
             ],
             ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
@@ -5116,6 +5127,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.putaway", "Ubicación de mercancía", "perform"),
         });
+        // T6 §6.5 (V-8): los atributos de `wms.putaway.perform`, riesgo incluido.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.PickPerform,
+            "Recoger pedidos (picking)",
+            "Permite tomar del bin y entregar en empaque los pedidos de salida.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.pick", "Picking de pedidos", "perform"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.DiscrepancyResolve,
             "Resolver discrepancias de recepción",
@@ -5785,6 +5807,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.PutawayPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PutawayPerform))
+            .AddPolicy(
+                WmsPermissions.PickPerform,
+                policy => AddPermissionRequirement(policy, WmsPermissions.PickPerform))
             .AddPolicy(
                 WmsPermissions.DiscrepancyResolve,
                 policy => AddPermissionRequirement(policy, WmsPermissions.DiscrepancyResolve))

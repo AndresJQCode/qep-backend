@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS T6 picking de dos pasos** (`HANDLING`, `Pick`, `NeedsRecovery`, pedido `Picking`/`Picked`); se despliega con corte (rama `feature/wms-t6-picking`, tarjeta `ywZpqnWn`).
 - 2026-12-01 — Mergeado a `develop`, sin push: **horarios de turno por bodega y cierre automático del turno** (extensiones, lista del día, interruptor apagado hasta Android 5/5) (rama `feature/wms-turnos`, tarjeta `lnJPO3e6`).
 - 2026-12-01 — Mergeado a `develop`, sin push: **carrera de adopción de conversación vieja en Messaging** — la entrega que pierde la adopción ya no lanza `CustomerVanishedException` ni espera al lease; relee y entra en la conversación adoptada (rama `fix/messaging-carrera-bsuid`, tarjeta `ykAsECav`).
 - 2026-12-01 — Mergeado a `develop`, sin push: la **asignación de salida no usa lotes vencidos** (merge `3331c949d`, tarjeta `20VaiNKf`).

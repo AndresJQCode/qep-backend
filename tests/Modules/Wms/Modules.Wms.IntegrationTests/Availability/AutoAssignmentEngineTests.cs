@@ -161,6 +161,24 @@ public sealed class AutoAssignmentEngineTests
         Assert.Equal(("Ready", (Guid?)null), ((await RowAsync(database, task.Id)).Status, (await RowAsync(database, task.Id)).Assigned));
     }
 
+    // T6 V-2 (a), aprobada por el owner el 2026-12-01: quien tiene mercancía en la mano (es reclamante de una NeedsRecovery) no recibe
+    // ofertas (ReadyAutomaticTaskIsOfferedToTheBestEligible prueba que sin ella sí la recibiría).
+    [Fact]
+    public async Task TheEngineDoesNotOfferToAnOperatorHoldingANeedsRecovery()
+    {
+        var (database, factory, world) = await OpenEngineAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        await SaveAsync(factory, RecoveringPick(a.Setup, x));
+        var task = await NewMoveAsync(a);
+
+        await EngineOf(factory).RunOnceAsync(Ct);
+
+        Assert.Equal(("Ready", (Guid?)null), ((await RowAsync(database, task.Id)).Status, (await RowAsync(database, task.Id)).Assigned));
+    }
+
     [Fact]
     public async Task AFreeOrManualTypeIsNeverOffered()
     {

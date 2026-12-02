@@ -92,6 +92,25 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .Select(task => task.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken)
+    {
+        var ids = await OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick)
+            .Select(task => task.Id)
+            .Take(1)
+            .ToListAsync(cancellationToken);
+        return ids.Count == 0 ? null : ids[0];
+    }
+
+    public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+        OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
+
+    private IQueryable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
+        OfTenant(tenantId).Where(task => task.Type == type
+            && task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId == outboundOrderId
+            && task.Status != WarehouseTaskStatus.Done
+            && task.Status != WarehouseTaskStatus.Cancelled);
+
     // Dos colecciones: en consultas separadas, para no multiplicar líneas por eventos.
     public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         WithLines(dbContext.Set<WarehouseTask>().AsNoTracking())
@@ -258,7 +277,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         var rows = await dbContext.Set<WarehouseTask>()
             .AsNoTracking()
             .Where(task => task.TenantId == tenantId)
-            .SelectMany(task => task.Lines, (task, line) => new { task.Type, Line = line })
+            .SelectMany(task => task.Lines, (task, line) => new { task.Type, task.Status, Line = line })
             .Where(row => ids.Contains(row.Line.Id))
             .Select(row => new
             {
@@ -267,6 +286,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 row.Line.QuantityPlanned,
                 row.Line.QuantityConfirmed,
                 row.Type,
+                row.Status,
             })
             .ToListAsync(cancellationToken);
 
@@ -289,7 +309,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             row => new TaskLineFacts(
                 row.ToLocationId?.Value,
                 row.QuantityPlanned - row.QuantityConfirmed - acceptedByLine.GetValueOrDefault(row.Id),
-                row.Type));
+                row.Type,
+                row.Status));
     }
 
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindClaimedAtAsync(
@@ -351,6 +372,50 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(
+        Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
+    {
+        var id = new WarehouseId(warehouseId);
+        var holding = await WithLines(OfTenantKnown(tenantId))
+            .Where(task => task.WarehouseId == id
+                && task.Status != WarehouseTaskStatus.InProgress
+                && task.Status != WarehouseTaskStatus.Done
+                && task.Status != WarehouseTaskStatus.Cancelled
+                && task.Lines.Any(line => line.QuantityTaken > line.QuantityConfirmed)
+                && !task.Lines.Any(line => !KnownTaskValues.LineStatuses.Contains(line.Status)))
+            .ToListAsync(cancellationToken);
+        if (holding.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = holding.Select(task => task.Id).ToList();
+        var since = (await dbContext.Set<WarehouseTaskEvent>()
+                .AsNoTracking()
+                .Where(value => value.TenantId == tenantId
+                    && ids.Contains(value.TaskId)
+                    && (value.Kind == TaskEventKind.NeedsRecovery || value.Kind == TaskEventKind.Assigned))
+                .GroupBy(value => value.TaskId)
+                .Select(group => new { TaskId = group.Key, At = group.Max(value => value.RecordedAt) })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(value => value.TaskId, value => value.At);
+
+        return
+        [
+            .. holding
+                .Select(task => new TaskInHandRef(
+                    task.Id,
+                    task.Number,
+                    task.Type,
+                    task.Status,
+                    task.Status == WarehouseTaskStatus.NeedsRecovery ? task.ClaimedByMemberId : task.AssignedMemberId,
+                    task.QuantityInHand,
+                    since.TryGetValue(task.Id, out var at) ? at : task.LastActivityAt ?? task.CreatedAt))
+                .OrderBy(task => task.Since)
+                .ThenBy(task => task.Number, StringComparer.Ordinal),
+        ];
+    }
+
     public async Task<IReadOnlyList<WarehouseTask>> ListAssignedToAsync(
         Guid tenantId, Guid warehouseId, Guid memberId, CancellationToken cancellationToken)
     {
@@ -399,6 +464,15 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         WithLines(OfTenant(tenantId))
             .FirstOrDefaultAsync(
                 task => task.ClaimedByMemberId == memberId && task.Status == WarehouseTaskStatus.InProgress, cancellationToken);
+
+    // Con líneas: una tarea con un estado de línea que este build no conoce no se puede leer (ver KnownTaskValues).
+    public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        WithLines(OfTenantKnown(tenantId))
+            .Where(task => task.ClaimedByMemberId == memberId
+                && task.Status == WarehouseTaskStatus.NeedsRecovery
+                && !task.Lines.Any(line => !KnownTaskValues.LineStatuses.Contains(line.Status)))
+            .OrderBy(task => task.Id)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         await OfTenant(tenantId)

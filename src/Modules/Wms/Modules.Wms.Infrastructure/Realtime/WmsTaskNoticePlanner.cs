@@ -206,7 +206,9 @@ internal static class WmsAvailabilityNoticePlanner
 internal static class WmsTaskNoticePlanner
 {
     // El avance de líneas lo sondea el tablero (D-6): cada confirmación de cada operario haría recargar a todos los demás.
-    private static readonly TaskEventKind[] ProgressOnly = [TaskEventKind.LineConfirmed, TaskEventKind.LineShort, TaskEventKind.LeaseResumed];
+    // Tomar (T6) también es avance de una línea.
+    private static readonly TaskEventKind[] ProgressOnly =
+        [TaskEventKind.LineConfirmed, TaskEventKind.LineShort, TaskEventKind.LeaseResumed, TaskEventKind.LineTaken];
 
     public static TaskNoticePlan Plan(TaskSnapshot? before, TaskSnapshot after, IReadOnlyList<TaskEventFact> events)
     {
@@ -239,8 +241,9 @@ internal static class WmsTaskNoticePlanner
             AddBoth(loser, "Unassigned", WmsTaskNoticeKind.Unassigned, EventOf(events, TaskEventKind.Unassigned, TaskEventKind.Assigned));
         }
 
-        // Reasignada estando en curso: el que la tenía pierde el lease. Sólo en vivo, lo en curso no va a la campana (spec Android §6).
-        if (before is { Status: WarehouseTaskStatus.InProgress, ClaimedByMemberId: { } claimant }
+        // Reasignada estando en curso (o en NeedsRecovery, T6: es la misma recuperación): el que la tenía pierde el lease. Sólo en vivo, lo
+        // en curso no va a la campana (spec Android §6).
+        if (before is { Status: WarehouseTaskStatus.InProgress or WarehouseTaskStatus.NeedsRecovery, ClaimedByMemberId: { } claimant }
             && after.ClaimedByMemberId != claimant
             && after.AssignedMemberId != claimant
             && events.Any(value => value.Kind == TaskEventKind.Assigned))
@@ -274,6 +277,17 @@ internal static class WmsTaskNoticePlanner
             && events.Any(value => value.Kind == TaskEventKind.LeaseExpired))
         {
             live.Add(new LiveTaskNotice(after.TenantId, after.TaskId, expired, "LeaseExpired"));
+        }
+
+        // T6 V-4 (aprobada por el owner, 2026-12-01): el reclamo venció con mercancía en la mano. No hay LeaseExpired, así que el
+        // reclamante oye «NeedsRecovery»: la tarea sigue siendo suya y la app le pide retomarla. Sólo en vivo. Revisión final: también desde
+        // Ready o Assigned, cuando la toma tardía de quien está ocupado en otra la deja así (KeepStockInHandWithItsClaimant conserva el
+        // reclamo).
+        if (before is { Status: not WarehouseTaskStatus.NeedsRecovery }
+            && after is { Status: WarehouseTaskStatus.NeedsRecovery, ClaimedByMemberId: { } holder }
+            && events.Any(value => value.Kind == TaskEventKind.NeedsRecovery))
+        {
+            live.Add(new LiveTaskNotice(after.TenantId, after.TaskId, holder, "NeedsRecovery"));
         }
 
         // Otra persona tomó la tarea cuyo reclamo vencido él conservaba: desde ahí ya no es reanudable.

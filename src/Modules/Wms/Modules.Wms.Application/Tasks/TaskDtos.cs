@@ -40,7 +40,10 @@ public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal
 /// conserva para la confirmación tardía no es de nadie en pantalla. <c>AllowedActions</c> (G-7) cruza lo que el estado deja hacer al
 /// supervisor con <c>wms.task.manage</c> de quien llama (vacía sin él), en camelCase y en el orden de los botones: <c>publish</c>,
 /// <c>hold</c>, <c>assign</c>, <c>unassign</c>, <c>changePriority</c>, <c>cancel</c>, <c>cancelLine</c>; la pantalla no deriva nada
-/// del estado.</summary>
+/// del estado.
+/// <para>T6 §6.3: <c>QuantityInHand</c> es lo que la tarea tiene en <c>HANDLING</c> (tomado y no entregado), sumado de sus líneas; cero
+/// fuera de un tipo de dos pasos. Lo calcula el servidor: la pantalla no sabe qué tipo es de dos pasos, y la lista y el tablero marcan
+/// con esto lo que está en la mano de alguien.</para></summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,
@@ -63,7 +66,8 @@ public sealed record TaskSummaryDto(
     DateTimeOffset? LastActivityAt,
     long Version,
     IReadOnlyList<string> AllowedActions,
-    string? BlockedReason = null);
+    string? BlockedReason = null,
+    decimal QuantityInHand = 0);
 
 /// <summary>Una ubicación que el servidor sugiere para un <c>Putaway</c>. <c>Reason</c> viaja por nombre
 /// (<c>HoldsSameProduct</c>, <c>MatchesStorageClass</c>, <c>Default</c>): dice por qué se sugirió, para que la pantalla no derive nada.</summary>
@@ -73,6 +77,9 @@ public sealed record SuggestedLocationDto(Guid LocationId, string Code, string P
 /// Una línea de tarea. <c>SuggestedLocations</c> existe porque la app no puede calcular ocupación ni clase de almacenamiento y porque
 /// escanear una alternativa no pide motivo: va siempre presente, vacía fuera de <c>Putaway</c> y cuando no hay candidatas. La primera es
 /// también <c>ToLocationId</c>/<c>ToLocationCode</c>.
+/// <para>T6 §6.3: en un tipo de dos pasos <c>QuantityTaken</c> es lo que salió del bin hacia <c>HANDLING</c>, <c>QuantityConfirmed</c> lo
+/// entregado y <c>QuantityInHand</c> la diferencia (lo calcula el servidor para que la app no reconstruya la regla);
+/// <c>QuantityRemaining</c> es lo que falta tomar. Fuera de dos pasos, <c>QuantityTaken</c> y <c>QuantityInHand</c> van en cero.</para>
 /// </summary>
 public sealed record TaskLineDto(
     Guid Id,
@@ -93,7 +100,9 @@ public sealed record TaskLineDto(
     string LineStatus,
     string BaseUom,
     decimal? QuantityCounted,
-    IReadOnlyList<SuggestedLocationDto> SuggestedLocations);
+    IReadOnlyList<SuggestedLocationDto> SuggestedLocations,
+    decimal QuantityTaken = 0,
+    decimal QuantityInHand = 0);
 
 public sealed record TaskEventDto(
     string Kind,
@@ -112,6 +121,10 @@ public sealed record TaskEventDto(
 /// <para>Spec 2026-11-30 §7.5 (R4): <c>OfferExpiresAt</c> es hasta cuándo vale la oferta automática del motor; nulo en cualquier otra tarea
 /// (la asignación de un supervisor no vence). Viaja la hora del servidor para que la app dibuje cuánto le queda sin calcular el plazo (que es
 /// del backend, D-4) ni conocer el modo del tipo.</para>
+/// <para>T6 §6.3: <c>QuantityInHand</c> es lo que la tarea tiene en <c>HANDLING</c>, sumado de sus líneas (cero fuera de dos pasos), y
+/// <c>DeliveryKind</c> dice a qué clase de ubicación se entrega: <c>Packing</c> en un <c>Pick</c> (la estación de empaque), <c>null</c>
+/// fuera de un <c>Pick</c>. Los calcula el servidor: la app no sabe qué tipo es de dos pasos ni el estado del pedido detrás de la tarea
+/// (<c>Storage</c>, el pedido cancelado, llega con el Bloque 3).</para>
 /// </summary>
 public sealed record TaskDto(
     Guid Id,
@@ -143,11 +156,14 @@ public sealed record TaskDto(
     IReadOnlyList<TaskEventDto> Events,
     IReadOnlyList<string> AllowedActions,
     string? BlockedReason = null,
-    DateTimeOffset? OfferExpiresAt = null);
+    DateTimeOffset? OfferExpiresAt = null,
+    decimal QuantityInHand = 0,
+    string? DeliveryKind = null);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que
-/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las ocho (con <c>Blocked</c>, T5d).
+/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las nueve (con <c>Blocked</c>,
+/// T5d, y <c>NeedsRecovery</c>, T6), también en cero.
 /// </summary>
 public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("Planned")] int Planned,
@@ -157,6 +173,7 @@ public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("Done")] int Done,
     [property: JsonPropertyName("Cancelled")] int Cancelled,
     [property: JsonPropertyName("Blocked")] int Blocked,
+    [property: JsonPropertyName("NeedsRecovery")] int NeedsRecovery,
     [property: JsonPropertyName("all")] int All)
 {
     public static TaskStatusCountsDto From(IReadOnlyList<TaskStatusCount> counts)
@@ -172,8 +189,17 @@ public sealed record TaskStatusCountsDto(
         var done = Of(WarehouseTaskStatus.Done);
         var cancelled = Of(WarehouseTaskStatus.Cancelled);
         var blocked = Of(WarehouseTaskStatus.Blocked);
+        var needsRecovery = Of(WarehouseTaskStatus.NeedsRecovery);
         return new(
-            planned, ready, assigned, inProgress, done, cancelled, blocked, planned + ready + assigned + inProgress + done + cancelled + blocked);
+            planned,
+            ready,
+            assigned,
+            inProgress,
+            done,
+            cancelled,
+            blocked,
+            needsRecovery,
+            planned + ready + assigned + inProgress + done + cancelled + blocked + needsRecovery);
     }
 }
 
@@ -208,14 +234,33 @@ public sealed record TaskStaleAssignmentDto(Guid TaskId, string TaskNumber, Guid
 /// <summary>El tablero de una bodega (BFF, spec 2026-11-26 §6.10). <c>ByStatus</c> y <c>ByType</c> vienen completos, también en cero:
 /// la pantalla no conoce los enums. <c>StaleAssignments</c> viene completa: ver <see cref="TaskStaleAssignmentDto"/>.
 /// <c>OpenIncidents</c> cuenta las novedades <c>Open</c> e <c>InReview</c> de la bodega (spec 2026-11-26 §8.5): la pantalla pinta el
-/// aviso sin pedir la bandeja.</summary>
+/// aviso sin pedir la bandeja.
+/// <para>T6 §6.3 y V-5 (aprobada por el owner, 2026-12-01): <c>Recovery</c> lista toda tarea abierta que no está en curso y tiene
+/// mercancía en la mano (<c>NeedsRecovery</c>, o <c>Assigned</c> tras reasignarla sin que nadie la reclame), completa, sin paginar y en
+/// orden de <c>Since</c>. Viaja completa porque una tarea con mercancía en la mano sin nadie que la atienda es el riesgo de §15 del diseño
+/// general, y la pantalla no puede encontrarla sin saber qué es dos pasos ni qué es <c>HANDLING</c>. Siempre presente, vacía si no hay.</para>
+/// </summary>
 public sealed record TaskBoardDto(
     Guid WarehouseId,
     IReadOnlyList<TaskStatusSliceDto> ByStatus,
     IReadOnlyList<TaskTypeSliceDto> ByType,
     IReadOnlyList<TaskOperatorDto> Operators,
     IReadOnlyList<TaskStaleAssignmentDto> StaleAssignments,
-    int OpenIncidents);
+    int OpenIncidents,
+    IReadOnlyList<TaskRecoveryDto> Recovery);
+
+/// <summary>Una tarea con mercancía en la mano que nadie tiene en curso (T6, V-5). <c>Status</c> viaja por nombre
+/// (<c>NeedsRecovery</c> o <c>Assigned</c>); <c>MemberId</c> es quien la tenía reclamada (en <c>NeedsRecovery</c>) o a quien se reasignó (en
+/// <c>Assigned</c>), con su nombre. <c>Since</c> es desde cuándo espera así: su último hecho <c>NeedsRecovery</c> o <c>Assigned</c>.</summary>
+public sealed record TaskRecoveryDto(
+    Guid TaskId,
+    string TaskNumber,
+    string Type,
+    string Status,
+    Guid? MemberId,
+    string? Name,
+    decimal QuantityInHand,
+    DateTimeOffset Since);
 
 /// <summary>Spec 2026-11-30 §7.3: la disponibilidad del candidato, para que la pantalla filtre y avise antes de asignar a alguien en pausa
 /// (asignarlo se permite: el supervisor manda). Sin fila es <c>OffShift</c> con <see cref="ChangedAt"/> nulo. Es el estado de la persona en
@@ -252,6 +297,24 @@ public sealed record ConfirmTaskLineRequest(
     Guid? LotId,
     decimal Quantity,
     string? OverrideReason,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId) : IIdempotentRequest;
+
+/// <summary>T6 §6.1: lo que el operario tomó del bin de una línea de un <c>Pick</c> hacia <c>HANDLING</c>. <c>FromLocationId</c> tiene que ser
+/// el de la línea y <c>LotId</c>, el de la línea si ella lo fija. <c>OccurredAt</c> es la hora del escaneo. Ruta IK.</summary>
+public sealed record TakeTaskLineRequest(
+    Guid LeaseToken,
+    Guid FromLocationId,
+    Guid? LotId,
+    decimal Quantity,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId) : IIdempotentRequest;
+
+/// <summary>T6 §6.1: el operario entrega todo lo que tiene en la mano en <c>ToLocationId</c>, una estación de empaque de la bodega
+/// (<c>DeliveryKind = Packing</c>). Ruta IK.</summary>
+public sealed record DeliverTaskRequest(
+    Guid LeaseToken,
+    Guid ToLocationId,
     DateTimeOffset? OccurredAt,
     string? DeviceId) : IIdempotentRequest;
 

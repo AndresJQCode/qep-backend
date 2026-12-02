@@ -125,6 +125,9 @@ internal sealed class DemandReservations(
         dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
             template.TenantId, template.OwnerId, template.WarehouseId, template.VariantId, quantity, template.DemandType, template.DemandId,
             demandLineId, clock.UtcNow));
+        // T6 §5.8: el faltante de un Pick suelta y re-asigna en la misma transacción, y ShrinkAsync busca la demanda abierta con una consulta:
+        // sin enviarla, la re-asignación no la vería y la demanda contaría dos veces lo que se volvió a apartar.
+        await unitOfWork.FlushAsync(ct);
         Track([template]);
     }
 

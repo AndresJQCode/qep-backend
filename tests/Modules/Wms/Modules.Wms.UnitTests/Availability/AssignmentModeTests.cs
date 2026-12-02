@@ -46,6 +46,8 @@ public sealed class AssignmentModeTests
                 (WarehouseTaskType.Count, TaskAssignmentMode.Manual),
                 (WarehouseTaskType.Putaway, TaskAssignmentMode.Automatic),
                 (WarehouseTaskType.Replenish, TaskAssignmentMode.Free),
+                // T6 (V-7): el picking aparece solo en la configuración, con su valor por defecto.
+                (WarehouseTaskType.Pick, TaskAssignmentMode.Free),
             ],
             modes.Select(pair => (pair.Key, pair.Value)));
     }

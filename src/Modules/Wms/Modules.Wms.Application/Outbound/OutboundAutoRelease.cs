@@ -104,7 +104,14 @@ public sealed class OutboundAutoRelease(
         outboundOrders.Add(outbound);
 
         var contended = false;
-        if (rule.AllocationMode == OutboundAllocationMode.Rules)
+        // Spec T6 D-14: sin estación de empaque activa no hay dónde entregar lo recogido. El pedido se libera y queda Pending, con su aviso,
+        // como una asignación en disputa: el supervisor crea la estación y pulsa «Asignar».
+        var withoutPacking = rule.AllocationMode == OutboundAllocationMode.Rules && !OutboundPackingStations.HasActive(warehouse);
+        if (withoutPacking)
+        {
+            Skip(evt, source, "the warehouse has no active packing station; the outbound order stays pending");
+        }
+        else if (rule.AllocationMode == OutboundAllocationMode.Rules)
         {
             // La demanda recién abierta tiene que estar en la base: la asignación la reduce con una consulta.
             await unitOfWork.FlushAsync(cancellationToken);

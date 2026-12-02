@@ -17,7 +17,8 @@ public sealed class OutboundOrderComposer(
     {
         ArgumentNullException.ThrowIfNull(order);
 
-        var names = await WarehouseNamesAsync(order.TenantId, cancellationToken);
+        var places = await PlacesAsync(order.TenantId, cancellationToken);
+        var names = places.Names;
         var variantIds = order.Lines.Select(line => line.VariantId).Distinct().ToList();
         var variants = (await catalog.GetVariantsAsync(order.TenantId, variantIds, cancellationToken)).ToDictionary(variant => variant.VariantId);
         var stored = (await profiles.ListAsync(order.TenantId, variantIds, cancellationToken)).ToDictionary(profile => profile.VariantId);
@@ -51,9 +52,10 @@ public sealed class OutboundOrderComposer(
                             lot?.Code,
                             lot?.ExpirationDate,
                             reservation.Quantity,
-                            waiting.Contains(reservation.Id) ? "Reserve" : "Pickable");
+                            KindOf(reservation, places, waiting));
                     })
                     .ToList();
+                var inHand = InHandOf(order, line, located, places);
                 return new OutboundOrderLineDto(
                     line.Id,
                     line.OrderLineId,
@@ -67,7 +69,10 @@ public sealed class OutboundOrderComposer(
                     line.QuantityAwaiting,
                     ShortOf(order, line),
                     line.LineStatus.ToString(),
-                    allocations);
+                    allocations,
+                    inHand + PickedOf(order, line),
+                    inHand,
+                    PickedOf(order, line));
             })
             .ToList();
 
@@ -106,12 +111,16 @@ public sealed class OutboundOrderComposer(
             return [];
         }
 
-        var names = await WarehouseNamesAsync(orders[0].TenantId, cancellationToken);
+        var places = await PlacesAsync(orders[0].TenantId, cancellationToken);
+        var names = places.Names;
+        var located = await reservations.ListOpenLocatedForDisplayAsync(
+            orders[0].TenantId, [.. orders.Select(order => order.OrderId).Distinct()], cancellationToken);
         return
         [
             .. orders.Select(order =>
             {
                 var (requested, allocated, awaiting, missing) = Totals(order);
+                var rows = located.Where(reservation => reservation.DemandId == order.OrderId).ToList();
                 return new OutboundOrderSummaryDto(
                     order.Id,
                     order.OrderId,
@@ -131,14 +140,41 @@ public sealed class OutboundOrderComposer(
                     order.ReleasedVia.ToString(),
                     order.ReleasedAt,
                     order.SourceChanged,
-                    order.Version);
+                    order.Version,
+                    order.Lines.Sum(line => PickedOf(order, line)),
+                    order.Lines.Sum(line => InHandOf(order, line, rows, places)));
             }),
         ];
     }
 
-    private async Task<Dictionary<Guid, string>> WarehouseNamesAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        (await warehouses.ListAsync(tenantId, includeInactive: true, cancellationToken))
-            .ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.Name);
+    /// <summary>Los nombres de las bodegas del tenant y, para decir dónde está cada asignación, sus ubicaciones <c>HANDLING</c> y de empaque.</summary>
+    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing);
+
+    private async Task<Places> PlacesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var all = await warehouses.ListAsync(tenantId, includeInactive: true, cancellationToken);
+        return new Places(
+            all.ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.Name),
+            [.. all.Where(warehouse => warehouse.HandlingLocationId is not null).Select(warehouse => warehouse.HandlingLocationId!.Value.Value)],
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)]);
+    }
+
+    private static string KindOf(Reservation reservation, Places places, IReadOnlySet<Guid> waiting) =>
+        places.Handling.Contains(reservation.LocationId!.Value) ? "InHand"
+        : places.Packing.Contains(reservation.LocationId!.Value) ? "Picked"
+        : waiting.Contains(reservation.Id) ? "Reserve"
+        : "Pickable";
+
+    // T6 §5.7: lo de la mano son las filas abiertas del pedido en HANDLING (un solo Pick abierto por pedido). Un pedido cancelado ya las soltó.
+    private static decimal InHandOf(OutboundOrder order, OutboundOrderLine line, IReadOnlyList<Reservation> located, Places places) =>
+        located
+            .Where(reservation => reservation.DemandId == order.OrderId
+                && reservation.DemandLineId == line.OrderLineId
+                && places.Handling.Contains(reservation.LocationId!.Value))
+            .Sum(reservation => reservation.Quantity);
+
+    private static decimal PickedOf(OutboundOrder order, OutboundOrderLine line) =>
+        order.Status == OutboundOrderStatus.Cancelled || line.LineStatus == OutboundLineStatus.Cancelled ? 0m : line.QuantityPicked;
 
     // Una línea cancelada no pide nada: no falta nada de ella.
     private static decimal ShortOf(OutboundOrder order, OutboundOrderLine line) =>

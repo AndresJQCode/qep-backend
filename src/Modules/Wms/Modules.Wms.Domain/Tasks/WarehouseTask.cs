@@ -260,17 +260,80 @@ public sealed class WarehouseTask
         return task;
     }
 
-    /// <summary>Tras una confirmación parcial de un <c>Replenish</c>, la línea pasa a la asignación que quedó en el origen (el ledger
-    /// partió la fila: la original viajó con lo confirmado). No cambia la versión ni deja evento: la confirmación ya lo hizo.</summary>
-    public void FollowReservationRest(Guid lineId, Guid restReservationId)
+    /// <summary>El picking de un pedido de salida (spec T6 §5.6): nace publicado, sin asignado y del sistema (<see cref="CreatedBy"/> es
+    /// <see cref="Guid.Empty"/>), con el vencimiento del pedido. Cada línea sale de un bin de picking sin destino (se escoge al entregar),
+    /// <c>Available</c>, con la asignación que viaja con la mercancía. <paramref name="outboundOrderId"/> es el pedido de salida.</summary>
+    public static WarehouseTask CreatePick(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
     {
-        if (Type != WarehouseTaskType.Replenish)
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        EnsurePickLines(lines);
+
+        var task = NewTask(
+            WarehouseTaskType.Pick, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>Spec T6 §5.6: agrega líneas a un <c>Pick</c> abierto (también en curso o en <c>NeedsRecovery</c>) a continuación de las
+    /// que tiene. Sube la versión sin evento nuevo (como <c>location-full</c>): el supervisor con la ficha abierta recibe 412. El tope es
+    /// <see cref="MaxLines"/>: lo que no cabe lo toma el siguiente <c>Pick</c>.</summary>
+    public void AddPickLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (Type != WarehouseTaskType.Pick)
         {
-            throw new InvalidOperationException($"Task {Id} is not a replenish: its lines carry no reservation.");
+            throw new InvalidOperationException($"Task {Id} is not a pick: it takes no pick lines.");
         }
 
-        LineOf(lineId).FollowReservationRest(restReservationId);
+        EnsureOpen("add-pick-lines");
+        if (lines.Count == 0 || _lines.Count + lines.Count > MaxLines)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, $"Una tarea lleva entre 1 y {MaxLines} líneas.");
+        }
+
+        EnsurePickLines(lines);
+        var next = _lines.Count == 0 ? 0 : _lines.Max(line => line.Position) + 1;
+        foreach (var line in lines)
+        {
+            line.Place(next++);
+            _lines.Add(line);
+        }
+
+        Version++;
     }
+
+    private static void EnsurePickLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Available))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un picking sale de un bin, disponible y sin destino: el destino se escoge al entregar.");
+        }
+    }
+
+    /// <summary>Spec T6 §5.3: alguna línea tiene mercancía en <c>HANDLING</c> (tomada y no entregada). Una tarea así sólo está
+    /// <c>InProgress</c>, <c>NeedsRecovery</c> o <c>Assigned</c> (tras reasignarla).</summary>
+    public bool HasStockInHand => _lines.Exists(line => line.InHand > 0);
+
+    /// <summary>Lo que la tarea tiene en <c>HANDLING</c>, sumado de sus líneas.</summary>
+    public decimal QuantityInHand => _lines.Sum(line => line.InHand);
+
+    /// <summary>Tras una toma o una confirmación parcial de una línea con asignación (un <c>Replenish</c> o un <c>Pick</c>, spec T6 §5.3),
+    /// la línea pasa a la asignación que quedó en el origen (el ledger partió la fila: la original viajó con lo movido). No cambia la
+    /// versión ni deja evento: la acción ya lo hizo. Una línea sin asignación lanza.</summary>
+    public void FollowReservationRest(Guid lineId, Guid restReservationId) =>
+        LineOf(lineId).FollowReservationRest(restReservationId);
 
     /// <summary>Guarda las ubicaciones que el servidor sugiere para una línea abierta (la primera pasa a ser su destino); vacío las borra.
     /// No cambia la versión ni deja evento: el llamador (el reclamo o una confirmación parcial) ya la subió, y una sugerencia no es una
@@ -382,13 +445,24 @@ public sealed class WarehouseTask
                 : [TaskAction.ChangePriority, TaskAction.Cancel];
         }
 
+        // T6 §5.3: con mercancía en la mano no se retiene, desasigna ni cancela (primero se recupera), y la línea que la tiene no se
+        // cancela. Una NeedsRecovery sólo se reasigna, cambia de prioridad o cancela una línea sin nada en la mano.
+        var inHand = HasStockInHand;
+        var cancellableLine = _lines.Exists(line => line.Status == TaskLineStatus.Open && line.InHand == 0);
+        if (Status == WarehouseTaskStatus.NeedsRecovery)
+        {
+            return cancellableLine
+                ? [TaskAction.Assign, TaskAction.ChangePriority, TaskAction.CancelLine]
+                : [TaskAction.Assign, TaskAction.ChangePriority];
+        }
+
         var actions = new List<TaskAction>(7);
         if (Status == WarehouseTaskStatus.Planned)
         {
             actions.Add(TaskAction.Publish);
         }
 
-        if (Status is WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned)
+        if (Status is WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned && !inHand)
         {
             actions.Add(TaskAction.Hold);
         }
@@ -396,14 +470,18 @@ public sealed class WarehouseTask
         actions.Add(TaskAction.Assign);
 
         // Una planeada sin asignado no tiene qué quitar; en curso no se desasigna, se reasigna.
-        if (Status is WarehouseTaskStatus.Planned or WarehouseTaskStatus.Assigned && AssignedMemberId is not null)
+        if (Status is WarehouseTaskStatus.Planned or WarehouseTaskStatus.Assigned && AssignedMemberId is not null && !inHand)
         {
             actions.Add(TaskAction.Unassign);
         }
 
         actions.Add(TaskAction.ChangePriority);
-        actions.Add(TaskAction.Cancel);
-        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        if (!inHand)
+        {
+            actions.Add(TaskAction.Cancel);
+        }
+
+        if (cancellableLine)
         {
             actions.Add(TaskAction.CancelLine);
         }
@@ -422,6 +500,7 @@ public sealed class WarehouseTask
     public void Hold(Guid by, string? reason, DateTimeOffset now)
     {
         EnsureStatus("hold", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        EnsureNoStockInHand();
         var detail = OptionalReason(reason);
 
         // B1: un reclamo que quedó de un lease vencido no sobrevive a la retención. Al publicar otra vez, una confirmación tardía de
@@ -445,7 +524,9 @@ public sealed class WarehouseTask
         }
 
         var inProgress = Status == WarehouseTaskStatus.InProgress;
-        var detail = inProgress ? RequiredReason(reason) : OptionalReason(reason);
+        // T6 §5.3: reasignar una NeedsRecovery es la recuperación y pide motivo, como desde InProgress. A la misma persona conserva su
+        // reclamo, y con él el token (DA-34); a otra lo borra.
+        var detail = inProgress || Status == WarehouseTaskStatus.NeedsRecovery ? RequiredReason(reason) : OptionalReason(reason);
         if (inProgress || ClaimedByMemberId != memberId)
         {
             ClearClaim();
@@ -519,6 +600,9 @@ public sealed class WarehouseTask
             throw new TaskTransitionException(Status.ToString(), "unassign");
         }
 
+        // T6 §5.3: dejaría una tarea con mercancía en la mano fuera de la mano de alguien.
+        EnsureNoStockInHand();
+
         AssignedMemberId = null;
         OfferExpiresAt = null;
         if (Status == WarehouseTaskStatus.Assigned)
@@ -577,21 +661,46 @@ public sealed class WarehouseTask
         Record(TaskEventKind.Blocked, by, now, detail: reason.ToString());
     }
 
-    /// <summary>Cancela la tarea y sus líneas abiertas. Es terminal.</summary>
+    /// <summary>Cancela la tarea y sus líneas abiertas. Es terminal. Con mercancía en la mano no se cancela: primero se recupera (T6 §5.3).
+    /// Una tarea con algo hecho no queda <c>Cancelled</c> (DA-35, T6 §5.4): cierra <c>Done</c> con un <c>LineCancelled</c> y el motivo por
+    /// cada línea abierta y <c>Completed</c>, sin el hecho <c>Cancelled</c> (V-6, aprobada por el owner el 2026-12-01). Una tarea
+    /// <c>Cancelled</c> nunca movió stock.</summary>
     public void Cancel(string reason, Guid by, DateTimeOffset now)
     {
         EnsureOpen("cancel");
+        // Spec T6 §6.2 y §6.4: con mercancía en la mano (una NeedsRecovery siempre la tiene) es 422 wms.task.stock_in_hand, antes que la
+        // guarda de estado.
+        EnsureNoStockInHand();
+        // T6 §5.3: una NeedsRecovery se recupera (se reasigna) antes; no se cancela.
+        if (Status == WarehouseTaskStatus.NeedsRecovery)
+        {
+            throw new TaskTransitionException(Status.ToString(), "cancel");
+        }
+
         var detail = RequiredReason(reason);
-        foreach (var line in _lines.Where(line => line.Status == TaskLineStatus.Open))
+        var open = _lines.Where(line => line.Status == TaskLineStatus.Open).ToList();
+        foreach (var line in open)
         {
             line.Cancel(detail);
         }
 
         Version++;
-        MarkCancelled(detail, by, now, now);
+        if (!_lines.Exists(line => line.Status is TaskLineStatus.Done or TaskLineStatus.Short))
+        {
+            MarkCancelled(detail, by, now, now);
+            return;
+        }
+
+        foreach (var line in open)
+        {
+            Record(TaskEventKind.LineCancelled, by, now, lineId: line.Id, detail: detail);
+        }
+
+        MarkDone(by, now, now);
     }
 
-    /// <summary>Si era la última línea abierta, la tarea se cierra.</summary>
+    /// <summary>Si era la última línea abierta, la tarea se cierra. Una línea con mercancía en la mano no se cancela (T6 §5.3); las demás
+    /// sí, y la que tenía algo hecho cierra <c>Short</c> (DA-35).</summary>
     public void CancelLine(Guid lineId, string reason, Guid by, DateTimeOffset now)
     {
         EnsureOpen("cancel-line");
@@ -599,6 +708,11 @@ public sealed class WarehouseTask
         if (line.Status != TaskLineStatus.Open)
         {
             throw new TaskTransitionException(line.Status.ToString(), "cancel-line");
+        }
+
+        if (line.InHand > 0)
+        {
+            throw new TaskStockInHandException(line.InHand);
         }
 
         var detail = RequiredReason(reason);
@@ -618,7 +732,13 @@ public sealed class WarehouseTask
             throw new WmsDomainException(WmsErrorCodes.TaskAssignedToOther, "Esta tarea está asignada a otra persona.");
         }
 
-        EnsureStatus("claim", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        EnsureStatus("claim", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned, WarehouseTaskStatus.NeedsRecovery);
+        // T6 §5.3 (D-6): una NeedsRecovery sólo la retoma quien la tenía; a otro se la pasa el supervisor con assign.
+        if (Status == WarehouseTaskStatus.NeedsRecovery && ClaimedByMemberId != memberId)
+        {
+            throw new TaskTransitionException(Status.ToString(), "claim");
+        }
+
         var device = RequiredDevice(deviceId);
         // Sólo un lease vencido deja un reclamo puesto en una tarea que se puede reclamar.
         var resumesOwnClaim = ClaimedByMemberId == memberId && ClaimedDeviceId == device && LeaseToken is not null;
@@ -645,6 +765,8 @@ public sealed class WarehouseTask
             WarehouseTaskStatus.InProgress => LeaseCheck.Valid,
             WarehouseTaskStatus.Ready => LeaseCheck.Resumable,
             WarehouseTaskStatus.Assigned when AssignedMemberId == memberId => LeaseCheck.Resumable,
+            // T6 §5.3: la toma o la entrega tardía con su token reanuda la NeedsRecovery (el reclamo y el token ya coinciden).
+            WarehouseTaskStatus.NeedsRecovery => LeaseCheck.Resumable,
             _ => LeaseCheck.Lost,
         };
     }
@@ -705,6 +827,8 @@ public sealed class WarehouseTask
     public void Unclaim(Guid memberId, Guid leaseToken, TaskUnclaimReason reason, DateTimeOffset now)
     {
         EnsureValidLease(memberId, leaseToken);
+        // T6 §5.3: con mercancía en la mano no se suelta; se entrega.
+        EnsureNoStockInHand();
         var device = ClaimedDeviceId;
         Status = WarehouseTaskStatus.Ready;
         AssignedMemberId = null;
@@ -715,7 +839,8 @@ public sealed class WarehouseTask
     }
 
     /// <summary>Devuelve la tarea al pool (o a su asignado) si el lease venció. Conserva quién la reclamó y su token: es lo que deja
-    /// reanudar una confirmación tardía. Devuelve <c>true</c> si cambió algo.</summary>
+    /// reanudar una confirmación tardía. Con mercancía en la mano (T6 §5.3) no vuelve al pool: pasa a <c>NeedsRecovery</c>, también si
+    /// tenía asignado, con el hecho <c>NeedsRecovery</c> y sin <c>LeaseExpired</c>. Devuelve <c>true</c> si cambió algo.</summary>
     public bool ExpireLease(DateTimeOffset now)
     {
         if (Status != WarehouseTaskStatus.InProgress || LeaseExpiresAt is not { } expiresAt || expiresAt >= now)
@@ -723,10 +848,13 @@ public sealed class WarehouseTask
             return false;
         }
 
-        Status = AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
+        var inHand = HasStockInHand;
+        Status = inHand
+            ? WarehouseTaskStatus.NeedsRecovery
+            : AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
         LeaseExpiresAt = null;
         Version++;
-        Record(TaskEventKind.LeaseExpired, null, now);
+        Record(inHand ? TaskEventKind.NeedsRecovery : TaskEventKind.LeaseExpired, null, now);
         return true;
     }
 
@@ -749,6 +877,12 @@ public sealed class WarehouseTask
         bool memberIsBusy = false)
     {
         EnsureLineActionOfType(false, "confirm-line");
+        // V-17: un tipo de dos pasos no confirma; toma y entrega.
+        if (TaskTypePolicy.IsTwoStep(Type))
+        {
+            throw new TaskTransitionException(Status.ToString(), "confirm-line");
+        }
+
         var (line, lease, device, scannedAt) = PrepareLineWrite(
             memberId,
             leaseToken,
@@ -827,9 +961,18 @@ public sealed class WarehouseTask
             });
 
         var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        // T6 §5.5.2: en dos pasos lo encontrado se toma (va a HANDLING), no se confirma en el destino.
+        var twoStep = TaskTypePolicy.IsTwoStep(Type);
         if (quantityFound > 0)
         {
-            line.Confirm(quantityFound);
+            if (twoStep)
+            {
+                line.Take(quantityFound);
+            }
+            else
+            {
+                line.Confirm(quantityFound);
+            }
         }
 
         FinishLineWrite(staysReleased, now);
@@ -837,14 +980,197 @@ public sealed class WarehouseTask
         if (quantityFound > 0)
         {
             Record(
-                TaskEventKind.LineConfirmed, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: quantityFound, recordedAt: now);
+                twoStep ? TaskEventKind.LineTaken : TaskEventKind.LineConfirmed,
+                memberId,
+                scannedAt,
+                deviceId: device,
+                lineId: lineId,
+                quantity: quantityFound,
+                recordedAt: now);
         }
 
         var missing = line.Remaining;
         line.MarkShort();
         Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
+        KeepStockInHandWithItsClaimant(staysReleased, now);
         CloseIfFinished(memberId, scannedAt, now);
         return line;
+    }
+
+    /// <summary>Spec T6 §5.5.1: el operario toma parte o todo de una línea de un tipo de dos pasos: sale del bin hacia <c>HANDLING</c>. La
+    /// línea queda <c>Done</c> si se tomó todo lo planeado, pero la tarea no cierra: lo tomado sigue en la mano hasta entregar. El lote
+    /// escaneado tiene que ser el de la línea si ella lo fija. Mismo lease, misma reanudación, misma regla de DA-32 y misma ventana y piso de
+    /// <paramref name="occurredAt"/> que <see cref="ConfirmLine"/>.</summary>
+    public WarehouseTaskLine TakeLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        LotId? lotId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsureTwoStep("take-line");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "take-line",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantity <= 0)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad tomada tiene que ser mayor que cero.");
+                }
+
+                if (quantity > line.Remaining)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskQuantityExceedsRemaining, "La cantidad tomada supera lo que falta de la línea.");
+                }
+
+                if (line.LotId is { } fixedLot && lotId is { } scanned && scanned != fixedLot)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        line.Take(quantity);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(TaskEventKind.LineTaken, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: quantity, recordedAt: now);
+        KeepStockInHandWithItsClaimant(staysReleased, now);
+        return line;
+    }
+
+    /// <summary>Spec T6 §5.5.3: el operario entrega todo lo que tiene en la mano. Por cada línea con mercancía en <c>HANDLING</c> un
+    /// <c>LineConfirmed</c> con la cantidad y <c>detail = "deliver"</c>; después la tarea cierra si ya no queda nada por tomar ni en la
+    /// mano. Sin nada en la mano es 422 <c>wms.task.nothing_in_hand</c>. Mismo lease, misma reanudación, misma regla de DA-32 y misma
+    /// ventana y piso de <paramref name="occurredAt"/> que <see cref="ConfirmLine"/>. El llamador responde antes el lease perdido.</summary>
+    public IReadOnlyList<DeliveredLine> Deliver(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsureTwoStep("deliver");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot deliver with a lost lease.");
+        }
+
+        var device = RequiredDevice(deviceId);
+        if (!HasStockInHand)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskNothingInHand, "No tienes nada en la mano para entregar.");
+        }
+
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        var delivered = new List<DeliveredLine>();
+        foreach (var line in _lines.Where(line => line.InHand > 0))
+        {
+            delivered.Add(new DeliveredLine(line.Id, line.Deliver()));
+        }
+
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        foreach (var item in delivered)
+        {
+            Record(
+                TaskEventKind.LineConfirmed,
+                memberId,
+                scannedAt,
+                deviceId: device,
+                lineId: item.LineId,
+                quantity: item.Quantity,
+                detail: "deliver",
+                recordedAt: now);
+        }
+
+        CloseIfFinished(memberId, scannedAt, now);
+        LeaveNeedsRecoveryWithAnEmptyHand(now);
+        return delivered;
+    }
+
+    /// <summary>Revisión final (G2): <c>NeedsRecovery</c> sólo con mercancía en la mano. Entregar es lo único que vacía la mano (cancelar la
+    /// línea o la tarea con mercancía es 422, y un faltante sin nada encontrado no la toca); si la entrega fue tardía de quien está ocupado
+    /// en otra (DA-32), la tarea seguiría <c>NeedsRecovery</c> sin nada que recuperar: el supervisor no podría cancelarla ni el tablero la
+    /// mostraría. Vuelve al pool o a su asignado como <see cref="ExpireLease"/> sin stock: conserva reclamo y token, con el hecho
+    /// <c>LeaseExpired</c> del sistema.</summary>
+    private void LeaveNeedsRecoveryWithAnEmptyHand(DateTimeOffset now)
+    {
+        if (Status != WarehouseTaskStatus.NeedsRecovery || HasStockInHand)
+        {
+            return;
+        }
+
+        Status = AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
+        LeaseExpiresAt = null;
+        Record(TaskEventKind.LeaseExpired, null, now);
+    }
+
+    /// <summary>Spec T6 §5.9: deja de tomar (el pedido se canceló). Cada línea abierta cierra con un <c>LineCancelled</c> y el motivo:
+    /// <c>Short</c> si se tomó algo, <c>Cancelled</c> si no (DA-35). La tarea sigue en su estado mientras tenga mercancía en la mano (hay
+    /// que entregarla); sin ella, cierra como cualquier otra.</summary>
+    public void StopTaking(string reason, DateTimeOffset now)
+    {
+        EnsureTwoStep("stop-taking");
+        EnsureOpen("stop-taking");
+        var detail = RequiredReason(reason);
+        var open = _lines.Where(line => line.Status == TaskLineStatus.Open).ToList();
+        if (open.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var line in open)
+        {
+            line.Cancel(detail);
+        }
+
+        Version++;
+        foreach (var line in open)
+        {
+            Record(TaskEventKind.LineCancelled, null, now, lineId: line.Id, detail: detail);
+        }
+
+        CloseIfFinished(Guid.Empty, now, now, detail);
+    }
+
+    /// <summary>Revisión del Bloque 2 (T6 §5.3): con mercancía en la mano una tarea sólo está <c>InProgress</c>, <c>NeedsRecovery</c> o
+    /// <c>Assigned</c> tras reasignarla. Una toma (o un faltante con algo encontrado) tardía de quien la tuvo, mientras está ocupado en otra
+    /// (DA-32), no la reanuda: si la tarea estaba en el pool o asignada, quedaría ahí con stock en la mano y el motor, «siguiente» o el barrido
+    /// la tratarían como libre. Pasa a <c>NeedsRecovery</c> a nombre del mismo reclamante (conserva reclamo y token), como si su lease hubiera
+    /// vencido con la mercancía.</summary>
+    private void KeepStockInHandWithItsClaimant(bool staysReleased, DateTimeOffset now)
+    {
+        if (!staysReleased || !HasStockInHand || Status is not (WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned))
+        {
+            return;
+        }
+
+        Status = WarehouseTaskStatus.NeedsRecovery;
+        LeaseExpiresAt = null;
+        OfferExpiresAt = null;
+        Record(TaskEventKind.NeedsRecovery, null, now);
+    }
+
+    private void EnsureTwoStep(string action)
+    {
+        if (!TaskTypePolicy.IsTwoStep(Type))
+        {
+            throw new TaskTransitionException(Status.ToString(), action);
+        }
     }
 
     /// <summary>El operario reporta que un bin sugerido está lleno (spec T4 §5.5): sólo en un almacenamiento dirigido y sobre una línea
@@ -964,7 +1290,12 @@ public sealed class WarehouseTask
         }
 
         validateQuantity(line);
+        return (line, lease, device, ScannedAt(now, occurredAt));
+    }
 
+    /// <summary>La hora del escaneo de una acción del operario: dentro de la ventana del ledger y no muy anterior a la publicación.</summary>
+    private DateTimeOffset ScannedAt(DateTimeOffset now, DateTimeOffset? occurredAt)
+    {
         // timestamptz sólo admite offset cero.
         var scannedAt = (occurredAt ?? now).ToUniversalTime();
         LedgerEntryRules.EnsureOccurredAtInWindow(scannedAt, now);
@@ -978,7 +1309,7 @@ public sealed class WarehouseTask
                 "La fecha del escaneo no puede ser anterior a la publicación de la tarea por más de 5 minutos.");
         }
 
-        return (line, lease, device, scannedAt);
+        return scannedAt;
     }
 
     /// <summary>Con un lease reanudable y una persona libre, la tarea vuelve a <c>InProgress</c>. Devuelve <c>true</c> si se queda
@@ -1016,27 +1347,43 @@ public sealed class WarehouseTask
         Record(kind, by == Guid.Empty ? null : by, now);
     }
 
-    /// <summary>Sin líneas abiertas la tarea se cierra: <c>Done</c> si alguna quedó <c>Done</c> o <c>Short</c>, <c>Cancelled</c> si se
-    /// cancelaron todas. <paramref name="cancelReason"/> sólo falta al confirmar o declarar un faltante, donde siempre queda al menos
-    /// una <c>Done</c> o <c>Short</c> si no hay abiertas.
+    /// <summary>Sin líneas abiertas y sin mercancía en la mano (T6 §5.3) la tarea se cierra: <c>Done</c> si alguna quedó <c>Done</c> o
+    /// <c>Short</c>, <c>Cancelled</c> si se cancelaron todas. <paramref name="cancelReason"/> sólo falta al confirmar, entregar o declarar
+    /// un faltante, donde siempre queda al menos una <c>Done</c> o <c>Short</c> si no hay abiertas.
     /// </summary>
     private void CloseIfFinished(Guid by, DateTimeOffset now, DateTimeOffset recordedAt, string? cancelReason = null)
     {
-        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand)
         {
             return;
         }
 
         if (_lines.Exists(line => line.Status is TaskLineStatus.Done or TaskLineStatus.Short))
         {
-            Status = WarehouseTaskStatus.Done;
-            CompletedAt = now;
-            ClearClaim();
-            Record(TaskEventKind.Completed, by, now, recordedAt: recordedAt);
+            MarkDone(by, now, recordedAt);
             return;
         }
 
         MarkCancelled(cancelReason ?? throw new InvalidOperationException($"Task {Id} has no confirmed line."), by, now, recordedAt);
+    }
+
+    private void MarkDone(Guid by, DateTimeOffset now, DateTimeOffset recordedAt)
+    {
+        OfferExpiresAt = null;
+        Status = WarehouseTaskStatus.Done;
+        BlockedReason = null;
+        CompletedAt = now;
+        ClearClaim();
+        Record(TaskEventKind.Completed, by, now, recordedAt: recordedAt);
+    }
+
+    /// <summary>T6 §5.3: soltar, retener, desasignar o cancelar con mercancía en la mano es 422 <c>wms.task.stock_in_hand</c>.</summary>
+    private void EnsureNoStockInHand()
+    {
+        if (HasStockInHand)
+        {
+            throw new TaskStockInHandException(QuantityInHand);
+        }
     }
 
     private void MarkCancelled(string reason, Guid by, DateTimeOffset now, DateTimeOffset recordedAt)
@@ -1094,7 +1441,8 @@ public sealed class WarehouseTask
         }
     }
 
-    /// <summary>Cualquier estado que no sea terminal (una <c>Blocked</c> también está abierta: se cancela y cambia de prioridad).</summary>
+    /// <summary>Cualquier estado que no sea terminal (una <c>Blocked</c> también está abierta: se cancela y cambia de prioridad; una
+    /// <c>NeedsRecovery</c>, T6, se reasigna, cambia de prioridad o cancela una línea).</summary>
     private void EnsureOpen(string action) =>
         EnsureStatus(
             action,
@@ -1102,7 +1450,8 @@ public sealed class WarehouseTask
             WarehouseTaskStatus.Ready,
             WarehouseTaskStatus.Assigned,
             WarehouseTaskStatus.InProgress,
-            WarehouseTaskStatus.Blocked);
+            WarehouseTaskStatus.Blocked,
+            WarehouseTaskStatus.NeedsRecovery);
 
     private static void EnsurePriority(int priority)
     {
@@ -1138,3 +1487,6 @@ public sealed class WarehouseTask
             WarehouseTaskEvent.Record(
                 TenantId, Id, kind, memberId == Guid.Empty ? null : memberId, deviceId, lineId, quantity, detail, at, recordedAt ?? at));
 }
+
+/// <summary>Lo que una entrega sacó de <c>HANDLING</c> por línea (spec T6 §5.5.3): el handler arma con esto las entradas del ledger.</summary>
+public sealed record DeliveredLine(Guid LineId, decimal Quantity);

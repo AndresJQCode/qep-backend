@@ -97,8 +97,9 @@ public sealed class ConfirmTaskLineHandler(
     {
         var (task, line, member) = (context.Task, context.Line, context.MemberId);
 
-        // Una línea de conteo no se confirma: el operario recibe la transición inválida y no un location_mismatch confuso.
-        if (TaskTypePolicy.ConfirmsByCount(task.Type))
+        // Una línea de conteo no se confirma, y una de dos pasos (T6, V-17) toma y entrega: el operario recibe la transición inválida y no
+        // un location_mismatch confuso.
+        if (TaskTypePolicy.ConfirmsByCount(task.Type) || TaskTypePolicy.IsTwoStep(task.Type))
         {
             throw new TaskTransitionException(task.Status.ToString(), "confirm-line");
         }

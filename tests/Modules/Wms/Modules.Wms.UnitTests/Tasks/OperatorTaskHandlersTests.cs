@@ -143,6 +143,28 @@ public sealed class OperatorTaskHandlersTests
         Assert.Contains("save", world.Log);
     }
 
+    // Revisión del Bloque 2 (2), V-2(b): con una NeedsRecovery a su nombre (mercancía en la mano), una acción tardía no reanuda otra tarea: es el
+    // mismo 409 que claim y next, con el id de la NeedsRecovery, y no mueve nada.
+    [Fact]
+    public async Task ALateConfirmationWhileHoldingANeedsRecoveryIs409MemberBusy()
+    {
+        var world = new TaskWorld();
+        var (old, command) = ClaimedByCaller(world, quantity: 2);
+        old.ExpireLease(TaskWorld.Start.AddMinutes(16));
+        var held = world.AddPick(world.PickLine());
+        held.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(17));
+        held.TakeLine(TaskWorld.Member, held.LeaseToken!.Value, TaskWorld.Device, held.Lines[0].Id, 1, null, TaskWorld.Start.AddMinutes(17));
+        Assert.True(held.ExpireLease(TaskWorld.Start.AddMinutes(40)));
+        world.Now = TaskWorld.Start.AddMinutes(41);
+
+        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => ConfirmAsync(world, command));
+
+        Assert.Equal(held.Id, error.TaskId);
+        Assert.Equal(WarehouseTaskStatus.Ready, old.Status);
+        Assert.Empty(world.Posted);
+        Assert.DoesNotContain("save", world.Log);
+    }
+
     // DA-36: la historia de la tarea cuenta cuándo se escaneó, no cuándo llegó.
     [Fact]
     public async Task TheTaskHistoryKeepsTheScanTimeNotTheSyncTime()

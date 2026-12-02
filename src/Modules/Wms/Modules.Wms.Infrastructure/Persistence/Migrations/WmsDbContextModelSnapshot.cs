@@ -685,7 +685,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
 
-                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount','LocationFull','QtyMismatch')");
+                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount','LocationFull','QtyMismatch','ShortPick')");
                         });
                 });
 
@@ -1867,7 +1867,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_outbound_orders_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
 
-                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled')");
+                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked')");
                         });
                 });
 
@@ -1905,6 +1905,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("quantity_awaiting");
 
+                    b.Property<decimal>("QuantityPicked")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity_picked");
+
                     b.Property<decimal>("QuantityRequested")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)")
@@ -1923,7 +1930,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("outbound_order_lines", "wms", t =>
                         {
-                            t.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0");
+                            t.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0 AND quantity_picked >= 0");
 
                             t.HasCheckConstraint("CK_outbound_order_lines_status", "line_status IN ('Pending','Allocated','Awaiting','Short','Cancelled')");
                         });
@@ -2214,7 +2221,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
 
-                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish')");
+                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick')");
                         });
                 });
 
@@ -2394,6 +2401,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "OfferExpiresAt" }, "IX_tasks_offer_expires")
                         .HasFilter("offer_expires_at IS NOT NULL");
 
+                    b.HasIndex(new[] { "TenantId", "SourceId" }, "IX_tasks_open_pick")
+                        .IsUnique()
+                        .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
+
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_tasks_pool")
                         .HasFilter("status IN ('Ready','Assigned')");
 
@@ -2411,9 +2422,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tasks_released", "status NOT IN ('Ready','Assigned','InProgress') OR released_at IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked')");
+                            t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick')");
                         });
                 });
 
@@ -2518,6 +2529,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("quantity_planned");
 
+                    b.Property<decimal>("QuantityTaken")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity_taken");
+
                     b.Property<Guid?>("ReservationId")
                         .HasColumnType("uuid")
                         .HasColumnName("reservation_id");
@@ -2569,6 +2587,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_task_lines_quantity", "quantity_planned >= 0 AND quantity_confirmed >= 0 AND quantity_confirmed <= quantity_planned AND (quantity_counted IS NULL OR quantity_counted >= 0)");
 
                             t.HasCheckConstraint("CK_task_lines_status", "line_status IN ('Open','Done','Short','Cancelled')");
+
+                            t.HasCheckConstraint("CK_task_lines_taken", "quantity_taken >= 0 AND quantity_taken <= quantity_planned AND (quantity_taken = 0 OR quantity_taken >= quantity_confirmed)");
                         });
                 });
 
@@ -2750,6 +2770,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_locations_warehouse_code");
 
+                    b.HasIndex(new[] { "WarehouseId" }, "IX_locations_handling")
+                        .IsUnique()
+                        .HasFilter("role = 'Handling'");
+
                     b.HasIndex(new[] { "WarehouseId", "Role" }, "IX_locations_warehouse_role");
 
                     b.HasIndex(new[] { "WarehouseId", "Role" }, "IX_locations_warehouse_virtual_role")
@@ -2760,7 +2784,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_locations_kind", "kind IN ('Zone','Aisle','Rack','Level','Bin','Dock','Virtual')");
 
-                            t.HasCheckConstraint("CK_locations_role", "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer')");
+                            t.HasCheckConstraint("CK_locations_role", "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer','Handling','Packing')");
 
                             t.HasCheckConstraint("CK_locations_status", "status IN ('Active','Blocked','Counting')");
 
@@ -3032,6 +3056,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("GeneralLocationId")
                         .HasColumnType("uuid")
                         .HasColumnName("general_location_id");
+
+                    b.Property<Guid?>("HandlingLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_location_id");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")

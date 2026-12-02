@@ -85,6 +85,11 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IPickCandidateReader, PickCandidateReader>();
         services.AddSingleton<IPickAllocationStrategy, PickAllocationStrategy>();
         services.AddScoped<OutboundAllocator>();
+        // T6 §5.6: la única autoridad que sincroniza el Pick de un pedido de salida con sus asignaciones.
+        services.AddScoped<OutboundPickPlanner>();
+        // T6 §5.7 y §5.9: soltar lo que un Pick no tomó (faltante, cancelación del supervisor).
+        services.AddScoped<PickReleases>();
+        services.AddScoped<PickCancellationReleaser>();
         services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
         services.AddScoped<OutboundCancellation>();
         services.AddScoped<IOutboundCancellation>(provider => provider.GetRequiredService<OutboundCancellation>());
@@ -102,6 +107,8 @@ public static class WmsInfrastructureExtensions
         // Los ganchos de cierre de tarea, en orden de registro: primero el pedido de salida recalcula sus líneas si cierra uno de sus
         // reabastecimientos (spec T5 §5.5); el conteo de verificación evalúa lo contado (spec 2026-11-26 §8.4).
         services.AddScoped<ITaskClosedHook, OutboundReplenishClosedHook>();
+        // T6 §5.6 (D-3): un Pick del pedido que cierra deja creado el siguiente si quedó algo descubierto.
+        services.AddScoped<ITaskClosedHook, OutboundPickClosedHook>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();
@@ -112,6 +119,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<TaskClaimedNotifier>();
         services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();
+        // T6 V-20: la ubicación HANDLING por identidad, asegurada si un pod viejo creó la bodega sin ella.
+        services.AddScoped<HandlingLocations>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
         services.AddScoped<IncidentReferenceReader>();

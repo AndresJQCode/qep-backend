@@ -39,7 +39,8 @@ public sealed class AssignmentRules
 
     public static AssignmentRules For(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => Default,
+        WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish
+            or WarehouseTaskType.Pick => Default,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

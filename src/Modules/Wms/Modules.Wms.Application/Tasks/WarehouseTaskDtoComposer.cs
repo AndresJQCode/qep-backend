@@ -17,7 +17,8 @@ public sealed class WarehouseTaskDtoComposer(
     IVariantProfileRepository profiles,
     IWmsMemberDirectory members,
     IClock clock,
-    IPutawayCandidateReader putawayCandidates)
+    IPutawayCandidateReader putawayCandidates,
+    IOutboundOrderRepository outboundOrders)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -100,7 +101,9 @@ public sealed class WarehouseTaskDtoComposer(
                     baseUoms.GetValueOrDefault(line.VariantId) ?? string.Empty,
                     // Sólo lo que el operario contó; lo esperado nunca viaja (DA-39). Un Count muestra planeado y faltante en cero.
                     line.QuantityCounted,
-                    suggestions.GetValueOrDefault(line.Id) ?? []);
+                    suggestions.GetValueOrDefault(line.Id) ?? [],
+                    line.QuantityTaken,
+                    line.InHand);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -113,7 +116,26 @@ public sealed class WarehouseTaskDtoComposer(
                 value.OccurredAt))],
             summary.AllowedActions,
             summary.BlockedReason,
-            task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null);
+            task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null,
+            summary.QuantityInHand,
+            await DeliveryKindOfAsync(task, cancellationToken));
+    }
+
+    /// <summary>T6 §6.3 y §5.9: a qué clase de ubicación se entrega un tipo de dos pasos. Un <c>Pick</c> entrega en empaque, salvo que su
+    /// pedido de salida se haya cancelado: entonces lo que tenga en la mano vuelve a un bin de almacenamiento (<c>Storage</c>). Fuera de un
+    /// <c>Pick</c>, nada. BFF: la pantalla no sabe qué pedido hay detrás de la tarea ni en qué estado está.</summary>
+    private async Task<string?> DeliveryKindOfAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pick)
+        {
+            return null;
+        }
+
+        return task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } outboundOrderId
+            && await outboundOrders.FindStatusAsync(task.TenantId, outboundOrderId, cancellationToken) == Domain.Outbound.OutboundOrderStatus.Cancelled
+                ? PickDeliveryKind.Storage
+                : PickDeliveryKind.Packing;
     }
 
     // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se
@@ -212,7 +234,8 @@ public sealed class WarehouseTaskDtoComposer(
             task.LastActivityAt,
             task.Version,
             allowedActions,
-            task.BlockedReason?.ToString());
+            task.BlockedReason?.ToString(),
+            task.QuantityInHand);
     }
 
     private static WarehouseTaskLine? FirstLine(WarehouseTask task) => task.Lines.MinBy(line => line.Position);
