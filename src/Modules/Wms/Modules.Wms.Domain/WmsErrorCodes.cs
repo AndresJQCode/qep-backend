@@ -155,6 +155,17 @@ public static class WmsErrorCodes
     public const string TaskStockInHand = "wms.task.stock_in_hand";
     public const string TaskNothingInHand = "wms.task.nothing_in_hand";
 
+    // Empaque en placas (spec T7 §6.4).
+    public const string HandlingUnitNotFound = "wms.handling_unit.not_found";
+    public const string HandlingUnitInvalid = "wms.handling_unit.invalid";
+    public const string HandlingUnitClosed = "wms.handling_unit.closed";
+    public const string HandlingUnitNotBuilding = "wms.handling_unit.not_building";
+    public const string HandlingUnitSplitLocation = "wms.handling_unit.split_location";
+    public const string PackLooseStockLeft = "wms.pack.loose_stock_left";
+    public const string PackBoxOpen = "wms.pack.box_open";
+    public const string TaskBlockedByIncident = "wms.task.blocked_by_incident";
+    public const string OutboundOrderChanged = "wms.outbound.order_changed";
+
     // Novedades (spec 2026-11-26 §8).
     public const string IncidentTypeNotAllowed = "wms.incident.type_not_allowed";
     public const string IncidentInvalid = "wms.incident.invalid";
