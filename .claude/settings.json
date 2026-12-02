@@ -100,9 +100,7 @@
       "PowerShell(.\\scripts\\test-feature.ps1)",
       "PowerShell(.\\scripts\\test-feature.ps1 *)",
       "PowerShell(.\\scripts\\run-all-tests.ps1)",
-      "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
-      "PowerShell(.\\scripts\\test-feature.ps1*)",
-      "PowerShell(.\\scripts\\run-all-tests.ps1*)"
+      "PowerShell(.\\scripts\\run-all-tests.ps1 *)"
     ],
     "deny": [
       "PowerShell(git push*)",
