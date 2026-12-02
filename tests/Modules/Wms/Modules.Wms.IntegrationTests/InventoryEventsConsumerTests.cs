@@ -186,7 +186,7 @@ public sealed class InventoryEventsConsumerTests
                 heldSeconds = await ScalarAsync<double>(
                     database,
                     "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id",
-                    ("id", passing));
+                    ("id", passing)) - await ClockSkewSecondsAsync(database);
             }
         };
 
@@ -198,8 +198,17 @@ public sealed class InventoryEventsConsumerTests
         var retryIn = await ScalarAsync<double>(
             database,
             "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id",
-            ("id", failing));
+            ("id", failing)) - await ClockSkewSecondsAsync(database);
         Assert.InRange(retryIn, 0, 20);
+    }
+
+    // claimed_until lo escribe el proceso con el reloj del PC y se compara con now() de Postgres, que corre en un contenedor cuyo reloj
+    // puede ir segundos atrás o adelante (Docker Desktop lo desfasó ~18 s el 2026-12-02). Se mide ese desfase y se descuenta, para que el
+    // rango de la prueba hable del plazo del reintento y no del reloj de la máquina.
+    private static async Task<double> ClockSkewSecondsAsync(PostgreSqlContainer database)
+    {
+        var databaseNow = await ScalarAsync<double>(database, "SELECT extract(epoch FROM clock_timestamp())::float8");
+        return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 - databaseNow;
     }
 
     // El candado por documento de la consulta del lote busca, por correlation_id, mensajes más viejos del mismo documento. Esa búsqueda

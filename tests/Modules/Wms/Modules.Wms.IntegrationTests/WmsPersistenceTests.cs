@@ -50,16 +50,15 @@ public sealed class WmsPersistenceTests
         using var __ = factory;
 
         // Las tablas del ledger (AddInventoryLedger) las cubre InventoryLedgerMigrationTests y las de tareas (AddWarehouseTasks),
-        // WarehouseTaskPersistenceTests; aquí sólo las ocho de InitialWms.
+        // WarehouseTaskPersistenceTests; aquí sólo las ocho de InitialWms. Se piden por nombre: la lista de exclusión que había aquí se
+        // quedaba corta con cada tabla nueva del módulo (assignment_wakeups, turnos, entradas, salidas...).
         var tables = await QueryStringsAsync(
             factory,
             """
             SELECT tablename FROM pg_tables
-             WHERE schemaname = 'wms' AND tablename <> '__ef_migrations_history'
-               AND tablename NOT LIKE 'stock_movements%'
-               AND tablename NOT IN ('stock_balances', 'lots', 'serial_units', 'reservations', 'operation_receipts', 'balance_checks',
-                                     'import_previews', 'adjustments', 'adjustment_lines', 'balance_change_queue', 'tasks', 'task_lines',
-                                     'task_events', 'incidents', 'incident_evidence', 'incident_events')
+             WHERE schemaname = 'wms'
+               AND tablename IN ('identifiers', 'locations', 'member_scopes', 'owners', 'units_of_measure', 'uom_conversions',
+                                 'variant_profiles', 'warehouses')
              ORDER BY tablename
             """);
         var indexes = await QueryStringsAsync(factory, "SELECT indexname FROM pg_indexes WHERE schemaname = 'wms'");

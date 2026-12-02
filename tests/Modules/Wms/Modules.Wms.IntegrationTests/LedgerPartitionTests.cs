@@ -11,8 +11,10 @@ public sealed class LedgerPartitionTests
         await using var _ = database;
         using var __ = factory;
         var anchors = await SeedMovementAnchorsAsync(factory, database);
-        // Los nombres salen del mes UTC: la migración calcula con now() en UTC (S26).
-        var now = DateTimeOffset.UtcNow;
+        // Los nombres salen del mes UTC: la migración calcula con now() en UTC (S26). El mes esperado se lee del reloj de ese mismo
+        // Postgres, no del PC: con el reloj del contenedor desfasado unos segundos, cerca de la medianoche UTC del fin de mes los dos
+        // meses no coinciden.
+        var now = new DateTimeOffset(await ScalarAsync<DateTime>(database, "SELECT (now() AT TIME ZONE 'UTC')"), TimeSpan.Zero);
         var next = now.AddMonths(1);
 
         var partitions = await ScalarAsync<string[]>(
