@@ -205,6 +205,16 @@ public sealed class OperatorLineRunner(
 
         // El dominio trata una línea ajena como error de cableado: el 404 sale de acá.
         var line = request.LineId is { } wanted ? task.FindLine(wanted) ?? throw WmsNotFound.TaskLine(wanted) : null;
+        // V-2(b), revisión del Bloque 2: quien tiene mercancía en la mano en otra tarea (una NeedsRecovery suya) no reanuda ésta por una
+        // acción tardía; es el mismo 409 que claim y next, con el id de la NeedsRecovery. Así nunca tiene dos NeedsRecovery ni una y otra
+        // en curso.
+        if (lease == LeaseCheck.Resumable
+            && await tasks.FindNeedsRecoveryOfMemberAsync(request.TenantId, member, cancellationToken) is { } held
+            && held.Id != task.Id)
+        {
+            throw new TaskMemberBusyException(held.Id);
+        }
+
         // DA-32: bajo el lock de la persona, si mientras tanto tomó otra tarea ésta no vuelve a InProgress. Lo que movió en el piso se
         // anota igual.
         var busy = lease == LeaseCheck.Resumable
