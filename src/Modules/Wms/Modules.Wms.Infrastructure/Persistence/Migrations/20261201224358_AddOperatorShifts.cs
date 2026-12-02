@@ -62,27 +62,53 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
             // Spec 2026-12-01 §4.8: quien está en turno al desplegar recibe su turno MaxDuration desde shift_started_at, para que el cierre
             // automático lo vea (un Available o Paused sin turno abierto no se cierra solo). El día al que pertenece sale de la zona del horario
-            // de la bodega o, sin horario, de UTC: una migración de Wms no lee tenancy.tenants (SQL entre módulos). Sin marca de fuera de horario:
-            // no es un inicio que el operario eligió fuera del horario. Idempotente por el NOT EXISTS.
+            // de la bodega o, sin horario, de la del tenant (§4.5), leída de tenancy.tenants.time_zone por nombre. Mismo precedente que
+            // AddOrderDate de Quotations: Tenancy migra antes que Wms en Program.cs, y la guarda de to_regclass deja correr la migración en una
+            // base sin Tenancy; lo que quede sin zona toma UTC en el segundo INSERT. Sin marca de fuera de horario: no es un inicio que el
+            // operario eligió fuera del horario. Idempotente por el NOT EXISTS.
             migrationBuilder.Sql(
                 """
-                INSERT INTO wms.operator_shifts (id, tenant_id, member_id, warehouse_id, schedule_shift_id, shift_name, business_day,
-                                                 started_at, scheduled_ends_at, ends_at, end_kind, out_of_schedule, extended_minutes)
-                SELECT gen_random_uuid(), a.tenant_id, a.member_id, a.warehouse_id, NULL, NULL,
-                       (a.shift_started_at AT TIME ZONE COALESCE(sch.time_zone, 'UTC'))::date,
-                       a.shift_started_at,
-                       a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
-                       a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
-                       'MaxDuration', false, 0
-                FROM wms.operator_availability a
-                LEFT JOIN wms.settings s ON s.tenant_id = a.tenant_id
-                LEFT JOIN wms.warehouse_shift_schedules sch ON sch.tenant_id = a.tenant_id AND sch.warehouse_id = a.warehouse_id
-                WHERE a.state IN ('Available', 'Paused')
-                  AND a.shift_started_at IS NOT NULL
-                  AND a.warehouse_id IS NOT NULL
-                  AND NOT EXISTS (
-                      SELECT 1 FROM wms.operator_shifts o
-                      WHERE o.tenant_id = a.tenant_id AND o.member_id = a.member_id AND o.ended_at IS NULL);
+                DO $$
+                BEGIN
+                    IF to_regclass('tenancy.tenants') IS NOT NULL THEN
+                        INSERT INTO wms.operator_shifts (id, tenant_id, member_id, warehouse_id, schedule_shift_id, shift_name, business_day,
+                                                         started_at, scheduled_ends_at, ends_at, end_kind, out_of_schedule, extended_minutes)
+                        SELECT gen_random_uuid(), a.tenant_id, a.member_id, a.warehouse_id, NULL, NULL,
+                               (a.shift_started_at AT TIME ZONE COALESCE(sch.time_zone, NULLIF(t.time_zone, ''), 'UTC'))::date,
+                               a.shift_started_at,
+                               a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
+                               a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
+                               'MaxDuration', false, 0
+                        FROM wms.operator_availability a
+                        LEFT JOIN wms.settings s ON s.tenant_id = a.tenant_id
+                        LEFT JOIN wms.warehouse_shift_schedules sch ON sch.tenant_id = a.tenant_id AND sch.warehouse_id = a.warehouse_id
+                        LEFT JOIN tenancy.tenants t ON t.id = a.tenant_id
+                        WHERE a.state IN ('Available', 'Paused')
+                          AND a.shift_started_at IS NOT NULL
+                          AND a.warehouse_id IS NOT NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM wms.operator_shifts o
+                              WHERE o.tenant_id = a.tenant_id AND o.member_id = a.member_id AND o.ended_at IS NULL);
+                    END IF;
+
+                    INSERT INTO wms.operator_shifts (id, tenant_id, member_id, warehouse_id, schedule_shift_id, shift_name, business_day,
+                                                     started_at, scheduled_ends_at, ends_at, end_kind, out_of_schedule, extended_minutes)
+                    SELECT gen_random_uuid(), a.tenant_id, a.member_id, a.warehouse_id, NULL, NULL,
+                           (a.shift_started_at AT TIME ZONE COALESCE(sch.time_zone, 'UTC'))::date,
+                           a.shift_started_at,
+                           a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
+                           a.shift_started_at + make_interval(mins => COALESCE(s.max_shift_minutes::int, 600)),
+                           'MaxDuration', false, 0
+                    FROM wms.operator_availability a
+                    LEFT JOIN wms.settings s ON s.tenant_id = a.tenant_id
+                    LEFT JOIN wms.warehouse_shift_schedules sch ON sch.tenant_id = a.tenant_id AND sch.warehouse_id = a.warehouse_id
+                    WHERE a.state IN ('Available', 'Paused')
+                      AND a.shift_started_at IS NOT NULL
+                      AND a.warehouse_id IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM wms.operator_shifts o
+                          WHERE o.tenant_id = a.tenant_id AND o.member_id = a.member_id AND o.ended_at IS NULL);
+                END $$;
                 """);
         }
 

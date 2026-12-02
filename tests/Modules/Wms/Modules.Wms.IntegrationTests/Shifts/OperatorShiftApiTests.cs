@@ -189,6 +189,34 @@ public sealed class OperatorShiftApiTests
             await ScalarAsync<DateOnly>(database, "SELECT business_day FROM wms.operator_shifts WHERE member_id = @m", ("m", member)));
     }
 
+    // Spec §4.5: sin horario en la bodega, el día del turno que abre la migración sale de la zona del tenant (Bogotá), no de UTC. A las
+    // 21:00 del martes en Bogotá ya es miércoles en UTC.
+    [Fact]
+    public async Task TheMigrationTakesTheBusinessDayInTheTenantZoneWithoutSchedule()
+    {
+        var evening = new DateTimeOffset(2026, 12, 2, 2, 0, 0, TimeSpan.Zero);
+        var (database, factory) = await OpenAsync(configureServices: services => services.AddSingleton<IClock>(new FixedClock(evening)));
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, member, client, _) = await ArrangeAsync(factory);
+        await PutAsync(client, "Available", warehouse);
+
+        await using (var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql(database.GetConnectionString(), npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options))
+        {
+            var migrator = context.GetService<IMigrator>();
+            await migrator.MigrateAsync(
+                context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseShiftSchedules", StringComparison.Ordinal)), Ct);
+            await migrator.MigrateAsync(null, Ct);
+        }
+
+        Assert.Equal(
+            new DateOnly(2026, 12, 1),
+            await ScalarAsync<DateOnly>(database, "SELECT business_day FROM wms.operator_shifts WHERE member_id = @m AND ended_at IS NULL", ("m", member)));
+    }
+
     [Fact]
     public async Task BoardShowsTheShiftFlags()
     {
