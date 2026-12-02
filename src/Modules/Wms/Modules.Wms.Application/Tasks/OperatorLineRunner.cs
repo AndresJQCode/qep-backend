@@ -88,8 +88,9 @@ public sealed class OperatorLineRunner(
 
     private Task LockNumberingBeforeLedgerAsync(WarehouseTask task, CancellationToken cancellationToken) =>
         // T7 (plan V-9): el faltante de un Pack re-asigna y puede crear un Pick; el de la línea «traer» de una Exchange también, y su cierre corre
-        // el planificador del Pack.
+        // el planificador del Pack. T8 §5.5: el cierre de un CrossDock puede crear un Putaway de devolución, re-asignar y crear el Pack.
         task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack or WarehouseTaskType.Exchange
+            or WarehouseTaskType.CrossDock
             ? tasks.LockNumberingAsync(task.TenantId, cancellationToken)
             : Task.CompletedTask;
 

@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Warehousing;
@@ -15,7 +16,9 @@ public sealed class OutboundOrderComposer(
     IWmsMemberDirectory members,
     IWmsSettingsRepository settings,
     IHandlingUnitRepository handlingUnits,
-    HandlingUnitDtoComposer handlingUnitComposer)
+    HandlingUnitDtoComposer handlingUnitComposer,
+    IWarehouseTaskRepository tasks,
+    IClock clock)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -125,7 +128,8 @@ public sealed class OutboundOrderComposer(
             shippedByName,
             order.TrackingNumber,
             order.Partial,
-            boxes);
+            boxes,
+            SinceOf(order, await WaitingSinceAsync([order], places, cancellationToken)));
     }
 
     // T7 §6.3: las placas vivas del pedido (no Closed): las que están en una estación o en un carril.
@@ -154,6 +158,7 @@ public sealed class OutboundOrderComposer(
             unitCounts[order.Id] = (await LiveUnitsAsync(order, cancellationToken)).Count;
         }
 
+        var waitingSince = await WaitingSinceAsync(orders, places, cancellationToken);
         return
         [
             .. orders.Select(order =>
@@ -186,22 +191,53 @@ public sealed class OutboundOrderComposer(
                     order.PackedAt,
                     unitCounts.GetValueOrDefault(order.Id),
                     order.Partial,
-                    order.ShippedAt);
+                    order.ShippedAt,
+                    SinceOf(order, waitingSince));
             }),
         ];
     }
 
-    /// <summary>Los nombres de las bodegas del tenant y, para decir dónde está cada asignación, sus ubicaciones <c>HANDLING</c> y de empaque.</summary>
-    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing, HashSet<Guid> Shipping);
+    // T8 §5.7: el mismo cálculo que el tablero. Sólo los pedidos que podrían esperar pagan la consulta.
+    private async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> WaitingSinceAsync(
+        IReadOnlyList<OutboundOrder> orders, Places places, CancellationToken cancellationToken)
+    {
+        var open = orders.Where(order => CrossDockWaiting.Statuses.Contains(order.Status)).ToList();
+        if (open.Count == 0)
+        {
+            return new Dictionary<Guid, DateTimeOffset>();
+        }
+
+        var now = clock.UtcNow;
+        var crossedAt = await tasks.FindCrossDockedAtAsync(open[0].TenantId, [.. open.Select(order => order.Id)], cancellationToken);
+        return open
+            .Where(order => crossedAt.TryGetValue(order.Id, out var at)
+                && at < CrossDockWaiting.Cutoff(now, places.MaxWaitHours.GetValueOrDefault(order.WarehouseId, Warehouse.DefaultCrossDockMaxWaitHours)))
+            .ToDictionary(order => order.Id, order => crossedAt[order.Id]);
+    }
+
+    private static DateTimeOffset? SinceOf(OutboundOrder order, IReadOnlyDictionary<Guid, DateTimeOffset> waitingSince) =>
+        waitingSince.TryGetValue(order.Id, out var since) ? since : null;
+
+    /// <summary>Los nombres de las bodegas del tenant y su umbral de espera de lo cruzado y, para decir dónde está cada asignación, sus ubicaciones
+    /// <c>HANDLING</c>, de empaque, de despacho y los muelles.</summary>
+    private sealed record Places(
+        Dictionary<Guid, string> Names,
+        Dictionary<Guid, short> MaxWaitHours,
+        HashSet<Guid> Handling,
+        HashSet<Guid> Packing,
+        HashSet<Guid> Shipping,
+        HashSet<Guid> Receiving);
 
     private async Task<Places> PlacesAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var all = await warehouses.ListAsync(tenantId, includeInactive: true, cancellationToken);
         return new Places(
             all.ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.Name),
+            all.ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.CrossDockMaxWaitHours),
             [.. all.Where(warehouse => warehouse.HandlingLocationId is not null).Select(warehouse => warehouse.HandlingLocationId!.Value.Value)],
             [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)],
-            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Shipping).Select(location => location.Id.Value)]);
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Shipping).Select(location => location.Id.Value)],
+            [.. all.SelectMany(warehouse => warehouse.Locations.Where(location => warehouse.IsReceiving(location.Id))).Select(location => location.Id.Value)]);
     }
 
     private static string KindOf(Reservation reservation, Places places, IReadOnlySet<Guid> waiting) =>
@@ -211,6 +247,8 @@ public sealed class OutboundOrderComposer(
         : places.Shipping.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Staged"
         : places.Packing.Contains(reservation.LocationId!.Value) ? "Picked"
         : waiting.Contains(reservation.Id) ? "Reserve"
+        // T8 §6.3: en el muelle, esperando su CrossDock.
+        : places.Receiving.Contains(reservation.LocationId!.Value) ? "CrossDock"
         : "Pickable";
 
     // T6 §5.7: lo de la mano son las filas abiertas del pedido en HANDLING (un solo Pick abierto por pedido). Un pedido cancelado ya las soltó.

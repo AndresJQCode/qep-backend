@@ -131,6 +131,11 @@ public sealed class WarehouseTaskLine
     public static WarehouseTaskLine CreatePick(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? reservationId) =>
         Create(variantId, lotId, StockStatus.Available, from, null, quantity, reservationId);
 
+    /// <summary>La línea de un cruce (spec T8 §5.4): del muelle, sin destino (la estación se escoge al confirmar), <c>Available</c>, con el lote y la
+    /// asignación que viaja con la mercancía.</summary>
+    public static WarehouseTaskLine CreateCrossDock(Guid variantId, LotId? lotId, LocationId dock, decimal quantity, Guid reservationId) =>
+        Create(variantId, lotId, StockStatus.Available, dock, null, quantity, reservationId);
+
     /// <summary>La línea de un empaque (spec T7 §5.4, plan V-1): lo que una fila de asignación suelta del pedido tiene en una estación, que se
     /// empaca en placas en la misma estación. Origen y destino son la estación (no se mueve de ubicación: entra a una placa), <c>Available</c>,
     /// con el lote y la asignación de la fila.</summary>

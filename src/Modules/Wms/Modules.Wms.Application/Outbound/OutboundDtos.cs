@@ -29,7 +29,9 @@ public sealed record ReleasableOrderPageDto(IReadOnlyList<ReleasableOrderDto> It
 
 /// <summary>Los totales (<c>QuantityShort</c> incluido) los calcula el servidor: la pantalla no puede saber qué falta sin conocer reservas,
 /// reposiciones y estados (BFF). T6 §6.3: <c>QuantityPicked</c> (entregado en empaque) y <c>QuantityInHand</c> (en la mano de un operario) también:
-/// la pantalla no sabe qué ubicación es <c>HANDLING</c> ni que el estado del <c>Pick</c> no dice qué hay en la mano.</summary>
+/// la pantalla no sabe qué ubicación es <c>HANDLING</c> ni que el estado del <c>Pick</c> no dice qué hay en la mano. T8 §6.3:
+/// <c>CrossDockWaitingSince</c> es desde cuándo espera en empaque lo cruzado (nulo si no espera o no supera el umbral de la bodega), para que la
+/// lista y la ficha no tengan que pedir el tablero.</summary>
 public sealed record OutboundOrderSummaryDto(
     Guid Id,
     Guid OrderId,
@@ -56,14 +58,16 @@ public sealed record OutboundOrderSummaryDto(
     DateTimeOffset? PackedAt = null,
     int HandlingUnitCount = 0,
     bool Partial = false,
-    DateTimeOffset? ShippedAt = null);
+    DateTimeOffset? ShippedAt = null,
+    DateTimeOffset? CrossDockWaitingSince = null);
 
 public sealed record OutboundOrderPageDto(IReadOnlyList<OutboundOrderSummaryDto> Items, int Page, int PageSize, int TotalCount);
 
 /// <summary>Lo apartado de una línea en una ubicación y lote. <c>Kind</c> dice si está en picking (<c>Pickable</c>), en reserva esperando
 /// reposición (<c>Reserve</c>, T5d: una asignación que una línea abierta de un <c>Replenish</c> va a mover; al confirmarse viaja al bin de picking y
 /// pasa a <c>Pickable</c>), en la mano de un operario (<c>InHand</c>, en <c>HANDLING</c>, T6) o entregada en una estación de empaque
-/// (<c>Picked</c>, T6), dentro de una placa en la estación (<c>Packed</c>, T7) o en una placa en un carril de despacho (<c>Staged</c>, T7). El
+/// (<c>Picked</c>, T6), dentro de una placa en la estación (<c>Packed</c>, T7) o en una placa en un carril de despacho (<c>Staged</c>, T7), o en el
+/// muelle esperando que un <c>CrossDock</c> la lleve a empaque (<c>CrossDock</c>, T8; suma en <c>QuantityAwaiting</c> de la línea). El
 /// servidor lo decide: la pantalla no conoce los roles de las
 /// ubicaciones ni las placas.</summary>
 public sealed record OutboundAllocationDto(
@@ -126,7 +130,8 @@ public sealed record OutboundOrderDto(
     string? ShippedByName = null,
     string? TrackingNumber = null,
     bool Partial = false,
-    IReadOnlyList<HandlingUnitDto>? HandlingUnits = null);
+    IReadOnlyList<HandlingUnitDto>? HandlingUnits = null,
+    DateTimeOffset? CrossDockWaitingSince = null);
 
 /// <summary>422 <c>wms.outbound.order_not_releasable</c>: el pedido no está <c>Open</c> y <c>NotPrepared</c>.</summary>
 public sealed class OutboundOrderNotReleasableException(string status, string fulfillmentStatus)

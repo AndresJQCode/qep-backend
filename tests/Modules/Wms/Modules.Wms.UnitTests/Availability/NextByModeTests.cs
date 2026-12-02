@@ -36,7 +36,9 @@ public sealed class NextByModeTests
         await NextAsync(world);
 
         var (pool, assignedOnly) = Assert.Single(world.CandidateRequests);
-        Assert.Equal([WarehouseTaskType.Move, WarehouseTaskType.Count, WarehouseTaskType.Putaway, WarehouseTaskType.Replenish], pool);
+        // T8 (D-15): el CrossDock va con el permiso del muelle.
+        Assert.Equal(
+            [WarehouseTaskType.Move, WarehouseTaskType.Count, WarehouseTaskType.Putaway, WarehouseTaskType.Replenish, WarehouseTaskType.CrossDock], pool);
         Assert.Empty(assignedOnly);
     }
 
@@ -51,7 +53,7 @@ public sealed class NextByModeTests
         await NextAsync(world);
 
         var (pool, assignedOnly) = Assert.Single(world.CandidateRequests);
-        Assert.Equal([WarehouseTaskType.Move, WarehouseTaskType.Replenish], pool);
+        Assert.Equal([WarehouseTaskType.Move, WarehouseTaskType.Replenish, WarehouseTaskType.CrossDock], pool);
         Assert.Equal([WarehouseTaskType.Count, WarehouseTaskType.Putaway], assignedOnly);
     }
 }

@@ -53,6 +53,65 @@ public sealed class OutboundOrderTests
             (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].LineStatus, order.Status));
     }
 
+    // Spec T8 §5.5: lo que el CrossDock confirmó llegó a empaque: deja de esperar, pasa a asignado y cuenta como entregado.
+    [Fact]
+    public void ApplyCrossDockMovesAwaitingToAllocatedAndPicked()
+    {
+        var order = Release(Line(8m), Line(2m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 3m, 5m), new(order.Lines[1].Id, 0m, 2m)]);
+        var version = order.Version;
+
+        order.ApplyCrossDock([new(order.Lines[0].Id, 5m, 5m), new(order.Lines[1].Id, 2m, 2m)]);
+
+        Assert.Equal((8m, 0m, 5m, OutboundLineStatus.Allocated),
+            (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].QuantityPicked, order.Lines[0].LineStatus));
+        Assert.Equal((2m, 0m, 2m), (order.Lines[1].QuantityAllocated, order.Lines[1].QuantityAwaiting, order.Lines[1].QuantityPicked));
+        Assert.Equal((OutboundOrderStatus.Picking, version + 1), (order.Status, order.Version));
+
+        // Todo lo pedido entregado en empaque deja el pedido Picked, que es lo que crea el Pack.
+        var whole = Release(Line(4m));
+        whole.ApplyAllocationPass([new(whole.Lines[0].Id, 0m, 4m)]);
+        whole.ApplyCrossDock([new(whole.Lines[0].Id, 4m, 4m)]);
+        Assert.Equal(OutboundOrderStatus.Picked, whole.Status);
+    }
+
+    [Fact]
+    public void ACrossDockThatDidNotArriveLeavesTheLineShortWithNothingPicked()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 0m, 5m)]);
+
+        order.ApplyCrossDock([new(order.Lines[0].Id, 2m, 5m)]);
+
+        Assert.Equal((2m, 0m, 2m, 3m), (
+            order.Lines[0].QuantityAllocated, order.Lines[0].QuantityAwaiting, order.Lines[0].QuantityPicked, order.Lines[0].QuantityShort));
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+
+        // Nada llegó: ni asignado ni entregado.
+        var nothing = Release(Line(5m));
+        nothing.ApplyAllocationPass([new(nothing.Lines[0].Id, 0m, 5m)]);
+        nothing.ApplyCrossDock([new(nothing.Lines[0].Id, 0m, 5m)]);
+        Assert.Equal((0m, 0m, OutboundOrderStatus.Short), (nothing.Lines[0].QuantityAllocated, nothing.Lines[0].QuantityPicked, nothing.Status));
+    }
+
+    [Fact]
+    public void ApplyCrossDockLeavesACancelledOrderAloneAndRejectsAPackedOne()
+    {
+        var cancelled = Release(Line(5m));
+        cancelled.ApplyAllocationPass([new(cancelled.Lines[0].Id, 0m, 5m)]);
+        cancelled.Cancel("Cliente desistió", Now);
+        var version = cancelled.Version;
+        cancelled.ApplyCrossDock([new(cancelled.Lines[0].Id, 5m, 5m)]);
+        Assert.Equal((0m, version), (cancelled.Lines[0].QuantityPicked, cancelled.Version));
+
+        // Un pedido empacado no puede tener un CrossDock abierto: es un defecto del llamador.
+        var packed = Release(Line(2m));
+        packed.ApplyAllocationPass([new(packed.Lines[0].Id, 2m, 0m)]);
+        packed.ApplyPicked(packed.Lines[0].Id, 2m);
+        packed.MarkPacked(new Dictionary<Guid, decimal> { [packed.Lines[0].Id] = 2m }, Guid.CreateVersion7(), Now);
+        Assert.Throws<InvalidOperationException>(() => packed.ApplyCrossDock([new(packed.Lines[0].Id, 0m, 0m)]));
+    }
+
     [Fact]
     public void AReplenishThatCameUpShortLeavesTheLineAndTheOrderShort()
     {

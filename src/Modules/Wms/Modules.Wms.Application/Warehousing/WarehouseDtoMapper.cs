@@ -20,7 +20,9 @@ internal static class WarehouseDtoMapper
             warehouse.Version,
             warehouse.Locations.Count(location => !location.IsVirtual && location.Id != warehouse.HandlingLocationId),
             warehouse.IsPrincipal,
-            warehouse.GeneralLocationId?.Value);
+            warehouse.GeneralLocationId?.Value,
+            warehouse.CrossDockEnabled,
+            warehouse.CrossDockMaxWaitHours);
     }
 
     /// <summary>Resuelve la ciudad (con su departamento) y arma el DTO: lo que devuelven el alta y la edición.</summary>

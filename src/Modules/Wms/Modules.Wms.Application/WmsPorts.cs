@@ -89,6 +89,9 @@ public static class WmsAuditActions
     public const string OutboundAllocated = "wms.outbound.allocated";
     public const string OutboundCancelled = "wms.outbound.cancelled";
 
+    // T8 §5.3: el único rastro, en el pedido, de por qué dejó de estar corto sin que nadie pulsara «Asignar».
+    public const string OutboundCrossDockPlanned = "wms.outbound.cross_dock_planned";
+
     // T7 §5.13: el despacho y aceptar el faltante (supervisor), auditados en la misma transacción.
     public const string OutboundDispatched = "wms.outbound.dispatched";
     public const string OutboundShortAccepted = "wms.outbound.short_accepted";

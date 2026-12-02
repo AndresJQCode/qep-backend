@@ -48,8 +48,8 @@ public sealed class OutboundReturns(
             ];
     }
 
-    /// <summary>Lo del pedido en estaciones <c>Packing</c> y carriles <c>Shipping</c>: el contenido de sus placas vivas y sus filas sueltas ahí
-    /// (<paramref name="located"/>, leídas antes de soltarlas), una por ubicación, variante y lote.</summary>
+    /// <summary>Lo del pedido en estaciones <c>Packing</c>, carriles <c>Shipping</c> y el muelle (T8 §5.6: lo cruzado que no salió de ahí): el contenido
+    /// de sus placas vivas y sus filas sueltas (<paramref name="located"/>, leídas antes de soltarlas), una por ubicación, variante y lote.</summary>
     public async Task<IReadOnlyList<ReturnStock>> OfOrderAsync(
         OutboundOrder order, IReadOnlyList<Reservation> located, CancellationToken cancellationToken)
     {
@@ -59,7 +59,8 @@ public sealed class OutboundReturns(
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
         var loose = located
             .Where(row => row.HandlingUnitId is null
-                && warehouse.FindLocation(new LocationId(row.LocationId!.Value)) is { IsVirtual: false, Role: LocationRole.Packing or LocationRole.Shipping })
+                && (warehouse.IsReceiving(new LocationId(row.LocationId!.Value))
+                    || warehouse.FindLocation(new LocationId(row.LocationId!.Value)) is { IsVirtual: false, Role: LocationRole.Packing or LocationRole.Shipping }))
             .GroupBy(row => (Location: row.LocationId!.Value, row.VariantId, Lot: row.LotId?.Value))
             .Select(group => new ReturnStock(group.Key.Location, group.Key.VariantId, group.Key.Lot, null, group.Sum(row => row.Quantity)));
         var boxes = await BoxesOfAsync(order, cancellationToken);

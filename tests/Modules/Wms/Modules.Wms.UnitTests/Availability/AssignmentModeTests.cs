@@ -54,6 +54,8 @@ public sealed class AssignmentModeTests
                 (WarehouseTaskType.Stage, TaskAssignmentMode.Free),
                 // T7c: la Exchange del producto equivocado también.
                 (WarehouseTaskType.Exchange, TaskAssignmentMode.Free),
+                // T8: el cruce desde el muelle también.
+                (WarehouseTaskType.CrossDock, TaskAssignmentMode.Free),
             ],
             modes.Select(pair => (pair.Key, pair.Value)));
     }

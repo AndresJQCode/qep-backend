@@ -168,6 +168,10 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+            Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     public IExecutionContext Context() => new FakeContext(this);
@@ -427,6 +431,18 @@ internal sealed partial class TaskWorld
 
         public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
             Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
+
+        public Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.CrossDock)
+                .Any(task => task.Lines.Any(line => line.QuantityConfirmed > 0m)));
+
+        public Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
+            Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CrossDockWaitingRef>>([]);
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
 
         public Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
             Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>

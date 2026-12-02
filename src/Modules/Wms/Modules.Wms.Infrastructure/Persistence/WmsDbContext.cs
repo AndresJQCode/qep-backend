@@ -139,7 +139,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     private static void ConfigureWarehouse(ModelBuilder modelBuilder)
     {
         var warehouse = modelBuilder.Entity<Warehouse>();
-        warehouse.ToTable("warehouses", Schema);
+        warehouse.ToTable("warehouses", Schema, table => table.HasCheckConstraint(
+            "CK_warehouses_cross_dock_max_wait_hours", "cross_dock_max_wait_hours BETWEEN 1 AND 168"));
         warehouse.HasKey(value => value.Id);
         warehouse.Property(value => value.Id)
             .HasColumnName("id")
@@ -167,6 +168,12 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         warehouse.Property(value => value.HandlingLocationId)
             .HasColumnName("handling_location_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        // T8 §5.8 y §8: con default en la base, así la fila que inserta un pod viejo (sin conocer las columnas) nace apagada y con 24 h.
+        warehouse.Property(value => value.CrossDockEnabled).HasColumnName("cross_dock_enabled").HasDefaultValue(false);
+        warehouse.Property(value => value.CrossDockMaxWaitHours)
+            .HasColumnName("cross_dock_max_wait_hours")
+            .HasColumnType("smallint")
+            .HasDefaultValue(Warehouse.DefaultCrossDockMaxWaitHours);
         warehouse.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         warehouse.Property(value => value.CreatedAt).HasColumnName("created_at");
         warehouse.Property(value => value.UpdatedAt).HasColumnName("updated_at");

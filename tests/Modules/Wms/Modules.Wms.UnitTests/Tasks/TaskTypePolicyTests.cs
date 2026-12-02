@@ -109,6 +109,27 @@ public sealed class TaskTypePolicyTests
         Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Exchange));
     }
 
+    // Spec T8 §5.4: el CrossDock lleva lo cruzado del muelle a empaque con su asignación, un paso, sin destino libre, con el permiso del
+    // operario del muelle (D-15) y la prioridad de DA-10 (Stage 6 → CrossDock 6 → Putaway 5).
+    [Fact]
+    public void CrossDockPolicyCoversEveryMethod()
+    {
+        Assert.Equal(6, TaskTypePolicy.DefaultPriority(WarehouseTaskType.CrossDock));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.CrossDock));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.CrossDock));
+        Assert.Equal(MovementReason.CrossDock, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.CrossDock));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.CrossDock));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.CrossDock, StockStatus.Available));
+        Assert.Equal(
+            StockStatus.Available,
+            TaskTypePolicy.DestinationStatus(WarehouseTaskType.CrossDock, StockStatus.Available, LocationRole.Packing));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.CrossDock));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.CrossDock));
+        Assert.Equal(WmsPermissions.PutawayPerform, TaskTypePermissions.For(WarehouseTaskType.CrossDock));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.CrossDock));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.CrossDock));
+    }
+
     [Fact]
     public void PutawayDefaultsAreSpecified()
     {

@@ -11,6 +11,34 @@ public sealed class WarehouseTests
     internal static Warehouse NewWarehouse(string code = "BOG") =>
         Warehouse.Create(WarehouseId.New(), Tenant, code, "Bogotá", null, Now);
 
+    // Spec T8 §5.8 (D-6): el cruce nace apagado con 24 h de umbral, y cambiarlo sube la versión de la bodega sólo si algo cambió.
+    [Fact]
+    public void SetCrossDockBumpsTheVersionOnlyOnChange()
+    {
+        var warehouse = NewWarehouse();
+        Assert.Equal((false, (short)24), (warehouse.CrossDockEnabled, warehouse.CrossDockMaxWaitHours));
+        var version = warehouse.Version;
+        var later = Now.AddHours(1);
+
+        Assert.False(warehouse.SetCrossDock(false, 24, later));
+        Assert.Equal((version, Now), (warehouse.Version, warehouse.UpdatedAt));
+
+        Assert.True(warehouse.SetCrossDock(true, 24, later));
+        Assert.Equal((true, version + 1, later), (warehouse.CrossDockEnabled, warehouse.Version, warehouse.UpdatedAt));
+
+        Assert.True(warehouse.SetCrossDock(true, 48, later));
+        Assert.Equal(((short)48, version + 2), (warehouse.CrossDockMaxWaitHours, warehouse.Version));
+
+        Assert.False(warehouse.SetCrossDock(true, 48, later));
+        Assert.Equal(version + 2, warehouse.Version);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(169)]
+    public void SetCrossDockRejectsHoursOutsideTheRange(int hours) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => NewWarehouse().SetCrossDock(true, hours, Now));
+
     [Fact]
     public void CreatingAWarehouseCreatesTheFourVirtualsAndTheReceivingDock()
     {

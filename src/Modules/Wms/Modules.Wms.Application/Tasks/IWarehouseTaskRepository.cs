@@ -45,6 +45,10 @@ public sealed record TaskInHandRef(
     decimal QuantityInHand,
     DateTimeOffset Since);
 
+/// <summary>T8 §5.7: un pedido de salida con mercancía cruzada que espera en empaque. <see cref="Quantity"/> es lo cruzado que sigue suelto en
+/// estaciones y <see cref="Since"/>, cuándo cerró el más antiguo de sus <c>CrossDock</c> pasados del umbral.</summary>
+public sealed record CrossDockWaitingRef(Guid OutboundOrderId, string OrderNumber, string Status, decimal Quantity, DateTimeOffset Since);
+
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
@@ -106,6 +110,19 @@ public interface IWarehouseTaskRepository
 
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>T8 (plan V-9): si el pedido de salida tiene un <c>CrossDock</c> abierto con algo ya confirmado, leído de la base.</summary>
+    Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>T8 §5.7: los pedidos de salida de la bodega sin empacar (<see cref="CrossDockWaiting.Statuses"/>) con un <c>CrossDock</c> <c>Done</c> que
+    /// llevó algo y cerró antes de <paramref name="completedBefore"/>, en orden de <see cref="CrossDockWaitingRef.Since"/>. Todos, sin paginar.</summary>
+    Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
+        Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken);
+
+    /// <summary>T8 §5.7: de esos pedidos de salida, cuándo cerró el más antiguo de sus <c>CrossDock</c> <c>Done</c> que llevó algo; el que no tiene
+    /// ninguno no viene. El umbral y el estado del pedido los mira quien llama.</summary>
+    Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken);
 
     /// <summary>Con líneas y eventos, sin rastreo: la ficha del supervisor. Los eventos vienen sin orden: los de una misma transacción
     /// comparten fecha, así que quien los muestra ordena por <c>recorded_at</c>, tipo (orden del enum) e id.</summary>

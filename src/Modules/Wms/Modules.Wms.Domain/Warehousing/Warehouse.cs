@@ -8,6 +8,9 @@ public sealed class Warehouse
 {
     public const int CodeMaxLength = 32;
     public const int NameMaxLength = 120;
+    public const short DefaultCrossDockMaxWaitHours = 24;
+    public const int MinCrossDockWaitHours = 1;
+    public const int MaxCrossDockWaitHours = 168;
 
     private readonly List<Location> _locations = [];
 
@@ -48,6 +51,14 @@ public sealed class Warehouse
     /// por la misma razón que <see cref="ReceivingZoneId"/> (G-11). Referencia blanda, sin FK; nula sólo en una bodega que un pod
     /// viejo creó después de la migración: <see cref="EnsureHandlingLocation"/> la crea entonces.</summary>
     public LocationId? HandlingLocationId { get; private set; }
+
+    /// <summary>Spec T8 §5.8 (O-4, D-6): si la confirmación de una recepción aparta lo recibido para pedidos de salida cortos de esta bodega.
+    /// Apagado por defecto (también en la base, para la fila que inserte un pod viejo).</summary>
+    public bool CrossDockEnabled { get; private set; }
+
+    /// <summary>Spec T8 §5.7: cuántas horas puede esperar lo cruzado en empaque antes de salir en la alerta del tablero (1..168, 24 por
+    /// defecto).</summary>
+    public short CrossDockMaxWaitHours { get; private set; } = DefaultCrossDockMaxWaitHours;
 
     public long Version { get; private set; }
 
@@ -120,6 +131,28 @@ public sealed class Warehouse
         IsPrincipal = true;
         Version++;
         UpdatedAt = now;
+    }
+
+    /// <summary>Spec T8 §5.8: enciende o apaga el cruce y fija el umbral de espera. Sube la versión sólo si algo cambió (devuelve si cambió).
+    /// Apagar no toca lo que ya está en curso y encender no reprocesa nada (DA-23). Unas horas fuera de 1..168 son un defecto del llamador: el
+    /// validador de la ruta ya las rechaza con su campo.</summary>
+    public bool SetCrossDock(bool enabled, int maxWaitHours, DateTimeOffset now)
+    {
+        if (maxWaitHours is < MinCrossDockWaitHours or > MaxCrossDockWaitHours)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxWaitHours), maxWaitHours, "The cross-dock wait is between 1 and 168 hours.");
+        }
+
+        if (CrossDockEnabled == enabled && CrossDockMaxWaitHours == maxWaitHours)
+        {
+            return false;
+        }
+
+        CrossDockEnabled = enabled;
+        CrossDockMaxWaitHours = (short)maxWaitHours;
+        Version++;
+        UpdatedAt = now;
+        return true;
     }
 
     public void ClearPrincipal(DateTimeOffset now)
@@ -270,6 +303,10 @@ public sealed class Warehouse
         ?? throw new InvalidOperationException($"Role {role} has no virtual location.");
 
     public Location? FindLocation(LocationId id) => _locations.FirstOrDefault(l => l.Id == id);
+
+    /// <summary>T8 (D-3 y revisión T8a #3): si la ubicación es el muelle. Por identidad (la recepción usa <see cref="ReceivingDockId"/> aunque le
+    /// editen el rol) y por rol (un muelle que ya no es el de la bodega conserva su mercancía).</summary>
+    public bool IsReceiving(LocationId id) => id == ReceivingDockId || FindLocation(id)?.Role == LocationRole.Receiving;
 
     private static string NormalizeName(string name)
     {

@@ -92,6 +92,21 @@ internal sealed class OutboundOrderRepository(WmsDbContext dbContext) : IOutboun
             .ToListAsync(cancellationToken);
         return (items, total);
     }
+
+    public async Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        var ids = variantIds.ToArray();
+        return await dbContext.Set<OutboundOrder>()
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId
+                && order.WarehouseId == warehouseId
+                && order.OwnerId == ownerId
+                && order.Status == OutboundOrderStatus.Short
+                && order.Lines.Any(line => line.LineStatus == OutboundLineStatus.Short && ids.Contains(line.VariantId)))
+            .Select(order => new CrossDockCandidate(order.Id, order.OrderId))
+            .ToListAsync(cancellationToken);
+    }
 }
 
 internal sealed class OutboundRuleRepository(WmsDbContext dbContext) : IOutboundRuleRepository
@@ -177,7 +192,9 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
 }
 
 /// <summary>Los saldos que la estrategia puede apartar (spec T5 §5.4), sin bloquear. SQL crudo: filtra en la base lo que la estrategia no debe
-/// ver (otro dueño, otro estado, ubicación virtual, bloqueada o en conteo, sin picking) y deja a la estrategia el orden.</summary>
+/// ver (otro dueño, otro estado, ubicación virtual, bloqueada o en conteo, sin picking) y deja a la estrategia el orden. El muelle de recepción
+/// nunca es candidato (spec T8 D-3) aunque admita almacenamiento: lo suelto ahí tiene su <c>Putaway</c>. El rol se puede
+/// editar y la recepción usa la ubicación, así que se excluye por las dos. Lee <c>role</c> y <c>receiving_dock_id</c> por nombre.</summary>
 internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandidateReader
 {
     public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>>> ReadAsync(
@@ -201,6 +218,8 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
             WHERE b.tenant_id = {tenantId} AND b.warehouse_id = {warehouseId} AND b.owner_id = {ownerId}
               AND b.variant_id = ANY({ids}) AND b.status = 'Available' AND b.handling_unit_id IS NULL
               AND NOT l.is_virtual AND l.status = 'Active' AND (l.allows_picking OR l.allows_storage)
+              AND l.role <> 'Receiving'
+              AND NOT EXISTS (SELECT 1 FROM wms.warehouses w WHERE w.id = b.warehouse_id AND w.receiving_dock_id = l.id)
               AND b.on_hand - b.reserved > 0
             """).ToListAsync(cancellationToken);
 
@@ -246,6 +265,7 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
     }
 
     // Una sola consulta para todas las variantes: el bin que ya guarda la variante (ruta menor) gana a la prioridad de almacenamiento.
+    // El muelle tampoco es destino (T8 D-3): lo que una reposición dejara ahí no volvería a ser candidato.
     public async Task<IReadOnlyDictionary<Guid, Guid>> FindPickingBinsAsync(
         Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
@@ -263,6 +283,8 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
             CROSS JOIN wms.locations l
             WHERE l.tenant_id = {tenantId} AND l.warehouse_id = {warehouseId}
               AND NOT l.is_virtual AND l.status = 'Active' AND l.allows_picking
+              AND l.role <> 'Receiving'
+              AND NOT EXISTS (SELECT 1 FROM wms.warehouses w WHERE w.id = l.warehouse_id AND w.receiving_dock_id = l.id)
             ORDER BY v.variant_id,
               (EXISTS (
                  SELECT 1 FROM wms.stock_balances b

@@ -117,6 +117,8 @@ public static class WmsInfrastructureExtensions
         // Los ganchos de cierre de tarea, en orden de registro: primero el pedido de salida recalcula sus líneas si cierra uno de sus
         // reabastecimientos (spec T5 §5.5); el conteo de verificación evalúa lo contado (spec 2026-11-26 §8.4).
         services.AddScoped<ITaskClosedHook, OutboundReplenishClosedHook>();
+        // T8 §5.5: lo cruzado que llegó a la estación cuenta como entregado; lo que no, se suelta, se devuelve y se vuelve a pedir.
+        services.AddScoped<ITaskClosedHook, OutboundCrossDockClosedHook>();
         // T6 §5.6 (D-3): un Pick del pedido que cierra deja creado el siguiente si quedó algo descubierto.
         services.AddScoped<ITaskClosedHook, OutboundPickClosedHook>();
         // T7 §5.7 (D-24): un Stage que cierra con todas las placas en carril deja el pedido Staged.
@@ -147,6 +149,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ReceiptComposer>();
         services.AddScoped<ReceivingIncidents>();
         services.AddScoped<PutawayTaskGenerator>();
+        // T8 §5.2: el cruce de lo recibido contra los pedidos de salida cortos.
+        services.AddScoped<CrossDockReceiving>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
         services.AddScoped<ReceivingIncidentResolver>();

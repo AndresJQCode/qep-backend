@@ -13,7 +13,8 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => 3,
         WarehouseTaskType.Putaway or WarehouseTaskType.Pack => 5,
-        WarehouseTaskType.Stage => 6,
+        // DA-10 y T8 §5.4: Stage 6 → CrossDock 6 → Putaway 5.
+        WarehouseTaskType.Stage or WarehouseTaskType.CrossDock => 6,
         // T7 §5.10: la Exchange corrige un pick, con su misma prioridad.
         WarehouseTaskType.Pick or WarehouseTaskType.Exchange => 7,
         WarehouseTaskType.Replenish => 8,
@@ -25,7 +26,7 @@ public static class TaskTypePolicy
     public static TimeSpan LeaseDuration(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick
-            or WarehouseTaskType.Stage or WarehouseTaskType.Exchange => TimeSpan.FromMinutes(15),
+            or WarehouseTaskType.Stage or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => TimeSpan.FromMinutes(15),
         WarehouseTaskType.Count or WarehouseTaskType.Pack => TimeSpan.FromMinutes(30),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -36,7 +37,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway => true,
         WarehouseTaskType.Count or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack
-            or WarehouseTaskType.Stage or WarehouseTaskType.Exchange => false,
+            or WarehouseTaskType.Stage or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -50,6 +51,7 @@ public static class TaskTypePolicy
         WarehouseTaskType.Pick => MovementReason.Pick,
         WarehouseTaskType.Pack => MovementReason.Pack,
         WarehouseTaskType.Stage => MovementReason.Stage,
+        WarehouseTaskType.CrossDock => MovementReason.CrossDock,
         WarehouseTaskType.Count => throw new ArgumentOutOfRangeException(nameof(type), "A count never moves stock."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -60,7 +62,7 @@ public static class TaskTypePolicy
     public static bool ConfirmsByCount(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick
-            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => false,
         WarehouseTaskType.Count => true,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -73,7 +75,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Exchange => lineStatus,
         WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack
-            or WarehouseTaskType.Stage => StockStatus.Available,
+            or WarehouseTaskType.Stage or WarehouseTaskType.CrossDock => StockStatus.Available,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -92,7 +94,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Replenish => true,
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Count or WarehouseTaskType.Pick
-            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -102,7 +104,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Pick => true,
         WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish
-            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

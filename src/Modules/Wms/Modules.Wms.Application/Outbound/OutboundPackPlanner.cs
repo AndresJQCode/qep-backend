@@ -49,6 +49,13 @@ public sealed class OutboundPackPlanner(
             return;
         }
 
+        // T8 (plan V-9): lo que un CrossDock a medias ya dejó en la estación no cuenta como entregado hasta que cierra, y su cierre siempre vuelve a
+        // pasar por acá. Empacarlo antes dejaría que un faltante de empaque soltara más de lo entregado.
+        if (await tasks.HasCrossDockUnderwayAsync(order.TenantId, order.Id, cancellationToken))
+        {
+            return;
+        }
+
         var openLines = pack?.Lines.Where(line => line.Status == TaskLineStatus.Open).ToList() ?? [];
         var pending = openLines
             .GroupBy(line => (Location: line.FromLocationId.Value, line.VariantId, Lot: line.LotId?.Value))

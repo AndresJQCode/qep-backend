@@ -137,8 +137,11 @@ public sealed class ConfirmTaskLineHandler(
             occurredAt,
             overrideReason: overrideReason,
             // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5). La
-            // línea «traer» de una Exchange (T7 §5.10) también: lleva la asignación de A del bin del pick a la estación.
-            carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange ? line.ReservationId : null);
+            // línea «traer» de una Exchange (T7 §5.10) también: lleva la asignación de A del bin del pick a la estación. Y un CrossDock (T8 §5.4): del
+            // muelle a la estación.
+            carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock
+                ? line.ReservationId
+                : null);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(
@@ -253,6 +256,12 @@ public sealed class ConfirmTaskLineHandler(
             throw Mismatch("El origen escaneado no es el de la línea.");
         }
 
+        // T8 §5.4: la línea de un CrossDock no tiene destino planeado; la estación se escoge al confirmar y no es un «override».
+        if (task.Type == WarehouseTaskType.CrossDock)
+        {
+            return (await RequireStationAsync(task, command.ToLocationId, cancellationToken), null);
+        }
+
         if (line.IsSuggested(new LocationId(command.ToLocationId)))
         {
             return (command.ToLocationId, null);
@@ -275,6 +284,17 @@ public sealed class ConfirmTaskLineHandler(
         }
 
         return (command.ToLocationId, reason);
+    }
+
+    private async Task<Guid> RequireStationAsync(WarehouseTask task, Guid locationId, CancellationToken cancellationToken)
+    {
+        var warehouse = await warehouses.GetAsync(task.TenantId, task.WarehouseId, cancellationToken)
+            ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
+        return warehouse.FindLocation(new LocationId(locationId)) is
+            { IsVirtual: false, Status: LocationStatus.Active, Role: LocationRole.Packing }
+            ? locationId
+            : throw new WmsDomainException(
+                WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: escanea una estación de empaque activa de la bodega.");
     }
 
     private static WmsDomainException Mismatch(string message) => new(WmsErrorCodes.TaskLocationMismatch, message);

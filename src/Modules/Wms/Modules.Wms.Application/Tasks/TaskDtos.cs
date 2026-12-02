@@ -252,6 +252,9 @@ public sealed record TaskStaleAssignmentDto(Guid TaskId, string TaskNumber, Guid
 /// mercancía en la mano (<c>NeedsRecovery</c>, o <c>Assigned</c> tras reasignarla sin que nadie la reclame), completa, sin paginar y en
 /// orden de <c>Since</c>. Viaja completa porque una tarea con mercancía en la mano sin nadie que la atienda es el riesgo de §15 del diseño
 /// general, y la pantalla no puede encontrarla sin saber qué es dos pasos ni qué es <c>HANDLING</c>. Siempre presente, vacía si no hay.</para>
+/// <para>T8 §5.7: <c>CrossDockWaiting</c> lista los pedidos con mercancía cruzada que espera en empaque más que el umbral de la bodega, completa, sin
+/// paginar y en orden de <c>Since</c>. Viaja completa por lo mismo que <c>Recovery</c>: la pantalla no sabe qué es cruzado ni el umbral. Siempre
+/// presente, vacía si no hay.</para>
 /// </summary>
 public sealed record TaskBoardDto(
     Guid WarehouseId,
@@ -260,7 +263,13 @@ public sealed record TaskBoardDto(
     IReadOnlyList<TaskOperatorDto> Operators,
     IReadOnlyList<TaskStaleAssignmentDto> StaleAssignments,
     int OpenIncidents,
-    IReadOnlyList<TaskRecoveryDto> Recovery);
+    IReadOnlyList<TaskRecoveryDto> Recovery,
+    IReadOnlyList<CrossDockWaitingDto> CrossDockWaiting);
+
+/// <summary>Un pedido de salida sin empacar con mercancía cruzada que lleva demasiado en la estación (T8 §5.7). <c>Status</c> es el del pedido, por
+/// nombre; <c>Quantity</c>, lo cruzado que sigue suelto en estaciones (cero si ya está en placas sin terminar el empaque); <c>Since</c>, cuándo cerró
+/// el más antiguo de sus <c>CrossDock</c> pasados del umbral.</summary>
+public sealed record CrossDockWaitingDto(Guid OutboundOrderId, string OrderNumber, string Status, decimal Quantity, DateTimeOffset Since);
 
 /// <summary>Una tarea con mercancía en la mano que nadie tiene en curso (T6, V-5). <c>Status</c> viaja por nombre
 /// (<c>NeedsRecovery</c> o <c>Assigned</c>); <c>MemberId</c> es quien la tenía reclamada (en <c>NeedsRecovery</c>) o a quien se reasignó (en

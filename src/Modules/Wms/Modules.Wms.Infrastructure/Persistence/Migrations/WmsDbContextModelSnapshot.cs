@@ -2371,7 +2371,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
 
-                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
+                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange','CrossDock')");
                         });
                 });
 
@@ -2585,7 +2585,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange','CrossDock')");
                         });
                 });
 
@@ -3222,6 +3222,18 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("CrossDockEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("cross_dock_enabled");
+
+                    b.Property<short>("CrossDockMaxWaitHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)24)
+                        .HasColumnName("cross_dock_max_wait_hours");
+
                     b.Property<Guid?>("GeneralLocationId")
                         .HasColumnType("uuid")
                         .HasColumnName("general_location_id");
@@ -3277,7 +3289,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("is_principal");
 
-                    b.ToTable("warehouses", "wms");
+                    b.ToTable("warehouses", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_warehouses_cross_dock_max_wait_hours", "cross_dock_max_wait_hours BETWEEN 1 AND 168");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.AssignmentWakeupRow", b =>

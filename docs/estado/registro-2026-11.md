@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS T8 cross-docking contra faltantes**, apagado por bodega; el muelle sale de la asignación desde el despliegue (rama `feature/wms-t8-crossdock`, tarjeta `D1YPHeFW`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **WMS T7 empaque, alistamiento y despacho** (placas, `Pack`, `Stage`, despacho SK, producto equivocado, consumidor en Quotations); se despliega con corte (rama `feature/wms-t7-empaque`, tarjeta `UxXTIbwK`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **WMS Mi día**, productividad propia del operario con promedio de bodega anónimo (rama `feature/wms-mi-dia`, tarjeta `ub6gvlJB`).
 - 2026-12-02 — Mergeado a `develop`, sin push: la **encuesta de Soporte deja de contar como respuesta** en el reporte de mensajería, por decisión del owner (rama `fix/reporte-encuesta-soporte`, tarjeta `9TlxaHPo`).
