@@ -227,6 +227,36 @@ public sealed class OutboundOrder
         Version++;
     }
 
+    /// <summary>Cierra un <c>CrossDock</c> (spec T8 §5.5): como <see cref="ApplyReplenishment"/>, pero lo confirmado <b>llegó a empaque</b>, así que
+    /// además de pasar a asignado cuenta como entregado (con las guardas de <see cref="ApplyPicked"/>). Un pedido cancelado no se toca. Uno
+    /// empacado, alistado o despachado no puede tener un <c>CrossDock</c> abierto (no admite estar corto): es un defecto del llamador.</summary>
+    public void ApplyCrossDock(IReadOnlyList<OutboundLineReplenishment> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            return;
+        }
+
+        if (Status is OutboundOrderStatus.Packed or OutboundOrderStatus.Staged or OutboundOrderStatus.Shipped)
+        {
+            throw new InvalidOperationException($"Outbound order {Id} is {Status}: it cannot have an open cross-dock.");
+        }
+
+        foreach (var result in results)
+        {
+            var line = _lines.Single(candidate => candidate.Id == result.LineId);
+            line.ApplyReplenished(result.Confirmed, result.Released);
+            if (result.Confirmed > 0m)
+            {
+                line.ApplyPicked(result.Confirmed);
+            }
+        }
+
+        Recompute(anyTaken: results.Any(result => result.Confirmed > 0m));
+        Version++;
+    }
+
     /// <summary>El estado del pedido sale de sus líneas: alguna <c>Short</c> es <c>Short</c>; todas entregadas en empaque es <c>Picked</c>; algo
     /// entregado es <c>Picking</c>; todas <c>Allocated</c> es <c>Allocated</c>; el resto (sin asignar o esperando reposición) es <c>Pending</c>.
     /// Lo que está en la mano no se ve desde acá: lo informa quien conoce el <c>Pick</c> con <see cref="ObservePicking"/>, siempre al final de su
