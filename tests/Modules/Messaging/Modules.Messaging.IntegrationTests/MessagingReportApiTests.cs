@@ -334,6 +334,7 @@ public sealed class MessagingReportApiTests
         await TemplateAsync(f, "qep_cobro", "BillingReminder");
         await TemplateAsync(f, "qep_cita", "AppointmentReminder");
         await TemplateAsync(f, "qep_cotizacion", "Quotation");
+        await TemplateAsync(f, "qep_encuesta", "SupportSurvey");
 
         // A: el cobro sale con Laura de autor al minuto y no cuenta; la respuesta real de Laura a los 20 min sí (en los dos tiempos).
         var a = await ConversationAsync(f, "573000000051", Bog(10, 5, 9));
@@ -356,16 +357,21 @@ public sealed class MessagingReportApiTests
         await InboundAsync(f, d, Bog(10, 6, 10));
         await TemplateSendAsync(f, d, Bog(10, 6, 10, 5), laura, "qep_cotizacion");
 
+        // E: la encuesta de Soporte la manda un worker con un miembro de autor: no es atención (decisión del owner, 2026-12-02).
+        var e = await ConversationAsync(f, "573000000055", Bog(10, 7, 9));
+        await InboundAsync(f, e, Bog(10, 7, 9));
+        await TemplateSendAsync(f, e, Bog(10, 7, 9, 3), laura, "qep_encuesta");
+
         var report = await GetOkAsync(f, "from=2026-10-05&to=2026-10-11&groupBy=day");
 
         var advisor = report.GetProperty("advisorResponse");
         Assert.Equal(2, advisor.GetProperty("answeredSessions").GetInt32());
-        Assert.Equal(2, advisor.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(3, advisor.GetProperty("unansweredSessions").GetInt32());
         Assert.Equal(300, advisor.GetProperty("medianSeconds").GetInt64());
         Assert.Equal(750, advisor.GetProperty("averageSeconds").GetInt64());
         var first = report.GetProperty("firstResponse");
         Assert.Equal(2, first.GetProperty("answeredSessions").GetInt32());
-        Assert.Equal(2, first.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(3, first.GetProperty("unansweredSessions").GetInt32());
         Assert.Equal(750, first.GetProperty("averageSeconds").GetInt64());
     }
 
