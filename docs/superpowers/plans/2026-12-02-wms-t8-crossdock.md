@@ -161,6 +161,22 @@ Ninguna cambia una ruta, un campo, un código, un permiso ni la arquitectura apr
 - **V-5 (T8a). `ApplyCrossDock` recibe `OutboundLineReplenishment`**, el registro del `Replenish`, en vez de uno nuevo igual.
 - **V-6 (T8a). Se bloquean todos los candidatos**, no sólo los que el reparto toca: es lo que dice §5.2. Con muchos pedidos cortos de una
   variante es un candado y una lectura por pedido dentro de la confirmación.
+- **V-7 (T8b). El `short` de un `CrossDock` sólo admite `quantityFound = 0`.** §5.4 dice «sin movimiento» y la línea no tiene destino: con algo
+  encontrado responde el 422 `wms.task.location_invalid` que ya existía, con su propio texto (se confirma antes lo llevado).
+- **V-8 (T8b). Al cerrar, la línea cancelada se reconoce por su motivo y no por su estado**, porque cancelar una con algo movido la deja `Short`
+  (DA-35) y su mercancía sigue en el muelle. Y lo cubierto es lo confirmado más lo que sigue en el muelle (§5.5 decía lo planeado): es lo mismo
+  salvo tras un `Adjust`, que ya descontó lo suyo.
+- **V-9 (T8b). `OutboundPackPlanner` no agrega ni crea nada mientras el pedido tenga un `CrossDock` abierto con algo confirmado.** Eso todavía
+  no cuenta como entregado (§5.4) y un faltante de empaque soltaría más de lo entregado. El cierre del `CrossDock` siempre vuelve a sincronizar.
+- **V-10 (T8b). Orden de `Adjust` con mercancía en el muelle:** primero las filas del muelle que caben enteras en lo que sobra, después las
+  estaciones y carriles (a lo sumo lo entregado), y al final una fila del muelle más grande, que se suelta entera; su resto vuelve a ser demanda.
+  Sólo mira las filas que lleva un `CrossDock` abierto, no el rol de la ubicación.
+- **V-11 (T8b). La espera sólo cuenta los `CrossDock` que llevaron algo**, y `quantity` es, por variante y lote, el menor entre lo cruzado y lo
+  suelto en estaciones: ninguna fila dice si llegó cruzada o recogida.
+- **V-12 (revisión de T8a). «El muelle» es la ubicación `receiving_dock_id` de la bodega o una de rol `Receiving`** (`Warehouse.IsReceiving` y el SQL de
+  `PickCandidateReader`, también para el destino de un `Replenish`): el rol se puede editar y la recepción usa la ubicación.
+- **V-13 (revisión de T8a). `OutboundPickPlanner` salta las asignaciones de toda línea de un `CrossDock` abierto**, no sólo de las abiertas: la de
+  una línea cancelada la suelta el cierre.
 
 **Barrido de candados de §7 (2026-12-02, `df73bff73`):** `inventory-document:PurchaseOrder` lo toman sólo `ReceivingStockPoster` e
 `InventoryEventApplier` (un documento por mensaje). Ningún camino que tenga `inventory-document:Order` lo pide después: no hay ciclo.

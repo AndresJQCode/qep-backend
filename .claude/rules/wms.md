@@ -364,9 +364,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ninguno. `CrossDockReceiving.PlanAsync` corre antes de numerar y **no puede enviar nada** (`ShrinkAsync`, `GetOrCreateDefaultAsync`): mandaría
   un lote recién creado antes de `incident-seq`. Las escrituras van en `CreateAsync`, ya numerado.
 - **Lo cruzado entra al muelle `Available`, no `Received`** (T8 D-2, la única excepción a D-04): una asignación sólo viaja `Available`. Entra
-  apartado en el mismo lote del ledger y suma en `quantity_awaiting` de la línea (D-4). `PickCandidateReader` excluye el rol `Receiving` **por
-  nombre de columna** (D-3): sin ese filtro, lo que se suelte en el muelle lo tomaría la asignación y chocaría con su `Putaway`.
-- **Con T8a solo, `cross-dock` no se enciende**: crea tareas `CrossDock` cuya confirmación (estación de empaque, llevar la asignación) y cuyo
-  cierre llegan con T8b.
+  apartado en el mismo lote del ledger y suma en `quantity_awaiting` de la línea (D-4). `PickCandidateReader` excluye el muelle **por
+  nombre de columna** (D-3), como origen y como destino de un `Replenish`: sin ese filtro, lo que se suelte en el muelle lo tomaría la asignación y
+  chocaría con su `Putaway`. «El muelle» es `receiving_dock_id` **o** rol `Receiving` (`Warehouse.IsReceiving`): el rol se puede editar y la
+  recepción usa la ubicación. La cantidad cruzada se trunca a `BaseUomPrecision`: una fracción de más tumbaría la recepción en cada reintento.
+- **`OutboundCrossDockClosedHook` distingue una línea cancelada por `CancelReason`, no por su estado** (T8 §5.5): cancelar una con algo movido la
+  deja `Short` (DA-35) y su mercancía sigue en el muelle (`Putaway`); la que el operario declaró corta no estaba (la ve el `Count`). Lo cubierto es
+  confirmado + lo que sigue en el muelle, no lo planeado: `Adjust` ya descontó lo suyo y lo planeado lo restaría dos veces.
+- **Lo que un `CrossDock` abierto ya dejó en la estación no cuenta como entregado hasta que cierra** (T8 §5.4). Por eso `OutboundPackPlanner` no hace
+  nada mientras haya uno a medias (su cierre vuelve a sincronizar) y `Adjust` saca de empaque a lo sumo `quantity_picked`: soltar más lanza y es
+  un 500. Un camino nuevo que suelte filas de una estación tiene que respetar ese tope.
+- **`OutboundPickPlanner` salta las asignaciones de todas las líneas de un `CrossDock` abierto** (no sólo las abiertas): un muelle con
+  `allows_picking` les creaba un `Pick`, y la de una línea cancelada la suelta el cierre.
+- **`cross-dock` se enciende sólo con todos los pods en el build de T8** (D-14): el `accept-short`, la cancelación y la ficha de uno viejo no conocen
+  lo que hay en el muelle. La espera (`crossDockWaiting`) se calcula al leer con SQL por nombre de columna; no hay worker ni aviso al cruzar el
+  umbral (D-12).
 - **`AcceptIntoStock` de un `SyncConflict` sobre un `Replenish` abierto es 422 `wms.incident.resolution_not_allowed`** con «La tarea sigue abierta: cancela la línea o espera a que cierre, y vuelve a resolver.» (T6 §5.10, V-11: `TaskLineFacts.TaskStatus`); con la tarea cerrada se acepta (lo no confirmado ya se soltó). El de un `Pick` sólo se rechaza: su línea no tiene destino.
 - **Con mercancía en la mano una tarea sólo está `InProgress`, `NeedsRecovery` o `Assigned` (tras reasignarla), también tras una acción tardía** (revisión del Bloque 2 de T6): una toma, o un faltante con algo encontrado, que llega con el token viejo a un `Pick` que volvió al pool mientras su reclamante tiene otra en curso (DA-32) no lo deja `Ready`/`Assigned` con stock: pasa a `NeedsRecovery` a nombre del mismo reclamante (`KeepStockInHandWithItsClaimant`). Y quien tiene una `NeedsRecovery` no reanuda **otra** tarea por una acción tardía: `OperatorLineRunner` responde 409 `wms.task.member_busy` con el id de la `NeedsRecovery`, como `claim` y `next` (V-2b). Dos tomas que aseguran a la vez la `HANDLING` de una bodega de un pod viejo: la segunda es 409 `concurrency.conflict` (`WmsUnitOfWork`, por `IX_locations_handling` o por el código de una `Location` `Handling` agregada), no `wms.location.code_taken`.
