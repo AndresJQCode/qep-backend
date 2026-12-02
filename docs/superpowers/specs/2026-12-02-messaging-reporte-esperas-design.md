@@ -3,9 +3,11 @@
 Fecha: 2026-12-02. Tarjeta: <https://trello.com/c/7ohHcTVW> (DP-6 de <https://trello.com/c/9TlxaHPo>). Rama:
 `feature/messaging-reporte-esperas` (desde `develop` `d21a60aa0`). Repo: `qep-backend`, módulo Messaging.
 
-Agrega campos a `GET …/messaging/reports/summary`, así que **pide aprobación del owner** antes de implementar. No cambia
-arquitectura: mismo puerto, mismo módulo, sin permisos, rutas ni códigos de error nuevos. La pantalla va en una tarjeta
-`[frontend]` aparte.
+**Estado.** El owner aprobó D-1 a D-10 el 2026-12-02. El bloque 1 (extracción y medición, `4321ff35c`..`b3b2ea336`) pasó el umbral y reabrió
+D-7 y D-8; el owner eligió ese mismo día, por chat: «A: ruta aparte». Esta versión saca las esperas de `GET …/messaging/reports/summary`,
+que queda **exactamente como está**, y propone una ruta propia. **Falta su aprobación del contrato nuevo (§ 4) y de las preguntas abiertas de
+§ 6**; el bloque 2 no empieza antes. No cambia arquitectura: mismo módulo, mismo puerto, sin permisos ni códigos de error nuevos. La
+pantalla va en una tarjeta `[frontend]` aparte.
 
 Base: [2026-12-02 reportería](2026-12-02-reporteria-mensajeria-design.md) (DP-1..DP-13) y
 [2026-10-28 reporte](2026-10-28-reporte-de-mensajeria-design.md) (S1..S10). Este documento sólo dice lo que se agrega.
@@ -21,7 +23,7 @@ Base: [2026-12-02 reportería](2026-12-02-reporteria-mensajeria-design.md) (DP-1
 
 ## 2. Hallazgos del código
 
-Leídos en `d21a60aa0`. Abreviaturas: `Source` = `Modules.Messaging.Infrastructure/Persistence/MessagingReportSource.cs`,
+Leídos en `d21a60aa0`, salvo donde se diga `b3b2ea336` (el bloque 1 corrió líneas). Abreviaturas: `Source` = `Modules.Messaging.Infrastructure/Persistence/MessagingReportSource.cs`,
 `Aggregator` = `Modules.Messaging.Application/MessagingReportAggregator.cs`, `Dtos` = `…/MessagingReportDtos.cs`,
 `Handler` = `…/GetMessagingReportSummary.cs`, `Context` = `…/Persistence/MessagingDbContext.cs`.
 
@@ -59,7 +61,7 @@ Leídos en `d21a60aa0`. Abreviaturas: `Source` = `Modules.Messaging.Infrastructu
   - `IX_campaign_recipients_message` (`Context:639`) y el único `(conversation_id, client_id)` de `scheduled_messages` (`Context:600`)
     sirven a `AutomaticOutbound`.
 - **H-10 El copiloto recibe el DTO entero.** `get_messaging_summary` devuelve `new { summary }` (`CopilotDirectoryTools.cs:223-228`), así que
-  todo campo nuevo llega al modelo. `CopilotDirectoryToolsTests.TheMessagingSummaryHasNoMessageText` prohíbe propiedades cuyo nombre
+  todo campo nuevo de ese DTO llegaría al modelo. `CopilotDirectoryToolsTests.TheMessagingSummaryHasNoMessageText` prohíbe propiedades cuyo nombre
   contenga `Text`, `Body`, `Content`, `Message`, `Caption`, `Snippet`, `Preview` o `Note`.
 - **H-11 La pantalla** (`qep-frontend`, rama `develop`, `4ae6d727`, sólo lectura):
   - lee cada campo por nombre e ignora los desconocidos (`messaging-report.api.ts:132-177`): agregar no la rompe;
@@ -83,7 +85,7 @@ Se recorre cada conversación por `(created_at, direction DESC, id)` (H-3) con t
 | --- | --- |
 | **Entrante (E)** | `direction = 1`, no `imported`, no reacción (DP-4), no toque de la encuesta de Soporte (D-6) |
 | **Respuesta (R)** | según el reloj: `Reply` (cualquiera) o `HumanReply` (asesor), sin cambios |
-| **Cierre (C)** | evento `Resolved` o `Reopened` |
+| **Cierre (C)** | evento `Resolved` o `Reopened`, no `imported` (V-2) |
 
 - **Empieza** en el primer E que no encuentra otra espera pendiente: el primero de la conversación, o el primero después de una R o un C.
 - **Varios E seguidos** son una sola espera, desde el primero. Sin silencio mínimo (D-1).
@@ -96,7 +98,8 @@ Se recorre cada conversación por `(created_at, direction DESC, id)` (H-3) con t
 - **Dos relojes independientes** (D-3): una respuesta de bot, IA o eco cierra el reloj «cualquiera» y **no** el de asesor. El de asesor
   sigue corriendo desde el primer E que ninguna persona ha contestado.
 - **No cierran ningún reloj** (ya fuera de `Reply`): campaña, programado, plantilla automática (encuesta de Soporte incluida), clave de API,
-  fallido, importado. Tampoco las notas (no existen aquí, H-7) ni tomar, transferir, liberar o pausar el asistente.
+  fallido, importado. Un evento `Resolved` o `Reopened` importado tampoco: su `created_at` es la hora de la importación y lo importado no
+  cuenta (V-2, X-14); hoy la importación no escribe eventos. Tampoco las notas (no existen aquí, H-7) ni tomar, transferir, liberar o pausar el asistente.
 - **Tiempo**: `BusinessHoursClock` con el horario actual de la conexión, como hoy; de corrido si no hay.
 - **Instantes**: `created_at`, nunca `occurred_at` (D-3 del 2026-10-28). Límite heredado: un entrante que Meta reentrega tarde, después
   de la respuesta, abre una espera.
@@ -141,59 +144,127 @@ Periodo 5–11 oct 2026 por día, Bogotá, ahora = 28 oct 15:00 (el escenario de
 
 ## 4. Contrato propuesto
 
-**Sólo aditivo**, misma ruta, parámetros, permiso (`messaging.conversation.read`), módulo y errores. Todos los nombres de este
-apartado son **propuesta**: hoy no existen en el código. Evitan las palabras de H-10.
+### 4.1 Ruta
+
+**`GET /api/v1/tenants/{tenantId:guid}/messaging/reports/waits/summary?from=&to=&groupBy=&channel=`**
+
+La convención es `<grupo de reportes>/<tema>/summary` para lo agregado:
+
+- `MessagingReportEndpoints.cs:18-24`: grupo `/reports` bajo `/messaging`, con `/summary`;
+- `Modules.Reporting.Api/ReportingEndpoints.cs:17` (grupo) y `:27`, `:39`, `:51`, `:63`, `:76`: `/orders/summary`, `/quotations/summary`,
+  `/price-changes/summary`, `/customers/summary`, `/margin/summary`;
+- `SupportEndpoints.cs:294`: `/reports/summary`.
+
+`/reports/waits` a secas es, en Reporting, la forma del **listado** paginado (`:20`, `:33`), que aquí no existe.
+
+Igual que `summary`:
+
+| Qué | Valor |
+| --- | --- |
+| Permiso y módulo | `messaging.conversation.read` en la política y `MessagingAuthorization.EnsureAsync` en el handler (tenant, permiso, módulo `messaging`) |
+| `from`, `to` | `yyyy-MM-dd`, obligatorios, `from ≤ to`, días locales del tenant, inclusivos |
+| `groupBy` | `day`, `week` o `month` |
+| `channel` | `WhatsApp` o `Instagram`; ausente = ambos |
+| 403 | `authorization.denied`, `tenancy.module_not_enabled` |
+| 422 `validation.failed` | con el mapa `errors`, claves `from`, `to`, `groupBy`, `channel` (`Handler:18-34`) |
+| 422 `messaging.report.range_too_large` | sin `errors`; el **mismo código** de hoy (`MessagingErrorCodes.cs:284`), con el tope de D-11 |
+
+Las reglas de validación se comparten con las de `summary`; no se copian.
+
+### 4.2 Respuesta 200, completa
+
+Los nombres son **propuesta**, salvo los DTO reutilizados (`MessagingReportPeriodDto`, `MessagingReportPreviousDto`, `ResponsePreviousDto`,
+`ResponseBucketDto`). Números de X-1 + X-2 + X-3, sin asignados, 5–11 oct por día.
 
 ```jsonc
-"waits": {
-  "businessHoursApplied": false,        // al menos una espera del periodo usó un horario
+{
+  "period": { "from": "2026-10-05", "to": "2026-10-11", "groupBy": "day", "timeZone": "America/Bogota" },
+  "previous": { "from": "2026-09-28", "to": "2026-10-04" },
+  "businessHoursApplied": false,
   "anyReply": {
     "answered": 6, "pending": 0, "resolvedWithoutReply": 1,
-    "medianSeconds": 300, "p90Seconds": 1800, "averageSeconds": 752,       // long?, null sin respondidas
-    "previous": { "medianSeconds": 180, "p90Seconds": 180, "averageSeconds": 180 },  // ResponsePreviousDto, el de hoy
-    "buckets": [ { "key": "lt5m", "count": 2 } /* …las cinco claves de hoy, completas */ ]
+    "medianSeconds": 300, "p90Seconds": 1800, "averageSeconds": 752,
+    "previous": { "medianSeconds": 180, "p90Seconds": 180, "averageSeconds": 180 },
+    "buckets": [ { "key": "lt5m", "count": 2 }, { "key": "5to15m", "count": 2 }, { "key": "15to60m", "count": 2 },
+                 { "key": "1to4h", "count": 0 }, { "key": "gt4h", "count": 0 } ]
   },
-  "advisorReply": { /* misma forma */ },
-  "series": [                            // un punto por bucket, rellenada, en el orden de la serie de hoy
-    { "start": "2026-10-05", "advisorAnswered": 2, "advisorMedianSeconds": 600, "anyMedianSeconds": 600 }
+  "advisorReply": {
+    "answered": 4, "pending": 0, "resolvedWithoutReply": 1,
+    "medianSeconds": 600, "p90Seconds": 3000, "averageSeconds": 1425,
+    "previous": { "medianSeconds": 180, "p90Seconds": 180, "averageSeconds": 180 },
+    "buckets": [ { "key": "lt5m", "count": 0 }, { "key": "5to15m", "count": 2 }, { "key": "15to60m", "count": 2 },
+                 { "key": "1to4h", "count": 0 }, { "key": "gt4h", "count": 0 } ]
+  },
+  "series": [
+    { "start": "2026-10-05", "advisorAnswered": 2, "advisorMedianSeconds": 600, "anyMedianSeconds": 600 },
+    { "start": "2026-10-06", "advisorAnswered": 2, "advisorMedianSeconds": 300, "anyMedianSeconds": 5 },
+    { "start": "2026-10-07", "advisorAnswered": 0, "advisorMedianSeconds": null, "anyMedianSeconds": null }
+    /* …y así hasta el 11, un punto por bucket */
   ],
   "advisors": [
     { "memberId": "…", "displayName": "Laura Gómez", "answered": 3, "medianSeconds": 600,
-      "answeredUnder15mRatio": 0.6667, "pending": 0, "resolvedWithoutReply": 0 }
+      "answeredUnder15mRatio": 0.6667, "pending": 0, "resolvedWithoutReply": 0 },
+    { "memberId": "…", "displayName": "Pedro …", "answered": 1, "medianSeconds": 1800,
+      "answeredUnder15mRatio": 0, "pending": 0, "resolvedWithoutReply": 0 },
+    { "memberId": null, "displayName": "Sin asignar", "answered": 0, "medianSeconds": null,
+      "answeredUnder15mRatio": null, "pending": 0, "resolvedWithoutReply": 1 }
   ]
 }
 ```
 
-(Los números son los de X-1 + X-2 + X-3; `advisors` se abrevia: faltan Pedro, y «Sin asignar» con la resuelta sin respuesta de X-3.)
+| Campo | Tipo | Qué es |
+| --- | --- | --- |
+| `period`, `previous` | DTO de hoy | eco del periodo y del de comparación (mismos días, justo antes) |
+| `businessHoursApplied` | `bool` | al menos una espera del periodo actual usó un horario de atención |
+| `anyReply`, `advisorReply` | `WaitTimeDto` | los dos relojes de § 3.1; no se suman entre sí |
+| `….answered` | `int` | esperas respondidas |
+| `….pending` | `int` | sin respuesta ni cierre, evaluado ahora |
+| `….resolvedWithoutReply` | `int` | cerradas sin respuesta (D-4); sin tiempo |
+| `….medianSeconds`, `p90Seconds`, `averageSeconds` | `long?` | sólo de las respondidas; `null` si no hay, nunca 0 |
+| `….previous` | `ResponsePreviousDto` | los mismos tres del periodo anterior |
+| `….buckets[]` | `{key, count}` | las cinco claves de hoy, completas y en orden |
+| `series[].start` | `DateOnly` | primer día del bucket; serie completa, por la fecha local en que empieza la espera |
+| `series[].advisorAnswered` | `int` | respondidas por un asesor; 0 si no hubo |
+| `series[].advisorMedianSeconds`, `anyMedianSeconds` | `long?` | mediana de cada reloj |
+| `advisors[].memberId`, `displayName` | `Guid?`, `string` | `null` = «Sin asignar», al final y sólo si tiene algo; «Miembro eliminado» como hoy |
+| `advisors[].answered`, `medianSeconds`, `answeredUnder15mRatio` | `int`, `long?`, `double?` | lo que respondió ese miembro |
+| `advisors[].pending`, `resolvedWithoutReply` | `int` | del asignado actual, en el reloj de asesor |
 
-DTO nuevos, en `Dtos`: `MessagingReportWaitsDto`, `WaitTimeDto`, `WaitPointDto` y `WaitAdvisorDto`, y
-`MessagingReportSummaryDto.Waits` al final. El motivo de cada uno va en su comentario (regla de BFF):
+DTO nuevos en `Dtos`: `MessagingWaitsReportDto`, `WaitTimeDto`, `WaitPointDto`, `WaitAdvisorDto`. `advisors` ordena por `answered` desc. y
+nombre. Los motivos de BFF van en su comentario: la mediana de un bucket no sale de las de sus días; `period` viaja para que la pantalla
+no mezcle esta respuesta con un `summary` de otro rango.
 
-- un bloque aparte, y no campos sueltos en `firstResponse`: la pantalla sabe que todo lo de adentro se cuenta por espera;
-- `advisors` propio: meter estas cifras en `advisors[]` agregaría filas con `sessionsAttended = 0` a la tabla actual, que las
-  pintaría como asesores sin trabajo;
-- `series` propia: `waits` usa la fecha de la espera y la serie de hoy la de la sesión;
-- `advisors` ordena por `answered` desc. y nombre; «Sin asignar» al final si tiene algo; «Miembro eliminado» como hoy;
-- `null`, nunca 0, en tiempos sin datos; `buckets` y `series` viajan completos.
+### 4.3 Qué no cambia
 
-**No cambia:** `firstResponse`, `advisorResponse`, `series`, `advisors`, `totals`, `chatbots`, `channelsWithData`,
-`attendedContacts` ni `businessHoursApplied`. Dos números quedan distintos a propósito y la pantalla debe rotularlos: «primera respuesta de la
-conversación» frente a «cada vez que el cliente esperó».
+`summary`: ni un campo, ni un valor, ni una consulta más. `MessagingReportSummaryDto` **no** gana `Waits`. Las dos cifras son distintas a
+propósito y la pantalla las rotula: «primera respuesta de la conversación» y «cada vez que el cliente esperó».
 
-**Efecto en la pantalla actual:** ninguno hasta su tarjeta. Esa tarjeta `[frontend]` pide: mostrar el bloque (tolerando que falte),
-cambiar la condición de periodo vacío (H-11) y explicar los tres estados.
+### 4.4 Frontend
 
-**Copiloto:** recibe `waits` solo (H-10); hay que actualizar la descripción de `get_messaging_summary` para que no mezcle esperas con
-sesiones. El resultado crece en la serie, hasta 92 puntos; no verifiqué si hay un tope de tamaño para la respuesta de una herramienta.
+Frente a la versión anterior (bloque `waits` dentro de `summary`), la tarjeta `[frontend]` pide:
+
+- una segunda petición con los mismos `params`, con su propio cargando, error y «Reintentar»: el reporte de hoy se pinta sin esperarla y su
+  falla no lo tumba;
+- desaparece el «campo opcional» de `summary`. Con un backend viejo la ruta da 404: la sección no se muestra;
+- 422 `range_too_large` **propio**: hoy el texto dice «24 meses por mes» (`messaging-report-page.tsx`) y `clampRange` deja elegir 24
+  (`messaging-report-range.ts`). Si se aprueba D-11, con más de 12 meses la pantalla no pide las esperas y lo explica;
+- sigue igual lo de H-11: la condición de periodo vacío no puede ocultar esta sección. Ahora depende de otra respuesta;
+- cancelar la petición vieja al cambiar de filtro: hoy `queryFn` no recibe `signal` (`use-messaging-report.ts`) y nada la aborta (§ 5.3).
+
+### 4.5 Copiloto
+
+Con `summary` intacto, `get_messaging_summary` no cambia y **no ve las esperas**. Recomendación y alternativa en D-13.
 
 ## 5. Consulta
 
-Un método nuevo en `IMessagingReportSource`:
-`WaitsAsync(tenantId, startUtc, endExclusiveUtc, channel, cancellationToken)`. Se llama **una vez** para `[inicio del anterior, fin del
-actual)`, que son contiguos (`Handler:126-129`; igual que `ChannelsWithDataAsync`), y C# separa los periodos por el instante de inicio. Sigue
-D-7: SQL extrae, C# calcula horario y percentiles.
+### 5.1 Forma
 
-Forma (sin probar; `{{…}}` son los fragmentos de `Source`):
+Un método nuevo en `IMessagingReportSource`:
+`WaitsAsync(tenantId, startUtc, endExclusiveUtc, channel, cancellationToken)`, ya hecho en el bloque 1. El handler nuevo lo llama **una vez** para `[inicio del anterior, fin del
+actual)`, que son contiguos (`Handler:126-129`; igual que `ChannelsWithDataAsync`), y C# separa los periodos por el instante de inicio. Sigue
+D-7 del 2026-10-28: SQL extrae, C# calcula horario y percentiles.
+
+Forma resumida (`{{…}}` son los fragmentos de `Source`); el texto que corre es `MessagingReportSource.WaitsSql` (`b3b2ea336`), y manda sobre este:
 
 ```sql
 WITH w AS MATERIALIZED (                       -- 1. un solo barrido del tenant, por IX_messages_tenant_created
@@ -216,8 +287,8 @@ t AS (                                         -- 3. sólo los cambios de estado
   WINDOW o AS (PARTITION BY conversation_id ORDER BY created_at, direction DESC, id)
 )
 SELECT … FROM t
-LEFT JOIN LATERAL ( /* 4. antes de {1}: la última fila relevante, sólo si prev_in IS NULL */ ) before ON t.prev_in IS NULL
-LEFT JOIN LATERAL ( /* 5. desde {2}: la primera R o C, sólo si end_at IS NULL */ ) after ON t.end_at IS NULL
+LEFT JOIN LATERAL ( /* 4. antes de {1}: la última fila relevante, con t.is_in AND t.prev_in IS NULL en su WHERE */ ) before ON true
+LEFT JOIN LATERAL ( /* 5. desde {2}: la primera R o C, con t.is_in AND t.end_at IS NULL en su WHERE */ ) after ON true
 WHERE t.is_in AND before.is_in IS NOT TRUE     -- si ya venía esperando, la espera no es de esta ventana
 ```
 
@@ -228,29 +299,57 @@ El reloj «cualquiera» es el mismo par `h`/`t` sin `by_human`, unido con `UNION
 - La fila que sale: reloj, conexión, asignado, inicio, fin, desenlace y autor. Sin texto ni teléfonos.
 - `AutomaticOutbound` se evalúa una vez por saliente del barrido, gracias a `MATERIALIZED`.
 
-**Costo.** Crece con los **mensajes** de la ventana (actual más anterior), no con las sesiones: barrido con visita al heap, porque el índice
-no incluye `kind`, `status`, `imported` ni autor; orden en memoria o disco para las ventanas; y hasta dos `LATERAL` por conversación
-activa y reloj, que leen su hilo completo (H-9). En memoria quedan filas por espera, dos relojes y dos periodos; se aplica el mismo
-aviso de log de 250 000 (`Handler:100`), sin 422. El peor caso es `groupBy=month` con 24 meses: barre 48 meses de mensajes (D-8).
+### 5.2 Costo medido y filas en memoria
 
-**Índices y migración: ninguna en la primera entrega** (D-7). Candidato si la medición lo pide: `(conversation_id, created_at)` en
-`messaging.messages`, para que los `LATERAL` corten en la primera fila. Es aditivo, pero esa tabla recibe cada entrante y cada saliente, y
-no encontré precedente de `CREATE INDEX CONCURRENTLY` en las migraciones: uno normal bloquea la ingesta mientras se construye.
+Detalle, distribución y advertencias en el [plan](../plans/2026-12-02-messaging-reporte-esperas.md). **Son datos sintéticos en el PC de
+desarrollo, no producción.** Cada rango se midió con su periodo anterior:
 
-**Lo que no pude medir:** no me conecté a ninguna base. No hay `EXPLAIN`, volúmenes por tenant, largo de hilo, ni el tiempo actual del
-endpoint. El SQL no se ejecutó. El bloque 1 lo mide antes de cerrar.
+| Empresa y rango | Mensajes en la ventana | Tiempo en caliente | Filas |
+| --- | --- | --- | --- |
+| 2,16 M de mensajes, 7 días | 58 236 | 2,4–2,5 s | no consta |
+| 2,16 M de mensajes, 92 días | 409 307 | 5,7 s | 207 272 |
+| 0,81 M de mensajes, 92 días | 151 980 | 2,9–3,0 s | no consta |
+| 2,16 M de mensajes, 24 meses | 2 162 165 | 9,9–10,9 s | 1 097 583 |
+
+Con los mismos datos, las dos llamadas a `LoadAsync` de `summary` sumaron 51 s (92 días) y 254–265 s (24 meses). Es un costo previo, ajeno a
+esta rama, y merece su propia tarjeta.
+
+`summary` sólo limita por buckets: 92 días, 53 semanas o 24 meses (`MessagingReportRange`, `Handler:37-58`). Sobre 250 000 sesiones escribe
+un aviso, sin cortar. `WaitsAsync` materializa dos listas, la de EF (`WaitSql`) y la de `ReportWaitRow`. **Estimo, sin medir,** unos 240 B por
+espera entre las dos: 50 MB con 92 días y 260 MB con 24 meses, por petición, en un pod con límite de 1 GiB y una sola réplica
+(`k8s/prod-deployment.yaml`, `limits` y `replicas`). Las tres salidas se comparan en D-11.
+
+### 5.3 Tiempo, cancelación y concurrencia hoy
+
+Lo que se ve en el código:
+
+- **Cancelación:** el token del endpoint llega al handler y a `ToListAsync` (`MessagingReportEndpoints.cs`, `Source.WaitsAsync`). Si el navegador
+  corta, la consulta recibe la cancelación. Pero el frontend no aborta la petición vieja al cambiar un filtro (§ 4.4).
+- **Tiempo:** Messaging registra `UseNpgsql` sin `CommandTimeout` (`MessagingInfrastructureExtensions.cs:26`). El valor por defecto de Npgsql es
+  30 s, como anota `StartupLock.cs:112`; la cadena de conexión es un secreto y podría cambiarlo. No hay `AddRequestTimeouts`. El ingress
+  espera 240 s (`k8s/prod-ingress.yaml:13-15`).
+- **Si vence:** la excepción de Npgsql cae en el caso por defecto de `ApiExceptionHandler.cs:191-194`: **500 `server.unexpected`**, con log. No hay
+  código propio para «tardó demasiado».
+- **Concurrencia:** ninguna ruta de reportes lleva `RequireRateLimiting` y no hay `GlobalLimiter`; el único limitador de concurrencia es el del
+  webhook (`Program.cs:171-184`). Varias personas pueden pedir a la vez el reporte más caro. El pod tiene límite de 1 CPU.
+
+Con lo medido, las esperas caben en 30 s. Por los mismos números, cada `LoadAsync` de 24 meses (unos 127 s de media) no cabría: un rango que hoy
+ya puede dar 500 en un tenant de ese tamaño. Lo infiero; no lo probé.
 
 ## 6. Decisiones
 
-**Preguntas abiertas del owner: D-1 a D-4.** El resto son técnicas, con recomendación; se aprueban con el spec.
+**Aprobadas el 2026-12-02:** D-1 a D-10 con su recomendación. El mismo día D-8 cambió a «ruta aparte», y con ella la forma de D-2.
+
+**Preguntas abiertas del owner:** el contrato de § 4 (ruta y respuesta), **D-11** (tope de meses) y **D-13** (copiloto). D-7 (actualizada),
+D-12 y D-14 son técnicas, con recomendación; se aprueban con el spec.
 
 - **D-1 (owner, de la tarjeta) ¿Qué abre una espera nueva?** *Recomiendo* el primer entrante después de una respuesta o un cierre, sin
   silencio mínimo. Un silencio mínimo borra lo que más importa: el cliente repregunta a los 3 minutos y espera 5 horas. Además agrega un
   umbral que nadie puede justificar y que cambia los números si se mueve. *Alternativa:* silencio mínimo (por ejemplo 30 min), que filtra
   los «gracias» a cambio de perder esas repreguntas.
-- **D-2 (owner, de la tarjeta) ¿Campo nuevo o cambiar `firstResponse`/`advisorResponse`?** *Recomiendo* el bloque nuevo `waits`. Cambiar los de hoy
-  mueve sin aviso los números que el owner acaba de aprobar (DP-1 a DP-13), rompe el texto de la pantalla y mezcla sesiones con esperas en
-  la ficha. *Alternativa:* reemplazarlos, con una sola cifra de tiempo pero sin «primera respuesta».
+- **D-2 (owner; actualizada) ¿Campo nuevo o cambiar `firstResponse`/`advisorResponse`?** Aprobado: no se tocan los de hoy. Con D-8 las esperas
+  dejan de ser un bloque `waits` de `summary` y son la respuesta de su ruta. *Por qué:* cambiar los de hoy movería los números recién
+  aprobados (DP-1 a DP-13) y mezclaría sesiones con esperas. *Alternativa descartada:* reemplazarlos.
 - **D-3 (owner) Con un bot respondiendo, ¿desde cuándo espera el cliente a una persona?** *Recomiendo* desde el primer entrante que ninguna persona ha
   contestado (X-2: 3000 s), con los dos relojes a la vista. Es la regla de `advisorResponse` hoy. Riesgo: un bot que atiende semanas sin
   resolver deja una espera humana larguísima cuando alguien entra; la mediana y `anyReply` lo amortiguan. *Alternativa:* contar desde el
@@ -265,21 +364,51 @@ endpoint. El SQL no se ejecutó. El bloque 1 lo mide antes de cerrar.
 - **D-6 Toque de la encuesta de Soporte.** *Recomiendo* que no abra espera (H-6): es un `Interactive` cuyo `reply_to_wamid` es, en la misma
   conexión, un saliente con plantilla `SupportSurvey`; entra por `IX_messages_connection_wamid`. El comentario libre sí abre. El entrante de
   arranque de las sesiones **no** se toca. *Alternativa:* dejarlo y aceptar una pendiente por encuesta contestada.
-- **D-7 Índice.** *Recomiendo* medir primero y no migrar. *Alternativa:* crearlo ya, pagando escrituras y un bloqueo al desplegar sin saber
-  si hace falta.
-- **D-8 ¿Siempre se calcula?** *Recomiendo* sí, en la misma respuesta: la pantalla hace una sola llamada. *Alternativa,* si la medición sale
-  mal: una ruta aparte que la pantalla pida después. Cambia el contrato, así que **vuelve al owner**.
+- **D-7 (reabierta) Índice y JIT.** *Recomiendo* **no** migrar ni tocar JIT en esta entrega. *Por qué:* `jit=off` más el índice
+  `(conversation_id, created_at)` bajan 92 días de 5,7 a 2,7 s, todavía sobre el umbral, y el índice no mejora 24 meses. Cuesta escrituras en la
+  tabla que recibe cada mensaje; no encontré precedente de `CREATE INDEX CONCURRENTLY` en las migraciones, y uno normal bloquea la ingesta
+  mientras se construye. En ruta aparte, esos segundos no frenan el reporte. *Alternativa:* primero `jit=off` sólo para esta consulta (sin
+  migración: de unos 3 a 1,3 s en el tenant chico y de 5,7 a 4,1–4,7 s en el grande), que exige una transacción con `SET LOCAL`; el índice, sólo
+  tras medir con datos reales.
+- **D-8 (owner, decidida el 2026-12-02: «A: ruta aparte») ¿Siempre se calcula?** No: `summary` no la ejecuta. *Por qué:* 5,7 s para 92 días
+  sobre un umbral de 1 s. *Alternativa descartada:* dentro de `summary`, sumando ese tiempo a la pantalla entera.
 - **D-9 Reintento de un fallido (H-4).** *Recomiendo* dejarlo igual que en el bloque actual y crear tarjeta aparte: afecta también a
   `firstResponse`, `advisorResponse` y `attendedContacts`. *Alternativa:* usar `occurred_at` en los salientes, que contradice D-3 del 2026-10-28.
-- **D-10 `channelsWithData`.** *Recomiendo* no tocarlo: sigue hablando de sesiones. Sólo se nota con un canal desconectado que tenga esperas
-  y ninguna sesión en los dos periodos. *Alternativa:* unir los canales con esperas, lo que cambia su significado.
+- **D-10 `channelsWithData`.** Aprobado no tocarlo. Vive sólo en `summary` y la ruta nueva no lo repite.
+- **D-11 (owner, abierta) Rangos largos.** *Recomiendo* un **tope propio: 92 días, 53 semanas o 12 meses**, con el código que ya existe
+  (`messaging.report.range_too_large`). *Por qué:* sólo cambia el de meses, de 24 a 12; cubre el rango por defecto de la pantalla (12 meses,
+  `messaging-report-range.ts`) y baja el peor caso a algo como la mitad de filas (unas 550 000 y 130 MB: proporción, no medición). No duplica
+  lógica. Se aparta de «mismos límites que `summary`», y por eso decide el owner. Alternativas:
+  - *sumar en la base:* gasta poca memoria, pero obliga a reescribir en SQL el horario de atención (franjas por día, excepciones, zona y horario por
+    conexión; hoy `BusinessHoursClock`), con dos relojes que pueden divergir. Tampoco quita el barrido, que es el tiempo;
+  - *dejarlo igual* (24 meses): sin cambio para el usuario, con 1,1 M de filas por petición y unos 260 MB estimados en un pod de 1 GiB.
+
+  **Un código de error nuevo** sería decisión del owner; no lo recomiendo: cada ruta tiene su límite y la pantalla sabe a cuál llamó.
+- **D-12 Tiempo de espera y concurrencia.** *Recomiendo* no agregar nada: heredar el límite de Npgsql y la cancelación de hoy. *Por qué:* lo medido
+  cabe en 30 s, y un límite sólo aquí no protege de `summary`, que cuesta más con los mismos datos. *Alternativa:* limitar concurrencia o
+  tiempo en **todos** los reportes, en otra tarjeta; un 429, 503 o 504 nuevo en estas rutas, y su código, serían decisión del owner.
+- **D-13 (owner, abierta) Copiloto.** *Recomiendo* que **no vea las esperas** en esta entrega. *Por qué:* nadie lo pidió; cada llamada gasta
+  segundos del plazo total del trabajo, 120 s por defecto (`AiOptions.cs:147`, `ModelToolLoop.cs:95-104`); y un vencimiento de Npgsql no está entre
+  las excepciones que `CopilotToolExecutor.cs:137-149` convierte en error de herramienta. *Alternativa:* una herramienta nueva sobre la misma consulta,
+  con el permiso y el módulo de esta ruta; suma su prueba en `CopilotDirectoryToolsTests`, el nombre en `EvalSetValidator.cs` y el README.
+- **D-14 Nombre de la ruta.** *Recomiendo* `reports/waits/summary` (§ 4.1). *Alternativa:* `reports/waits`, más corta, pero con la forma de un listado.
+
+### Desviaciones del bloque 1 que tocan este spec
+
+- **V-1** La condición de los `LATERAL` va en su `WHERE` y no en el `ON`. Corregido en § 5.1; mismo resultado.
+- **V-2** Un evento `imported` **no cierra** una espera. Este spec no lo decía para el cierre; ahora sí (§ 3.1). Es regla de negocio, aunque hoy
+  no cambia ningún número porque la importación no escribe eventos.
+- **V-3** Los ayudantes de siembra de `MessagingReportApiTests` pasan a `internal`. No afecta el diseño.
+- **V-4** La medición no deja prueba en el repo: la tarea 2 de § 7 queda cumplida con los números del plan.
+- **V-5** El toque de la encuesta (D-6) se reconoce con `COALESCE((SELECT true … LIMIT 1), false)` y no con `EXISTS`, cuyo plan leería
+  `messages` entera. Mismo resultado.
 
 ## 7. Bloques, pruebas, riesgos y despliegue
 
 Dos bloques, un implementador cada uno, un commit por tarea. RED antes de GREEN; el RED de compilación se prueba con el build, sin
 contenedores. Integración filtrada por el nombre de cada prueba; el gate lo corre quien cierra la rama.
 
-### Bloque 1 — extracción
+### Bloque 1 — extracción (hecho: `2316a699a`, `b3b2ea336`)
 
 1. `WaitsAsync`, su fila y el SQL de § 5. RED: build (el puerto no existe) y luego integración con host propio (`WithTestClock`).
    Pruebas contra el puerto, en `MessagingReportWaitsTests` (nueva, `Modules.Messaging.IntegrationTests`):
@@ -295,27 +424,29 @@ contenedores. Integración filtrada por el nombre de cada prueba; el gate lo cor
 2. Medición: `EXPLAIN (ANALYZE, BUFFERS)` con datos sembrados (un hilo de miles de mensajes incluido), 92 días y 24 meses. El resultado va en la
    tarjeta. Umbral propuesto, **sin respaldo en el código**: si 92 días añade más de 1 s, se reabren D-7 y D-8.
 
-### Bloque 2 — agregación y contrato
+### Bloque 2 — agregación y ruta propia (espera la aprobación de § 4, D-11 y D-13)
 
-3. DTO y `MessagingReportAggregator`. RED: build. Unitarias en `MessagingReportAggregatorTests`:
+3. DTO y agregación de esperas, sin tocar `MessagingReportSummaryDto` ni el resultado de `MessagingReportAggregator.Build`. RED: build.
+   Unitarias en `MessagingWaitsAggregatorTests` (nueva):
    - `WaitsCarryCountsPercentilesAverageAndBuckets` (el agregado de § 3.3)
    - `WaitTimesAreNullWithoutAnswers`
    - `WaitsCountOnlyBusinessHoursWhenTheConnectionHasASchedule` (X-12)
    - `TheWaitSeriesIsZeroFilledByTheLocalDayOfTheStart` (día, semana y mes)
    - `WaitAdvisorsCreditWhoAnsweredAndChargeTheCurrentAssignee` (X-7, X-8, «Sin asignar», «Miembro eliminado»)
-   - `WaitsDoNotChangeTheSessionBlocks`
-4. Handler: una llamada, separación de periodos, y los nombres de miembros que sólo aparecen en esperas (hoy salen únicamente de las sesiones,
-   `Handler:141-148`). Integración: `MessagingReportApiTests.TheReportCarriesTheWaitsBlock` (agregado de § 3.3 por HTTP).
-   `TheScenarioProducesTheSpecNumbers` debe pasar **sin editarla**: es la prueba de que nada viejo cambió.
-5. Descripción de `get_messaging_summary`; `CopilotDirectoryToolsTests.TheMessagingSummaryHasNoMessageText` en verde. Comentarios de
-   `MessagingReportSource` y regla en `.claude/rules/messaging.md`: el orden de H-3.
+4. Consulta, validador, handler, ruta y su registro en `QepServiceCollectionExtensions` (como `:2256`). Una llamada a `WaitsAsync`, separación de
+   periodos por `StartedAt`, nombres de miembros y aviso de 250 000 filas. Unitarias: `TheWaitsRangeIsLimitedPerGrouping` (D-11), con el tope de
+   `summary` intacto. Integración en `MessagingReportWaitsApiTests` (nueva): `TheWaitsReportCarriesTheSpecNumbers` (§ 4.2 por HTTP),
+   `WithoutThePermissionOrTheModuleItIsForbidden`, `BadFiltersAndLongRangesAreUnprocessable`, `TheWaitsReportDoesNotLeakAcrossTenants`.
+   `MessagingReportApiTests.TheScenarioProducesTheSpecNumbers` pasa **sin editarla**.
+5. Comentarios de `MessagingReportSource` y de `MessagingErrorCodes.ReportRangeTooLarge` (hoy dice sólo 92/53/24), y la regla del orden de H-3 en
+   `.claude/rules/messaging.md`. El copiloto no se toca si se aprueba D-13.
 
 Al mergear: fila de `docs/estado.md`, registro y tarjeta `[frontend]` con el contrato final.
 
 ### Riesgos
 
-- **Rendimiento** (sin medir): es la primera consulta del reporte que ordena todos los mensajes de los dos periodos. `AttendedContactsAsync` ya barre
-  hasta 31 días, pero sin ventanas. Mitigación: tarea 2, D-7 y D-8.
+- **Rendimiento en producción desconocido:** lo medido es sintético (§ 5.2). La ruta aparte aísla la pantalla, **no la base ni el pod**: comparte
+  CPU, memoria y conexiones con la ingesta. Después de desplegar, se mira el tiempo de la ruta en un tenant real.
 - **Cifras que no cuadran a simple vista** con `firstResponse`: se explica en la pantalla, no se fuerza la suma.
 - **Los «gracias» sin resolver** quedan como `pending` hasta que alguien resuelva: en un tenant que nunca resuelve, ese número crece. Es dato
   cierto según D-1, pero hay que mostrarlo con cuidado.
@@ -324,12 +455,15 @@ Al mergear: fila de `docs/estado.md`, registro y tarjeta `[frontend]` con el con
 
 ### Despliegue
 
-Aditivo: sin migración, sin configuración y sin datos que rellenar. Durante el rollout unos pods responden sin `waits`, así que el frontend lo
-trata como opcional. Backend primero, pantalla después. Reversa: volver a la imagen anterior.
+Aditivo: una ruta nueva, sin migración, sin configuración y sin datos que rellenar. Durante el rollout los pods viejos responden 404 en ella, y el
+frontend lo tolera. Backend primero, pantalla después. Reversa: volver a la imagen anterior; `summary` no se entera.
 
 ## 8. Qué verifiqué y qué supongo
 
-- **Leído en el código:** todo § 2, los índices en `MessagingDbContext`, las fórmulas del agregador y los campos que consume la pantalla.
-- **Calculado a mano:** los números de § 3.3. No corrí nada.
-- **Supuesto:** que el plan usará los índices como describe § 5; que un cierre sin evento sólo viene de la coexistencia (leí los que escriben
-  `Resolved` y la regla de importación, no cada camino posible); que los «gracias» son frecuentes (razón de D-4, sin datos de ningún tenant).
+- **Leído en el código:** § 2 en `d21a60aa0`; `WaitsSql`, `WaitsAsync`, las rutas de reportes, los limitadores, el manejo de errores, los manifiestos
+  de `k8s/` y el ejecutor del copiloto en `b3b2ea336`; la pantalla en `qep-frontend` `develop` (`23606c35`), sólo lectura.
+- **Tomado del plan, sin repetirlo:** todos los tiempos y las cantidades de filas de § 5.2.
+- **Calculado a mano:** los números de § 3.3 y § 4.2.
+- **Supuesto:** los bytes por fila, la memoria y las 550 000 filas de 12 meses; que producción usa los 30 s de Npgsql (no vi la cadena de conexión) y
+  los manifiestos del repo tal cual; que el vencimiento sale como 500 (leído en el mapeo, no probado); que un cierre sin evento sólo viene de la
+  coexistencia; que los «gracias» son frecuentes.

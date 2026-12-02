@@ -1,8 +1,9 @@
 # Reporte de mensajería: cada espera dentro de una conversación abierta — plan
 
-Spec: [2026-12-02-messaging-reporte-esperas-design.md](../specs/2026-12-02-messaging-reporte-esperas-design.md), aprobado por el
-owner el 2026-12-02 con D-1..D-10 según sus recomendaciones y el contrato aditivo `waits`. Tarjeta:
-<https://trello.com/c/7ohHcTVW>. Rama `feature/messaging-reporte-esperas`. Dos bloques, un implementador cada uno, un commit por tarea.
+Spec: [2026-12-02-messaging-reporte-esperas-design.md](../specs/2026-12-02-messaging-reporte-esperas-design.md). El owner aprobó D-1..D-10 el
+2026-12-02 y, tras la medición, eligió «A: ruta aparte». El bloque 1 está hecho. **El bloque 2 no empieza hasta que apruebe el
+contrato de la ruta (§ 4), D-11 y D-13.** Tarjeta: <https://trello.com/c/7ohHcTVW>. Rama `feature/messaging-reporte-esperas`. Dos bloques, un
+implementador cada uno, un commit por tarea.
 
 Reglas: RED antes de GREEN (un RED de compilación se prueba con el build, sin contenedores); integración filtrada por el nombre de
 cada prueba mientras se itera; la clase del reporte y `ArchitectureTests` completas, una vez, al cerrar el bloque; el gate lo corre quien
@@ -34,25 +35,34 @@ cierra la rama. Los ejemplos X-1..X-14 del spec son los casos de prueba: si uno 
 periodo anterior), un hilo de miles de mensajes, en frío y en caliente. Umbral: si 92 días pasa de 1 s no se crea un índice ni se cambia el
 diseño; se reporta y se reabren D-7 y D-8. El resultado queda al final de este plan y en la tarjeta.
 
-## Bloque 2 — agregación y contrato
+## Bloque 2 — agregación y ruta propia
+
+`GET …/messaging/reports/waits/summary`. `summary`, su DTO, su respuesta y sus pruebas no cambian.
 
 ### Tarea 3 — DTO y agregador
 
-`MessagingReportWaitsDto`, `WaitTimeDto`, `WaitPointDto`, `WaitAdvisorDto`, `MessagingReportSummaryDto.Waits` al final, y el cálculo en
-`MessagingReportAggregator`. RED: build. Unitarias en `MessagingReportAggregatorTests`:
-`WaitsCarryCountsPercentilesAverageAndBuckets`, `WaitTimesAreNullWithoutAnswers`,
-`WaitsCountOnlyBusinessHoursWhenTheConnectionHasASchedule` (X-12), `TheWaitSeriesIsZeroFilledByTheLocalDayOfTheStart`,
-`WaitAdvisorsCreditWhoAnsweredAndChargeTheCurrentAssignee` (X-7, X-8), `WaitsDoNotChangeTheSessionBlocks`.
+`MessagingWaitsReportDto`, `WaitTimeDto`, `WaitPointDto` y `WaitAdvisorDto` (spec § 4.2) y un agregador puro que reutiliza percentiles,
+promedio, buckets y calendario de `MessagingReportAggregator` sin copiarlos (pasan a `internal` los que hagan falta). `MessagingReportSummaryDto`
+**no** gana campos. RED: build. Unitarias en `MessagingWaitsAggregatorTests` (nueva): `WaitsCarryCountsPercentilesAverageAndBuckets`,
+`WaitTimesAreNullWithoutAnswers`, `WaitsCountOnlyBusinessHoursWhenTheConnectionHasASchedule` (X-12),
+`TheWaitSeriesIsZeroFilledByTheLocalDayOfTheStart`, `WaitAdvisorsCreditWhoAnsweredAndChargeTheCurrentAssignee` (X-7, X-8).
 
-### Tarea 4 — handler
+### Tarea 4 — consulta, handler y ruta
 
-Una llamada a `WaitsAsync` para `[inicio del anterior, fin del actual)`, separación de periodos por `StartedAt`, nombres de los miembros que
-sólo aparecen en esperas y el aviso de 250 000 filas. Integración: `MessagingReportApiTests.TheReportCarriesTheWaitsBlock` (agregado de § 3.3).
+- Consulta y validador con las reglas de `GetMessagingReportSummaryValidator` compartidas, no copiadas; tope de D-11 (92 días, 53 semanas, 12 meses)
+  con `messaging.report.range_too_large`.
+- Handler: `MessagingAuthorization.EnsureAsync`, una llamada a `WaitsAsync` para `[inicio del anterior, fin del actual)`, separación por
+  `StartedAt`, horarios como en `summary` (la misma resolución, compartida), nombres de miembros y aviso de 250 000 filas.
+- `GET /waits/summary` en `MessagingReportEndpoints`, con la política de `summary`, y registro en `QepServiceCollectionExtensions`.
+- Unitarias: `TheWaitsRangeIsLimitedPerGrouping`; `MessagingReportQueryTests.MonthsAreLimitedTo24Buckets` sigue igual.
+- Integración en `MessagingReportWaitsApiTests` (nueva): `TheWaitsReportCarriesTheSpecNumbers` (spec § 4.2),
+  `WithoutThePermissionOrTheModuleItIsForbidden`, `BadFiltersAndLongRangesAreUnprocessable`, `TheWaitsReportDoesNotLeakAcrossTenants`.
 
-### Tarea 5 — copiloto y reglas
+### Tarea 5 — comentarios y reglas
 
-Descripción de `get_messaging_summary`, `CopilotDirectoryToolsTests.TheMessagingSummaryHasNoMessageText` en verde, comentarios de
-`MessagingReportSource` y la regla del orden de H-3 en `.claude/rules/messaging.md`.
+Comentarios de `MessagingReportSource` y de `MessagingErrorCodes.ReportRangeTooLarge`, y la regla del orden de H-3 en
+`.claude/rules/messaging.md`. `get_messaging_summary` no se toca (D-13). Si el owner elige la alternativa de D-13, la herramienta nueva es otra
+tarea: contrato, prueba en `CopilotDirectoryToolsTests`, `EvalSetValidator` y README.
 
 ## Desviaciones internas
 
