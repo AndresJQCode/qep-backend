@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -56,7 +57,7 @@ public sealed class HrBirthdayDeliveryTests
     }
 
     [Fact]
-    public async Task NoLeadSendsADashAndNadie()
+    public async Task NoLeadSendsADashAndTheNoLeadText()
     {
         await using var rig = await Rig.StartAsync();
         await rig.SeedAsync(
@@ -66,7 +67,8 @@ public sealed class HrBirthdayDeliveryTests
         await rig.RunAsync(T0);
 
         var send = Assert.Single(rig.WhatsApp.Sends);
-        Assert.Equal(("Ana Pérez", "nadie", "—"), (send.Today, send.Upcoming, send.UpcomingDate));
+        // 0fbd01d30 made the no-lead variable «sin aviso anticipado» on purpose (the template still prints it after «Próximos (—):»).
+        Assert.Equal(("Ana Pérez", "sin aviso anticipado", "—"), (send.Today, send.Upcoming, send.UpcomingDate));
     }
 
     [Fact]
@@ -79,7 +81,8 @@ public sealed class HrBirthdayDeliveryTests
 
         var message = Assert.Single(rig.Email.Sent);
         Assert.Equal(("ana@example.com", "Cumpleaños de hoy en tu equipo"), (message.ToAddress, message.Subject));
-        Assert.Contains("Ana Pérez", message.HtmlBody, StringComparison.Ordinal);
+        // The template writes the name through WebUtility.HtmlEncode, which turns «é» into a numeric entity.
+        Assert.Contains(WebUtility.HtmlEncode("Ana Pérez"), message.HtmlBody, StringComparison.Ordinal);
         Assert.Contains("/hr/employees/", message.HtmlBody, StringComparison.Ordinal);
         Assert.Empty(rig.WhatsApp.Sends);
         var state = Assert.Single(await DeliveriesAsync(rig.ConnectionString, rig.TenantId));
