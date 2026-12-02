@@ -65,3 +65,45 @@ Descripción de `get_messaging_summary`, `CopilotDirectoryToolsTests.TheMessagin
   prueba de esa clase cambia.
 - **V-4** La medición no deja una prueba en el repo: sembrar millones de filas no cabe en la corrida normal y no hay precedente de pruebas
   explícitas. Quedan aquí la distribución y los números.
+- **V-5** El toque de la encuesta (D-6) se reconoce con un escalar (`COALESCE((SELECT true … LIMIT 1), false)`) y no con `EXISTS`: en la primera
+  medición el plan del barrido convertía el `EXISTS` en una tabla hash que leería `messages` entera, de todos los tenants. Mismo resultado.
+
+## Resultado de la medición (Tarea 2, 2026-12-02)
+
+**Son datos sintéticos en el PC de desarrollo, no el tiempo de producción.** Postgres `postgres:18-alpine` de Testcontainers con `fsync=off` y la
+configuración por defecto (`shared_buffers` 128 MB, `work_mem` 4 MB, `jit=on`). No se tocó ninguna base real: no se sabe cuánto se parece
+esta distribución a la de un tenant.
+
+- **Volumen:** 2 973 136 mensajes (1 029 MB de tabla, 860 MB de índices sin el GIN de búsqueda, que se quitó para cargar) en 48 meses. Tenant A:
+  2 162 165 mensajes y 40 000 conversaciones; tenant B: 810 971 y 15 000. Hilos: p50 27, p90 149, p99 199, 22 de más de 1 000 y el mayor de
+  11 914. En A: 866 183 entrantes, 819 866 salientes, 476 116 eventos. 30 414 destinatarios de campaña y 5 726 programados, sólo en A.
+- **Distribución:** cada conversación tiene episodios al azar dentro de una vida de hasta 400 días: entrante, 50 % repregunta, 40 % bot,
+  85 % asesor, 40 % «gracias», 50 % `Resolved`, 40 % `Reopened` en el mismo instante, plantillas automáticas, reacciones y toques.
+  Las filas se insertaron en orden de `created_at`.
+- **Frío** = `pg_buffercache_evict_all()` antes: `shared_buffers` vacío, pero no la caché de disco del sistema. **Caliente** = las tres corridas siguientes.
+
+| `EXPLAIN (ANALYZE, BUFFERS)` de `WaitsSql` | Mensajes en la ventana | Frío | Caliente |
+| --- | --- | --- | --- |
+| A, 7 + 7 días | 58 236 | 2,4 s | 2,4–2,5 s |
+| **A, 92 + 92 días** | 409 307 | **5,6 s** | **5,7 s** |
+| **B, 92 + 92 días** | 151 980 | **3,3 s** | **2,9–3,0 s** |
+| A, 24 + 24 meses | 2 162 165 | 10,4 s | 9,9–10,9 s |
+| A, 92 + 92 días, `jit=off` | 409 307 | 4,2 s | 4,1–4,7 s |
+| B, 92 + 92 días, `jit=off` | 151 980 | 1,3 s | 1,3 s |
+| A, 24 + 24 meses, `jit=off` | 2 162 165 | 9,1 s | 8,5–9,4 s |
+| A, 92 + 92 días, `jit=off` e índice `(conversation_id, created_at)` | 409 307 | 2,7 s | 2,7 s |
+| A, 24 + 24 meses, `jit=off` e índice `(conversation_id, created_at)` | 2 162 165 | 9,2 s | 8,7–8,8 s |
+
+El índice y `jit=off` existieron sólo en ese contenedor, para comparar. `WaitsAsync` completo da lo mismo que el `EXPLAIN` (A: 2,4 s, 5,7 s y
+10–12 s); devuelve 207 272 filas en A con 92 + 92 días (supera el aviso de 250 000 filas sólo con 24 + 24 meses: 1 097 583).
+
+**Pasa de 1 s: se reabren D-7 y D-8.** No se creó índice ni se cambió el diseño. Qué se ve:
+
+1. **JIT: entre 1,7 y 2,6 s** en cada consulta (hasta con 7 días), porque el costo estimado de los `LATERAL` supera `jit_above_cost`.
+2. **Barrido:** con 7 + 7 días usa `IX_messages_tenant_created`; con 92 + 92 en A y en B el planificador prefiere recorrer `messages` entera.
+3. **`LATERAL`:** entran por `IX_messages_thread` y leen el hilo completo (el de «después», con `BitmapAnd` de ese y de
+   `IX_messages_tenant_created`); ahí ayuda el índice candidato. Con 24 + 24 meses no hay bordes que mirar y no ayuda.
+4. **Ordenamientos:** a disco (27–29 MB por reloj con 92 + 92 días; 140–152 MB con 24 + 24 meses) por `work_mem` 4 MB.
+
+**Referencia, el reporte de hoy con los mismos datos:** las dos llamadas a `LoadAsync` (actual y anterior) sumaron 8 s (A, 7 + 7), 51 s
+(A, 92 + 92), 13 s (B, 92 + 92) y 254–265 s (A, 24 + 24 meses). Ese costo ya existe y no es de esta rama.

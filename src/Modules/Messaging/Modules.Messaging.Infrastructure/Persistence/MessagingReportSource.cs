@@ -86,16 +86,18 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     /// Un entrante que deja al cliente esperando (spec 2026-12-02 esperas § 3.1): en vivo, que no es una reacción ni el toque de un botón de
     /// la encuesta de Soporte (D-6). El toque se reconoce como en <c>InboundIngestion.IsSupportSurveyTapAsync</c>: un <c>Interactive</c> que
     /// cita un saliente de la misma conexión mandado con la plantilla <c>SupportSurvey</c>. El comentario libre que sigue sí espera.
+    /// Es un <c>COALESCE((SELECT … LIMIT 1), false)</c> y no un <c>EXISTS</c> a propósito: en el barrido, Postgres convierte el <c>EXISTS</c> en
+    /// una tabla hash y para armarla lee <c>messages</c> entera, de todos los tenants; el escalar entra por <c>IX_messages_connection_wamid</c>.
     /// </summary>
     private static string WaitInbound(string m) => $"""
         ({m}.direction = 1 AND NOT {m}.imported AND {m}.kind <> {(int)MessageKind.Reaction}
-         AND NOT ({m}.kind = {(int)MessageKind.Interactive} AND {m}.reply_to_wamid IS NOT NULL AND EXISTS (
-             SELECT 1 FROM messaging.messages quoted
+         AND NOT ({m}.kind = {(int)MessageKind.Interactive} AND {m}.reply_to_wamid IS NOT NULL AND COALESCE((
+             SELECT true FROM messaging.messages quoted
              JOIN messaging.message_templates survey
                ON survey.tenant_id = quoted.tenant_id AND survey.connection_id = quoted.connection_id
               AND survey.name = quoted.details -> 'template' ->> 'name' AND survey.language = quoted.details -> 'template' ->> 'language'
              WHERE quoted.connection_id = {m}.connection_id AND quoted.tenant_id = {m}.tenant_id AND quoted.wamid = {m}.reply_to_wamid
-               AND quoted.direction = 2 AND survey.kind = '{MessageTemplateKind.SupportSurvey}')))
+               AND quoted.direction = 2 AND survey.kind = '{MessageTemplateKind.SupportSurvey}' LIMIT 1), false)))
         """;
 
     /// <summary>
