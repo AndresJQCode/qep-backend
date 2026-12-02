@@ -16,6 +16,10 @@ public static class LocationCodes
     /// <summary>La ubicación donde cae el stock del inventario básico (bodega principal).</summary>
     public const string General = "GENERAL";
 
+    /// <summary>La mano o el carro del operario en una tarea de dos pasos (T6). Si el usuario ya usó el código, se toma
+    /// <c>HANDLING-1</c>, <c>HANDLING-2</c>…: la bodega la reconoce por id, no por este texto.</summary>
+    public const string Handling = "HANDLING";
+
     public const int MaxLength = 32;
 
     /// <summary><c>Trim</c> + mayúsculas, y solo <c>[A-Z0-9._-]{1,32}</c>. <paramref name="invalidCode"/> es el código de error del
@@ -36,6 +40,10 @@ public static class LocationCodes
     /// <summary>Los roles que solo existen como ubicación virtual: la API no los deja crear.</summary>
     public static bool IsVirtualRole(LocationRole role) =>
         role is LocationRole.Supplier or LocationRole.Customer or LocationRole.Adjustment or LocationRole.Transit;
+
+    /// <summary>Los roles que sólo pone el sistema: los virtuales y <c>Handling</c> (física, pero una por bodega y creada con
+    /// ella). La API responde <c>wms.location.role_not_allowed</c> si alguien los pide.</summary>
+    public static bool IsSystemRole(LocationRole role) => IsVirtualRole(role) || role == LocationRole.Handling;
 
     private static bool IsAllowed(char c) =>
         c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-';
