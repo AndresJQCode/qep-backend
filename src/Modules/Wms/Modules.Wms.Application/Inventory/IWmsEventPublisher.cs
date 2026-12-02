@@ -23,6 +23,10 @@ public interface IWmsEventPublisher
     /// <summary>Al cerrar un documento de entrada (spec T3a §5.5): Compras marca la orden <c>Received</c>. <c>CorrelationId</c> es la orden.</summary>
     void PublishInboundClosed(InboundClosedEvent evt, DateTimeOffset occurredAt);
 
+    /// <summary>Al terminar el empaque de un pedido de salida (spec T7 §5.6): Quotations lo marca <c>Prepared</c> con <c>WmsPacking</c>.
+    /// <c>CorrelationId</c> es el pedido de Quotations.</summary>
+    void PublishOutboundPacked(OutboundPackedEvent evt, DateTimeOffset occurredAt);
+
     void PublishBalanceChanged(BalanceChangedPayload payload, DateTimeOffset occurredAt);
 
     void PublishExportReady(

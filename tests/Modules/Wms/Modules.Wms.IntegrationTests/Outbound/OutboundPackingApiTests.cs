@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Modules.Wms.Application;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -342,5 +343,192 @@ public sealed class OutboundPackingApiTests
             var response = await PostKeyedAsync(stranger, path, body);
             Assert.True(response.StatusCode == System.Net.HttpStatusCode.Forbidden, $"{path}: {(int)response.StatusCode}");
         }
+    }
+
+    // --- T7a 1.9: finish, ORDER_CHANGED y wms.outbound.packed.v1 ---
+
+    internal static Task<HttpResponseMessage> FinishRawAsync(HttpClient client, TaskDto task, string? key = null) =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/finish",
+            new { leaseToken = task.LeaseToken, occurredAt = DateTimeOffset.UtcNow, deviceId = Device },
+            key);
+
+    internal static async Task<System.Text.Json.JsonElement> ProblemOfAsync(HttpResponseMessage response)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(await BodyAsync(response));
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>Todo el pedido en una placa cerrada: listo para terminar.</summary>
+    internal static async Task<(WmsSourceOrder Order, OutboundOrderDto Allocated, TaskDto Pack, HttpClient Packer, Guid Box)> PackedAsync(
+        OutboundFixture f, decimal quantity)
+    {
+        var (order, allocated, pack, packer) = await ClaimedPackAsync(f, quantity);
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, quantity));
+        var closed = await OkAsync(await CloseBoxRawAsync(packer, packed, box));
+        return (order, allocated, closed, packer, box);
+    }
+
+    [Fact]
+    public async Task FinishWithLooseStockIs422()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 3));
+        Assert.False(packed.CanFinish);
+        Assert.Contains("wms.pack.loose_stock_left", packed.FinishBlockers!);
+
+        var response = await FinishRawAsync(packer, packed);
+
+        Assert.Equal("wms.pack.loose_stock_left", await CodeOfAsync(response));
+        Assert.Equal(2m, (await ProblemOfAsync(response)).GetProperty("quantity").GetDecimal());
+    }
+
+    [Fact]
+    public async Task FinishWithAnOpenBoxIs422()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 5));
+        Assert.Equal(["wms.pack.box_open"], packed.FinishBlockers!);
+
+        var response = await FinishRawAsync(packer, packed);
+
+        Assert.Equal("wms.pack.box_open", await CodeOfAsync(response));
+        Assert.Equal(
+            box, (await ProblemOfAsync(response)).GetProperty("handlingUnitIds").EnumerateArray().Single().GetGuid());
+    }
+
+    [Fact]
+    public async Task FinishMarksTheOrderPackedAndPublishesTheEvent()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, claimed, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, claimed, f.Packing);
+        var (withTwo, empty) = await OpenBoxAsync(packer, opened, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, withTwo, 0, box, 5));
+        var pack = await OkAsync(await CloseBoxRawAsync(packer, packed, box));
+        Assert.True(pack.CanFinish);
+
+        var finished = await OkAsync(await FinishRawAsync(packer, pack));
+
+        Assert.Equal("Done", finished.Status);
+        var outbound = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Packed", 5m), (outbound.Status, outbound.Lines[0].QuantityPacked));
+        Assert.NotNull(outbound.PackedAt);
+        Assert.Equal("Packed", Assert.Single(outbound.Lines[0].Allocations).Kind);
+        // Una placa vacía que quedó abierta se cierra sola; la llena sigue Active, con la reserva adentro.
+        Assert.Equal("Closed", await ScalarAsync<string>(f.Database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", empty)));
+        Assert.Equal((5m, 5m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+        // finish no toca el ledger.
+        Assert.Equal(1L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.stock_movements WHERE reason = 'Pack'"));
+        var payload = await ScalarAsync<string>(
+            f.Database, "SELECT payload::text FROM platform.outbox_messages WHERE event_name = 'wms.outbound.packed.v1'");
+        using var json = System.Text.Json.JsonDocument.Parse(payload);
+        var root = json.RootElement;
+        Assert.Equal(
+            (allocated.Id, order.Id, order.Number, false, 1),
+            (root.GetProperty("outboundOrderId").GetGuid(), root.GetProperty("orderId").GetGuid(), root.GetProperty("orderNumber").GetString(),
+             root.GetProperty("partial").GetBoolean(), root.GetProperty("handlingUnitCount").GetInt32()));
+        var line = root.GetProperty("lines").EnumerateArray().Single();
+        Assert.Equal((5m, 5m), (line.GetProperty("requestedQty").GetDecimal(), line.GetProperty("packedQty").GetDecimal()));
+        Assert.Equal(order.Version, root.GetProperty("orderVersion").GetInt64());
+    }
+
+    [Fact]
+    public async Task APaymentMarkInQuotationsIsNotAnOrderChange()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pack, packer, _) = await PackedAsync(f, 5);
+        using var _p = packer;
+        // Marcar el pago sube la versión del pedido sin tocar sus líneas.
+        f.Orders.Update(order.Id, current => current with { Version = current.Version + 3 });
+
+        await OkAsync(await FinishRawAsync(packer, pack));
+
+        Assert.Equal("Packed", (await f.GetAsync(allocated.Id)).Status);
+        Assert.Equal(0L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.incidents WHERE type = 'OrderChanged'"));
+    }
+
+    [Fact]
+    public async Task ALineEditInQuotationsBlocksFinishWithOrderChanged()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pack, packer, _) = await PackedAsync(f, 5);
+        using var _p = packer;
+        f.Orders.Update(order.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = [.. current.Lines.Select(line => line with { Quantity = line.Quantity + 1 })],
+        });
+
+        var response = await FinishRawAsync(packer, pack);
+
+        Assert.Equal("wms.outbound.order_changed", await CodeOfAsync(response));
+        var problem = await ProblemOfAsync(response);
+        Assert.Equal(order.Version + 1, problem.GetProperty("orderVersion").GetInt64());
+        Assert.Equal(
+            problem.GetProperty("incidentId").GetGuid(),
+            await ScalarAsync<Guid>(f.Database, "SELECT id FROM wms.incidents WHERE type = 'OrderChanged' AND status = 'Open'"));
+        Assert.Equal("Picked", (await f.GetAsync(allocated.Id)).Status);
+        Assert.Equal("InProgress", (await GetAsync(f.Manager, pack.Id)).Status);
+    }
+
+    [Fact]
+    public async Task OrderChangedIsSavedBeforeThe422AndNotDuplicated()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pack, packer, _) = await PackedAsync(f, 5);
+        using var _p = packer;
+        f.Orders.Update(order.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = [.. current.Lines.Select(line => line with { Quantity = line.Quantity - 1 })],
+        });
+
+        var first = await FinishRawAsync(packer, pack);
+        var second = await FinishRawAsync(packer, pack);
+
+        Assert.Equal(("wms.outbound.order_changed", "wms.outbound.order_changed"), (await CodeOfAsync(first), await CodeOfAsync(second)));
+        Assert.Equal(
+            (await ProblemOfAsync(first)).GetProperty("incidentId").GetGuid(),
+            (await ProblemOfAsync(second)).GetProperty("incidentId").GetGuid());
+        Assert.Equal(1L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.incidents WHERE type = 'OrderChanged'"));
+        var refreshed = await GetAsync(f.Manager, pack.Id);
+        Assert.Contains("wms.outbound.order_changed", refreshed.FinishBlockers!);
+    }
+
+    [Fact]
+    public async Task AcceptingOrderChangedLetsFinishPass()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pack, packer, _) = await PackedAsync(f, 5);
+        using var _p = packer;
+        f.Orders.Update(order.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = [.. current.Lines.Select(line => line with { Quantity = line.Quantity + 2 })],
+        });
+        var blocked = await FinishRawAsync(packer, pack);
+        var incidentId = (await ProblemOfAsync(blocked)).GetProperty("incidentId").GetGuid();
+
+        var resolved = await f.Manager.PostAsJsonAsync(
+            $"{WmsUrl()}/incidents/{incidentId}/resolve", new { version = 1, resolution = "Accept" }, TestContext.Current.CancellationToken);
+        Assert.True(resolved.IsSuccessStatusCode, await BodyAsync(resolved));
+
+        await OkAsync(await FinishRawAsync(packer, pack));
+        var outbound = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Packed", false), (outbound.Status, outbound.SourceChanged));
+        Assert.Equal(
+            order.Version + 1,
+            await ScalarAsync<long>(f.Database, "SELECT source_version FROM wms.outbound_orders WHERE id = @o", ("o", allocated.Id)));
+
     }
 }

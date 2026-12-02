@@ -90,6 +90,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OutboundPackPlanner>();
         services.AddScoped<IHandlingUnitRepository, HandlingUnitRepository>();
         services.AddScoped<HandlingUnitDtoComposer>();
+        services.AddScoped<PackFinishReader>();
         // T6 §5.7 y §5.9: soltar lo que un Pick no tomó (faltante, cancelación del supervisor).
         services.AddScoped<PickReleases>();
         services.AddScoped<PickCancellationReleaser>();

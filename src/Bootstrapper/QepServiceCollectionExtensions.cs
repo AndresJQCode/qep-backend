@@ -1488,6 +1488,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.CloseHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CloseHandlingUnitHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.FinishPackHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();
         services.AddScoped<

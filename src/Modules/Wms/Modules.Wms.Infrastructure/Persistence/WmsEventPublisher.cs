@@ -44,6 +44,14 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         Add(InboundClosedEvent.EventName, evt, occurredAt, evt.purchaseOrderId.ToString());
     }
 
+    public void PublishOutboundPacked(OutboundPackedEvent evt, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(evt);
+
+        // Como wms.inbound.closed.v1: el record tal cual, camelCase; Quotations lo lee por nombre y una prueba fija el contrato.
+        Add(OutboundPackedEvent.EventName, evt, occurredAt, evt.orderId.ToString());
+    }
+
     public void PublishBalanceChanged(BalanceChangedPayload payload, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(payload);

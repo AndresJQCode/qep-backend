@@ -20,7 +20,8 @@ public sealed class WarehouseTaskDtoComposer(
     IPutawayCandidateReader putawayCandidates,
     IOutboundOrderRepository outboundOrders,
     IHandlingUnitRepository handlingUnits,
-    HandlingUnitDtoComposer handlingUnitComposer)
+    HandlingUnitDtoComposer handlingUnitComposer,
+    PackFinishReader packFinish)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -53,6 +54,7 @@ public sealed class WarehouseTaskDtoComposer(
             cancellationToken);
         var summary = ToSummary(task, codes, names, clock.UtcNow, AllowedActionsOf(task));
         var inProgress = task.Status == WarehouseTaskStatus.InProgress;
+        var (orderChanged, blockers) = await PackFinishOfAsync(task, cancellationToken);
 
         return new TaskDto(
             summary.Id,
@@ -123,9 +125,26 @@ public sealed class WarehouseTaskDtoComposer(
             summary.QuantityInHand,
             await DeliveryKindOfAsync(task, cancellationToken),
             await HandlingUnitsOfAsync(task, cancellationToken),
-            false,
-            false,
-            []);
+            orderChanged,
+            task.Type == WarehouseTaskType.Pack && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+                && blockers.Count == 0,
+            blockers);
+    }
+
+    /// <summary>T7 §6.3: en un <c>Pack</c> abierto, el aviso temprano de que Quotations cambió el pedido y lo que falta para terminar (los mismos
+    /// códigos que respondería <c>finish</c>, salvo la lectura de Quotations, que es suya).</summary>
+    private async Task<(bool OrderChanged, IReadOnlyList<string> Blockers)> PackFinishOfAsync(
+        WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pack || task.SourceId is not { } outboundOrderId
+            || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled
+            || await outboundOrders.FindUntrackedAsync(task.TenantId, outboundOrderId, cancellationToken) is not { } order)
+        {
+            return (false, []);
+        }
+
+        var state = await packFinish.ReadAsync(task, order, cancellationToken);
+        return (order.SourceChanged, state.Blockers());
     }
 
     /// <summary>T7 §6.3: las placas vivas (no <c>Closed</c>) del pedido de un <c>Pack</c>, con su contenido. Vacío en cualquier otro tipo.</summary>

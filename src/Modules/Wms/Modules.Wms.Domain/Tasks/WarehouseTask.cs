@@ -1203,6 +1203,33 @@ public sealed class WarehouseTask
         return line;
     }
 
+    /// <summary>Spec T7 §5.4 «Cierre del <c>Pack</c>»: el empacador termina. Exige todas las líneas cerradas (<c>Done</c> o <c>Short</c>); lo demás
+    /// (nada suelto, ninguna placa abierta con saldo, ninguna novedad que bloquee, el pedido sin cambios) lo comprueba quien llama, que ve el
+    /// ledger y Quotations. Cierra <c>Done</c>. Mismo lease, reanudación, DA-32, ventana y piso que <see cref="ConfirmLine"/>.</summary>
+    public void FinishPack(
+        Guid memberId, Guid leaseToken, string deviceId, DateTimeOffset now, DateTimeOffset? occurredAt = null, bool memberIsBusy = false)
+    {
+        EnsurePack("finish");
+        EnsureOpen("finish");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot finish with a lost lease.");
+        }
+
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        {
+            throw new TaskTransitionException(Status.ToString(), "finish");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        MarkDone(memberId, scannedAt, now);
+    }
+
     private void EnsurePack(string action)
     {
         if (Type != WarehouseTaskType.Pack)

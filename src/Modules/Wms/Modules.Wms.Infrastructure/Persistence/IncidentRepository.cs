@@ -95,6 +95,13 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .Include(incident => incident.Events)
             .FirstOrDefaultAsync(incident => incident.TenantId == tenantId && incident.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        await Known(dbContext.Set<Incident>().AsNoTracking())
+            .Where(incident => incident.TenantId == tenantId && incident.SourceTaskId == taskId)
+            .OrderBy(incident => incident.ReportedAt)
+            .ThenBy(incident => incident.Number)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken) =>
         dbContext.Set<Incident>()
             .AsNoTracking()

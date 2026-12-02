@@ -36,6 +36,9 @@ public interface IIncidentRepository
     /// <summary>Si esa Idempotency-Key ya dejó una novedad (deduplicar SyncConflict). Se llama bajo el lock del operario.</summary>
     Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken);
 
+    /// <summary>Spec T7 §5.5: las novedades que nacieron de una tarea (<c>source_task_id</c>), sin rastreo y sin hijos, en cualquier estado.</summary>
+    Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
     /// <summary>Las novedades <c>Open</c> e <c>InReview</c> que ese <c>Count</c> verifica, rastreadas con sus eventos: cuando el
     /// conteo se cierra, el hook las resuelve o las desenlaza.</summary>
     Task<IReadOnlyList<Incident>> ListOpenVerifiedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);

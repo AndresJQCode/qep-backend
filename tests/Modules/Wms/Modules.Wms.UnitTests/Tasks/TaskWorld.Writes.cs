@@ -302,6 +302,9 @@ internal sealed partial class TaskWorld
                 && incident.WarehouseId.Value == warehouseId
                 && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
 
+        public Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Incident>>([.. world.Incidents.Where(incident => incident.TenantId == tenantId && incident.SourceTaskId == taskId)]);
+
         public Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Exists(incident => incident.TenantId == tenantId && incident.OperationKey == operationKey));
 

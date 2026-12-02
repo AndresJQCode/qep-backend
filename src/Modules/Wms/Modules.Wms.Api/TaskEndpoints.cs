@@ -148,7 +148,15 @@ internal static partial class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<FinishPackRequest, TaskDto>(group, "/tasks/{id:guid}/finish", FinishAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> FinishAsync(
+        Guid tenantId, Guid id, FinishPackRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(FinishPackCommand.From(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> OpenBoxAsync(
         Guid tenantId, Guid id, OpenHandlingUnitRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
