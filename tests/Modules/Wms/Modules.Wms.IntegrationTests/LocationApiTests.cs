@@ -113,7 +113,8 @@ public sealed class LocationApiTests
 
         var items = await ListAsync(client, warehouseId);
 
-        Assert.Equal(6, items.Count);
+        // Las cuatro virtuales, la zona de recepción, su muelle y HANDLING (T6).
+        Assert.Equal(7, items.Count);
         var paths = items.Select(item => item.GetProperty("path").GetString()!).ToList();
         Assert.Equal(paths.Order(StringComparer.Ordinal), paths);
         Assert.Equal("BOG/RECEIVING/REC-01", ByCode(items, "REC-01").GetProperty("path").GetString());
@@ -351,6 +352,42 @@ public sealed class LocationApiTests
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.location.deleted", binId.ToString()));
     }
 
+    // T6 §6.4: HANDLING la crea y la cuida el sistema (por identidad, V-14), y el rol Packing nunca guarda ni deja recoger (D-1).
+    [Fact]
+    public async Task TheHandlingLocationIsReadOnlyThroughTheApi()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var warehouseId = await CreateWarehouseAsync(client);
+        var handling = (await ListAsync(client, warehouseId)).Single(item => item.GetProperty("role").GetString() == "Handling");
+        var url = $"{LocationsUrl(warehouseId)}/{handling.GetProperty("id").GetGuid()}";
+        var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage", allowsStorage: false));
+        var zoneId = zone.GetProperty("id").GetGuid();
+
+        var put = await client.SendAsync(Write(HttpMethod.Put, url, PutBody(handling, "Blocked")), Ct);
+        var delete = await client.SendAsync(Write(HttpMethod.Delete, url), Ct);
+        var post = await client.SendAsync(
+            Write(HttpMethod.Post, LocationsUrl(warehouseId), NewBody("H-2", "Bin", "Handling", zoneId, allowsStorage: false)), Ct);
+        var packing = await client.SendAsync(
+            Write(HttpMethod.Post, LocationsUrl(warehouseId), NewBody("PACK-1", "Bin", "Packing", zoneId, allowsStorage: true)), Ct);
+
+        foreach (var (response, code) in new[]
+        {
+            (put, "wms.location.virtual_immutable"), (delete, "wms.location.virtual_immutable"),
+            (post, "wms.location.role_not_allowed"), (packing, "wms.location.role_not_allowed"),
+        })
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal(code, await CodeOfAsync(response));
+        }
+
+        var station = await PostLocationAsync(client, warehouseId, NewBody("PACK-1", "Bin", "Packing", zoneId, allowsStorage: false));
+        Assert.Equal("Packing", station.GetProperty("role").GetString());
+        Assert.Equal("Active", ByCode(await ListAsync(client, warehouseId), handling.GetProperty("code").GetString()!).GetProperty("status").GetString());
+    }
+
     [Theory]
     [InlineData("RECEIVING")]
     [InlineData("REC-01")]
@@ -434,7 +471,8 @@ public sealed class LocationApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await BodyAsync(response));
         var items = document.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
-        Assert.Equal(["RECEIVING", "REC-01"], items);
+        // HANDLING (T6) es física, así que sale en la lista; por path, antes de la recepción.
+        Assert.Equal(["HANDLING", "RECEIVING", "REC-01"], items);
         var etag = document.RootElement.GetProperty("etag").GetString();
         Assert.False(string.IsNullOrEmpty(etag));
         Assert.Equal(etag, response.Headers.ETag?.ToString());
