@@ -1,6 +1,7 @@
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.UnitTests.Tasks;
 
@@ -48,6 +49,64 @@ public sealed class TaskTypePolicyTests
         {
             Assert.IsType<MovementReason>(TaskTypePolicy.MovementReasonOf(type));
         }
+    }
+
+    // Spec T7 §5.4: el Pack verifica y empaca en placas, un paso, sin destino distinto del planeado y sin dependientes.
+    [Fact]
+    public void PackPolicyCoversEveryMethod()
+    {
+        Assert.Equal(5, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Pack));
+        Assert.Equal(TimeSpan.FromMinutes(30), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Pack));
+        Assert.Equal(MovementReason.Pack, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Pack));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Pack, StockStatus.Available));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Pack));
+        Assert.Equal(WmsPermissions.PackPerform, TaskTypePermissions.For(WarehouseTaskType.Pack));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Pack));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Pack));
+    }
+
+    // Spec T7 §5.4 y §5.7: el Stage lleva placas al carril, un paso; el carril se escoge al confirmar y no es un «override».
+    [Fact]
+    public void StagePolicyCoversEveryMethod()
+    {
+        Assert.Equal(6, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Stage));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Stage));
+        Assert.Equal(MovementReason.Stage, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Stage));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Stage, StockStatus.Available));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Stage));
+        Assert.Equal(WmsPermissions.PackPerform, TaskTypePermissions.For(WarehouseTaskType.Stage));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Stage));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Stage));
+    }
+
+    // Spec T7 §5.4 y §5.10 (D-19): la Exchange corrige un pick, un paso por línea, con el permiso del picking; lo devuelto a una ubicación de
+    // cuarentena queda en cuarentena.
+    [Fact]
+    public void ExchangePolicyCoversEveryMethod()
+    {
+        Assert.Equal(7, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Exchange));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Exchange));
+        Assert.Equal(MovementReason.InternalMove, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Exchange));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Exchange, StockStatus.Available));
+        Assert.Equal(
+            StockStatus.Quarantine,
+            TaskTypePolicy.DestinationStatus(WarehouseTaskType.Exchange, StockStatus.Available, LocationRole.Quarantine));
+        Assert.Equal(
+            StockStatus.Available,
+            TaskTypePolicy.DestinationStatus(WarehouseTaskType.Move, StockStatus.Available, LocationRole.Quarantine));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Exchange));
+        Assert.Equal(WmsPermissions.PickPerform, TaskTypePermissions.For(WarehouseTaskType.Exchange));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Exchange));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Exchange));
     }
 
     [Fact]

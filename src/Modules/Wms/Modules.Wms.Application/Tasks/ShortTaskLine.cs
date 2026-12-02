@@ -81,8 +81,12 @@ public sealed class ShortTaskLineHandler(
     IOutboundOrderRepository outboundOrders,
     PickReleases pickReleases,
     OutboundAllocator allocator,
+    OutboundPackPlanner packPlanner,
+    IOutboundReservations reservations,
+    IDemandReservations demandReservations,
     IWmsAuditRecorder auditRecorder,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IWarehouseRepository warehouses)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -118,9 +122,16 @@ public sealed class ShortTaskLineHandler(
         var (task, line, member) = (context.Task, context.Line, context.MemberId);
 
         // Una línea de conteo no declara faltante: se cuenta. Antes que el tipo de novedad, que tampoco admite un Count.
-        if (TaskTypePolicy.ConfirmsByCount(task.Type))
+        // T7 §5.7 (D-23): una placa que no aparece en el alistamiento no es un faltante en T7; el supervisor cancela la línea o la busca.
+        if (TaskTypePolicy.ConfirmsByCount(task.Type) || task.Type == WarehouseTaskType.Stage)
         {
             throw new TaskTransitionException(task.Status.ToString(), "short-line");
+        }
+
+        if (task.Type == WarehouseTaskType.Pack)
+        {
+            await ShortPackAsync(command, type, occurredAt, context, cancellationToken);
+            return;
         }
 
         // Lo encontrado va al destino planeado: sin él (un Putaway sin sugerencias) no hay a dónde llevarlo. 422 con la salida (DA-41) y no
@@ -150,7 +161,7 @@ public sealed class ShortTaskLineHandler(
         if (line.LotId is null && command.LotId is { } scanned)
         {
             await TaskLotRules.EnsureLotAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.VariantId, scanned, cancellationToken);
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), scanned, cancellationToken);
         }
 
         // En dos pasos lo encontrado entra a HANDLING con la clave de la línea, la que la entrega va a sacar (la línea no guarda otro lote).
@@ -193,7 +204,154 @@ public sealed class ShortTaskLineHandler(
         {
             await ReallocateAsync(command, context, order, cancellationToken);
         }
+
+        // T7 §5.10 paso 5 y §6.2: en la línea «traer» de una Exchange (la que lleva la asignación de A) lo que no estaba se suelta y se re-asigna como
+        // el faltante de un Pick; el repick llega al mismo Pack.
+        if (task.Type == WarehouseTaskType.Exchange
+            && line.ReservationId is not null
+            && task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } exchangeOrderId
+            && await outboundOrders.GetAsync(command.TenantId, exchangeOrderId, cancellationToken) is { Status: not OutboundOrderStatus.Cancelled } exchangeOrder)
+        {
+            await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+            var releases = await ExchangeRules.ReleaseUnbroughtAsync(reservations, demandReservations, exchangeOrder, line, cancellationToken);
+            var allocated = await allocator.AllocateAsync(
+                exchangeOrder, new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()), cancellationToken, releases);
+            await packPlanner.SyncAsync(exchangeOrder, context.Now, cancellationToken);
+            if (allocated > 0m)
+            {
+                AuditAllocated(command, exchangeOrder, allocated, context.Now);
+            }
+        }
     }
+
+    // Spec T7 §5.4 paso 5 (D-20, plan V-4 y V-5): lo que falta de la línea de un Pack se suelta en la estación (las filas sueltas de su clave, el
+    // resto vuelve a ser demanda y baja lo entregado del pedido), nace la novedad con un Count ciego de la estación y el alocador re-asigna en la
+    // única llamada al ledger de la transacción, con lo soltado en el mismo lote: el repick llega como un Pick y, al entregarse, como líneas del
+    // mismo Pack. Lo encontrado sin empacar sigue en la estación y el planificador del Pack le da una línea.
+    private async Task ShortPackAsync(
+        ShortTaskLineCommand command, IncidentType type, DateTimeOffset occurredAt, OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
+        if (!IncidentCatalog.DeclarableOnShort(task.Type.ToString()).Contains(type))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.IncidentTypeNotAllowed, "Ese tipo de novedad no se declara en una tarea de este tipo.");
+        }
+
+        if (command.LotId is { } scanned && line.LotId is { } planned && scanned != planned.Value)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
+        }
+
+        var expected = line.Remaining;
+        var confirmed = line.QuantityConfirmed;
+        var missing = task.ShortPackLine(
+            member, command.LeaseToken, command.DeviceId, line.Id, command.QuantityFound, context.Now, occurredAt, context.MemberIsBusy);
+
+        // La numeración toma un lock: antes que los saldos que toca el ledger.
+        await recorder.ReportFromLineAsync(
+            task,
+            line,
+            type,
+            expected,
+            command.QuantityFound - confirmed,
+            line.LotId,
+            command.Note,
+            command.PhotoFileIds,
+            member,
+            command.DeviceId,
+            context.OperationKey,
+            occurredAt,
+            context.Now,
+            cancellationToken);
+
+        var order = await PackRules.RequireOrderAsync(outboundOrders, task, cancellationToken);
+        if (order.Status == OutboundOrderStatus.Cancelled)
+        {
+            return;
+        }
+
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+        var releases = await ReleaseFromStationAsync(order, line, missing, cancellationToken);
+        var allocated = await allocator.AllocateAsync(
+            order, new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()), cancellationToken, releases);
+        await packPlanner.SyncAsync(order, context.Now, cancellationToken);
+        if (allocated > 0m)
+        {
+            AuditAllocated(command, order, allocated, context.Now);
+        }
+    }
+
+    // Las filas sueltas de la clave de la línea en la estación, hasta lo que falta: la que alcanza entera se cierra; la última, a medias, se parte y
+    // se cierra el pedazo que falta. Devuelve lo soltado por clave para el ReservationShift negativo del alocador.
+    private async Task<IReadOnlyDictionary<StockKey, decimal>> ReleaseFromStationAsync(
+        OutboundOrder order, WarehouseTaskLine line, decimal missing, CancellationToken cancellationToken)
+    {
+        var rows = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
+            .Where(row => row.LocationId == line.FromLocationId.Value
+                && row.HandlingUnitId is null
+                && row.VariantId == line.VariantId
+                && row.LotId == line.LotId)
+            .OrderBy(row => row.Id == line.ReservationId ? 0 : 1)
+            .ThenBy(row => row.Id)
+            .ToList();
+        var left = missing;
+        var byOrderLine = new Dictionary<Guid, decimal>();
+        foreach (var row in rows)
+        {
+            if (left <= 0m)
+            {
+                break;
+            }
+
+            var take = Math.Min(left, row.Quantity);
+            var closing = row;
+            if (take < row.Quantity)
+            {
+                closing = row.Split(row.Quantity - take);
+                reservations.AddLocated(closing);
+            }
+
+            closing.Close();
+            byOrderLine[row.DemandLineId!.Value] = byOrderLine.GetValueOrDefault(row.DemandLineId!.Value) + take;
+            left -= take;
+        }
+
+        if (left > 0m)
+        {
+            throw new InvalidOperationException(
+                $"Pack line {line.Id} misses {missing} but outbound order {order.Id} has only {missing - left} loose in the station.");
+        }
+
+        foreach (var (orderLineId, quantity) in byOrderLine)
+        {
+            await demandReservations.RestoreAsync(order.TenantId, InventoryDocumentTypes.Order, order.OrderId, orderLineId, quantity, cancellationToken);
+        }
+
+        order.ReleaseFromPacking(
+        [
+            .. byOrderLine.Select(pair => new OutboundLineRelease(order.Lines.Single(candidate => candidate.OrderLineId == pair.Key).Id, pair.Value)),
+        ]);
+        var key = new StockKey(order.OwnerId, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available);
+        return new Dictionary<StockKey, decimal> { [key] = missing };
+    }
+
+    private void AuditAllocated(ShortTaskLineCommand command, OutboundOrder order, decimal allocated, DateTimeOffset now) =>
+        auditRecorder.Record(
+            command.TenantId,
+            executionContext.SubjectId,
+            WmsActorType.Human,
+            WmsAuditActions.OutboundAllocated,
+            WmsAuditActions.Resources.OutboundOrder,
+            order.Id.ToString(),
+            new Dictionary<string, string?>
+            {
+                ["orderNumber"] = order.OrderNumber,
+                ["quantityAllocated"] = allocated.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["status"] = order.Status.ToString(),
+            },
+            now);
 
     // T6 §5.8 pasos 5 y 6: lo que la línea no tomó se suelta (la fila del resto en el bin) y el alocador lo pide a otra clave en la segunda llamada
     // al ledger de la transacción, con lo soltado en el mismo lote; el planificador agrega lo nuevo al mismo Pick. Sin otra clave, la línea del
@@ -238,8 +396,8 @@ public sealed class ShortTaskLineHandler(
             ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value
             : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
+            new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.QuantityFound,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),

@@ -273,7 +273,7 @@ public sealed class CatalogVariantUsageCheckerTests
             CREATE TABLE wms.adjustments (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, status text NOT NULL);
             CREATE TABLE wms.adjustment_lines (adjustment_id uuid NOT NULL REFERENCES wms.adjustments (id), variant_id uuid NOT NULL);
             CREATE TABLE wms.tasks (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, status text NOT NULL);
-            CREATE TABLE wms.task_lines (task_id uuid NOT NULL REFERENCES wms.tasks (id), variant_id uuid NOT NULL, line_status text NOT NULL);
+            CREATE TABLE wms.task_lines (task_id uuid NOT NULL REFERENCES wms.tasks (id), variant_id uuid, line_status text NOT NULL);
             CREATE TABLE wms.incidents (tenant_id uuid NOT NULL, variant_id uuid, status text NOT NULL);
             CREATE TABLE wms.outbound_orders (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, status text NOT NULL);
             CREATE TABLE wms.outbound_order_lines (

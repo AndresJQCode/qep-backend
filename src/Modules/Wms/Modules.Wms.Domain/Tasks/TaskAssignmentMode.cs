@@ -40,7 +40,8 @@ public static class AssignmentModePolicy
     public static TaskAssignmentMode Default(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish
-            or WarehouseTaskType.Pick => TaskAssignmentMode.Free,
+            or WarehouseTaskType.Pick or WarehouseTaskType.Pack or WarehouseTaskType.Stage
+            or WarehouseTaskType.Exchange => TaskAssignmentMode.Free,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

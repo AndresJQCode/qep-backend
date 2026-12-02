@@ -13,7 +13,7 @@ public sealed class SupervisorTaskActionsTests
     private static SupervisorTaskRunner Runner(TaskWorld world) => world.SupervisorRunner();
 
     private static Task<TaskDto> CancelLineAsync(TaskWorld world, Guid taskId, Guid lineId, long version) =>
-        new CancelTaskLineHandler(Runner(world), world.PickReleaser(), new CancelTaskLineValidator())
+        new CancelTaskLineHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskLineValidator())
             .HandleAsync(new CancelTaskLineCommand(TaskWorld.Tenant, taskId, lineId, "sin stock", version), Ct);
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class SupervisorTaskActionsTests
         world.Permissions.Remove(WmsPermissions.TaskManage);
 
         var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
-            new CancelTaskHandler(Runner(world), world.PickReleaser(), new CancelTaskValidator())
+            new CancelTaskHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskValidator())
                 .HandleAsync(new CancelTaskCommand(TaskWorld.Tenant, Guid.NewGuid(), "", 1), Ct));
 
         Assert.Equal("authorization.denied", error.Code);
@@ -122,7 +122,7 @@ public sealed class SupervisorTaskActionsTests
         var task = world.AddTask();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
-            new CancelTaskHandler(Runner(world), world.PickReleaser(), new CancelTaskValidator())
+            new CancelTaskHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskValidator())
                 .HandleAsync(
                     CancelTaskCommand.From(TaskWorld.Tenant, task.Id, new CancelTaskRequest(reason, 1)), Ct));
 
@@ -185,7 +185,7 @@ public sealed class SupervisorTaskActionsTests
             ],
             board.ByStatus.Select(slice => (slice.Status, slice.Count)));
         Assert.Equal(
-            [("Move", 2), ("Count", 0), ("Putaway", 0), ("Replenish", 0), ("Pick", 0)],
+            [("Move", 2), ("Count", 0), ("Putaway", 0), ("Replenish", 0), ("Pick", 0), ("Pack", 0), ("Stage", 0), ("Exchange", 0)],
             board.ByType.Select(slice => (slice.Type, slice.Open)));
         var worker = Assert.Single(board.Operators);
         Assert.Equal(("Ana Operaria", claimed.Id, claimed.Number), (worker.Name, worker.TaskId, worker.TaskNumber));

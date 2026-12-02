@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
@@ -17,7 +18,7 @@ namespace Modules.Wms.Application;
 /// esperaba.</para>
 /// <para>La anulación del pedido en Quotations entra por <see cref="CancelBySourceAsync"/> (D-15), la misma ruta con el sistema de actor.</para>
 /// </summary>
-public sealed class OutboundCancellation(
+public sealed partial class OutboundCancellation(
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
@@ -26,11 +27,18 @@ public sealed class OutboundCancellation(
     IWmsAuditRecorder auditRecorder,
     IWarehouseTaskRepository tasks,
     TaskClosedNotifier closed,
-    IClock clock) : IOutboundCancellation
+    OutboundReturns returns,
+    IClock clock,
+    ILogger<OutboundCancellation> logger) : IOutboundCancellation
 {
     private const string CancelledReason = "Pedido de salida cancelado";
 
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Anulación del pedido {OrderId} (tenant {TenantId}) ignorada: el pedido de salida {OutboundOrderId} ya está despachado")]
+    private static partial void LogCancellationOfShippedIgnored(ILogger logger, Guid orderId, Guid tenantId, Guid outboundOrderId);
 
     public async Task CancelBySourceAsync(Guid tenantId, Guid orderId, string reason, CancellationToken cancellationToken)
     {
@@ -39,6 +47,14 @@ public sealed class OutboundCancellation(
         {
             // La fila decía «liberado» pero no hay pedido de salida vivo: sólo queda la demanda, y no puede seguir contando.
             await demandReservations.CloseAllAsync(tenantId, InventoryDocumentTypes.Order, orderId, cancellationToken);
+            return;
+        }
+
+        // G3 (owner, 2026-12-02): la mercancía ya salió. Cancelar lanzaría invalid_transition y trabaría para siempre los eventos del pedido en
+        // la cola; se ignora con registro y el pedido de salida queda Shipped. La devolución física es otro flujo.
+        if (order.Status == OutboundOrderStatus.Shipped)
+        {
+            LogCancellationOfShippedIgnored(logger, orderId, tenantId, order.Id);
             return;
         }
 
@@ -70,7 +86,8 @@ public sealed class OutboundCancellation(
             }
 
             var task = await tasks.GetAsync(order.TenantId, taskId, cancellationToken);
-            if (task is null || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+            // T7 §5.11: un Putaway de devolución mueve stock que ya no es del pedido; sigue su curso.
+            if (task is null || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled || task.Type == WarehouseTaskType.Putaway)
             {
                 continue;
             }
@@ -89,6 +106,20 @@ public sealed class OutboundCancellation(
                 continue;
             }
 
+            // T7 §5.10: una Exchange abierta sólo pierde lo que traía para el pedido (la asignación de A se suelta abajo); devolver lo equivocado
+            // sigue, porque está físicamente en la estación y el ledger ya lo dice.
+            if (task.Type == WarehouseTaskType.Exchange
+                && task.Lines.Any(line => line.Status == TaskLineStatus.Open && line.ReservationId is null))
+            {
+                foreach (var bring in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null).ToList())
+                {
+                    task.CancelLine(bring.Id, CancelledReason, Guid.Empty, now);
+                }
+
+                await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
+                continue;
+            }
+
             task.Cancel(CancelledReason, Guid.Empty, now);
             await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
         }
@@ -104,11 +135,25 @@ public sealed class OutboundCancellation(
         await CancelOpenTasksAsync(order, now, cancellationToken);
 
         var located = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
+
+        // T7 §5.11 (D-22): lo que estaba en estaciones o carriles vuelve por un Putaway por saldo. task-seq y las placas antes que los saldos.
+        var returning = await returns.OfOrderAsync(order, located, cancellationToken);
+        await returns.CreateAsync(order, returning, now, cancellationToken);
+        var boxes = await returns.BoxesOfAsync(order, cancellationToken);
+        await returns.SealAsync(
+            order.TenantId,
+            [.. boxes.Select(unit => unit.Id)],
+            returning.Where(item => item.HandlingUnitId is not null).Select(item => item.HandlingUnitId!.Value).ToHashSet(),
+            now,
+            cancellationToken);
+
         var shifts = new Dictionary<StockKey, decimal>();
         foreach (var reservation in located)
         {
+            // T7 §5.3.6: una asignación dentro de una placa se suelta en la clave de la placa; sin la unidad caería en la suelta y descuadraría.
             var key = new StockKey(
-                reservation.OwnerId, reservation.LocationId!.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available);
+                reservation.OwnerId, reservation.LocationId!.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available,
+                reservation.HandlingUnitId);
             shifts[key] = shifts.GetValueOrDefault(key) - reservation.Quantity;
             reservation.Close();
         }

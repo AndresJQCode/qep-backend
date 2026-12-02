@@ -630,6 +630,11 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new InvalidOperationException("An outbound order already has an open pick task.", exception);
         }
+        // T7 §7: dos Pack abiertos del mismo pedido, la última red detrás de OutboundPackPlanner. También es un defecto.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskOpenPackIndex))
+        {
+            throw new InvalidOperationException("An outbound order already has an open pack task.", exception);
+        }
         // Último recurso, como el número de ajuste: el lock de la numeración serializa las creaciones.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskNumberIndex))
         {

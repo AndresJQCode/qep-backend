@@ -11,6 +11,31 @@ public sealed class IncidentCatalogTests
     public void TheFloorTypesAreResolvedByAccepting(IncidentType type) =>
         Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(type));
 
+    // Spec T7 §5.4 pasos 5-6 y §5.5: el faltante y el sobrante del empaque piden un conteo; el cambio del pedido no, y se acepta o (T7c, D-5)
+    // se ajusta. El faltante se declara en un Pack; el sobrante, suelto.
+    [Fact]
+    public void IncidentCatalogHasThePackEntries()
+    {
+        foreach (var type in new[] { IncidentType.PackShort, IncidentType.PackOver, IncidentType.OrderChanged })
+        {
+            Assert.False(IncidentCatalog.CanBeRejected(type));
+            Assert.False(IncidentCatalog.IsReceiving(type));
+        }
+
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(IncidentType.PackShort));
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(IncidentType.PackOver));
+        Assert.Equal(
+            [IncidentResolution.Accept, IncidentResolution.Adjust], IncidentCatalog.ResolutionsOf(IncidentType.OrderChanged).Order());
+
+        Assert.True(IncidentCatalog.RequestsVerification(IncidentType.PackShort));
+        Assert.True(IncidentCatalog.RequestsVerification(IncidentType.PackOver));
+        Assert.False(IncidentCatalog.RequestsVerification(IncidentType.OrderChanged));
+        Assert.Equal([IncidentType.PackShort], IncidentCatalog.DeclarableOnShort("Pack"));
+        Assert.Contains(IncidentType.PackOver, IncidentCatalog.DeclarableStandalone);
+        Assert.True(IncidentCatalog.BlocksTheTask(IncidentType.OrderChanged));
+        Assert.False(IncidentCatalog.BlocksTheTask(IncidentType.PackShort));
+    }
+
     [Fact]
     public void ASyncConflictIsResolvedByAcceptingItIntoStock() =>
         Assert.Equal([IncidentResolution.AcceptIntoStock], IncidentCatalog.ResolutionsOf(IncidentType.SyncConflict));
@@ -133,9 +158,9 @@ public sealed class IncidentCatalogTests
         Assert.Empty(IncidentCatalog.DeclarableOnShort(taskType));
 
     [Fact]
-    public void AnUnreadableLabelAndALocationMismatchCanBeReportedAlone() =>
+    public void AnUnreadableLabelALocationMismatchAndAPackOverCanBeReportedAlone() =>
         Assert.Equal(
-            [IncidentType.LocationMismatch, IncidentType.UnreadableLabel],
+            [IncidentType.LocationMismatch, IncidentType.UnreadableLabel, IncidentType.PackOver],
             IncidentCatalog.DeclarableStandalone.Order());
 
     [Theory]
@@ -163,8 +188,24 @@ public sealed class IncidentCatalogTests
         Assert.DoesNotContain(IncidentType.LocationFull, IncidentCatalog.DeclarableOnShort("Putaway"));
     }
 
+    // Spec T7 §5.10 (D-17): el producto equivocado nace del empaque, bloquea la tarea y sólo se acepta (lo cierra su Exchange, o el supervisor
+    // a mano); no pide conteo por catálogo (D-18 lo pide sólo cuando el ledger no respalda el origen) ni se declara suelto ni con short.
     [Fact]
-    public void ThereAreFourteenTypes() => Assert.Equal(14, Enum.GetValues<IncidentType>().Length);
+    public void IncidentCatalogHasTheWrongItemEntry()
+    {
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(IncidentType.WrongItemPicked));
+        Assert.False(IncidentCatalog.CanBeRejected(IncidentType.WrongItemPicked));
+        Assert.False(IncidentCatalog.RequestsVerification(IncidentType.WrongItemPicked));
+        Assert.False(IncidentCatalog.IsReceiving(IncidentType.WrongItemPicked));
+        Assert.True(IncidentCatalog.BlocksTheTask(IncidentType.WrongItemPicked));
+        Assert.DoesNotContain(IncidentType.WrongItemPicked, IncidentCatalog.DeclarableStandalone);
+        Assert.DoesNotContain(IncidentType.WrongItemPicked, IncidentCatalog.DeclarableOnShort("Pack"));
+        // Una Exchange declara como un movimiento.
+        Assert.Equal([IncidentType.ShortMove, IncidentType.LocationMismatch], IncidentCatalog.DeclarableOnShort("Exchange").Order());
+    }
+
+    [Fact]
+    public void ThereAreEighteenTypes() => Assert.Equal(18, Enum.GetValues<IncidentType>().Length);
 
     // Un tipo nuevo sin fila en el catálogo se pone en rojo aquí, no en producción.
     [Fact]

@@ -95,6 +95,13 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .Include(incident => incident.Events)
             .FirstOrDefaultAsync(incident => incident.TenantId == tenantId && incident.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        await Known(dbContext.Set<Incident>().AsNoTracking())
+            .Where(incident => incident.TenantId == tenantId && incident.SourceTaskId == taskId)
+            .OrderBy(incident => incident.ReportedAt)
+            .ThenBy(incident => incident.Number)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken) =>
         dbContext.Set<Incident>()
             .AsNoTracking()
@@ -122,6 +129,28 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
             .Where(incident => incident.TenantId == tenantId && incident.VerificationTaskId == countTaskId)
             .OrderBy(incident => incident.ReportedAt)
             .ThenBy(incident => incident.Number)
+            .ToListAsync(cancellationToken);
+
+    public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        dbContext.Set<Incident>()
+            .AsSplitQuery()
+            .Include(incident => incident.Evidence)
+            .Include(incident => incident.Events)
+            .FirstOrDefaultAsync(incident => incident.TenantId == tenantId && incident.FollowUpTaskId == taskId, cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> ListOpenWrongItemsOfOrderAsync(
+        Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+        await dbContext.Set<Incident>()
+            .AsNoTracking()
+            .Where(incident => incident.TenantId == tenantId
+                && incident.Type == IncidentType.WrongItemPicked
+                && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview)
+                && dbContext.Set<Modules.Wms.Domain.Tasks.WarehouseTask>().Any(task => task.TenantId == tenantId
+                    && task.Id == incident.SourceTaskId
+                    && task.SourceType == Modules.Wms.Domain.Tasks.TaskSourceType.OutboundOrder
+                    && task.SourceId == outboundOrderId))
+            .OrderBy(incident => incident.ReportedAt)
+            .Select(incident => incident.Id)
             .ToListAsync(cancellationToken);
 
     public Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>

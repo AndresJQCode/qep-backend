@@ -26,6 +26,10 @@ public sealed record TaskLineFacts(
 /// nació de un pedido de salida, el candado del documento va antes que la fila de la tarea).</summary>
 public sealed record TaskOrigin(WarehouseTaskType Type, TaskSourceType SourceType, Guid? SourceId);
 
+/// <summary>Spec T7 §5.10 (D-17): quién tomó una línea de picking por última vez (<c>MemberId</c> nulo es el sistema), con qué celular y cuándo
+/// escaneó.</summary>
+public sealed record TaskLineTake(Guid? MemberId, string? DeviceId, DateTimeOffset OccurredAt);
+
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);
 
@@ -83,6 +87,22 @@ public interface IWarehouseTaskRepository
     /// <summary>Spec T6 §5.6: el id del <c>Pick</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) de un pedido de salida, leído de la base (lo
     /// que esta transacción no envió no se ve). A lo sumo uno: <c>IX_tasks_open_pick</c>.</summary>
     Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T7 §5.4: el id del <c>Pack</c> abierto de un pedido de salida, leído de la base. A lo sumo uno: <c>IX_tasks_open_pack</c>.</summary>
+    Task<Guid?> FindOpenPackIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T7 §5.10: las asignaciones que apuntan las líneas abiertas de las tareas abiertas de ese tipo del pedido de salida, leídas de la
+    /// base. El planificador del <c>Pick</c> no le crea línea a una asignación que una <c>Exchange</c> ya va a traer.</summary>
+    Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
+        Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken);
+
+    /// <summary>Spec T7 §5.10: las tareas de ese tipo del pedido de salida, en cualquier estado, con líneas y sin rastreo, en orden de creación; sólo
+    /// de los valores que este build conoce.</summary>
+    Task<IReadOnlyList<WarehouseTask>> ListOfOrderAsync(
+        Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken);
+
+    /// <summary>Spec T7 §5.10 (D-17): el último <c>LineTaken</c> de una línea (quién, con qué celular y cuándo escaneó); <c>null</c> si nunca se tomó.</summary>
+    Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken);
 
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);

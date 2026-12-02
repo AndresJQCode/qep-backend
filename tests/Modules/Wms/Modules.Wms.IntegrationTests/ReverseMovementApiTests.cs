@@ -106,7 +106,7 @@ public sealed class ReverseMovementApiTests
         await using var _ = database;
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
-        var unit = Guid.CreateVersion7();
+        var unit = await SeedHandlingUnitAsync(database, s, s.BinA);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, StockStatus.Available, s.Receiving, StockStatus.Received, 5, MovementReason.Receipt)));
         await StockAsync(factory, s, s.BinA, 7);
         var received = new StockKey(s.OwnerId, s.Receiving, s.VariantId, null, StockStatus.Received);

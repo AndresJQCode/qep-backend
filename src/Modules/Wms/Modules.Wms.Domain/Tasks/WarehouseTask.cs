@@ -195,6 +195,34 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>La devolución a almacenamiento de lo que un pedido de salida tenía en empaque o en el carril (spec T7 §5.11, D-22): un
+    /// <c>Putaway</c> publicado y del sistema, con el pedido como origen (toma su candado del documento). Cada línea es un saldo <c>Available</c> sin
+    /// destino (<see cref="WarehouseTaskLine.CreateReturn"/>); el destino lo sugiere el servidor al reclamar, como en la recepción.</summary>
+    public static WarehouseTask CreateReturnPutaway(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Available || line.VariantId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de una devolución es un saldo disponible de una variante, sin destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
     /// <summary>El reabastecimiento de un pedido de salida (spec T5 §5.5, D-6): una tarea por línea del pedido, nace publicada, sin
     /// asignado y del sistema (<see cref="CreatedBy"/> es <see cref="Guid.Empty"/>). Cada línea lleva de una ubicación de reserva al bin de
     /// picking que escogió la estrategia y apunta a la asignación que viaja con la mercancía (<see cref="WarehouseTaskLine.ReservationId"/>).
@@ -311,6 +339,125 @@ public sealed class WarehouseTask
         }
 
         Version++;
+    }
+
+    /// <summary>El empaque de un pedido de salida (spec T7 §5.4, D-6): nace publicado, sin asignado y del sistema (<see cref="CreatedBy"/> es
+    /// <see cref="Guid.Empty"/>), con el vencimiento del pedido, cuando el pedido llega a <c>Picked</c>. Cada línea es una fila de asignación
+    /// suelta del pedido en una estación de empaque (<see cref="WarehouseTaskLine.CreatePack"/>).</summary>
+    public static WarehouseTask CreatePack(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        EnsurePackLines(lines);
+
+        var task = NewTask(
+            WarehouseTaskType.Pack, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>Spec T7 §5.4 (D-7): agrega líneas a un <c>Pack</c> abierto (también en curso) cuando llega mercancía nueva del pedido a empaque.
+    /// Como <see cref="AddPickLines"/>: sube la versión sin evento y el tope es <see cref="MaxLines"/>.</summary>
+    public void AddPackLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (Type != WarehouseTaskType.Pack)
+        {
+            throw new InvalidOperationException($"Task {Id} is not a pack: it takes no pack lines.");
+        }
+
+        EnsureOpen("add-pack-lines");
+        if (lines.Count == 0 || _lines.Count + lines.Count > MaxLines)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, $"Una tarea lleva entre 1 y {MaxLines} líneas.");
+        }
+
+        EnsurePackLines(lines);
+        var next = _lines.Count == 0 ? 0 : _lines.Max(line => line.Position) + 1;
+        foreach (var line in lines)
+        {
+            line.Place(next++);
+            _lines.Add(line);
+        }
+
+        Version++;
+    }
+
+    /// <summary>El alistamiento de un pedido empacado (spec T7 §5.7): nace publicado, del sistema y con el vencimiento del pedido, cuando
+    /// <c>finish</c> cierra el empaque. Una línea por placa <c>Active</c> (<see cref="WarehouseTaskLine.CreateStage"/>); el carril se escoge al
+    /// confirmar.</summary>
+    public static WarehouseTask CreateStage(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.HandlingUnitId is null || line.VariantId is not null || line.ToLocationId is not null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un alistamiento es una placa, sin variante ni destino: el carril se escoge al confirmar.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Stage, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>La corrección de un producto equivocado (spec T7 §5.10, D-19): nace publicada, del sistema y con el vencimiento del pedido. Cada
+    /// línea es un paso con su destino: devolver lo equivocado (sin asignación) y traer lo correcto (con la asignación que viaja con la mercancía).
+    /// <paramref name="outboundOrderId"/> es el pedido de salida: así toma el candado del documento como las demás tareas del pedido.</summary>
+    public static WarehouseTask CreateExchange(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.ToLocationId is null || line.VariantId is null || line.HandlingUnitId is not null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de una corrección lleva una variante y su destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Exchange, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    private static void EnsurePackLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        if (lines.Any(line => line.ToLocationId != line.FromLocationId || line.StockStatus != StockStatus.Available || line.ReservationId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un empaque es una fila asignada y disponible en su estación, sin otro destino.");
+        }
     }
 
     private static void EnsurePickLines(IReadOnlyList<WarehouseTaskLine> lines)
@@ -997,6 +1144,277 @@ public sealed class WarehouseTask
         return line;
     }
 
+    /// <summary>Spec T7 §5.4 pasos 1 y 4: el empacador abrió o cerró una placa. No toca líneas ni stock: deja el hecho
+    /// (<see cref="TaskEventKind.HandlingUnitOpened"/> o <see cref="TaskEventKind.HandlingUnitClosed"/>, con la placa en <c>detail</c>) y,
+    /// como toda acción del operario, reanuda con un lease reanudable salvo DA-32. El llamador responde antes el lease perdido.</summary>
+    public void RecordBoxAction(
+        TaskEventKind kind,
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("box-action");
+        if (kind is not (TaskEventKind.HandlingUnitOpened or TaskEventKind.HandlingUnitClosed))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A box action opens or closes a handling unit.");
+        }
+
+        EnsureOpen("box-action");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot act with a lost lease.");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(kind, memberId, scannedAt, deviceId: device, detail: handlingUnitId.ToString(), recordedAt: now);
+    }
+
+    /// <summary>Spec T7 §5.4 paso 2: el empacador mete <paramref name="quantity"/> de la línea en una placa. Un paso: <c>confirmed += q</c>, la
+    /// línea queda <c>Done</c> al llegar a lo planeado, pero la tarea no cierra (cierra con <c>finish</c>). Hecho <c>LineConfirmed</c> con
+    /// <c>detail = "pack:{placa}"</c>. Mismo lease, reanudación, DA-32, ventana y piso que <see cref="ConfirmLine"/>.</summary>
+    public WarehouseTaskLine PackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("pack-line");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "pack-line",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantity <= 0)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad empacada tiene que ser mayor que cero.");
+                }
+
+                if (quantity > line.Remaining)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskQuantityExceedsRemaining, "La cantidad empacada supera lo que falta de la línea.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        line.Confirm(quantity);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(
+            TaskEventKind.LineConfirmed,
+            memberId,
+            scannedAt,
+            deviceId: device,
+            lineId: lineId,
+            quantity: quantity,
+            detail: $"pack:{handlingUnitId}",
+            recordedAt: now);
+        return line;
+    }
+
+    /// <summary>Spec T7 §5.4 paso 3: el empacador saca de una placa <c>Building</c> lo que esa línea había metido (el error de dedo antes de
+    /// cerrarla). <c>confirmed −= q</c> y la línea vuelve a <c>Open</c>; hecho <see cref="TaskEventKind.LineUnpacked"/> con la placa en
+    /// <c>detail</c>. Vale sobre una línea <c>Open</c> o <c>Done</c>; cuánto metió esa línea en esa placa lo valida quien llama, que ve el
+    /// ledger.</summary>
+    public WarehouseTaskLine UnpackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("unpack-line");
+        EnsureOpen("unpack-line");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot act on a line with a lost lease.");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var line = LineOf(lineId);
+        if (line.Status is not (TaskLineStatus.Open or TaskLineStatus.Done))
+        {
+            throw new TaskTransitionException(line.Status.ToString(), "unpack-line");
+        }
+
+        if (quantity <= 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad que se saca tiene que ser mayor que cero.");
+        }
+
+        if (quantity > line.QuantityConfirmed)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskQuantityExceedsRemaining, "No puedes sacar más de lo que esta línea metió en la placa.");
+        }
+
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        line.Unconfirm(quantity);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(
+            TaskEventKind.LineUnpacked,
+            memberId,
+            scannedAt,
+            deviceId: device,
+            lineId: lineId,
+            quantity: quantity,
+            detail: handlingUnitId.ToString(),
+            recordedAt: now);
+        return line;
+    }
+
+    /// <summary>Spec T7 §5.4 «Cierre del <c>Pack</c>»: el empacador termina. Exige todas las líneas cerradas (<c>Done</c> o <c>Short</c>); lo demás
+    /// (nada suelto, ninguna placa abierta con saldo, ninguna novedad que bloquee, el pedido sin cambios) lo comprueba quien llama, que ve el
+    /// ledger y Quotations. Cierra <c>Done</c>. Mismo lease, reanudación, DA-32, ventana y piso que <see cref="ConfirmLine"/>.</summary>
+    public void FinishPack(
+        Guid memberId, Guid leaseToken, string deviceId, DateTimeOffset now, DateTimeOffset? occurredAt = null, bool memberIsBusy = false)
+    {
+        EnsurePack("finish");
+        EnsureOpen("finish");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot finish with a lost lease.");
+        }
+
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        {
+            throw new TaskTransitionException(Status.ToString(), "finish");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        MarkDone(memberId, scannedAt, now);
+    }
+
+    /// <summary>Spec T7 §5.4 paso 5 (plan V-5): en un empaque, <paramref name="quantityFound"/> es lo que <b>sí está</b> de la línea (lo ya empacado
+    /// más lo que hay por empacar en la estación): entre lo confirmado y lo planeado, sin llegar a lo planeado. No confirma nada (confirmar es meter
+    /// en placa); la línea queda <c>Short</c> con un <c>LineShort</c> por lo que falta (<c>planeado − encontrado</c>), que se devuelve. Lo encontrado
+    /// sin empacar sigue asignado en la estación y lo recoge otra línea del mismo <c>Pack</c>. Mismo lease, reanudación, DA-32, ventana y piso que
+    /// <see cref="ConfirmLine"/>.</summary>
+    public decimal ShortPackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantityFound,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("short-line");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "short-line",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantityFound < line.QuantityConfirmed)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskLineInvalid, "Lo encontrado no puede ser menos de lo que ya empacaste de la línea.");
+                }
+
+                if (quantityFound >= line.QuantityPlanned)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskLineInvalid, "Si está todo lo de la línea, empácalo en vez de declarar un faltante.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        var missing = line.QuantityPlanned - quantityFound;
+        line.MarkShort();
+        Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
+        return missing;
+    }
+
+    /// <summary>Spec T7 §5.10: el empacador escaneó otro producto donde la línea espera el suyo. La línea no cambia de planeado (lo que tenía en la
+    /// estación vuelve al bin del pick y lo trae la <c>Exchange</c>); sólo valida la línea abierta y la cantidad (<c>0 &lt; q ≤</c> lo que falta) y, como
+    /// toda acción del operario, reanuda con un lease reanudable salvo DA-32 y sube la versión. No deja un hecho propio: la novedad es el registro
+    /// (un <see cref="TaskEventKind"/> nuevo sería un riesgo de despliegue).</summary>
+    public WarehouseTaskLine ReportWrongItem(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("wrong-item");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "wrong-item",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantity <= 0)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad tiene que ser mayor que cero.");
+                }
+
+                if (quantity > line.Remaining)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskQuantityExceedsRemaining, "La cantidad supera lo que falta por empacar de la línea.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        return line;
+    }
+
+    private void EnsurePack(string action)
+    {
+        if (Type != WarehouseTaskType.Pack)
+        {
+            throw new TaskTransitionException(Status.ToString(), action);
+        }
+    }
+
     /// <summary>Spec T6 §5.5.1: el operario toma parte o todo de una línea de un tipo de dos pasos: sale del bin hacia <c>HANDLING</c>. La
     /// línea queda <c>Done</c> si se tomó todo lo planeado, pero la tarea no cierra: lo tomado sigue en la mano hasta entregar. El lote
     /// escaneado tiene que ser el de la línea si ella lo fija. Mismo lease, misma reanudación, misma regla de DA-32 y misma ventana y piso de
@@ -1354,6 +1772,15 @@ public sealed class WarehouseTask
     private void CloseIfFinished(Guid by, DateTimeOffset now, DateTimeOffset recordedAt, string? cancelReason = null)
     {
         if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand)
+        {
+            return;
+        }
+
+        // Spec T7 §5.4 (plan V-2): un Pack no cierra al empacar la última unidad; cierra con finish, que compara el pedido con Quotations. La
+        // excepción es la cancelación de su última línea abierta sin nada empacado (revisión T7a #4): cierra Cancelled. Con algo empacado sigue
+        // abierto: lo que está en placas espera a finish.
+        if (Type == WarehouseTaskType.Pack
+            && (cancelReason is null || _lines.Exists(line => line.Status is TaskLineStatus.Done or TaskLineStatus.Short)))
         {
             return;
         }

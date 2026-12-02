@@ -29,7 +29,7 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
             table.HasCheckConstraint(
                 "CK_tasks_status",
                 "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
@@ -97,6 +97,14 @@ internal static class WarehouseTaskModel
         task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenPickIndex)
             .IsUnique()
             .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
+        // T7 §5.4 (D-7): un solo Pack abierto por pedido de salida, detrás de OutboundPackPlanner; chocar acá también es un defecto.
+        task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenPackIndex)
+            .IsUnique()
+            .HasFilter("type = 'Pack' AND status NOT IN ('Done','Cancelled')");
+        // T7 §5.7: un solo Stage abierto por pedido de salida (lo crea finish); chocar acá también es un defecto.
+        task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenStageIndex)
+            .IsUnique()
+            .HasFilter("type = 'Stage' AND status NOT IN ('Done','Cancelled')");
         // Los conteos del tablero (por estado y abiertas por tipo) salen sólo del índice; ListAssignedOpenAsync lo usa para acotar
         // por bodega y estado, pero sí lee la tabla para traer el asignado (revisión T1, M4).
         task.HasIndex(value => new { value.TenantId, value.WarehouseId, value.Status, value.Type }, "IX_tasks_board");
@@ -143,6 +151,8 @@ internal static class WarehouseTaskModel
         line.ToTable("task_lines", Schema, table =>
         {
             table.HasCheckConstraint("CK_task_lines_status", "line_status IN ('Open','Done','Short','Cancelled')");
+            // T7 §5.7 (plan V-11): la línea de un Stage mueve una placa entera, sin variante; toda línea nombra una de las dos.
+            table.HasCheckConstraint("CK_task_lines_subject", "variant_id IS NOT NULL OR handling_unit_id IS NOT NULL");
             table.HasCheckConstraint(
                 "CK_task_lines_quantity",
                 "quantity_planned >= 0 AND quantity_confirmed >= 0 AND quantity_confirmed <= quantity_planned"
@@ -180,6 +190,8 @@ internal static class WarehouseTaskModel
         line.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(WarehouseTask.ReasonMaxLength);
         // T5 D-11: la asignación que mueve la línea de un reabastecimiento; nula en el resto. Restrict: no se borra una reserva con línea.
         line.Property(value => value.ReservationId).HasColumnName("reservation_id");
+        // T7 §5.7: la placa que mueve la línea de un Stage; nula en las demás.
+        line.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
 
         // Las sugerencias del almacenamiento dirigido: uuid[] sin FK (un arreglo no la admite), nula fuera de Putaway. Mismo criterio que
         // `storage_classes` de las ubicaciones: una colección de primitivos sin identidad que se reemplaza entera.
@@ -211,6 +223,11 @@ internal static class WarehouseTaskModel
             .WithMany()
             .HasForeignKey(value => value.ReservationId)
             .HasConstraintName("FK_task_lines_reservation")
+            .OnDelete(DeleteBehavior.Restrict);
+        line.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_task_lines_handling_unit")
             .OnDelete(DeleteBehavior.Restrict);
     }
 

@@ -22,6 +22,19 @@ internal static class OrderAutoArchive
         Guid tenantId,
         Order order,
         MemberId actor,
+        DateTimeOffset now) =>
+        Apply(settings, repository, auditPublisher, lifecycleEvents, executionContext.SubjectId, tenantId, order, actor, now);
+
+    /// <summary>Como el de arriba, con el actor de la auditoría dado (un consumidor del outbox no tiene sujeto en la petición).</summary>
+    public static bool Apply(
+        OrderSettings settings,
+        IOrderRepository repository,
+        IQuotationAuditPublisher auditPublisher,
+        IQuotationLifecycleEventPublisher lifecycleEvents,
+        Guid auditActorId,
+        Guid tenantId,
+        Order order,
+        MemberId actor,
         DateTimeOffset now)
     {
         if (!settings.AutoArchive || !order.ArchiveIfSettled(actor, now))
@@ -33,7 +46,7 @@ internal static class OrderAutoArchive
         // pago que lo precedió en el mismo caso de uso.
         lifecycleEvents.PublishOrderArchived(order, now);
         OrderStateAction.Record(
-            repository, auditPublisher, executionContext, tenantId, order, actor,
+            repository, auditPublisher, auditActorId, tenantId, order, actor,
             OrderHistoryEventType.Archived, OrderChangeSummary.ArchivedAutomatically(), AuditAction, now);
         return true;
     }

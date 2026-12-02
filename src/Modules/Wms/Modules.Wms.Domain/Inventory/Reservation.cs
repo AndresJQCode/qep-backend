@@ -26,6 +26,10 @@ public sealed class Reservation
 
     public LotId? LotId { get; private set; }
 
+    /// <summary>Spec T7 §5.3.5 (D-8): la placa en la que está la asignación (<c>null</c>: suelta). Es parte de la clave del saldo que la
+    /// guarda, así que el ledger la compara al llevarla.</summary>
+    public Guid? HandlingUnitId { get; private set; }
+
     public decimal Quantity { get; private set; }
 
     public string DemandType { get; private set; } = string.Empty;
@@ -113,9 +117,10 @@ public sealed class Reservation
         };
     }
 
-    /// <summary>La asignación viaja con la mercancía a otra ubicación: la fila conserva su id (es lo que enlaza la línea de la tarea). La
-    /// llama el ledger en la misma transacción que mueve <c>reserved</c> de un saldo al otro.</summary>
-    public void TravelTo(Guid locationId)
+    /// <summary>La asignación viaja con la mercancía a otra ubicación, o a otra placa dentro de la misma (spec T7 §5.3.5): la fila conserva su
+    /// id (es lo que enlaza la línea de la tarea). La llama el ledger en la misma transacción que mueve <c>reserved</c> de un saldo al otro.
+    /// <paramref name="handlingUnitId"/> es la placa de destino (<c>null</c>: suelta).</summary>
+    public void TravelTo(Guid locationId, Guid? handlingUnitId = null)
     {
         if (LocationId is null)
         {
@@ -127,12 +132,13 @@ public sealed class Reservation
             throw new InvalidOperationException($"Only an open reservation can travel; this one is {Status}.");
         }
 
-        if (locationId == Guid.Empty || locationId == LocationId)
+        if (locationId == Guid.Empty || (locationId == LocationId && handlingUnitId == HandlingUnitId))
         {
-            throw new ArgumentException("A reservation travels to a different location.", nameof(locationId));
+            throw new ArgumentException("A reservation travels to a different location or handling unit.", nameof(locationId));
         }
 
         LocationId = locationId;
+        HandlingUnitId = handlingUnitId;
     }
 
     /// <summary>Una confirmación parcial: esta fila se queda con <paramref name="quantity"/> (lo que viaja) y el resto sigue en el origen
@@ -163,6 +169,7 @@ public sealed class Reservation
             VariantId = VariantId,
             LocationId = LocationId,
             LotId = LotId,
+            HandlingUnitId = HandlingUnitId,
             Quantity = Quantity - quantity,
             DemandType = DemandType,
             DemandId = DemandId,

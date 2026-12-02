@@ -13,7 +13,12 @@ public sealed class WarehouseTaskLine
 
     public Guid Id { get; private set; }
 
-    public Guid VariantId { get; private set; }
+    /// <summary><c>null</c> sólo en la línea de un <c>Stage</c> (spec T7 §5.7), que mueve una placa entera (<see cref="HandlingUnitId"/>):
+    /// <c>CK_task_lines_subject</c> exige una de las dos. Toda línea que mueve una variante la tiene.</summary>
+    public Guid? VariantId { get; private set; }
+
+    /// <summary>Spec T7 §5.7: la placa que mueve la línea de un <c>Stage</c>; <c>null</c> en las demás.</summary>
+    public Guid? HandlingUnitId { get; private set; }
 
     /// <summary><c>null</c>: la línea no fija lote.</summary>
     public LotId? LotId { get; private set; }
@@ -111,10 +116,71 @@ public sealed class WarehouseTaskLine
     public static WarehouseTaskLine CreatePutaway(Guid variantId, LotId? lotId, LocationId dock, decimal quantity) =>
         Create(variantId, lotId, StockStatus.Received, dock, null, quantity);
 
+    /// <summary>La línea de un <c>Putaway</c> de devolución (spec T7 §5.11, D-22): un saldo <c>Available</c> del pedido en una estación o un carril, sin
+    /// destino (lo sugiere el servidor al reclamar) y, si estaba en una placa, con la placa de origen: confirmar mueve <c>(origen, placa) → (bin,
+    /// suelto)</c>.</summary>
+    public static WarehouseTaskLine CreateReturn(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? handlingUnitId)
+    {
+        var line = Create(variantId, lotId, StockStatus.Available, from, null, quantity);
+        line.HandlingUnitId = handlingUnitId;
+        return line;
+    }
+
     /// <summary>La línea de un picking (spec T6 §5.6): de un bin de picking, sin destino (se escoge al entregar), <c>Available</c>, con
     /// el lote y la asignación que viaja con la mercancía.</summary>
     public static WarehouseTaskLine CreatePick(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? reservationId) =>
         Create(variantId, lotId, StockStatus.Available, from, null, quantity, reservationId);
+
+    /// <summary>La línea de un empaque (spec T7 §5.4, plan V-1): lo que una fila de asignación suelta del pedido tiene en una estación, que se
+    /// empaca en placas en la misma estación. Origen y destino son la estación (no se mueve de ubicación: entra a una placa), <c>Available</c>,
+    /// con el lote y la asignación de la fila.</summary>
+    public static WarehouseTaskLine CreatePack(Guid variantId, LotId? lotId, LocationId station, decimal quantity, Guid reservationId)
+    {
+        if (quantity <= 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad de una línea de tarea tiene que ser mayor que cero.");
+        }
+
+        return new WarehouseTaskLine
+        {
+            Id = Guid.CreateVersion7(),
+            VariantId = variantId,
+            LotId = lotId,
+            StockStatus = StockStatus.Available,
+            FromLocationId = station,
+            ToLocationId = station,
+            QuantityPlanned = quantity,
+            ReservationId = reservationId,
+            Status = TaskLineStatus.Open,
+        };
+    }
+
+    /// <summary>La línea de un alistamiento (spec T7 §5.7): una placa entera desde la estación, sin variante ni destino (el carril se escoge al
+    /// confirmar), <c>Available</c>, planeado 1 (una placa).</summary>
+    public static WarehouseTaskLine CreateStage(Guid handlingUnitId, LocationId station)
+    {
+        if (handlingUnitId == Guid.Empty)
+        {
+            throw new ArgumentException("A stage line moves a handling unit.", nameof(handlingUnitId));
+        }
+
+        return new WarehouseTaskLine
+        {
+            Id = Guid.CreateVersion7(),
+            VariantId = null,
+            HandlingUnitId = handlingUnitId,
+            StockStatus = StockStatus.Available,
+            FromLocationId = station,
+            ToLocationId = null,
+            QuantityPlanned = 1,
+            Status = TaskLineStatus.Open,
+        };
+    }
+
+    /// <summary>La variante de una línea que mueve una variante (todas salvo la de un <c>Stage</c>). Leerla en una línea de placa es un defecto del
+    /// llamador.</summary>
+    public Guid RequireVariant() =>
+        VariantId ?? throw new InvalidOperationException($"Task line {Id} moves a handling unit, not a variant.");
 
     /// <summary>Si <paramref name="location"/> es la sugerida (o una de las sugeridas) de la línea o su destino planeado.</summary>
     public bool IsSuggested(LocationId location) =>
@@ -158,6 +224,14 @@ public sealed class WarehouseTaskLine
         {
             Status = TaskLineStatus.Done;
         }
+    }
+
+    /// <summary>Spec T7 §5.4 paso 3: lo empacado vuelve suelto a la estación (el error de dedo). La línea vuelve a <c>Open</c>. La tarea ya
+    /// validó la cantidad.</summary>
+    internal void Unconfirm(decimal quantity)
+    {
+        QuantityConfirmed -= quantity;
+        Status = TaskLineStatus.Open;
     }
 
     /// <summary>De lo que faltaba sólo había una parte: la línea se cierra sin completarse. Conserva lo confirmado y ya no admite

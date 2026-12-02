@@ -246,4 +246,170 @@ public sealed class OutboundOrderTests
         // La regla manual no necesita bodega.
         OutboundRule.Create(Tenant, "Shopify", OutboundReleaseMode.Manual, OutboundAllocationMode.Supervisor, null, null, Now);
     }
+
+    // --- T7 §5.4: el empaque ---
+
+    private static OutboundOrder Picked(decimal quantity = 5m)
+    {
+        var order = Release(Line(quantity));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, quantity, 0m)]);
+        order.ApplyPicked(order.Lines[0].Id, quantity);
+        Assert.Equal(OutboundOrderStatus.Picked, order.Status);
+        return order;
+    }
+
+    [Fact]
+    public void OutboundOrderGoesPackedOnlyFromPicked()
+    {
+        var member = Guid.CreateVersion7();
+        var picking = Release(Line(5m));
+        picking.ApplyAllocationPass([new(picking.Lines[0].Id, 5m, 0m)]);
+        picking.ApplyPicked(picking.Lines[0].Id, 2m);
+        var early = Assert.Throws<OutboundTransitionException>(
+            () => picking.MarkPacked(new Dictionary<Guid, decimal> { [picking.Lines[0].Id] = 2m }, member, Now));
+        Assert.Equal(WmsErrorCodes.OutboundInvalidTransition, early.Code);
+
+        var order = Picked();
+        var version = order.Version;
+        order.MarkPacked(new Dictionary<Guid, decimal> { [order.Lines[0].Id] = 5m }, member, Now);
+
+        Assert.Equal(
+            (OutboundOrderStatus.Packed, 5m, (DateTimeOffset?)Now, (Guid?)member),
+            (order.Status, order.Lines[0].QuantityPacked, order.PackedAt, order.PackedBy));
+        Assert.True(order.Version > version);
+        Assert.Equal([OutboundAction.Cancel, OutboundAction.Dispatch], order.AllowedActions);
+        Assert.Throws<OutboundTransitionException>(
+            () => order.MarkPacked(new Dictionary<Guid, decimal> { [order.Lines[0].Id] = 5m }, member, Now));
+    }
+
+    [Fact]
+    public void RecomputeKeepsPacked()
+    {
+        var order = Picked();
+        order.MarkPacked(new Dictionary<Guid, decimal> { [order.Lines[0].Id] = 5m }, Guid.CreateVersion7(), Now);
+
+        order.Recompute();
+        order.ObservePicking(anyTaken: false);
+
+        Assert.Equal(OutboundOrderStatus.Packed, order.Status);
+    }
+
+    // V-4: lo que falta en la estación ya contaba como entregado; soltarlo baja lo entregado y lo asignado, y el pedido pasa por Short, que admite
+    // asignar otra vez.
+    [Fact]
+    public void ReleasingFromPackingLowersPickedAndLeavesTheOrderShort()
+    {
+        var order = Picked(5m);
+        var version = order.Version;
+
+        order.ReleaseFromPacking([new OutboundLineRelease(order.Lines[0].Id, 2m)]);
+
+        Assert.Equal(
+            (3m, 3m, 2m, OutboundLineStatus.Short, OutboundOrderStatus.Short),
+            (order.Lines[0].QuantityPicked, order.Lines[0].QuantityAllocated, order.Lines[0].QuantityShort, order.Lines[0].LineStatus,
+             order.Status));
+        Assert.True(order.Version > version);
+        order.EnsureCanAllocate();
+        Assert.Throws<InvalidOperationException>(() => order.ReleaseFromPacking([new OutboundLineRelease(order.Lines[0].Id, 4m)]));
+    }
+
+    [Fact]
+    public void AcceptingASourceVersionDoesNotFlagAChange()
+    {
+        var order = Picked();
+        order.MarkSourceChanged(9, Now);
+        Assert.True(order.SourceChanged);
+
+        order.AcceptSourceVersion(12, Now);
+
+        Assert.Equal((12L, false), (order.SourceVersion, order.SourceChanged));
+    }
+
+    // --- T7b ---
+
+    private static OutboundOrder Packed()
+    {
+        var order = Picked();
+        order.MarkPacked(new Dictionary<Guid, decimal> { [order.Lines[0].Id] = 5m }, Guid.CreateVersion7(), Now);
+        return order;
+    }
+
+    [Fact]
+    public void AnOrderIsStagedOnlyFromPackedAndKeepsItAcrossRecomputes()
+    {
+        Assert.False(Picked().MarkStaged());
+        var order = Packed();
+
+        Assert.True(order.MarkStaged());
+        order.Recompute();
+
+        Assert.Equal(OutboundOrderStatus.Staged, order.Status);
+        Assert.Equal([OutboundAction.Cancel, OutboundAction.Dispatch], order.AllowedActions);
+        Assert.False(order.MarkStaged());
+    }
+
+    [Fact]
+    public void ShippingNeedsPackedOrStagedAndIsTerminal()
+    {
+        Assert.Throws<OutboundTransitionException>(() => Picked().MarkShipped(Guid.CreateVersion7(), null, null, Now));
+        var member = Guid.CreateVersion7();
+        var order = Packed();
+
+        order.MarkShipped(member, " Servientrega ", " GUIA-1 ", Now);
+
+        Assert.Equal(
+            (OutboundOrderStatus.Shipped, (Guid?)member, (DateTimeOffset?)Now, "Servientrega", "GUIA-1"),
+            (order.Status, order.ShippedBy, order.ShippedAt, order.CarrierName, order.TrackingNumber));
+        Assert.Empty(order.AllowedActions);
+        Assert.Throws<OutboundTransitionException>(() => order.Cancel("tarde", Now));
+    }
+
+    [Fact]
+    public void AcceptShortWaivesWhatIsNotAllocatedAndMarksTheOrderPartial()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 3m, 0m)]);
+        order.ApplyPicked(order.Lines[0].Id, 3m);
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+        Assert.Equal([OutboundAction.Allocate, OutboundAction.Cancel], order.AllowedActions);
+        Assert.Equal(
+            [OutboundAction.Allocate, OutboundAction.Cancel, OutboundAction.AcceptShort], order.ActionsWith(partialDispatchEnabled: true));
+
+        var waived = order.AcceptShort();
+
+        Assert.Equal(2m, Assert.Single(waived).Quantity);
+        Assert.Equal(
+            (OutboundOrderStatus.Picked, true, 2m, 3m, 0m),
+            (order.Status, order.Partial, order.Lines[0].QuantityWaived, order.Lines[0].QuantityEffective, order.Lines[0].QuantityShort));
+        Assert.Throws<OutboundTransitionException>(() => order.AcceptShort());
+    }
+
+    // D-12 (owner, 2026-12-02): con el despacho parcial apagado un pedido corto espera stock; nada lo cancela solo.
+    [Fact]
+    public void AShortOrderWaitsForStockWithoutTheSwitch()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 3m, 0m)]);
+        order.Recompute();
+
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+        Assert.DoesNotContain(OutboundAction.AcceptShort, order.ActionsWith(partialDispatchEnabled: false));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 2m, 0m)]);
+        Assert.Equal(OutboundOrderStatus.Allocated, order.Status);
+    }
+
+    // Revisión final T7 B2: renunciar a todo con nada asignado dejaba el pedido Picked y vacío, sin Pack que lo termine ni nada que despachar.
+    // No se ofrece y responde la transición inválida (código existente); el pedido se cancela o espera stock.
+    [Fact]
+    public void AcceptShortWithNothingAllocatedIsRejected()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 0m, 0m)]);
+        order.Recompute();
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+
+        Assert.DoesNotContain(OutboundAction.AcceptShort, order.ActionsWith(partialDispatchEnabled: true));
+        Assert.Throws<OutboundTransitionException>(() => order.AcceptShort());
+        Assert.Equal((OutboundOrderStatus.Short, false, 0m), (order.Status, order.Partial, order.Lines[0].QuantityWaived));
+    }
 }

@@ -42,6 +42,10 @@ public sealed class Incident
     /// <summary>El <c>Count</c> que verifica lo declarado, si la novedad pidió uno.</summary>
     public Guid? VerificationTaskId { get; private set; }
 
+    /// <summary>Spec T7 §5.10 (D-19): la tarea que corrige lo declarado (la <c>Exchange</c> de un <c>WrongItemPicked</c>). Al cerrarse
+    /// <c>Done</c>, su gancho resuelve la novedad.</summary>
+    public Guid? FollowUpTaskId { get; private set; }
+
     public LocationId? LocationId { get; private set; }
 
     public Guid? VariantId { get; private set; }
@@ -210,6 +214,14 @@ public sealed class Incident
         VerificationTaskId = countTaskId;
         _events.Add(IncidentEvent.Record(
             TenantId, Id, IncidentEventKind.VerificationLinked, null, taskNumber, now, now));
+    }
+
+    /// <summary>Spec T7 §5.10: enlaza la tarea que corrige lo declarado. Se llama al nacer la novedad, antes de guardarla: no sube la versión
+    /// ni deja hecho (un <see cref="IncidentEventKind"/> nuevo sería un riesgo de despliegue; el DTO ya muestra la tarea).</summary>
+    public void LinkFollowUp(Guid taskId)
+    {
+        EnsureUnresolved("link-follow-up");
+        FollowUpTaskId = taskId;
     }
 
     /// <summary>El saldo cambió desde el conteo y el sistema pidió uno nuevo (decisión del owner, 2026-11-27): la novedad pasa a

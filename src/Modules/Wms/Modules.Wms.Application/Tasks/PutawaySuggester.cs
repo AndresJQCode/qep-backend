@@ -44,13 +44,13 @@ public sealed class PutawaySuggester(IPutawayCandidateReader candidates, IVarian
         ArgumentNullException.ThrowIfNull(line);
         ArgumentNullException.ThrowIfNull(excluded);
 
-        var profile = await profiles.FindAsync(task.TenantId, line.VariantId, cancellationToken);
+        var profile = await profiles.FindAsync(task.TenantId, line.RequireVariant(), cancellationToken);
         var skipped = excluded.Append(line.FromLocationId).Select(location => location.Value).Distinct().ToList();
         var found = await candidates.FindAsync(
             task.TenantId,
             task.WarehouseId.Value,
             task.OwnerId.Value,
-            line.VariantId,
+            line.RequireVariant(),
             line.LotId?.Value,
             skipped,
             null,

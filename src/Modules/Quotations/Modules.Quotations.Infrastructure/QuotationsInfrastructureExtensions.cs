@@ -10,6 +10,7 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure.Excel;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Exports;
+using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Pdf;
 using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Quotations.Infrastructure.Whatsapp;
@@ -50,6 +51,10 @@ public static class QuotationsInfrastructureExtensions
         // Spec 2026-10-13 §4.5: enviada, convertida y pedido anulado, para Pipeline. En la misma unidad de trabajo que el cambio.
         services.AddScoped<IQuotationLifecycleEventPublisher, QuotationLifecycleEventPublisher>();
         services.AddHostedService<ExportJobWorker>();
+        // Spec WMS T7 §5.6 (D-25): el primer consumidor del outbox de Quotations (wms.outbound.packed.v1), con su inbox y su worker.
+        services.AddSingleton<QuotationsMetrics>();
+        services.AddSingleton<QuotationsWmsEventsProcessor>();
+        services.AddHostedService<QuotationsWmsEventsWorker>();
         // Sin estado: una instancia por proceso alcanza. Cada export crea su propio temporal.
         services.AddSingleton<IExportWorkbookWriter, OpenXmlExportWorkbookWriter>();
         services.AddScoped<IQuotationNumberGenerator, QuotationNumberGenerator>();

@@ -184,4 +184,63 @@ public sealed class LocatedReservationTests
             Tenant, Guid.CreateVersion7(), "k", new LedgerActor(Guid.CreateVersion7(), LedgerActorType.System, null),
             [Carry(reservation, 1m), Carry(reservation, 2m)]));
     }
+
+    // --- Spec T7 §5.3.5 (D-8): la asignación entra a la placa dentro de la misma ubicación ---
+
+    [Fact]
+    public void AReservationTravelsIntoAUnitInTheSameLocation()
+    {
+        var reservation = Open();
+        var box = Guid.CreateVersion7();
+
+        reservation.TravelTo(Reserve, box);
+
+        Assert.Equal((Reserve, box), (reservation.LocationId, reservation.HandlingUnitId));
+
+        // Y sale de ella: suelta en otra ubicación (el despacho o una devolución).
+        reservation.TravelTo(Picking);
+        Assert.Equal((Picking, (Guid?)null), (reservation.LocationId, reservation.HandlingUnitId));
+    }
+
+    [Fact]
+    public void TravellingToTheSameKeyIsRejected()
+    {
+        var reservation = Open();
+        var box = Guid.CreateVersion7();
+
+        Assert.Throws<ArgumentException>(() => reservation.TravelTo(Reserve));
+        reservation.TravelTo(Reserve, box);
+        Assert.Throws<ArgumentException>(() => reservation.TravelTo(Reserve, box));
+    }
+
+    [Fact]
+    public void ASplitKeepsTheUnit()
+    {
+        var reservation = Open(4m);
+        var box = Guid.CreateVersion7();
+        reservation.TravelTo(Reserve, box);
+
+        var rest = reservation.Split(1m);
+
+        Assert.Equal(box, rest.HandlingUnitId);
+        Assert.Equal((1m, 3m), (reservation.Quantity, rest.Quantity));
+    }
+
+    [Fact]
+    public void CarryingChecksTheUnitOfTheOrigin()
+    {
+        var reservation = Open();
+        var box = Guid.CreateVersion7();
+        var loose = new StockKey(Owner, Reserve, Variant, null, StockStatus.Available);
+        var boxed = loose with { HandlingUnitId = box };
+        var intoBox = new LedgerEntry(loose, boxed, 2m, null, MovementReason.Pack, null, Now, carriesReservation: reservation.Id);
+
+        LedgerReservationRules.EnsureCanCarry(intoBox, reservation);
+        reservation.TravelTo(Reserve, box);
+
+        // Ya está en la placa: una entrada desde lo suelto no la puede llevar.
+        Assert.Throws<InvalidOperationException>(() => LedgerReservationRules.EnsureCanCarry(intoBox, reservation));
+        var outOfBox = new LedgerEntry(boxed, loose, 2m, null, MovementReason.Pack, null, Now, carriesReservation: reservation.Id);
+        LedgerReservationRules.EnsureCanCarry(outOfBox, reservation);
+    }
 }

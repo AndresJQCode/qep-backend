@@ -33,11 +33,11 @@ internal static class IncidentModel
                 "CK_incidents_type",
                 "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict',"
                 + "'OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount',"
-                + "'LocationFull','QtyMismatch','ShortPick')");
+                + "'LocationFull','QtyMismatch','ShortPick','PackShort','PackOver','OrderChanged','WrongItemPicked')");
             table.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
             table.HasCheckConstraint(
                 "CK_incidents_resolution",
-                "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock','ReturnToSupplier','WriteOff','CompleteLot')");
+                "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock','ReturnToSupplier','WriteOff','CompleteLot','Adjust')");
             table.HasCheckConstraint(
                 "CK_incidents_resolved", "status <> 'Resolved' OR (resolution IS NOT NULL AND resolved_at IS NOT NULL)");
             table.HasCheckConstraint(
@@ -58,6 +58,8 @@ internal static class IncidentModel
         incident.Property(value => value.SourceTaskId).HasColumnName("source_task_id");
         incident.Property(value => value.SourceTaskLineId).HasColumnName("source_task_line_id");
         incident.Property(value => value.VerificationTaskId).HasColumnName("verification_task_id");
+        // T7 §5.10: la Exchange que corrige un WrongItemPicked, sin FK como verification_task_id.
+        incident.Property(value => value.FollowUpTaskId).HasColumnName("follow_up_task_id");
         incident.Property(value => value.LocationId)
             .HasColumnName("location_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
@@ -104,6 +106,9 @@ internal static class IncidentModel
             .HasFilter("status IN ('Open','InReview')");
         incident.HasIndex(value => value.VerificationTaskId, "IX_incidents_verification")
             .HasFilter("verification_task_id IS NOT NULL");
+        // El gancho de cierre de la Exchange busca su novedad por la tarea.
+        incident.HasIndex(value => new { value.TenantId, value.FollowUpTaskId }, "IX_incidents_follow_up")
+            .HasFilter("follow_up_task_id IS NOT NULL");
         // La bandeja (GET /incidents) ordena por reported_at y number descendentes dentro del tenant.
         incident.HasIndex(value => new { value.TenantId, value.ReportedAt, value.Number }, "IX_incidents_tenant_reported");
         incident.HasIndex(value => value.AdjustmentId, "IX_incidents_adjustment")

@@ -48,6 +48,12 @@ public sealed class AssignmentModeTests
                 (WarehouseTaskType.Replenish, TaskAssignmentMode.Free),
                 // T6 (V-7): el picking aparece solo en la configuración, con su valor por defecto.
                 (WarehouseTaskType.Pick, TaskAssignmentMode.Free),
+                // T7: el empaque también, con su valor por defecto.
+                (WarehouseTaskType.Pack, TaskAssignmentMode.Free),
+                // T7b: el alistamiento también.
+                (WarehouseTaskType.Stage, TaskAssignmentMode.Free),
+                // T7c: la Exchange del producto equivocado también.
+                (WarehouseTaskType.Exchange, TaskAssignmentMode.Free),
             ],
             modes.Select(pair => (pair.Key, pair.Value)));
     }

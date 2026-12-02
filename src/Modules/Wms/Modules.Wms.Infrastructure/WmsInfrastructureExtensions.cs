@@ -89,10 +89,18 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OutboundAllocator>();
         // T6 §5.6: la única autoridad que sincroniza el Pick de un pedido de salida con sus asignaciones.
         services.AddScoped<OutboundPickPlanner>();
+        services.AddScoped<OutboundPackPlanner>();
+        services.AddScoped<IHandlingUnitRepository, HandlingUnitRepository>();
+        services.AddScoped<HandlingUnitDtoComposer>();
+        services.AddScoped<PackFinishReader>();
         // T6 §5.7 y §5.9: soltar lo que un Pick no tomó (faltante, cancelación del supervisor).
         services.AddScoped<PickReleases>();
         services.AddScoped<PickCancellationReleaser>();
         services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
+        // T7 §5.11: los Putaway de devolución de lo que un pedido tenía en empaque o en el carril.
+        services.AddScoped<OutboundReturns>();
+        // T7 §5.5 (D-5): Adjust de OrderChanged.
+        services.AddScoped<OutboundOrderAdjuster>();
         services.AddScoped<OutboundCancellation>();
         services.AddScoped<IOutboundCancellation>(provider => provider.GetRequiredService<OutboundCancellation>());
         services.AddScoped<OutboundOrderComposer>();
@@ -111,6 +119,14 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ITaskClosedHook, OutboundReplenishClosedHook>();
         // T6 §5.6 (D-3): un Pick del pedido que cierra deja creado el siguiente si quedó algo descubierto.
         services.AddScoped<ITaskClosedHook, OutboundPickClosedHook>();
+        // T7 §5.7 (D-24): un Stage que cierra con todas las placas en carril deja el pedido Staged.
+        services.AddScoped<ITaskClosedHook, OutboundStageClosedHook>();
+        // T7 §5.10: la Exchange que cierra resuelve su producto equivocado y el Pack vuelve a mirar la estación.
+        services.AddScoped<ITaskClosedHook, ExchangeClosedHook>();
+        // Revisión T7a #4: cancelar un Pack o su línea vuelve a cubrir lo suelto de la estación.
+        services.AddScoped<PackCancellationResync>();
+        // Revisión final T7 G2: cancelar una Exchange o su línea suelta y re-asigna lo que no trajo y devuelve lo que no devolvió.
+        services.AddScoped<ExchangeCancellationReleaser>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();
@@ -191,6 +207,7 @@ public static class WmsInfrastructureExtensions
 
         // El gateway hacia qcode-pdf lo registra el composition root: la clave es de Quotations y este módulo no la ve.
         services.AddScoped<IWmsLabelRenderer, LocationLabelRenderer>();
+        services.AddScoped<IHandlingUnitLabelRenderer, HandlingUnitLabelRenderer>();
 
         return services;
     }

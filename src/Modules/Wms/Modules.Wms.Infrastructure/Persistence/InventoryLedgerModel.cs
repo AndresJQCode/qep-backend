@@ -106,6 +106,13 @@ internal static class InventoryLedgerModel
         balance.HasIndex(value => new { value.TenantId, value.VariantId, value.Status }, "IX_stock_balances_tenant_variant_status");
         balance.HasIndex(value => new { value.TenantId, value.WarehouseId, value.VariantId }, "IX_stock_balances_tenant_warehouse_variant");
         balance.HasIndex(value => value.LocationId, "IX_stock_balances_location");
+        // Spec T7 §8: la placa del saldo existe (todas las filas de hoy son NULL, así que la FK valida al instante). stock_movements no la
+        // lleva: es particionada e inmutable y la referencia blanda basta, como reverses_movement_id.
+        balance.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_stock_balances_handling_unit")
+            .OnDelete(DeleteBehavior.Restrict);
     }
 
     private static void ConfigureLot(ModelBuilder modelBuilder)
@@ -165,6 +172,8 @@ internal static class InventoryLedgerModel
         reservation.Property(value => value.LotId)
             .HasColumnName("lot_id")
             .HasConversion(id => id!.Value.Value, value => new LotId(value));
+        // Spec T7 §5.3.5 (D-8): la placa en la que está la asignación; nula, suelta.
+        reservation.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
         reservation.Property(value => value.Quantity).HasColumnName("quantity").HasPrecision(18, 6);
         reservation.Property(value => value.DemandType).HasColumnName("demand_type").HasMaxLength(32);
         reservation.Property(value => value.DemandId).HasColumnName("demand_id");
@@ -178,6 +187,11 @@ internal static class InventoryLedgerModel
                 WmsDbContext.ReservationOpenIndex)
             .HasFilter("status = 'Open'");
         reservation.HasIndex(value => new { value.DemandType, value.DemandId }, "IX_reservations_demand");
+        reservation.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_reservations_handling_unit")
+            .OnDelete(DeleteBehavior.Restrict);
         // Inventario básico §5.4: una sola reserva de demanda abierta por línea. Parcial en las SIN ubicación para que T5 pueda asignar
         // la misma línea desde dos ubicaciones o lotes.
         reservation.HasIndex(

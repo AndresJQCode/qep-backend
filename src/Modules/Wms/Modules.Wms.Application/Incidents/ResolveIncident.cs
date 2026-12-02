@@ -62,6 +62,8 @@ public sealed class ResolveIncidentHandler(
     IInventoryLedger ledger,
     ReceivingGate gate,
     ReceivingIncidentResolver receivingResolver,
+    IOutboundOrderRepository outboundOrders,
+    OutboundOrderAdjuster adjuster,
     IValidator<ResolveIncidentCommand> validator)
     : ICommandHandler<ResolveIncidentCommand, IncidentResolutionDto>
 {
@@ -111,6 +113,15 @@ public sealed class ResolveIncidentHandler(
         {
             batchId = await MoveIntoStockAsync(incident, member, key, now, cancellationToken);
         }
+        else if (incident.Type == IncidentType.OrderChanged && resolution == IncidentResolution.Adjust)
+        {
+            // T7 §5.5 (D-5): rehace la foto con las líneas que la novedad vio en Quotations.
+            await adjuster.AdjustAsync(incident, member, key, now, cancellationToken);
+        }
+        else if (incident.Type == IncidentType.OrderChanged)
+        {
+            await AcceptOrderChangeAsync(incident, now, cancellationToken);
+        }
 
         incident.Resolve(resolution, member, command.Note, batchId, now);
         var changed = new Dictionary<string, string?>
@@ -144,6 +155,27 @@ public sealed class ResolveIncidentHandler(
         receipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
+    }
+
+    // Spec T7 §5.5: Accept de un OrderChanged deja la foto como está y guarda la versión vista en el pedido de salida (trazabilidad, no criterio:
+    // el siguiente finish compara contra las líneas que la novedad guardó). El candado del documento va después del de la novedad, como toda
+    // ruta que toca el pedido de salida.
+    private async Task AcceptOrderChangeAsync(Incident incident, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (incident.SourceTaskId is not { } taskId
+            || await tasks.FindOriginAsync(incident.TenantId, taskId, cancellationToken)
+                is not { SourceType: TaskSourceType.OutboundOrder, SourceId: { } outboundOrderId }
+            || await outboundOrders.FindSourceOrderIdAsync(incident.TenantId, outboundOrderId, cancellationToken) is not { } orderId)
+        {
+            return;
+        }
+
+        await unitOfWork.LockAsync($"inventory-document:{InventoryDocumentTypes.Order}:{orderId:N}", cancellationToken);
+        var order = await outboundOrders.GetAsync(incident.TenantId, outboundOrderId, cancellationToken);
+        if (order is not null && OrderChangedSnapshot.FromJson(incident.RawPayload) is { } seen)
+        {
+            order.AcceptSourceVersion(seen.OrderVersion, now);
+        }
     }
 
     // La acción rechazada por el lease perdido, aplicada como movimiento del supervisor: (dueño, ubicación, variante, lote, estado) →

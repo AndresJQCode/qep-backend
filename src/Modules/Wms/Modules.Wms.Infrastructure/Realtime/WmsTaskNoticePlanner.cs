@@ -208,7 +208,11 @@ internal static class WmsTaskNoticePlanner
     // El avance de líneas lo sondea el tablero (D-6): cada confirmación de cada operario haría recargar a todos los demás.
     // Tomar (T6) también es avance de una línea.
     private static readonly TaskEventKind[] ProgressOnly =
-        [TaskEventKind.LineConfirmed, TaskEventKind.LineShort, TaskEventKind.LeaseResumed, TaskEventKind.LineTaken];
+        [
+            TaskEventKind.LineConfirmed, TaskEventKind.LineShort, TaskEventKind.LeaseResumed, TaskEventKind.LineTaken,
+            // T7 §5.13: abrir, cerrar y vaciar una placa también son avance del empaque.
+            TaskEventKind.HandlingUnitOpened, TaskEventKind.HandlingUnitClosed, TaskEventKind.LineUnpacked,
+        ];
 
     public static TaskNoticePlan Plan(TaskSnapshot? before, TaskSnapshot after, IReadOnlyList<TaskEventFact> events)
     {

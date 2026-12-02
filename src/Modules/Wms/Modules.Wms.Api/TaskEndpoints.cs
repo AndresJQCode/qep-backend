@@ -130,7 +130,66 @@ internal static partial class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // El empaque en placas (spec T7 §6.1): la ruta exige ver documentos y el handler, el permiso del tipo (wms.pack.perform).
+        OperatorAction<OpenHandlingUnitRequest, TaskDto>(group, "/tasks/{id:guid}/boxes", OpenBoxAsync)
+            .RequireIdempotencyKey()
+            .Produces<TaskDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<PackTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/pack", PackAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<UnpackTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/unpack", UnpackAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<CloseHandlingUnitRequest, TaskDto>(group, "/tasks/{id:guid}/boxes/{handlingUnitId:guid}/close", CloseBoxAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<FinishPackRequest, TaskDto>(group, "/tasks/{id:guid}/finish", FinishAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // T7 §5.10: producto equivocado enviado desde picking.
+        OperatorAction<WrongItemTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/wrong-item", WrongItemAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> WrongItemAsync(
+        Guid tenantId, Guid id, Guid lineId, WrongItemTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(WrongItemTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> FinishAsync(
+        Guid tenantId, Guid id, FinishPackRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(FinishPackCommand.From(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> OpenBoxAsync(
+        Guid tenantId, Guid id, OpenHandlingUnitRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(OpenHandlingUnitCommand.From(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{id}", task);
+    }
+
+    private static async Task<IResult> PackAsync(
+        Guid tenantId, Guid id, Guid lineId, PackTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(PackTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> UnpackAsync(
+        Guid tenantId, Guid id, Guid lineId, UnpackTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UnpackTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> CloseBoxAsync(
+        Guid tenantId,
+        Guid id,
+        Guid handlingUnitId,
+        CloseHandlingUnitRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(CloseHandlingUnitCommand.From(tenantId, id, handlingUnitId, request), cancellationToken));
 
     private static async Task<IResult> TakeAsync(
         Guid tenantId,

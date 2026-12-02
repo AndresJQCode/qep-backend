@@ -302,8 +302,17 @@ internal sealed partial class TaskWorld
                 && incident.WarehouseId.Value == warehouseId
                 && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
 
+        public Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Incident>>([.. world.Incidents.Where(incident => incident.TenantId == tenantId && incident.SourceTaskId == taskId)]);
+
         public Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Exists(incident => incident.TenantId == tenantId && incident.OperationKey == operationKey));
+
+        public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.FollowUpTaskId == taskId));
+
+        public Task<IReadOnlyList<Guid>> ListOpenWrongItemsOfOrderAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
 
         public Task<IReadOnlyList<Incident>> ListOpenVerifiedByAsync(
             Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
@@ -413,8 +422,32 @@ internal sealed partial class TaskWorld
         public Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
             Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick).Select(task => (Guid?)task.Id).FirstOrDefault());
 
+        public Task<Guid?> FindOpenPackIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pack).Select(task => (Guid?)task.Id).FirstOrDefault());
+
         public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
             Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
+
+        public Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
+            Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<Guid>>(
+            [
+                .. OpenOfOrder(tenantId, outboundOrderId, type)
+                    .SelectMany(task => task.Lines)
+                    .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null)
+                    .Select(line => line.ReservationId!.Value),
+            ]);
+
+        public Task<IReadOnlyList<WarehouseTask>> ListOfOrderAsync(
+            Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<WarehouseTask>>(
+            [
+                .. world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type
+                    && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId),
+            ]);
+
+        public Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken) =>
+            Task.FromResult<TaskLineTake?>(null);
 
         private IEnumerable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
             world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type

@@ -120,8 +120,8 @@ public sealed class TakeTaskLineHandler(
         var lot = line.LotId?.Value;
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to.Value, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            new StockKey(owner, to.Value, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),

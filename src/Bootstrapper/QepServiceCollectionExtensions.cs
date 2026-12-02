@@ -1478,6 +1478,47 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DeliverTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.DeliverTaskHandler>();
+        // Spec T7 §6.1: abrir, llenar, vaciar y cerrar placas en el empaque.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.OpenHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.PackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.PackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UnpackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.UnpackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CloseHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.CloseHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.FinishPackHandler>();
+        // Spec T7 §5.10: producto equivocado enviado desde picking.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.WrongItemTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.WrongItemTaskLineHandler>();
+        // Spec T7 §5.8: despachar un pedido de salida (SK).
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DispatchOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.DispatchOutboundOrderHandler>();
+        // Spec T7 §5.9: aceptar el faltante y el interruptor del despacho parcial.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AcceptShortOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AcceptShortOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateDispatchSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateDispatchSettingHandler>();
+        // Spec T7 §6.1: leer una placa y su etiqueta.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetHandlingUnitQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.FindHandlingUnitByCodeQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RenderHandlingUnitLabelsCommand, Modules.Wms.Application.HandlingUnitLabelsPdf>,
+            Modules.Wms.Application.RenderHandlingUnitLabelsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();
@@ -1925,6 +1966,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<MarkOrderPaidCommand, OrderDto>, MarkOrderPaidHandler>();
         services.AddScoped<ICommandHandler<UnmarkOrderPaidCommand, OrderDto>, UnmarkOrderPaidHandler>();
         services.AddScoped<ICommandHandler<PrepareOrderCommand, OrderDto>, PrepareOrderHandler>();
+        // Spec WMS T7 §5.6: lo que hace el empaque terminado del WMS (lo usa QuotationsWmsEventsProcessor).
+        services.AddScoped<WmsOrderPackedApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();
@@ -3578,7 +3621,9 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.TaskManage,
                 WmsPermissions.InventoryEventsManage,
                 WmsPermissions.OutboundManage,
-                WmsPermissions.PickPerform
+                WmsPermissions.PickPerform,
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3774,7 +3819,10 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.CountPerform,
                 // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida. Sólo llega a tenants nuevos:
                 // a los que ya prendieron `wms` se les agrega a mano en la consola de roles, como `wms.receipt.perform` en T4.
-                WmsPermissions.PickPerform
+                WmsPermissions.PickPerform,
+                // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca y despacha. Sólo llega a tenants nuevos, como el de picking.
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch
             ],
             ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
@@ -5142,6 +5190,28 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.pick", "Picking de pedidos", "perform"),
         });
+        // T7 §6.5: copia de `wms.pick.perform`, riesgo incluido.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.PackPerform,
+            "Empacar y alistar pedidos",
+            "Permite verificar y empacar en placas los pedidos de salida y llevarlas al carril de despacho.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.pack", "Empaque de pedidos", "perform"),
+        });
+        // T7 §6.5: despachar, mismo riesgo que empacar.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ShipmentDispatch,
+            "Despachar pedidos",
+            "Permite despachar las placas de un pedido de salida empacado y registrar su salida de la bodega.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.shipment", "Despacho de pedidos", "dispatch"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.DiscrepancyResolve,
             "Resolver discrepancias de recepción",
@@ -5814,6 +5884,12 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.PickPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PickPerform))
+            .AddPolicy(
+                WmsPermissions.PackPerform,
+                policy => AddPermissionRequirement(policy, WmsPermissions.PackPerform))
+            .AddPolicy(
+                WmsPermissions.ShipmentDispatch,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ShipmentDispatch))
             .AddPolicy(
                 WmsPermissions.DiscrepancyResolve,
                 policy => AddPermissionRequirement(policy, WmsPermissions.DiscrepancyResolve))

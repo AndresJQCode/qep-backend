@@ -39,6 +39,10 @@ public sealed class WmsSettings
 
     public bool ReceivingEnabled { get; private set; }
 
+    /// <summary>T7 §5.9 (O-4): si el supervisor puede despachar un pedido corto con lo que hay (<c>accept-short</c>). Apagado por defecto: un
+    /// pedido corto espera stock o se cancela (D-12).</summary>
+    public bool PartialDispatchEnabled { get; private set; }
+
     public UrgentFreeTaskPushMode UrgentFreeTaskPush { get; private set; }
 
     // Spec 2026-11-30 §4.4 y §6.4 (R2): los dos umbrales por tenant. Defaults del owner (10 y 30); rangos propuestos por el spec y aprobados.
@@ -162,6 +166,28 @@ public sealed class WmsSettings
         Version++;
         UpdatedAt = now.ToUniversalTime();
         return true;
+    }
+
+    /// <summary>T7 §5.9: <c>PUT /settings/dispatch</c>. Devuelve <c>false</c> y no toca nada si ya tenía ese valor (200 sin subir la versión).</summary>
+    public bool SetPartialDispatch(bool enabled, DateTimeOffset now)
+    {
+        if (PartialDispatchEnabled == enabled)
+        {
+            return false;
+        }
+
+        PartialDispatchEnabled = enabled;
+        Version++;
+        UpdatedAt = now.ToUniversalTime();
+        return true;
+    }
+
+    /// <summary>T7 §5.9: la primera escritura del despacho parcial crea la fila (versión 1, como las otras secciones).</summary>
+    public static WmsSettings CreateWithPartialDispatch(Guid tenantId, bool enabled, DateTimeOffset now)
+    {
+        var settings = Create(tenantId, now);
+        settings.PartialDispatchEnabled = enabled;
+        return settings;
     }
 
     /// <summary>The first write of the task push switch creates the row (the client read <c>version = 0</c> from the defaults).</summary>

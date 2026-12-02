@@ -142,6 +142,14 @@ public sealed class ReportIncidentHandler(
             location = (warehouse.FindLocation(new LocationId(locationId)) ?? throw WmsNotFound.Location(locationId)).Id;
         }
 
+        // Spec T7 §5.4 paso 6 (D-21, plan V-12): el sobrante se declara en una estación de empaque, con la variante que sobró.
+        if (type == IncidentType.PackOver
+            && (location is not { } station || warehouse.FindLocation(station)?.Role != LocationRole.Packing || command.VariantId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.IncidentTypeNotAllowed, "El sobrante de empaque se declara en una estación de empaque, con el producto que sobró.");
+        }
+
         if (command.VariantId is { } variantId)
         {
             var known = await catalog.GetVariantsAsync(command.TenantId, [variantId], cancellationToken);

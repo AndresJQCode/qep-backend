@@ -51,14 +51,21 @@ public sealed record OutboundOrderSummaryDto(
     bool SourceChanged,
     long Version,
     decimal QuantityPicked = 0,
-    decimal QuantityInHand = 0);
+    decimal QuantityInHand = 0,
+    decimal QuantityPacked = 0,
+    DateTimeOffset? PackedAt = null,
+    int HandlingUnitCount = 0,
+    bool Partial = false,
+    DateTimeOffset? ShippedAt = null);
 
 public sealed record OutboundOrderPageDto(IReadOnlyList<OutboundOrderSummaryDto> Items, int Page, int PageSize, int TotalCount);
 
 /// <summary>Lo apartado de una línea en una ubicación y lote. <c>Kind</c> dice si está en picking (<c>Pickable</c>), en reserva esperando
 /// reposición (<c>Reserve</c>, T5d: una asignación que una línea abierta de un <c>Replenish</c> va a mover; al confirmarse viaja al bin de picking y
 /// pasa a <c>Pickable</c>), en la mano de un operario (<c>InHand</c>, en <c>HANDLING</c>, T6) o entregada en una estación de empaque
-/// (<c>Picked</c>, T6). El servidor lo decide: la pantalla no conoce los roles de las ubicaciones.</summary>
+/// (<c>Picked</c>, T6), dentro de una placa en la estación (<c>Packed</c>, T7) o en una placa en un carril de despacho (<c>Staged</c>, T7). El
+/// servidor lo decide: la pantalla no conoce los roles de las
+/// ubicaciones ni las placas.</summary>
 public sealed record OutboundAllocationDto(
     Guid LocationId, string LocationCode, Guid? LotId, string? LotCode, DateOnly? ExpiresOn, decimal Quantity, string Kind);
 
@@ -81,8 +88,13 @@ public sealed record OutboundOrderLineDto(
     IReadOnlyList<OutboundAllocationDto> Allocations,
     decimal QuantityTaken = 0,
     decimal QuantityInHand = 0,
-    decimal QuantityPicked = 0);
+    decimal QuantityPicked = 0,
+    decimal QuantityPacked = 0,
+    decimal QuantityWaived = 0);
 
+/// <summary>T7 §6.3 (BFF): <c>HandlingUnits</c> son las placas vivas del pedido (no <c>Closed</c>) con su contenido, porque la pantalla de despacho
+/// las dibuja y las verifica sin pedir cada placa; tras el despacho van vacías (se cerraron). <c>Partial</c> dice que el supervisor aceptó
+/// despachar con menos (<c>accept-short</c>) y cada línea trae lo renunciado en <c>QuantityWaived</c>.</summary>
 public sealed record OutboundOrderDto(
     Guid Id,
     Guid OrderId,
@@ -105,7 +117,16 @@ public sealed record OutboundOrderDto(
     long Version,
     string? CancelReason,
     IReadOnlyList<string> AllowedActions,
-    IReadOnlyList<OutboundOrderLineDto> Lines);
+    IReadOnlyList<OutboundOrderLineDto> Lines,
+    DateTimeOffset? PackedAt = null,
+    Guid? PackedBy = null,
+    string? PackedByName = null,
+    DateTimeOffset? ShippedAt = null,
+    Guid? ShippedBy = null,
+    string? ShippedByName = null,
+    string? TrackingNumber = null,
+    bool Partial = false,
+    IReadOnlyList<HandlingUnitDto>? HandlingUnits = null);
 
 /// <summary>422 <c>wms.outbound.order_not_releasable</c>: el pedido no está <c>Open</c> y <c>NotPrepared</c>.</summary>
 public sealed class OutboundOrderNotReleasableException(string status, string fulfillmentStatus)

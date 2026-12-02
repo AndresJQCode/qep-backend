@@ -11,7 +11,11 @@ public sealed class OutboundOrderComposer(
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
     ILotRepository lots,
-    IOutboundReservations reservations)
+    IOutboundReservations reservations,
+    IWmsMemberDirectory members,
+    IWmsSettingsRepository settings,
+    IHandlingUnitRepository handlingUnits,
+    HandlingUnitDtoComposer handlingUnitComposer)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -72,9 +76,19 @@ public sealed class OutboundOrderComposer(
                     allocations,
                     inHand + PickedOf(order, line),
                     inHand,
-                    PickedOf(order, line));
+                    PickedOf(order, line),
+                    line.QuantityPacked,
+                    line.QuantityWaived);
             })
             .ToList();
+        var people = new[] { order.PackedBy, order.ShippedBy }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
+        var memberNames = people.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await members.FindNamesAsync(order.TenantId, people, cancellationToken);
+        var packedByName = order.PackedBy is { } packer ? memberNames.GetValueOrDefault(packer) : null;
+        var shippedByName = order.ShippedBy is { } shipper ? memberNames.GetValueOrDefault(shipper) : null;
+        var live = await LiveUnitsAsync(order, cancellationToken);
+        var boxes = live.Count == 0 ? [] : await handlingUnitComposer.ComposeAsync(order.TenantId, live, order.OrderNumber, cancellationToken);
 
         var (requested, allocated, awaiting, missing) = Totals(order);
         return new OutboundOrderDto(
@@ -98,9 +112,28 @@ public sealed class OutboundOrderComposer(
             order.SourceChanged,
             order.Version,
             order.CancelReason,
-            WmsActionNames.Of(order.AllowedActions),
-            lines);
+            // T7 §6.3: AcceptShort depende del interruptor de la empresa; la pantalla no lo conoce.
+            WmsActionNames.Of(order.ActionsWith(
+                order.Status == OutboundOrderStatus.Short
+                && (await settings.FindAsync(order.TenantId, cancellationToken))?.PartialDispatchEnabled == true)),
+            lines,
+            order.PackedAt,
+            order.PackedBy,
+            packedByName,
+            order.ShippedAt,
+            order.ShippedBy,
+            shippedByName,
+            order.TrackingNumber,
+            order.Partial,
+            boxes);
     }
+
+    // T7 §6.3: las placas vivas del pedido (no Closed): las que están en una estación o en un carril.
+    private async Task<IReadOnlyList<HandlingUnit>> LiveUnitsAsync(OutboundOrder order, CancellationToken cancellationToken) =>
+        [
+            .. (await handlingUnits.ListBySourceAsync(order.TenantId, HandlingUnitSources.OutboundOrder, order.Id, cancellationToken))
+                .Where(unit => unit.Status != HandlingUnitStatus.Closed),
+        ];
 
     public async Task<IReadOnlyList<OutboundOrderSummaryDto>> ComposeSummariesAsync(
         IReadOnlyList<OutboundOrder> orders, CancellationToken cancellationToken)
@@ -115,6 +148,12 @@ public sealed class OutboundOrderComposer(
         var names = places.Names;
         var located = await reservations.ListOpenLocatedForDisplayAsync(
             orders[0].TenantId, [.. orders.Select(order => order.OrderId).Distinct()], cancellationToken);
+        var unitCounts = new Dictionary<Guid, int>();
+        foreach (var order in orders.Where(order => order.PackedAt is not null))
+        {
+            unitCounts[order.Id] = (await LiveUnitsAsync(order, cancellationToken)).Count;
+        }
+
         return
         [
             .. orders.Select(order =>
@@ -142,13 +181,18 @@ public sealed class OutboundOrderComposer(
                     order.SourceChanged,
                     order.Version,
                     order.Lines.Sum(line => PickedOf(order, line)),
-                    order.Lines.Sum(line => InHandOf(order, line, rows, places)));
+                    order.Lines.Sum(line => InHandOf(order, line, rows, places)),
+                    order.Lines.Sum(line => line.QuantityPacked),
+                    order.PackedAt,
+                    unitCounts.GetValueOrDefault(order.Id),
+                    order.Partial,
+                    order.ShippedAt);
             }),
         ];
     }
 
     /// <summary>Los nombres de las bodegas del tenant y, para decir dónde está cada asignación, sus ubicaciones <c>HANDLING</c> y de empaque.</summary>
-    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing);
+    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing, HashSet<Guid> Shipping);
 
     private async Task<Places> PlacesAsync(Guid tenantId, CancellationToken cancellationToken)
     {
@@ -156,11 +200,15 @@ public sealed class OutboundOrderComposer(
         return new Places(
             all.ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.Name),
             [.. all.Where(warehouse => warehouse.HandlingLocationId is not null).Select(warehouse => warehouse.HandlingLocationId!.Value.Value)],
-            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)]);
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)],
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Shipping).Select(location => location.Id.Value)]);
     }
 
     private static string KindOf(Reservation reservation, Places places, IReadOnlySet<Guid> waiting) =>
         places.Handling.Contains(reservation.LocationId!.Value) ? "InHand"
+        : places.Packing.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Packed"
+        // T7 §6.3: una fila dentro de una placa en un carril de despacho.
+        : places.Shipping.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Staged"
         : places.Packing.Contains(reservation.LocationId!.Value) ? "Picked"
         : waiting.Contains(reservation.Id) ? "Reserve"
         : "Pickable";

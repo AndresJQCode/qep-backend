@@ -80,11 +80,13 @@ public sealed record SuggestedLocationDto(Guid LocationId, string Code, string P
 /// <para>T6 §6.3: en un tipo de dos pasos <c>QuantityTaken</c> es lo que salió del bin hacia <c>HANDLING</c>, <c>QuantityConfirmed</c> lo
 /// entregado y <c>QuantityInHand</c> la diferencia (lo calcula el servidor para que la app no reconstruya la regla);
 /// <c>QuantityRemaining</c> es lo que falta tomar. Fuera de dos pasos, <c>QuantityTaken</c> y <c>QuantityInHand</c> van en cero.</para>
+/// <para>T7 §6.3: en un <c>Stage</c> la línea mueve una placa entera: <c>VariantId</c> va nulo (y código y nombre vacíos) y <c>HandlingUnitId</c> y
+/// <c>HandlingUnitCode</c> la nombran, para que la app sepa qué línea confirma al escanear la placa sin pedirla aparte.</para>
 /// </summary>
 public sealed record TaskLineDto(
     Guid Id,
     int Position,
-    Guid VariantId,
+    Guid? VariantId,
     string VariantCode,
     string ProductName,
     Guid? LotId,
@@ -102,7 +104,10 @@ public sealed record TaskLineDto(
     decimal? QuantityCounted,
     IReadOnlyList<SuggestedLocationDto> SuggestedLocations,
     decimal QuantityTaken = 0,
-    decimal QuantityInHand = 0);
+    decimal QuantityInHand = 0,
+    decimal QuantityPacked = 0,
+    Guid? HandlingUnitId = null,
+    string? HandlingUnitCode = null);
 
 public sealed record TaskEventDto(
     string Kind,
@@ -125,6 +130,10 @@ public sealed record TaskEventDto(
 /// <c>DeliveryKind</c> dice a qué clase de ubicación se entrega: <c>Packing</c> en un <c>Pick</c> (la estación de empaque), <c>null</c>
 /// fuera de un <c>Pick</c>. Los calcula el servidor: la app no sabe qué tipo es de dos pasos ni el estado del pedido detrás de la tarea
 /// (<c>Storage</c>, el pedido cancelado, llega con el Bloque 3).</para>
+/// <para>T7 §6.3 (BFF): en un <c>Pack</c>, <c>HandlingUnits</c> son las placas vivas del pedido (vacío en los demás tipos), <c>OrderChanged</c>
+/// es el aviso temprano de que Quotations cambió el pedido (no decide: lo decide <c>finish</c>), y <c>CanFinish</c>/<c>FinishBlockers</c> dicen
+/// qué falta para terminar con los códigos de error de <c>finish</c>, para que la app no tenga que saber qué es «suelto en la estación» ni contar
+/// placas abiertas. <c>TaskLineDto.QuantityPacked</c> es lo que la línea metió en placas.</para>
 /// </summary>
 public sealed record TaskDto(
     Guid Id,
@@ -158,7 +167,11 @@ public sealed record TaskDto(
     string? BlockedReason = null,
     DateTimeOffset? OfferExpiresAt = null,
     decimal QuantityInHand = 0,
-    string? DeliveryKind = null);
+    string? DeliveryKind = null,
+    IReadOnlyList<HandlingUnitDto>? HandlingUnits = null,
+    bool OrderChanged = false,
+    bool CanFinish = false,
+    IReadOnlyList<string>? FinishBlockers = null);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que

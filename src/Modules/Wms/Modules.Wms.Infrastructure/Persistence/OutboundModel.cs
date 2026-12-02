@@ -25,7 +25,7 @@ internal static class OutboundModel
         var order = modelBuilder.Entity<OutboundOrder>();
         order.ToTable("outbound_orders", Schema, table =>
         {
-            table.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked')");
+            table.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked','Packed','Staged','Shipped')");
             table.HasCheckConstraint("CK_outbound_orders_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
             table.HasCheckConstraint("CK_outbound_orders_released_via", "released_via IN ('Supervisor','Rule')");
         });
@@ -48,6 +48,14 @@ internal static class OutboundModel
         order.Property(value => value.ReleasedAt).HasColumnName("released_at");
         order.Property(value => value.CancelledAt).HasColumnName("cancelled_at");
         order.Property(value => value.CancelReason).HasColumnName("cancel_reason").HasMaxLength(500);
+        // T7 §5.4: quién y cuándo terminó el empaque (finish).
+        order.Property(value => value.PackedAt).HasColumnName("packed_at");
+        order.Property(value => value.PackedBy).HasColumnName("packed_by");
+        // T7 §5.8 y §5.9: el despacho y el despacho parcial. El DEFAULT de partial cubre a los pods viejos.
+        order.Property(value => value.ShippedAt).HasColumnName("shipped_at");
+        order.Property(value => value.ShippedBy).HasColumnName("shipped_by");
+        order.Property(value => value.TrackingNumber).HasColumnName("tracking_number").HasMaxLength(OutboundOrder.TrackingNumberMaxLength);
+        order.Property(value => value.Partial).HasColumnName("partial").HasDefaultValue(false);
         order.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         order.Ignore(value => value.SourceChanged);
         order.Ignore(value => value.AllowedActions);
@@ -71,7 +79,7 @@ internal static class OutboundModel
         var line = modelBuilder.Entity<OutboundOrderLine>();
         line.ToTable("outbound_order_lines", Schema, table =>
         {
-            table.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0 AND quantity_picked >= 0");
+            table.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0 AND quantity_picked >= 0 AND quantity_packed >= 0");
             table.HasCheckConstraint("CK_outbound_order_lines_status", "line_status IN ('Pending','Allocated','Awaiting','Short','Cancelled')");
         });
         line.HasKey(value => value.Id);
@@ -85,8 +93,13 @@ internal static class OutboundModel
         line.Property(value => value.QuantityAwaiting).HasColumnName("quantity_awaiting").HasPrecision(18, 6);
         // T6 §5.11: lo entregado en empaque; sólo deliver a una estación Packing lo sube.
         line.Property(value => value.QuantityPicked).HasColumnName("quantity_picked").HasPrecision(18, 6).HasDefaultValue(0m);
+        // T7 §5.4: lo que el pedido tiene en placas al terminar el empaque. El DEFAULT cubre a los pods viejos.
+        line.Property(value => value.QuantityPacked).HasColumnName("quantity_packed").HasPrecision(18, 6).HasDefaultValue(0m);
+        // T7 §5.9: lo renunciado con accept-short. El DEFAULT cubre a los pods viejos.
+        line.Property(value => value.QuantityWaived).HasColumnName("quantity_waived").HasPrecision(18, 6).HasDefaultValue(0m);
         line.Property(value => value.LineStatus).HasColumnName("line_status").HasConversion<string>().HasMaxLength(16);
         line.Ignore(value => value.QuantityShort);
+        line.Ignore(value => value.QuantityEffective);
 
         line.HasIndex(value => new { value.OutboundOrderId, value.OrderLineId }, "IX_outbound_order_lines_order_line").IsUnique();
         // CatalogVariantUsageChecker (sql-entre-modulos) busca por variante dentro de un tenant.

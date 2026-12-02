@@ -49,6 +49,15 @@ internal static class SettingsEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec T7 §5.9 (O-4): el despacho parcial; quien administra la bodega, como la recepción.
+        group.MapPut("/settings/dispatch", UpdateDispatchAsync)
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Accepts<UpdateDispatchSettingRequest>("application/json")
+            .Produces<WmsSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Spec 2026-12-01 §7.2: tolerancia y duración máxima del turno; el supervisor, como la asignación (D-6).
         group.MapPut("/settings/shifts", UpdateShiftsAsync)
             .RequireAuthorization(WmsPermissions.TaskManage)
@@ -58,6 +67,10 @@ internal static class SettingsEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> UpdateDispatchAsync(
+        Guid tenantId, UpdateDispatchSettingRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UpdateDispatchSettingCommand.From(tenantId, request), cancellationToken));
 
     private static async Task<IResult> UpdateShiftsAsync(
         Guid tenantId, UpdateShiftSettingsRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

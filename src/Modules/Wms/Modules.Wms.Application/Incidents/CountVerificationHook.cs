@@ -64,7 +64,7 @@ public sealed class CountVerificationHook(
         var task = closed.Task;
         var counted = line.QuantityCounted!.Value;
         var key = new StockKey(
-            task.OwnerId.Value, line.FromLocationId.Value, line.VariantId, line.LotId?.Value, line.StockStatus);
+            task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, line.StockStatus);
         // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39).
         var expected = await stock.FindOnHandAsync(task.TenantId, key, cancellationToken);
         var delta = counted - expected;
@@ -97,7 +97,7 @@ public sealed class CountVerificationHook(
             AdjustmentReason.CountVariance,
             task.Number,
             closed.OccurredAt,
-            [AdjustmentLine.Create(line.FromLocationId, line.VariantId, line.LotId, line.StockStatus, delta, null, null)],
+            [AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, line.StockStatus, delta, null, null)],
             closed.ActorMemberId,
             closed.Now);
         adjustments.Add(adjustment);
@@ -129,7 +129,7 @@ public sealed class CountVerificationHook(
             task.OwnerId,
             IncidentType.CountVariance,
             new IncidentSubject(
-                task.Id, line.Id, line.FromLocationId, line.VariantId, line.LotId, line.StockStatus, expected, counted),
+                task.Id, line.Id, line.FromLocationId, line.RequireVariant(), line.LotId, line.StockStatus, expected, counted),
             $"Conteo {task.Number}: contó {counted.ToString("0.######", CultureInfo.InvariantCulture)} y el sistema tenía "
             + expected.ToString("0.######", CultureInfo.InvariantCulture) + ".",
             null,
