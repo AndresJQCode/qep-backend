@@ -57,7 +57,12 @@ public sealed class WarehouseTaskLine
 
     public int Position { get; private set; }
 
-    public decimal Remaining => QuantityPlanned - QuantityConfirmed;
+    /// <summary>Lo que falta de la línea: en un paso, lo que falta confirmar; en dos (spec T6 §5.3), lo que falta tomar del bin. En un
+    /// paso <see cref="QuantityTaken"/> es cero, así que la fórmula es la de siempre.</summary>
+    public decimal Remaining => QuantityPlanned - Math.Max(QuantityTaken, QuantityConfirmed);
+
+    /// <summary>Spec T6 §5.3: lo que esta línea tiene en <c>HANDLING</c> (tomado y no entregado). Cero en un tipo de un paso.</summary>
+    public decimal InHand => Math.Max(0, QuantityTaken - QuantityConfirmed);
 
     public static WarehouseTaskLine Create(
         Guid variantId, LotId? lotId, StockStatus stockStatus, LocationId from, LocationId? to, decimal quantity, Guid? reservationId = null)
@@ -105,6 +110,11 @@ public sealed class WarehouseTaskLine
     /// servidor al reclamar la tarea (<see cref="WarehouseTask.SuggestDestinations"/>).</summary>
     public static WarehouseTaskLine CreatePutaway(Guid variantId, LotId? lotId, LocationId dock, decimal quantity) =>
         Create(variantId, lotId, StockStatus.Received, dock, null, quantity);
+
+    /// <summary>La línea de un picking (spec T6 §5.6): de un bin de picking, sin destino (se escoge al entregar), <c>Available</c>, con
+    /// el lote y la asignación que viaja con la mercancía.</summary>
+    public static WarehouseTaskLine CreatePick(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? reservationId) =>
+        Create(variantId, lotId, StockStatus.Available, from, null, quantity, reservationId);
 
     /// <summary>Si <paramref name="location"/> es la sugerida (o una de las sugeridas) de la línea o su destino planeado.</summary>
     public bool IsSuggested(LocationId location) =>
@@ -154,9 +164,30 @@ public sealed class WarehouseTaskLine
     /// más confirmaciones.</summary>
     internal void MarkShort() => Status = TaskLineStatus.Short;
 
+    /// <summary>Spec T6 §5.5.1: la tarea ya validó la línea abierta y la cantidad. La línea describe el paso de tomar: <c>Done</c> cuando
+    /// se tomó todo lo planeado.</summary>
+    internal void Take(decimal quantity)
+    {
+        QuantityTaken += quantity;
+        if (QuantityTaken == QuantityPlanned)
+        {
+            Status = TaskLineStatus.Done;
+        }
+    }
+
+    /// <summary>Spec T6 §5.5.3: entrega todo lo que hay en la mano. No cambia el estado de la línea: la entrega es de la tarea.</summary>
+    internal decimal Deliver()
+    {
+        var quantity = InHand;
+        QuantityConfirmed += quantity;
+        return quantity;
+    }
+
+    /// <summary>DA-35 (spec T6 §5.4, D-5, todos los tipos): una línea abierta que se cancela con algo hecho (confirmado en un paso, tomado
+    /// en dos) cierra <c>Short</c>, no <c>Cancelled</c>: una línea <c>Cancelled</c> nunca movió stock. El motivo queda en las dos.</summary>
     internal void Cancel(string reason)
     {
-        Status = TaskLineStatus.Cancelled;
+        Status = QuantityConfirmed > 0 || QuantityTaken > 0 ? TaskLineStatus.Short : TaskLineStatus.Cancelled;
         CancelReason = reason;
     }
 }

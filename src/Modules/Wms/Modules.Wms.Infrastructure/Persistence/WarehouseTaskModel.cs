@@ -123,6 +123,9 @@ internal static class WarehouseTaskModel
             .HasConstraintName("FK_task_events_task")
             .OnDelete(DeleteBehavior.Restrict);
         task.Navigation(value => value.Events).UsePropertyAccessMode(PropertyAccessMode.Field);
+        // T6: lo que hay en la mano se calcula de las líneas; no es columna.
+        task.Ignore(value => value.HasStockInHand);
+        task.Ignore(value => value.QuantityInHand);
     }
 
     private static void ConfigureLine(ModelBuilder modelBuilder)
@@ -177,6 +180,7 @@ internal static class WarehouseTaskModel
             .IsRequired(false);
         line.Ignore(value => value.SuggestedLocationIds);
         line.Ignore(value => value.Remaining);
+        line.Ignore(value => value.InHand);
         line.HasIndex("TaskId", nameof(WarehouseTaskLine.Position)).IsUnique().HasDatabaseName("IX_task_lines_position");
 
         line.HasOne<Location>()
