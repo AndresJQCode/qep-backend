@@ -19,7 +19,24 @@ public sealed class CrossDockPlannerTests
     private static CrossDockOrder Order(DateTimeOffset? dueAt, DateTimeOffset releasedAt, params CrossDockOrderLine[] lines) =>
         new(Guid.CreateVersion7(), dueAt, releasedAt, lines);
 
-    private static Dictionary<Guid, TrackingPolicy> Tracking(TrackingPolicy policy = TrackingPolicy.None) => new() { [Variant] = policy };
+    private static Dictionary<Guid, CrossDockVariantRules> Tracking(TrackingPolicy policy = TrackingPolicy.None, int precision = 0) =>
+        new() { [Variant] = new CrossDockVariantRules(policy, precision) };
+
+    // Revisión T8a #1: lo que la variante no puede expresar no se cruza; el resto sí.
+    [Theory]
+    [InlineData(0, "2.75", "2")]
+    [InlineData(1, "2.75", "2.7")]
+    [InlineData(2, "2.75", "2.75")]
+    [InlineData(0, "0.9", "")]
+    public void CrossDockPlanTruncatesToTheVariantPrecision(int precision, string missing, string expected)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+
+        var plan = CrossDockPlanner.Plan([Part(8m)], [Order(Now, Now, Line(decimal.Parse(missing, culture)))], Tracking(precision: precision), Today);
+
+        Assert.Equal(expected, string.Join(',', plan.Slices.Select(slice => slice.Quantity.ToString(culture))));
+        Assert.Equal(8m - plan.Slices.Sum(slice => slice.Quantity), plan.Remaining[0]);
+    }
 
     // D-5: vence antes, primero; sin fecha, al final; a igual fecha, el liberado antes.
     [Fact]

@@ -77,9 +77,10 @@ public sealed class CrossDockReceiving(
             return CrossDockPlanning.None;
         }
 
-        // Una variante sin perfil guardado no tiene seguimiento. No se crea acá: guardarlo adelantaría un envío a las numeraciones.
-        var stored = (await profiles.ListAsync(document.TenantId, variantIds, cancellationToken)).ToDictionary(profile => profile.VariantId, profile => profile.Tracking);
-        var tracking = variantIds.ToDictionary(id => id, id => stored.TryGetValue(id, out var policy) ? policy : TrackingPolicy.None);
+        // Una variante sin perfil guardado no tiene seguimiento ni decimales. No se crea acá: guardarlo adelantaría un envío a las numeraciones.
+        var stored = (await profiles.ListAsync(document.TenantId, variantIds, cancellationToken))
+            .ToDictionary(profile => profile.VariantId, profile => new CrossDockVariantRules(profile.Tracking, profile.BaseUomPrecision));
+        var rules = variantIds.ToDictionary(id => id, id => stored.TryGetValue(id, out var rule) ? rule : new CrossDockVariantRules(TrackingPolicy.None, 0));
         var today = await numberingDay.OfAsync(document.TenantId, now, cancellationToken);
         var plan = CrossDockPlanner.Plan(
             [
@@ -100,7 +101,7 @@ public sealed class CrossDockReceiving(
                             .Select(line => new CrossDockOrderLine(line.Id, line.Position, line.VariantId, line.QuantityShort)),
                     ])),
             ],
-            tracking,
+            rules,
             today);
         if (plan.Slices.Count == 0)
         {

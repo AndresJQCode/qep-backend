@@ -100,6 +100,25 @@ public sealed class ReceivingCrossDockTests
         Assert.Equal(string.Empty, await f.TaskQuantitiesAsync("Putaway"));
     }
 
+    // Revisión T8a #1: un pedido corto por una fracción que la variante no admite no puede tumbar la recepción (el ledger la rechazaría siempre).
+    [Fact]
+    public async Task AShortFractionFinerThanTheVariantPrecisionIsNotCrossDocked()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var partly = await f.ShortOrderAsync(2.5m, DateTimeOffset.UtcNow.AddDays(1));
+        // Con otro 0,5 la suma sería entera y el ledger dejaría pasar la entrada, pero no la confirmación de cada CrossDock.
+        var none = await f.ShortOrderAsync(0.7m, DateTimeOffset.UtcNow.AddDays(2));
+        var (_, receipt) = await f.CountedReceiptAsync(8m);
+        await ExecuteAsync(f.Outbound.Database, "UPDATE wms.variant_profiles SET base_uom_precision = 0 WHERE variant_id = @v", ("v", f.Variant));
+
+        var response = await f.Receiving.ConfirmRawAsync(receipt.Id, receipt.Version);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        Assert.Equal((2m, 0m), (await f.CrossDockedForAsync(partly.Id), await f.CrossDockedForAsync(none.Id)));
+        Assert.Equal("6", await f.TaskQuantitiesAsync("Putaway"));
+        Assert.Equal(("Short", 0.5m), (await f.Outbound.GetAsync(partly.Id)) is var dto ? (dto.Status, dto.QuantityShort) : default);
+    }
+
     // D-5 y D-7: una tarea por pedido, en orden de vencimiento con los sin fecha al final.
     [Fact]
     public async Task CrossDockPicksOrdersByDueAtNullsLast()

@@ -5,6 +5,9 @@ namespace Modules.Wms.Domain.Outbound;
 /// <summary>Una parte de lo recibido que se puede cruzar: la variante, su lote (con su vencimiento) y cuánto.</summary>
 public sealed record CrossDockPart(Guid VariantId, Guid? LotId, DateOnly? ExpirationDate, decimal Quantity);
 
+/// <summary>Lo que el perfil de la variante manda en el reparto: su seguimiento y los decimales que admite su unidad base.</summary>
+public sealed record CrossDockVariantRules(TrackingPolicy Tracking, int Precision);
+
 /// <summary>Una línea corta de un pedido de salida y cuánto le falta.</summary>
 public sealed record CrossDockOrderLine(Guid LineId, int Position, Guid VariantId, decimal QuantityShort);
 
@@ -22,19 +25,19 @@ public sealed record CrossDockPlan(IReadOnlyList<CrossDockSlice> Slices, IReadOn
 /// El reparto de lo recibido entre los pedidos de salida cortos (spec T8 §5.2), puro. Por cada parte, en orden: los pedidos por vencimiento (sin
 /// fecha al final), liberación e id (D-5) y, dentro de cada uno, sus líneas por posición. Sólo se cruza lo que el alocador apartaría (D-9): una
 /// serie nunca; una variante de lotes sólo con lote y una sin lotes sólo sin lote; un lote vencido antes de <c>today</c> (la fecha de la empresa,
-/// no UTC) no.
+/// no UTC) no. La cantidad se trunca a los decimales de la variante: el ledger rechazaría una más fina y con ella la recepción entera.
 /// </summary>
 public static class CrossDockPlanner
 {
     public static CrossDockPlan Plan(
         IReadOnlyList<CrossDockPart> parts,
         IReadOnlyCollection<CrossDockOrder> orders,
-        IReadOnlyDictionary<Guid, TrackingPolicy> tracking,
+        IReadOnlyDictionary<Guid, CrossDockVariantRules> rules,
         DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(orders);
-        ArgumentNullException.ThrowIfNull(tracking);
+        ArgumentNullException.ThrowIfNull(rules);
 
         var lines = orders
             .OrderBy(order => order.DueAt is null)
@@ -50,14 +53,15 @@ public static class CrossDockPlanner
         for (var index = 0; index < parts.Count; index++)
         {
             var part = parts[index];
-            if (!IsAllocatable(part, tracking[part.VariantId], today))
+            var rule = rules[part.VariantId];
+            if (!IsAllocatable(part, rule.Tracking, today))
             {
                 continue;
             }
 
             foreach (var (outboundOrderId, line) in lines.Where(entry => entry.Line.VariantId == part.VariantId))
             {
-                var quantity = Math.Min(remaining[index], missing[line.LineId]);
+                var quantity = decimal.Round(Math.Min(remaining[index], missing[line.LineId]), rule.Precision, MidpointRounding.ToZero);
                 if (quantity <= 0m)
                 {
                     continue;
