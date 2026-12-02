@@ -306,6 +306,46 @@ public sealed class OutboundPickingApiTests
         Assert.Equal(4m, await f.ReservedAtAsync(f.Packing, lot: lot));
     }
 
+    // --- T6c 3.6: lo que la ficha y la lista muestran ---
+
+    [Fact]
+    public async Task TheOrderShowsTakenInHandAndPickedPerLine()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+
+        var dto = await f.GetAsync(allocated.Id);
+
+        Assert.Equal(("Picking", 3m, 1m, 2m), (dto.Status, dto.Lines[0].QuantityTaken, dto.Lines[0].QuantityInHand, dto.Lines[0].QuantityPicked));
+        var list = await f.Manager.GetAsync($"{f.Url}/outbound-orders?warehouseId={f.WarehouseId}", Ct);
+        Assert.True(list.IsSuccessStatusCode, await BodyAsync(list));
+        var summary = Assert.Single((await list.Content.ReadFromJsonAsync<OutboundOrderPageDto>(Ct))!.Items);
+        Assert.Equal((2m, 1m), (summary.QuantityPicked, summary.QuantityInHand));
+    }
+
+    [Fact]
+    public async Task AllocationKindsFollowTheStockFromBinToPacking()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+
+        var dto = await f.GetAsync(allocated.Id);
+
+        var kinds = dto.Lines[0].Allocations.Select(allocation => (allocation.LocationId, allocation.Quantity, allocation.Kind)).ToList();
+        Assert.Equal(3, kinds.Count);
+        Assert.Contains((f.Bin, 2m, "Pickable"), kinds);
+        Assert.Contains((f.Handling, 1m, "InHand"), kinds);
+        Assert.Contains((f.Packing, 2m, "Picked"), kinds);
+    }
+
     // --- T6c 3.4: faltante de picking ---
 
     internal static Task<HttpResponseMessage> ShortRawAsync(HttpClient client, TaskDto task, int line, decimal found, string type = "ShortPick") =>
