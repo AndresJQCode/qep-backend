@@ -49,6 +49,7 @@ public sealed class TaskRoutesTests
             ("POST", "/{id:guid}/assign", manage),
             ("POST", "/{id:guid}/cancel", manage),
             ("POST", "/{id:guid}/claim", read),
+            ("POST", "/{id:guid}/deliver", read),
             ("POST", "/{id:guid}/heartbeat", read),
             ("POST", "/{id:guid}/hold", manage),
             ("POST", "/{id:guid}/lines/{lineId:guid}/cancel", manage),
@@ -56,11 +57,37 @@ public sealed class TaskRoutesTests
             ("POST", "/{id:guid}/lines/{lineId:guid}/count", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/location-full", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/short", read),
+            ("POST", "/{id:guid}/lines/{lineId:guid}/take", read),
             ("POST", "/{id:guid}/priority", manage),
             ("POST", "/{id:guid}/publish", manage),
             ("POST", "/{id:guid}/unassign", manage),
             ("POST", "/{id:guid}/unclaim", read),
         ];
         Assert.Equal(expected, routes);
+    }
+
+    // T6 §6.1: tomar y entregar son rutas IK, como confirmar: sin Idempotency-Key responden 428 (el filtro no deja huella en la
+    // metadata; lo que sí queda es el 428 documentado, y PickTaskApiTests.TakeAndDeliverAreIdempotentByKey prueba el comportamiento).
+    [Theory]
+    [InlineData("/{id:guid}/lines/{lineId:guid}/take")]
+    [InlineData("/{id:guid}/deliver")]
+    public void TakeAndDeliverAreIdempotencyKeyRoutes(string route)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddScoped<IRequestDispatcher>(_ => throw new NotSupportedException());
+        using var app = builder.Build();
+        app.MapWmsEndpoints();
+
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Single(value => value.RoutePattern.RawText == Base + route);
+        var statuses = endpoint.Metadata
+            .OfType<Microsoft.AspNetCore.Http.Metadata.IProducesResponseTypeMetadata>()
+            .Select(value => value.StatusCode)
+            .ToList();
+
+        Assert.Contains(428, statuses);
+        Assert.Contains(412, statuses);
     }
 }

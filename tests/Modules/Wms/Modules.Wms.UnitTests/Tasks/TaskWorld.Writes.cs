@@ -448,6 +448,23 @@ internal sealed partial class TaskWorld
         public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, id));
 
+        public Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(
+            Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskInHandRef>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.WarehouseId.Value == warehouseId && task.HasStockInHand
+                        && task.Status is not (WarehouseTaskStatus.InProgress or WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                    .Select(task => new TaskInHandRef(
+                        task.Id,
+                        task.Number,
+                        task.Type,
+                        task.Status,
+                        task.Status == WarehouseTaskStatus.NeedsRecovery ? task.ClaimedByMemberId : task.AssignedMemberId,
+                        task.QuantityInHand,
+                        task.LastActivityAt ?? task.CreatedAt)),
+            ]);
+
         public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(
             Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Tasks.Find(task =>

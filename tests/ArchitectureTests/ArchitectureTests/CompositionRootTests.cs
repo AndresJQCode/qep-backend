@@ -428,7 +428,8 @@ public sealed class CompositionRootTests
         // + el de las colas de la plataforma (operator.queues.read, spec 2026-11-27).
         // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
         // + el de pedidos de salida (wms.outbound.manage, spec WMS T5 2026-11-28 D-8, autorizado por el owner).
-        Assert.Equal(134, PermissionConstants().Length);
+        // + el de recoger pedidos (wms.pick.perform, spec WMS T6 2026-11-29 D-10, autorizado por el owner).
+        Assert.Equal(135, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva

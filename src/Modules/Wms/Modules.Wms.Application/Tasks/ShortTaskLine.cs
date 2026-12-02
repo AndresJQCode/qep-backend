@@ -74,7 +74,8 @@ public sealed class ShortTaskLineHandler(
     TaskIncidentRecorder recorder,
     IInventoryLedger ledger,
     ILotRepository lots,
-    IValidator<ShortTaskLineCommand> validator)
+    IValidator<ShortTaskLineCommand> validator,
+    HandlingLocations handling)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -116,8 +117,10 @@ public sealed class ShortTaskLineHandler(
         }
 
         // Lo encontrado va al destino planeado: sin él (un Putaway sin sugerencias) no hay a dónde llevarlo. 422 con la salida (DA-41) y no
-        // un 500 por la excepción de más abajo; va antes del tipo de novedad porque no depende de él.
-        if (command.QuantityFound > 0 && line.ToLocationId is null)
+        // un 500 por la excepción de más abajo; va antes del tipo de novedad porque no depende de él. En dos pasos (T6 §5.5.2, V-19) lo
+        // encontrado se toma: va a HANDLING, no a un destino.
+        var twoStep = TaskTypePolicy.IsTwoStep(task.Type);
+        if (command.QuantityFound > 0 && line.ToLocationId is null && !twoStep)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid,
@@ -171,8 +174,9 @@ public sealed class ShortTaskLineHandler(
         }
 
         var owner = task.OwnerId.Value;
-        var to = line.ToLocationId?.Value
-            ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
+        var to = twoStep
+            ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value
+            : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
             new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
@@ -181,7 +185,8 @@ public sealed class ShortTaskLineHandler(
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
-            carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+            // La asignación viaja con lo encontrado en toda línea que la tenga: un Replenish o un Pick (V-19).
+            carriesReservation: line.ReservationId);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(

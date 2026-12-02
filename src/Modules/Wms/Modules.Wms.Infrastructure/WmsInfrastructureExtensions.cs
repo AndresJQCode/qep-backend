@@ -112,6 +112,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<TaskClaimedNotifier>();
         services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();
+        // T6 V-20: la ubicación HANDLING por identidad, asegurada si un pod viejo creó la bodega sin ella.
+        services.AddScoped<HandlingLocations>();
         services.AddScoped<TaskIncidentRecorder>();
         services.AddScoped<CountVarianceFreshness>();
         services.AddScoped<IncidentReferenceReader>();

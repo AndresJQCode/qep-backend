@@ -351,6 +351,50 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(
+        Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
+    {
+        var id = new WarehouseId(warehouseId);
+        var holding = await WithLines(OfTenantKnown(tenantId))
+            .Where(task => task.WarehouseId == id
+                && task.Status != WarehouseTaskStatus.InProgress
+                && task.Status != WarehouseTaskStatus.Done
+                && task.Status != WarehouseTaskStatus.Cancelled
+                && task.Lines.Any(line => line.QuantityTaken > line.QuantityConfirmed)
+                && !task.Lines.Any(line => !KnownTaskValues.LineStatuses.Contains(line.Status)))
+            .ToListAsync(cancellationToken);
+        if (holding.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = holding.Select(task => task.Id).ToList();
+        var since = (await dbContext.Set<WarehouseTaskEvent>()
+                .AsNoTracking()
+                .Where(value => value.TenantId == tenantId
+                    && ids.Contains(value.TaskId)
+                    && (value.Kind == TaskEventKind.NeedsRecovery || value.Kind == TaskEventKind.Assigned))
+                .GroupBy(value => value.TaskId)
+                .Select(group => new { TaskId = group.Key, At = group.Max(value => value.RecordedAt) })
+                .ToListAsync(cancellationToken))
+            .ToDictionary(value => value.TaskId, value => value.At);
+
+        return
+        [
+            .. holding
+                .Select(task => new TaskInHandRef(
+                    task.Id,
+                    task.Number,
+                    task.Type,
+                    task.Status,
+                    task.Status == WarehouseTaskStatus.NeedsRecovery ? task.ClaimedByMemberId : task.AssignedMemberId,
+                    task.QuantityInHand,
+                    since.TryGetValue(task.Id, out var at) ? at : task.LastActivityAt ?? task.CreatedAt))
+                .OrderBy(task => task.Since)
+                .ThenBy(task => task.Number, StringComparer.Ordinal),
+        ];
+    }
+
     public async Task<IReadOnlyList<WarehouseTask>> ListAssignedToAsync(
         Guid tenantId, Guid warehouseId, Guid memberId, CancellationToken cancellationToken)
     {

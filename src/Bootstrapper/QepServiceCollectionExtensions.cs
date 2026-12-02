@@ -1467,6 +1467,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ShortTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ShortTaskLineHandler>();
+        // Spec T6 §6.1: tomar y entregar un Pick.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.TakeTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.TakeTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeliverTaskCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.DeliverTaskHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();

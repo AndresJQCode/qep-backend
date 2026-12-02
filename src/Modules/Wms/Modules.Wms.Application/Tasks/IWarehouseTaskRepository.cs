@@ -24,6 +24,18 @@ public sealed record TaskOrigin(WarehouseTaskType Type, TaskSourceType SourceTyp
 /// <summary>Una tarea abierta con asignado, lo justo para el tablero.</summary>
 public sealed record AssignedTaskRef(Guid TaskId, string Number, WarehouseTaskType Type, Guid AssignedMemberId);
 
+/// <summary>T6 V-5: una tarea abierta que no está en curso y tiene mercancía en la mano, para la lista <c>recovery</c> del tablero.
+/// <see cref="MemberId"/> es el reclamante (en <c>NeedsRecovery</c>) o el asignado (en <c>Assigned</c>); <see cref="Since"/> es su último
+/// hecho <c>NeedsRecovery</c> o <c>Assigned</c>.</summary>
+public sealed record TaskInHandRef(
+    Guid TaskId,
+    string Number,
+    WarehouseTaskType Type,
+    WarehouseTaskStatus Status,
+    Guid? MemberId,
+    decimal QuantityInHand,
+    DateTimeOffset Since);
+
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
@@ -141,6 +153,11 @@ public interface IWarehouseTaskRepository
 
     /// <summary>Sin rastreo.</summary>
     Task<IReadOnlyList<WarehouseTask>> ListInProgressAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
+
+    /// <summary>T6 V-5: las tareas abiertas de la bodega que no están en curso y tienen mercancía en la mano (alguna línea con
+    /// <c>quantity_taken &gt; quantity_confirmed</c>), en orden de <see cref="TaskInHandRef.Since"/>; sólo de los valores que este build
+    /// conoce (<c>KnownTaskValues</c>). Todas: el tablero las lista completas.</summary>
+    Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
     /// <summary>Las publicadas que esperan a esa membresía (<c>Assigned</c>), sin rastreo; la que ya tiene en curso no viene.</summary>
     Task<IReadOnlyList<WarehouseTask>> ListAssignedToAsync(

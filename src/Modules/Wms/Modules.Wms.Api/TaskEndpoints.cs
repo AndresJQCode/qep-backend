@@ -121,7 +121,29 @@ internal static partial class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // El picking de dos pasos (spec T6 §6.1): la ruta exige ver documentos y el handler, el permiso del tipo (wms.pick.perform).
+        OperatorAction<TakeTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/take", TakeAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<DeliverTaskRequest, TaskDto>(group, "/tasks/{id:guid}/deliver", DeliverAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> TakeAsync(
+        Guid tenantId,
+        Guid id,
+        Guid lineId,
+        TakeTaskLineRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(TakeTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> DeliverAsync(
+        Guid tenantId, Guid id, DeliverTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(DeliverTaskCommand.From(tenantId, id, request), cancellationToken));
 
     private static RouteHandlerBuilder OperatorAction<TRequest, TResponse>(RouteGroupBuilder group, string route, Delegate handler)
         where TRequest : notnull =>
