@@ -330,6 +330,258 @@ public sealed class MessagingReportWaitsTests
         Assert.Equal(["08 09:00:00 = 600s Laura @ nadie"], Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
     }
 
+    /// <summary>Lo que no abre una espera (los tres primeros) y lo que no la cierra (el resto), para ponerlo en los bordes de la ventana.</summary>
+    private static readonly string[] SilentInbounds = ["reaction", "importedInbound", "surveyTap"];
+
+    private static readonly string[] NotAReply = ["importedReply", "importedResolved", "failed", "apiKey", "billing", "scheduled", "campaign"];
+
+    private static async Task NoiseAsync(Fixture f, string noise, Guid conversation, DateTimeOffset at, Guid member, Guid campaign)
+    {
+        switch (noise)
+        {
+            case "reaction":
+                await MessageAsync(f, conversation, at, direction: 1, kind: 9);
+                break;
+            case "importedInbound":
+                await MarkImportedAsync(f, await MessageAsync(f, conversation, at, direction: 1));
+                break;
+            case "surveyTap":
+                await TapAsync(f, conversation, at, await TemplateSendAsync(f, conversation, at.AddMinutes(-1), member, "qep_encuesta"));
+                break;
+            case "importedReply":
+                await MarkImportedAsync(f, await MessageAsync(f, conversation, at, 2, member: member));
+                break;
+            case "importedResolved":
+                await MarkImportedAsync(f, await ResolvedAsync(f, conversation, at, member: member));
+                break;
+            case "failed":
+                await MessageAsync(f, conversation, at, 2, member: member, status: 4);
+                break;
+            case "apiKey":
+                await MessageAsync(f, conversation, at, 2, sentByKind: 4);
+                break;
+            case "billing":
+                await TemplateSendAsync(f, conversation, at, member, "qep_cobro");
+                break;
+            case "scheduled":
+                await ScheduledSendAsync(f, conversation, at, member);
+                break;
+            case "campaign":
+                await RecipientAsync(f, campaign, conversation, await MessageAsync(f, conversation, at, 2, kind: 11, member: member));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(noise), noise, null);
+        }
+    }
+
+    [Fact]
+    public async Task ABotReplyOutsideTheWindowClosesOnlyTheAnyReplyClock()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        // Después de la ventana: el bot a los 11 min (660 s) y Laura a las 8 h 10 min (29 400 s).
+        var after = await ConversationAsync(f, "573000000301", Bog(10, 11, 23, 50));
+        await InboundAsync(f, after, Bog(10, 11, 23, 50));
+        await MessageAsync(f, after, Bog(10, 12, 0, 1), 2, sentByKind: 2);
+        await MessageAsync(f, after, Bog(10, 12, 8), 2, member: laura);
+
+        // Antes de la ventana: el bot contestó el 4, pero ninguna persona. La del 5 es nueva sólo para el reloj de cualquier respuesta.
+        var before = await ConversationAsync(f, "573000000302", Bog(10, 4, 23));
+        await InboundAsync(f, before, Bog(10, 4, 23));
+        await MessageAsync(f, before, Bog(10, 4, 23, 1), 2, sentByKind: 2);
+        await InboundAsync(f, before, Bog(10, 5, 0, 5));
+        await MessageAsync(f, before, Bog(10, 5, 0, 20), 2, member: laura);
+
+        var rows = await WaitsAsync(f, CurrentStart);
+
+        Assert.Equal(["11 23:50:00 = 29400s Laura @ nadie"], Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(
+            ["05 00:05:00 = 900s Laura @ nadie", "11 23:50:00 = 660s nadie @ nadie"], Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task WhatComesBeforeTheWindowFollowsTheSameRules()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        var campaign = await CampaignAsync(f, laura);
+        await TemplateAsync(f, "qep_encuesta", "SupportSurvey");
+        await TemplateAsync(f, "qep_cobro", "BillingReminder");
+        var expected = new List<string>();
+
+        // Respondida el 4 y luego algo que no abre espera: la del 5 sí es nueva.
+        foreach (var (noise, index) in SilentInbounds.Select((noise, index) => (noise, index)))
+        {
+            var answered = await ConversationAsync(f, $"57300000031{index}", Bog(10, 4, 20));
+            await InboundAsync(f, answered, Bog(10, 4, 20));
+            await MessageAsync(f, answered, Bog(10, 4, 20, 5), 2, member: laura);
+            await NoiseAsync(f, noise, answered, Bog(10, 4, 21), laura, campaign);
+            await InboundAsync(f, answered, Bog(10, 5, 9, index));
+            expected.Add($"05 09:0{index}:00 = pendiente @ nadie");
+        }
+
+        // Esperando desde el 4 y luego algo que no responde ni cierra: la del 5 es la misma espera y no sale.
+        foreach (var (noise, index) in NotAReply.Select((noise, index) => (noise, index)))
+        {
+            var waiting = await ConversationAsync(f, $"57300000032{index}", Bog(10, 4, 20));
+            await InboundAsync(f, waiting, Bog(10, 4, 20));
+            await NoiseAsync(f, noise, waiting, Bog(10, 4, 21), laura, campaign);
+            await InboundAsync(f, waiting, Bog(10, 5, 10, index));
+        }
+
+        var rows = await WaitsAsync(f, CurrentStart);
+
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task WhatComesAfterTheWindowFollowsTheSameRules()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        var campaign = await CampaignAsync(f, laura);
+        await TemplateAsync(f, "qep_encuesta", "SupportSurvey");
+        await TemplateAsync(f, "qep_cobro", "BillingReminder");
+        var expected = new List<string>();
+
+        // Empieza el 11, el 12 a la 1:00 llega algo que no responde ni cierra, y Laura responde 10 horas después del inicio.
+        foreach (var (noise, index) in SilentInbounds.Concat(NotAReply).Select((noise, index) => (noise, index)))
+        {
+            var conversation = await ConversationAsync(f, $"57300000033{index}", Bog(10, 11, 22, 10 + index));
+            await InboundAsync(f, conversation, Bog(10, 11, 22, 10 + index));
+            await NoiseAsync(f, noise, conversation, Bog(10, 12, 1), laura, campaign);
+            await MessageAsync(f, conversation, Bog(10, 12, 8, 10 + index), 2, member: laura);
+            expected.Add($"11 22:{10 + index}:00 = 36000s Laura @ nadie");
+        }
+
+        var rows = await WaitsAsync(f, CurrentStart);
+
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task AReopeningClosesTheWaitOfAConversationResolvedWithoutAnEvent()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        var conversation = await ConversationAsync(f, "573000000341", Bog(10, 7, 9));
+        await InboundAsync(f, conversation, Bog(10, 7, 9));
+        await MessageAsync(f, conversation, Bog(10, 8, 9), direction: 1);
+        await EventAsync(f, conversation, Bog(10, 8, 9), new ConversationEvent(ConversationEventType.Reopened));
+        await MessageAsync(f, conversation, Bog(10, 8, 9, 5), 2, member: laura);
+
+        var rows = await WaitsAsync(f);
+
+        string[] expected = ["07 09:00:00 = resuelta @ nadie", "08 09:00:00 = 300s Laura @ nadie"];
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task TheInboundOfAReopeningIsTheLastRowBeforeTheWindow()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        // El entrante y su Reopened empatan a las 9:00: lo último es el entrante, así que a las 9:01 ya venía esperando.
+        var conversation = await ConversationAsync(f, "573000000351", Bog(10, 9, 9));
+        await InboundAsync(f, conversation, Bog(10, 9, 9));
+        await ResolvedAsync(f, conversation, Bog(10, 9, 10), member: laura);
+        await MessageAsync(f, conversation, Bog(10, 10, 9), direction: 1);
+        await EventAsync(f, conversation, Bog(10, 10, 9), new ConversationEvent(ConversationEventType.Reopened));
+        await InboundAsync(f, conversation, Bog(10, 10, 9, 2));
+        await MessageAsync(f, conversation, Bog(10, 10, 9, 5), 2, member: laura);
+
+        Assert.Empty(await WaitsAsync(f, from: Bog(10, 10, 9, 1)));
+    }
+
+    [Fact]
+    public async Task AnAgentReplyClosesOnlyTheAnyReplyClock()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        var conversation = await ConversationAsync(f, "573000000361", Bog(10, 6, 9));
+        await InboundAsync(f, conversation, Bog(10, 6, 9));
+        await MessageAsync(f, conversation, Bog(10, 6, 9, 1), 2, sentByKind: 3);
+        await MessageAsync(f, conversation, Bog(10, 6, 9, 10), 2, member: laura);
+
+        var rows = await WaitsAsync(f);
+
+        Assert.Equal(["06 09:00:00 = 600s Laura @ nadie"], Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(["06 09:00:00 = 60s nadie @ nadie"], Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task TheWindowIncludesItsStartAndExcludesItsEnd()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        await InboundAsync(f, await ConversationAsync(f, "573000000371", CurrentStart), CurrentStart);
+        await InboundAsync(f, await ConversationAsync(f, "573000000372", CurrentEnd), CurrentEnd);
+
+        // La respuesta que cae justo en el fin ya está fuera de la ventana, pero cierra la espera.
+        var answeredAtTheEnd = await ConversationAsync(f, "573000000373", Bog(10, 11, 22));
+        await InboundAsync(f, answeredAtTheEnd, Bog(10, 11, 22));
+        await MessageAsync(f, answeredAtTheEnd, CurrentEnd, 2, member: laura);
+
+        var rows = await WaitsAsync(f, CurrentStart);
+
+        string[] expected = ["05 00:00:00 = pendiente @ nadie", "11 22:00:00 = 7200s Laura @ nadie"];
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
+    public async Task ASurveyOfAnotherConnectionOrTenantDoesNotSilenceATap()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        using var other = await ArrangeAsync(database, line: 2);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+        var (ajeno, _) = await SeedMemberAsync(other.ConnectionString, other.Tenant.TenantId, "Asesor Ajeno", "advisor");
+
+        // «qep_aviso» es libre en esta conexión y una encuesta, con el mismo nombre e idioma, en otra conexión del tenant.
+        await TemplateAsync(f, "qep_aviso", "Free");
+        await TemplateAsync(f with { Connection = f.InstagramConnection }, "qep_aviso", "SupportSurvey");
+        var sameTenant = await ConversationAsync(f, "573000000381", Bog(10, 6, 9));
+        await TapAsync(f, sameTenant, Bog(10, 6, 9, 1), await TemplateSendAsync(f, sameTenant, Bog(10, 6, 9), laura, "qep_aviso"));
+
+        // «qep_otro» es una encuesta sólo en otro tenant, y allá hay un envío de ella con el mismo wamid que cita el toque de acá.
+        await TemplateAsync(f, "qep_otro", "Free");
+        await TemplateAsync(other, "qep_otro", "SupportSurvey");
+        var mine = await ConversationAsync(f, "573000000382", Bog(10, 7, 9));
+        var quoted = await TemplateSendAsync(f, mine, Bog(10, 7, 9), laura, "qep_otro");
+        await TapAsync(f, mine, Bog(10, 7, 9, 1), quoted);
+        var foreign = await TemplateSendAsync(other, await ConversationAsync(other, "573000000383", Bog(10, 7, 9)), Bog(10, 7, 9), ajeno, "qep_otro");
+        await ExecuteAsync(other.ConnectionString, "UPDATE messaging.messages SET wamid = @w WHERE id = @id", ("w", $"wamid.{quoted:N}"), ("id", foreign));
+
+        string[] expected = ["06 09:01:00 = pendiente @ nadie", "07 09:01:00 = pendiente @ nadie"];
+        var rows = await WaitsAsync(f);
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply));
+    }
+
     [Fact]
     public async Task WaitsRespectTheChannelAndDoNotLeakAcrossTenants()
     {
