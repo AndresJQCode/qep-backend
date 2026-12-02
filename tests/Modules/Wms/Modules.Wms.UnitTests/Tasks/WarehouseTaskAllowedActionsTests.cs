@@ -112,6 +112,11 @@ public sealed class WarehouseTaskAllowedActionsTests
             {
                 accepted = false;
             }
+            catch (TaskStockInHandException)
+            {
+                // Spec T6 §6.2: cancelar una NeedsRecovery (siempre con mercancía en la mano) se rechaza con wms.task.stock_in_hand.
+                accepted = false;
+            }
 
             Assert.Equal(expected.Contains(action), accepted);
         }
