@@ -34,10 +34,16 @@ internal static class LocationDtoMapper
     public static LocationsDto ToDto(IEnumerable<Location> locations) =>
         new(locations.OrderBy(location => location.Path, StringComparer.Ordinal).Select(ToDto).ToList());
 
-    public static ScannableLocationsDto ToScannable(IEnumerable<Location> locations)
+    public static ScannableLocationsDto ToScannable(Warehouse warehouse)
     {
+        ArgumentNullException.ThrowIfNull(warehouse);
+
         // Las virtuales no se escanean (no tienen etiqueta) y nunca cambian por PUT, así que no entran ni en la lista ni en el etag.
-        var scannable = locations.Where(location => !location.IsVirtual).ToList();
+        // HANDLING (T6, V-24) tampoco: es física, pero la mercancía llega ahí por la toma y sale por la entrega; nadie la pisa ni la
+        // escanea. Se reconoce por identidad (HandlingLocationId), no por código.
+        var scannable = warehouse.Locations
+            .Where(location => !location.IsVirtual && location.Id != warehouse.HandlingLocationId)
+            .ToList();
 
         return new ScannableLocationsDto(
             scannable

@@ -471,8 +471,8 @@ public sealed class LocationApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var document = JsonDocument.Parse(await BodyAsync(response));
         var items = document.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
-        // HANDLING (T6) es física, así que sale en la lista; por path, antes de la recepción.
-        Assert.Equal(["HANDLING", "RECEIVING", "REC-01"], items);
+        // HANDLING (T6) es física pero nadie la escanea: el operario nunca la pisa, la mercancía llega ahí por la toma (V-24).
+        Assert.Equal(["RECEIVING", "REC-01"], items);
         var etag = document.RootElement.GetProperty("etag").GetString();
         Assert.False(string.IsNullOrEmpty(etag));
         Assert.Equal(etag, response.Headers.ETag?.ToString());

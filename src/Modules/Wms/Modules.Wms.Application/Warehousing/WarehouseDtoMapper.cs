@@ -18,7 +18,7 @@ internal static class WarehouseDtoMapper
             city?.DepartmentName,
             warehouse.IsActive,
             warehouse.Version,
-            warehouse.Locations.Count(location => !location.IsVirtual),
+            warehouse.Locations.Count(location => !location.IsVirtual && location.Id != warehouse.HandlingLocationId),
             warehouse.IsPrincipal,
             warehouse.GeneralLocationId?.Value);
     }
