@@ -141,7 +141,9 @@ public sealed class TaskForwardCompatibilityTests
             board.ByStatus.Select(slice => slice.Status));
         Assert.Equal(1, board.ByStatus.Single(slice => slice.Status == "Ready").Count);
         Assert.Equal(0, board.ByStatus.Single(slice => slice.Status == "InProgress").Count);
-        Assert.Equal(["Move", "Count", "Putaway", "Replenish", "Pick"], board.ByType.Select(slice => slice.Type));
+        Assert.Equal(
+            ["Move", "Count", "Putaway", "Replenish", "Pick", "Pack", "Stage", "Exchange", "CrossDock"],
+            board.ByType.Select(slice => slice.Type));
         Assert.Equal(1, board.ByType.Single(slice => slice.Type == "Move").Open);
         Assert.Empty(board.Operators);
         Assert.Empty(board.StaleAssignments);
