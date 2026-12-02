@@ -42,6 +42,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<QuotationsOutboxMessage> Outbox => Set<QuotationsOutboxMessage>();
 
+    internal DbSet<QuotationsInboxMessage> Inbox => Set<QuotationsInboxMessage>();
+
     internal DbSet<ExportJob> ExportJobs => Set<ExportJob>();
 
     internal DbSet<OrdersExportLayout> OrdersExportLayouts => Set<OrdersExportLayout>();
@@ -81,6 +83,21 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigurePdfSections(modelBuilder);
         ConfigurePdfPaymentAccount(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
+        ConfigureInbox(modelBuilder);
+    }
+
+    // Spec WMS T7 §5.6 (D-25): el inbox del primer consumidor de Quotations, con la forma del de Compras.
+    private static void ConfigureInbox(ModelBuilder modelBuilder)
+    {
+        var inbox = modelBuilder.Entity<QuotationsInboxMessage>();
+        inbox.ToTable("inbox_messages", "quotations");
+        inbox.HasKey(value => new { value.Consumer, value.MessageId });
+        inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
+        inbox.Property(value => value.MessageId).HasColumnName("message_id");
+        inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        // Los nombres van a mano porque QuotationsInboxClaims los escribe en SQL crudo.
+        inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
+        inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }
 
     private static void ConfigureQuotation(ModelBuilder modelBuilder)

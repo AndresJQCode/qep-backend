@@ -90,6 +90,9 @@ public static class MultiReplicaInventory
             "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
         new("Modules.Purchases.Infrastructure.Messaging.WmsInboundEventsWorker", WorkerClassification.Claimed,
             "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer (WmsInboundEventsProcessor.cs:28), reclamo en el inbox con claimed_until; consumidor purchases.wms-inbound-events"),
+        // Spec WMS T7 §5.6 y §11.8 (autorizado por el owner, 2026-12-02): el primer consumidor del outbox de Quotations.
+        new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
+            "Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs:34-43 — ClaimedOutboxConsumer (QuotationsWmsEventsProcessor.cs:26), reclamo en el inbox con claimed_until; consumidor quotations.wms-events"),
         new("Modules.Wholesale.Infrastructure.Messaging.InvitationNoticeWorker", WorkerClassification.Claimed,
             "Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleInbox.cs:37-42 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
         new("Modules.Shopify.Infrastructure.Workers.CitySynonymEventsWorker", WorkerClassification.Claimed,
