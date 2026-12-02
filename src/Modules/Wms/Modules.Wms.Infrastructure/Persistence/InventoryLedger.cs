@@ -80,7 +80,14 @@ internal sealed class InventoryLedger(
 
         if (units.Count > 0)
         {
-            await EnsureOneLocationPerUnitAsync(tenantId, units, cancellationToken);
+            var stocked = await EnsureOneLocationPerUnitAsync(tenantId, units, cancellationToken);
+
+            // Regla 3 de §16.2 (revisión T7a #8): una placa Active que el lote dejó sin saldo (un reverso del Pack que la llenó) se cierra en la
+            // misma transacción. Una Building vacía sigue abierta: el empacador la abrió para llenarla.
+            foreach (var unit in units.Values.Where(unit => unit.Status == HandlingUnitStatus.Active && !stocked.Contains(unit.Id)))
+            {
+                unit.CloseWhenEmpty(now);
+            }
         }
 
         var rests = MoveCarriedReservations(batch, carried, locations);
@@ -176,7 +183,7 @@ internal sealed class InventoryLedger(
 
     // Spec T7 §5.3.3: al final del lote, ninguna placa del lote puede tener saldo distinto de cero fuera de su current_location_id (lo que
     // también impide tenerlo en dos ubicaciones). Lee los saldos que este lote acaba de escribir, en la misma transacción.
-    private async Task EnsureOneLocationPerUnitAsync(
+    private async Task<HashSet<Guid>> EnsureOneLocationPerUnitAsync(
         Guid tenantId, IReadOnlyDictionary<Guid, HandlingUnit> units, CancellationToken ct)
     {
         var ids = units.Keys.ToArray();
@@ -190,6 +197,8 @@ internal sealed class InventoryLedger(
         {
             throw new HandlingUnitSplitLocationException(units[row.HandlingUnitId].Code);
         }
+
+        return [.. located.Select(row => row.HandlingUnitId)];
     }
 
     private async Task<Dictionary<Guid, LedgerLocationInfo>> LoadLocationsAsync(LedgerBatch batch, CancellationToken ct)
