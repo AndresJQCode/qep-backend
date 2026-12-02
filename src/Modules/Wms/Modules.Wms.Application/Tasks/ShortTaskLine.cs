@@ -140,9 +140,12 @@ public sealed class ShortTaskLineHandler(
         var twoStep = TaskTypePolicy.IsTwoStep(task.Type);
         if (command.QuantityFound > 0 && line.ToLocationId is null && !twoStep)
         {
+            // T8 §5.4: el faltante de un CrossDock no mueve nada; lo que sí estaba se confirma antes en la estación.
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid,
-                "Esta línea no tiene un destino sugerido. Confirma primero lo que dejaste en el bin con motivo y declara el faltante con 0.");
+                task.Type == WarehouseTaskType.CrossDock
+                    ? "Confirma primero lo que llevaste a la estación de empaque y declara el faltante con 0."
+                    : "Esta línea no tiene un destino sugerido. Confirma primero lo que dejaste en el bin con motivo y declara el faltante con 0.");
         }
 
         if (!IncidentCatalog.DeclarableOnShort(task.Type.ToString()).Contains(type))
