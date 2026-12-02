@@ -29,7 +29,7 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
             table.HasCheckConstraint(
                 "CK_tasks_status",
                 "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");

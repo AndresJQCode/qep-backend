@@ -11,7 +11,8 @@ public static class TaskTypePermissions
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => WmsPermissions.PutawayPerform,
         WarehouseTaskType.Count => WmsPermissions.CountPerform,
-        WarehouseTaskType.Pick => WmsPermissions.PickPerform,
+        // T7 §5.10 (D-19): la Exchange corrige un pick.
+        WarehouseTaskType.Pick or WarehouseTaskType.Exchange => WmsPermissions.PickPerform,
         // T7 §5.4: alistar es parte del empaque (§6.2 del diseño general).
         WarehouseTaskType.Pack or WarehouseTaskType.Stage => WmsPermissions.PackPerform,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),

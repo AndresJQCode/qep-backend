@@ -59,7 +59,7 @@ public sealed class AssignmentSettingsHandlerTests
         var dto = await Get(world, store).HandleAsync(new GetWmsSettingsQuery(TaskWorld.Tenant), Ct);
 
         Assert.Equal(
-            [("Move", "Free"), ("Count", "Free"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free")],
+            [("Move", "Free"), ("Count", "Free"), ("Putaway", "Free"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free"), ("Exchange", "Free")],
             dto.AssignmentModes.Select(mode => (mode.Type, mode.Mode)));
         Assert.Equal((10, 30, 0L), ((int)dto.SignalLostMinutes, (int)dto.InactivityMinutes, dto.Version));
     }
@@ -73,7 +73,7 @@ public sealed class AssignmentSettingsHandlerTests
 
         Assert.Equal(1, dto.Version);
         Assert.Equal(
-            [("Move", "Free"), ("Count", "Manual"), ("Putaway", "Automatic"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free")],
+            [("Move", "Free"), ("Count", "Manual"), ("Putaway", "Automatic"), ("Replenish", "Free"), ("Pick", "Free"), ("Pack", "Free"), ("Stage", "Free"), ("Exchange", "Free")],
             dto.AssignmentModes.Select(mode => (mode.Type, mode.Mode)));
         Assert.Equal((15, 30), ((int)dto.SignalLostMinutes, (int)dto.InactivityMinutes));
         var (action, fields) = Assert.Single(world.Audit);

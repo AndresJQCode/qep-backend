@@ -18,4 +18,8 @@ public enum IncidentResolution
 
     /// <summary>Se completa el lote de una <c>LotMissing</c> y la cantidad se asienta.</summary>
     CompleteLot,
+
+    /// <summary>Spec T7 §5.5 (D-5): un pedido de salida que cambió en Quotations rehace su foto con las líneas nuevas; lo que sobra vuelve a
+    /// almacenamiento y lo que falta se asigna otra vez.</summary>
+    Adjust,
 }

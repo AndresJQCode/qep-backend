@@ -185,7 +185,7 @@ public sealed class SupervisorTaskActionsTests
             ],
             board.ByStatus.Select(slice => (slice.Status, slice.Count)));
         Assert.Equal(
-            [("Move", 2), ("Count", 0), ("Putaway", 0), ("Replenish", 0), ("Pick", 0), ("Pack", 0), ("Stage", 0)],
+            [("Move", 2), ("Count", 0), ("Putaway", 0), ("Replenish", 0), ("Pick", 0), ("Pack", 0), ("Stage", 0), ("Exchange", 0)],
             board.ByType.Select(slice => (slice.Type, slice.Open)));
         var worker = Assert.Single(board.Operators);
         Assert.Equal(("Ana Operaria", claimed.Id, claimed.Number), (worker.Name, worker.TaskId, worker.TaskNumber));

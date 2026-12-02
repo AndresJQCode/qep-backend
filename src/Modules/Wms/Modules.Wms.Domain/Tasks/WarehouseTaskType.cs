@@ -27,4 +27,8 @@ public enum WarehouseTaskType
     /// <summary>Llevar las placas de un pedido empacado de la estación a un carril de despacho (spec T7 §5.7): una línea por placa, sin variante;
     /// el carril se escoge al confirmar. La placa se mueve entera, con sus reservas.</summary>
     Stage,
+
+    /// <summary>Corregir un producto equivocado que llegó del picking (spec T7 §5.10, D-19): devolver lo equivocado (al bin del pick o a cuarentena)
+    /// y traer lo correcto a la estación, un paso por línea, cada una con su destino. La línea «traer» lleva la asignación con la mercancía.</summary>
+    Exchange,
 }

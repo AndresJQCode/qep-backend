@@ -513,6 +513,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("expected_qty");
 
+                    b.Property<Guid?>("FollowUpTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("follow_up_task_id");
+
                     b.Property<Guid?>("InboundDocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("inbound_document_id");
@@ -657,6 +661,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "AdjustmentId" }, "IX_incidents_adjustment")
                         .HasFilter("adjustment_id IS NOT NULL");
 
+                    b.HasIndex(new[] { "TenantId", "FollowUpTaskId" }, "IX_incidents_follow_up")
+                        .HasFilter("follow_up_task_id IS NOT NULL");
+
                     b.HasIndex(new[] { "TenantId", "InboundDocumentId", "Type" }, "IX_incidents_inbound_open")
                         .HasFilter("status IN ('Open','InReview') AND inbound_document_id IS NOT NULL");
 
@@ -679,13 +686,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_incidents_quantities", "(expected_qty IS NULL OR expected_qty >= 0) AND (actual_qty IS NULL OR actual_qty >= 0)");
 
-                            t.HasCheckConstraint("CK_incidents_resolution", "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock','ReturnToSupplier','WriteOff','CompleteLot')");
+                            t.HasCheckConstraint("CK_incidents_resolution", "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock','ReturnToSupplier','WriteOff','CompleteLot','Adjust')");
 
                             t.HasCheckConstraint("CK_incidents_resolved", "status <> 'Resolved' OR (resolution IS NOT NULL AND resolved_at IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
 
-                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount','LocationFull','QtyMismatch','ShortPick','PackShort','PackOver','OrderChanged')");
+                            t.HasCheckConstraint("CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict','OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount','LocationFull','QtyMismatch','ShortPick','PackShort','PackOver','OrderChanged','WrongItemPicked')");
                         });
                 });
 
@@ -2364,7 +2371,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
 
-                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
+                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
                         });
                 });
 
@@ -2575,7 +2582,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage','Exchange')");
                         });
                 });
 

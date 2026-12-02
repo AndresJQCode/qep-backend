@@ -52,6 +52,8 @@ public sealed class AssignmentModeTests
                 (WarehouseTaskType.Pack, TaskAssignmentMode.Free),
                 // T7b: el alistamiento también.
                 (WarehouseTaskType.Stage, TaskAssignmentMode.Free),
+                // T7c: la Exchange del producto equivocado también.
+                (WarehouseTaskType.Exchange, TaskAssignmentMode.Free),
             ],
             modes.Select(pair => (pair.Key, pair.Value)));
     }

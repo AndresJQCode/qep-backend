@@ -49,4 +49,8 @@ public enum IncidentType
 
     /// <summary>Al terminar el empaque, el pedido de Quotations ya no es el que se liberó (spec T7 §5.5): bloquea la tarea hasta resolverla.</summary>
     OrderChanged,
+
+    /// <summary>El empacador escaneó un producto distinto del de la línea: llegó equivocado del picking (spec T7 §5.10, D-17). Nombra el <c>Pick</c> y
+    /// su línea; el ledger ya se corrigió al reportarla y la cierra su <c>Exchange</c>. Bloquea la tarea hasta resolverla.</summary>
+    WrongItemPicked,
 }

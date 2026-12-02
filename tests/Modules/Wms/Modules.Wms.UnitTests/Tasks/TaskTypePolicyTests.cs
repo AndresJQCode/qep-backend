@@ -1,6 +1,7 @@
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.UnitTests.Tasks;
 
@@ -82,6 +83,30 @@ public sealed class TaskTypePolicyTests
         Assert.Equal(WmsPermissions.PackPerform, TaskTypePermissions.For(WarehouseTaskType.Stage));
         Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Stage));
         Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Stage));
+    }
+
+    // Spec T7 §5.4 y §5.10 (D-19): la Exchange corrige un pick, un paso por línea, con el permiso del picking; lo devuelto a una ubicación de
+    // cuarentena queda en cuarentena.
+    [Fact]
+    public void ExchangePolicyCoversEveryMethod()
+    {
+        Assert.Equal(7, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Exchange));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Exchange));
+        Assert.Equal(MovementReason.InternalMove, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Exchange));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Exchange, StockStatus.Available));
+        Assert.Equal(
+            StockStatus.Quarantine,
+            TaskTypePolicy.DestinationStatus(WarehouseTaskType.Exchange, StockStatus.Available, LocationRole.Quarantine));
+        Assert.Equal(
+            StockStatus.Available,
+            TaskTypePolicy.DestinationStatus(WarehouseTaskType.Move, StockStatus.Available, LocationRole.Quarantine));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Exchange));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Exchange));
+        Assert.Equal(WmsPermissions.PickPerform, TaskTypePermissions.For(WarehouseTaskType.Exchange));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Exchange));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Exchange));
     }
 
     [Fact]
