@@ -61,4 +61,51 @@ public sealed class OutboundAdjustApiTests
              await ScalarAsync<string>(f.Database, "SELECT resolution FROM wms.incidents WHERE id = @i", ("i", incidentId))));
         Assert.Equal("InProgress", (await Tasks.TaskApiSupport.GetAsync(f.Manager, pack.Id)).Status);
     }
+
+    // Revisión final T7 G1: lo que el Adjust suelta dentro de una placa queda libre en ella hasta que su Putaway de devolución lo saque. Mientras
+    // tanto finish no deja terminar (el Stage se llevaría lo libre al carril y el Putaway quedaría apuntando a un saldo en cero); después de la
+    // devolución, el alistamiento lleva sólo lo del pedido y el despacho deja la placa en cero y cerrada.
+    [Fact]
+    public async Task AdjustedBoxIsFinishedStagedAndDispatchedOnlyAfterItsReturn()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var lane = await OutboundStagingApiTests.LaneAsync(f);
+        var (order, allocated, pack, packer, box) = await PackedAsync(f, 5);
+        using var _p = packer;
+        f.Orders.Update(order.Id, current => current with
+        {
+            Version = current.Version + 1,
+            Lines = [.. current.Lines.Select(line => line with { Quantity = 3 })],
+        });
+        var incidentId = (await ProblemOfAsync(await FinishRawAsync(packer, pack))).GetProperty("incidentId").GetGuid();
+        var resolved = await f.Manager.PostAsJsonAsync(
+            $"{WmsUrl()}/incidents/{incidentId}/resolve", new { version = 1, resolution = "Adjust" }, TestContext.Current.CancellationToken);
+        Assert.True(resolved.IsSuccessStatusCode, await BodyAsync(resolved));
+        Assert.Equal((5m, 3m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+
+        // La devolución sigue pendiente: lo libre de la placa no se termina.
+        var current = await Tasks.TaskApiSupport.GetAsync(packer, pack.Id);
+        Assert.False(current.CanFinish);
+        Assert.Contains("wms.outbound.invalid_transition", current.FinishBlockers!);
+        Assert.Equal("wms.outbound.invalid_transition", await CodeOfAsync(await FinishRawAsync(packer, pack)));
+
+        await OutboundReturnsApiTests.ConfirmReturnAsync(f, box);
+        Assert.Equal((3m, 3m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+        await OkAsync(await FinishRawAsync(packer, pack));
+
+        var stage = await NextAsync(packer, f.WarehouseId);
+        Assert.Equal("Stage", stage.Type);
+        await OkAsync(await OutboundStagingApiTests.StageRawAsync(packer, stage, box, f.Packing, lane));
+        Assert.Equal(3m, await InUnitAsync(f, box));
+
+        var (_, dispatcher) = await OutboundDispatchApiTests.SeedDispatcherAsync(f);
+        using var _d = dispatcher;
+        var staged = await f.GetAsync(allocated.Id);
+        var dispatched = await OutboundDispatchApiTests.DispatchRawAsync(f, dispatcher, allocated.Id, staged.Version, [box]);
+        Assert.True(dispatched.IsSuccessStatusCode, await BodyAsync(dispatched));
+        Assert.Equal(
+            (0m, "Closed"),
+            (await InUnitAsync(f, box), await ScalarAsync<string>(f.Database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", box))));
+        Assert.Equal(0m, await f.TotalReservedAsync());
+    }
 }

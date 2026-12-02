@@ -29,7 +29,7 @@ public sealed class OutboundReturnsApiTests
     private static Task<string> UnitStatusAsync(OutboundFixture f, Guid unit) =>
         ScalarAsync<string>(f.Database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", unit));
 
-    private static async Task ConfirmReturnAsync(OutboundFixture f, Guid box)
+    internal static async Task ConfirmReturnAsync(OutboundFixture f, Guid box)
     {
         var (_, storer) = await SeedPickerAsync(f, SecondOperatorSubject);
         using var _s = storer;

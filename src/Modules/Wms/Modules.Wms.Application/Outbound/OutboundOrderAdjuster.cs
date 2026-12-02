@@ -88,6 +88,10 @@ public sealed class OutboundOrderAdjuster(
         // task-seq antes que los saldos (§7): los Putaway de devolución y lo que el alocador numere.
         await tasks.LockNumberingAsync(order.TenantId, cancellationToken);
         await returns.CreateAsync(order, returning, now, cancellationToken);
+        // V-26 (revisión final T7 G1): la placa de donde sale algo se sella (Active) antes de los saldos; la devolución saca lo soltado y finish no
+        // deja terminar mientras quede algo libre adentro (PackFinishState.StockSettled).
+        var touched = returning.Where(item => item.HandlingUnitId is not null).Select(item => item.HandlingUnitId!.Value).ToHashSet();
+        await returns.SealAsync(order.TenantId, touched, touched, now, cancellationToken);
         var actor = new LedgerActor(member, LedgerActorType.Human, null);
         if (order.Status is OutboundOrderStatus.Pending or OutboundOrderStatus.Short)
         {

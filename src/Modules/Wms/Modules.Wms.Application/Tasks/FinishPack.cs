@@ -112,16 +112,22 @@ public sealed record PackFinishState(
     IReadOnlyList<Incident> OpenOrderChanges,
     IReadOnlyList<Guid> OtherBlockingIncidents,
     IReadOnlyList<Reservation> PackedRows,
-    OutboundOrderStatus OrderStatus = OutboundOrderStatus.Picked)
+    OutboundOrderStatus OrderStatus = OutboundOrderStatus.Picked,
+    decimal FreeInBoxes = 0m)
 {
     /// <summary>Revisión T7a #2: sólo un pedido <c>Picked</c> se marca <c>Packed</c>. Uno que volvió a <c>Short</c> o <c>Picking</c> (un faltante de
     /// empaque que espera stock o un repick en curso, D-12) no se termina hasta que llegue lo que falta o el supervisor acepte el faltante.</summary>
     public bool OrderReady => OrderStatus == OutboundOrderStatus.Picked;
 
+    /// <summary>Revisión final T7 G1: lo que un <c>Adjust</c> soltó dentro de una placa del pedido sigue ahí, sin asignación, hasta que su <c>Putaway</c>
+    /// de devolución lo saque. Terminar antes llevaría lo libre al carril (el <c>Stage</c> mueve la placa entera) o lo cerraría con saldo al despachar.
+    /// Responde la transición inválida, como un pedido fuera de <c>Picked</c> (V-21): no se inventó un código.</summary>
+    public bool StockSettled => FreeInBoxes <= 0m;
+
     public IReadOnlyList<string> Blockers()
     {
         var blockers = new List<string>();
-        if (!OrderReady)
+        if (!OrderReady || !StockSettled)
         {
             blockers.Add(WmsErrorCodes.OutboundInvalidTransition);
         }
@@ -172,7 +178,8 @@ public sealed class PackFinishReader(
             .Where(location => location.Role == LocationRole.Packing && !location.IsVirtual)
             .Select(location => location.Id.Value)
             .ToHashSet();
-        var rows = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
+        var located = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
+        var rows = located
             .Where(row => row.LocationId is { } location && stations.Contains(location))
             .ToList();
         var boxes = (await units.ListBySourceAsync(order.TenantId, HandlingUnitSources.OutboundOrder, order.Id, cancellationToken))
@@ -198,8 +205,18 @@ public sealed class PackFinishReader(
                     .Distinct(),
             ],
             [.. rows.Where(row => row.HandlingUnitId is not null)],
-            order.Status);
+            order.Status,
+            FreeIn(contents, located));
     }
+
+    // Lo que hay en las placas del pedido sin una fila de asignación que lo respalde, por placa (G1).
+    private static decimal FreeIn(IReadOnlyList<HandlingUnitContent> contents, IReadOnlyList<Reservation> located) =>
+        contents
+            .GroupBy(content => content.HandlingUnitId)
+            .Sum(box => Math.Max(
+                0m,
+                box.Sum(content => content.Quantity)
+                - located.Where(row => row.HandlingUnitId == box.Key).Sum(row => row.Quantity)));
 
     /// <summary>La última <c>OrderChanged</c> aceptada de la tarea, si la hay (spec T7 §5.5).</summary>
     public async Task<OrderChangedSnapshot?> LastAcceptedAsync(WarehouseTask pack, CancellationToken cancellationToken)
@@ -262,7 +279,7 @@ public sealed class FinishPackHandler(
 
         var order = await PackRules.RequireOrderAsync(outboundOrders, task, cancellationToken);
         var state = await reader.ReadAsync(task, order, cancellationToken);
-        if (!state.OrderReady)
+        if (!state.OrderReady || !state.StockSettled)
         {
             throw new OutboundTransitionException(order.Status.ToString(), "Pack");
         }

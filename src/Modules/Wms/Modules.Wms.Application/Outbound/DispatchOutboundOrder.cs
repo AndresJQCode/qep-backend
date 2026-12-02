@@ -187,6 +187,16 @@ public sealed class DispatchOutboundOrderHandler(
             .OrderBy(row => row.HandlingUnitId)
             .ThenBy(row => row.Id)
             .ToList();
+        // Revisión final T7 G1/M2: una placa sólo se cierra en cero. Si alguna tiene algo que no es del pedido (lo que un Adjust soltó y su Putaway de
+        // devolución no sacó), despachar la cerraría con saldo: no se despacha, antes de mover nada ni publicar el evento. finish ya lo impide
+        // (PackFinishState.StockSettled); esto es el freno por si algo llega igual. Responde la transición inválida (código existente).
+        var contents = await units.ListContentsAsync(order.TenantId, boxes, cancellationToken);
+        if (contents.GroupBy(content => content.HandlingUnitId)
+            .Any(box => box.Sum(content => content.Quantity) != rows.Where(row => row.HandlingUnitId == box.Key).Sum(row => row.Quantity)))
+        {
+            throw new OutboundTransitionException(order.Status.ToString(), nameof(OutboundAction.Dispatch));
+        }
+
         var lineOf = order.Lines.ToDictionary(line => line.OrderLineId, line => line.Id);
         var entries = new List<LedgerEntry>();
         var shifts = new Dictionary<StockKey, decimal>();
