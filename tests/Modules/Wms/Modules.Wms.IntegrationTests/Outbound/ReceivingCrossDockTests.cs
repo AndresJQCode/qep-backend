@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Inbound;
+using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Outbound;
@@ -117,6 +118,36 @@ public sealed class ReceivingCrossDockTests
         Assert.Equal((2m, 0m), (await f.CrossDockedForAsync(partly.Id), await f.CrossDockedForAsync(none.Id)));
         Assert.Equal("6", await f.TaskQuantitiesAsync("Putaway"));
         Assert.Equal(("Short", 0.5m), (await f.Outbound.GetAsync(partly.Id)) is var dto ? (dto.Status, dto.QuantityShort) : default);
+    }
+
+    // Revisión T8a #2: con un muelle que admite picking, la misma asignación no puede quedar en un Pick y en el CrossDock. Tampoco la de una línea
+    // ya cancelada mientras la tarea sigue abierta: la suelta su cierre.
+    [Fact]
+    public async Task ADockThatAllowsPickingNeverPutsACrossDockAllocationInAPick()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await ExecuteAsync(f.Outbound.Database, "UPDATE wms.locations SET allows_picking = true WHERE id = @id", ("id", f.Outbound.Setup.Receiving));
+        var other = await f.Receiving.VariantAsync("V-OTRA");
+        var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(5m), f.Outbound.Line(3m, other)]);
+        var released = await f.Outbound.ReleaseAsync(source.Id);
+        await f.Outbound.AllocateAsync(released.Id, released.Version);
+        var document = await f.Receiving.OpenDocumentAsync(
+            f.Receiving.ConfirmedOrder(ReceivingFixture.Line(f.Variant, 5m), ReceivingFixture.Line(other, 3m)).Id);
+        var receipt = await f.Receiving.StartReceiptAsync(document.Id);
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(f.Variant, 5m));
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(other, 3m));
+
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+
+        Assert.Equal("5,3", await f.TaskQuantitiesAsync("CrossDock"));
+        Assert.Equal(string.Empty, await f.TaskQuantitiesAsync("Pick"));
+
+        var taskId = await ScalarAsync<Guid>(f.Outbound.Database, "SELECT id FROM wms.tasks WHERE type = 'CrossDock'");
+        var task = await GetAsync(f.Outbound.Manager, taskId);
+        await ActionAsync(f.Outbound.Manager, taskId, $"lines/{task.Lines[0].Id}/cancel", new { reason = "No va", version = task.Version });
+        await f.Outbound.AllocateAsync(released.Id, (await f.Outbound.GetAsync(released.Id)).Version);
+
+        Assert.Equal(string.Empty, await f.TaskQuantitiesAsync("Pick"));
     }
 
     // D-5 y D-7: una tarea por pedido, en orden de vencimiento con los sin fecha al final.

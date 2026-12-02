@@ -56,6 +56,13 @@ public sealed class OutboundPickPlanner(
             .ToHashSet() ?? [];
         // T7 §5.10: la asignación de lo correcto que volvió al bin del pick la trae la Exchange, no otro Pick.
         covered.UnionWith(await tasks.ListOpenLineReservationsAsync(order.TenantId, order.Id, WarehouseTaskType.Exchange, cancellationToken));
+        // T8: la asignación de un CrossDock abierto la lleva él (o la suelta su cierre, si su línea ya se canceló o quedó corta), aunque el muelle
+        // admita picking. Por eso cuentan todas sus líneas y no sólo las abiertas.
+        covered.UnionWith((await tasks.ListOfOrderAsync(order.TenantId, order.Id, WarehouseTaskType.CrossDock, cancellationToken))
+            .Where(task => task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+            .SelectMany(task => task.Lines)
+            .Where(line => line.ReservationId is not null)
+            .Select(line => line.ReservationId!.Value));
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
         var uncovered = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))

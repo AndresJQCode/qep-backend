@@ -183,7 +183,8 @@ public sealed class CrossDockReceiving(
         await demandReservations.EnqueueChangesAsync(cancellationToken);
         foreach (var order in planning.Orders)
         {
-            // No agrega líneas (el muelle no admite picking): observa lo que el Pick tiene tomado, que la pasada de asignación no ve.
+            // No agrega lo cruzado (el planificador del Pick salta las asignaciones de un CrossDock abierto, aunque el muelle admita picking): observa
+            // lo que el Pick tiene tomado, que la pasada de asignación no ve.
             await pickPlanner.SyncAsync(order, null, now, cancellationToken);
         }
     }
