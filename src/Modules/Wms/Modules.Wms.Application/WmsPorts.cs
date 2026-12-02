@@ -88,6 +88,10 @@ public static class WmsAuditActions
     public const string OutboundReleased = "wms.outbound.released";
     public const string OutboundAllocated = "wms.outbound.allocated";
     public const string OutboundCancelled = "wms.outbound.cancelled";
+
+    // T7 §5.13: el despacho y aceptar el faltante (supervisor), auditados en la misma transacción.
+    public const string OutboundDispatched = "wms.outbound.dispatched";
+    public const string OutboundShortAccepted = "wms.outbound.short_accepted";
     public const string OutboundRuleUpdated = "wms.outbound_rule.updated";
 
     /// <summary>Spec WMS 2026-11-28 §4.7: un cambio de los ajustes del tenant; <c>changedFields</c> lleva sólo lo que cambió.</summary>

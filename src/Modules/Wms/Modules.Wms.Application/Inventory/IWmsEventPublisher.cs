@@ -27,6 +27,9 @@ public interface IWmsEventPublisher
     /// <c>CorrelationId</c> es el pedido de Quotations.</summary>
     void PublishOutboundPacked(OutboundPackedEvent evt, DateTimeOffset occurredAt);
 
+    /// <summary>Al despachar un pedido de salida (spec T7 §5.8). Sin consumidor en T7 (D-14). <c>CorrelationId</c> es el pedido de Quotations.</summary>
+    void PublishShipmentDispatched(ShipmentDispatchedEvent evt, DateTimeOffset occurredAt);
+
     void PublishBalanceChanged(BalanceChangedPayload payload, DateTimeOffset occurredAt);
 
     void PublishExportReady(

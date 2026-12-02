@@ -8,6 +8,10 @@ internal sealed partial class TaskWorld
 {
     public List<HandlingUnit> HandlingUnits { get; } = [];
 
+    public IHandlingUnitRepository HandlingUnitRepository() => new FakeHandlingUnits(this);
+
+    public IOutboundOrderRepository OutboundRepository() => new FakeOutbound(this);
+
     private HandlingUnitDtoComposer HandlingUnitComposer() =>
         new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this));
 

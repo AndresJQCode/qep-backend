@@ -73,4 +73,7 @@ public static class WmsPermissions
 
     /// <summary>Empacar y alistar pedidos de salida (spec T7 §6.5): abrir, llenar y cerrar placas en la estación y terminar el empaque.</summary>
     public const string PackPerform = "wms.pack.perform";
+
+    /// <summary>Despachar pedidos de salida (spec T7 §6.5, DA-15): sacar de la bodega las placas de un pedido empacado o alistado.</summary>
+    public const string ShipmentDispatch = "wms.shipment.dispatch";
 }

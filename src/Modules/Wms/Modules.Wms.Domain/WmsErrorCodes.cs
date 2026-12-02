@@ -165,6 +165,8 @@ public static class WmsErrorCodes
     public const string PackBoxOpen = "wms.pack.box_open";
     public const string TaskBlockedByIncident = "wms.task.blocked_by_incident";
     public const string OutboundOrderChanged = "wms.outbound.order_changed";
+    public const string OutboundDispatchMismatch = "wms.outbound.dispatch_mismatch";
+    public const string OutboundPartialDispatchDisabled = "wms.outbound.partial_dispatch_disabled";
 
     // Novedades (spec 2026-11-26 §8).
     public const string IncidentTypeNotAllowed = "wms.incident.type_not_allowed";

@@ -25,4 +25,21 @@ public sealed class OutboundPackedEventTests
             ["orderLineId", "variantId", "requestedQty", "packedQty"],
             json.RootElement.GetProperty("lines")[0].EnumerateObject().Select(property => property.Name));
     }
+
+    // Spec T7 §5.8: wms.shipment.dispatched.v1, sin consumidor en T7 (D-14): el contrato queda fijo para el que llegue.
+    [Fact]
+    public void TheDispatchedEventContractIsFixed()
+    {
+        var evt = new ShipmentDispatchedEvent(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UnixEpoch,
+            Guid.CreateVersion7(), 2, "Servientrega", "GUIA-1", false);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(evt));
+
+        Assert.Equal("wms.shipment.dispatched.v1", ShipmentDispatchedEvent.EventName);
+        Assert.Equal(
+            ["tenantId", "outboundOrderId", "orderId", "warehouseId", "dispatchedAt", "dispatchedBy", "handlingUnitCount", "carrierName",
+             "trackingNumber", "partial"],
+            json.RootElement.EnumerateObject().Select(property => property.Name));
+    }
 }

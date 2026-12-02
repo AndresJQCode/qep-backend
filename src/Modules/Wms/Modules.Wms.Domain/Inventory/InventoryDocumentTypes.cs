@@ -15,6 +15,10 @@ public static class InventoryDocumentTypes
     /// <c>reservations.demand_type</c> no cambian (spec T3a §12 I3).</summary>
     public const string InboundDocument = "InboundDocument";
 
+    /// <summary>T7 §5.8 (D-3): el pedido de salida, documento de la salida del ledger al despachar. Fuera de <see cref="All"/> como
+    /// <see cref="InboundDocument"/>: no entra en <c>IsSaleDebit</c>, así que conserva el freno de saldo negativo.</summary>
+    public const string OutboundOrder = "OutboundOrder";
+
     public static readonly IReadOnlyList<string> All = [PurchaseOrder, Order, PosSale];
 
     /// <summary>Un movimiento de uno de estos documentos se deshace desde el documento, no a mano (<c>wms.movement.reverse_from_document</c>).</summary>

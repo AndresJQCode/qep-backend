@@ -66,6 +66,18 @@ internal static class OutboundEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // T7 §5.8: SK, la clave sale de la versión del cuerpo (outbound-order:{id}:dispatch:{version}).
+        group.MapPost("/outbound-orders/{id:guid}/dispatch", DispatchAsync)
+            .UseServerIdempotencyKey("outbound-order", "dispatch")
+            .RequireAuthorization(WmsPermissions.ShipmentDispatch)
+            .Accepts<DispatchOutboundOrderRequest>("application/json")
+            .Produces<OutboundOrderDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/outbound-orders/{id:guid}/cancel", CancelAsync)
             .RequireAuthorization(WmsPermissions.OutboundManage)
             .Accepts<CancelOutboundOrderRequest>("application/json")
@@ -117,6 +129,10 @@ internal static class OutboundEndpoints
     private static async Task<IResult> AllocateAsync(
         Guid tenantId, Guid id, OutboundOrderVersionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new AllocateOutboundOrderCommand(tenantId, id, request.Version), cancellationToken));
+
+    private static async Task<IResult> DispatchAsync(
+        Guid tenantId, Guid id, DispatchOutboundOrderRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(DispatchOutboundOrderCommand.From(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> CancelAsync(
         Guid tenantId, Guid id, CancelOutboundOrderRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

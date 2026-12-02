@@ -1490,6 +1490,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.FinishPackHandler>();
+        // Spec T7 §5.8: despachar un pedido de salida (SK).
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DispatchOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.DispatchOutboundOrderHandler>();
         // Spec T7 §6.1: leer una placa y su etiqueta.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetHandlingUnitQuery, Modules.Wms.Application.HandlingUnitDto>,
@@ -3603,7 +3607,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.InventoryEventsManage,
                 WmsPermissions.OutboundManage,
                 WmsPermissions.PickPerform,
-                WmsPermissions.PackPerform
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3800,8 +3805,9 @@ public static class QepServiceCollectionExtensions
                 // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida. Sólo llega a tenants nuevos:
                 // a los que ya prendieron `wms` se les agrega a mano en la consola de roles, como `wms.receipt.perform` en T4.
                 WmsPermissions.PickPerform,
-                // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca. Sólo llega a tenants nuevos, como el de picking.
-                WmsPermissions.PackPerform
+                // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca y despacha. Sólo llega a tenants nuevos, como el de picking.
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch
             ],
             ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
@@ -5180,6 +5186,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.pack", "Empaque de pedidos", "perform"),
         });
+        // T7 §6.5: despachar, mismo riesgo que empacar.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ShipmentDispatch,
+            "Despachar pedidos",
+            "Permite despachar las placas de un pedido de salida empacado y registrar su salida de la bodega.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.shipment", "Despacho de pedidos", "dispatch"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.DiscrepancyResolve,
             "Resolver discrepancias de recepción",
@@ -5855,6 +5872,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.PackPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PackPerform))
+            .AddPolicy(
+                WmsPermissions.ShipmentDispatch,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ShipmentDispatch))
             .AddPolicy(
                 WmsPermissions.DiscrepancyResolve,
                 policy => AddPermissionRequirement(policy, WmsPermissions.DiscrepancyResolve))
