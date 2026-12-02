@@ -432,6 +432,10 @@ internal sealed partial class TaskWorld
         public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
             Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
 
+        public Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.CrossDock)
+                .Any(task => task.Lines.Any(line => line.QuantityConfirmed > 0m)));
+
         public Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
             Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyCollection<Guid>>(

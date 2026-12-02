@@ -173,6 +173,22 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-12-02 T8 §5.5: sin el gancho del <c>CrossDock</c> la tarea cierra sin error y el pedido se queda esperando para siempre lo que ya
+    /// está en empaque. El de dependientes sigue siendo el último (spec T5 §5.7).
+    /// </summary>
+    [Fact]
+    public void TheWmsTaskClosedHooksIncludeTheCrossDockAndEndWithTheDependents()
+    {
+        var hooks = BuildPlatformServices()
+            .Where(descriptor => descriptor.ServiceType == typeof(ITaskClosedHook))
+            .Select(descriptor => descriptor.ImplementationType)
+            .ToList();
+
+        Assert.Contains(typeof(OutboundCrossDockClosedHook), hooks);
+        Assert.Equal(typeof(UnblockDependentsHook), hooks[^1]);
+    }
+
+    /// <summary>
     /// La vista por tenant NO puede ser singleton: fusiona los roles que el tenant definio, y
     /// esos cambian con un PUT, no con un deploy. Registrada como singleton, el primer
     /// tenant en preguntar dejaria su catalogo cacheado para todo el proceso — y para todos

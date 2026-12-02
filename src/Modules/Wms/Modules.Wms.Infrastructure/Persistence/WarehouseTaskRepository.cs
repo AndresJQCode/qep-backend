@@ -113,6 +113,10 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
     public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
         OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
 
+    public Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+        OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.CrossDock)
+            .AnyAsync(task => task.Lines.Any(line => line.QuantityConfirmed > 0m), cancellationToken);
+
     public async Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
         Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
         await OpenOfOrder(tenantId, outboundOrderId, type)

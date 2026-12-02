@@ -107,6 +107,9 @@ public interface IWarehouseTaskRepository
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 
+    /// <summary>T8 (plan V-9): si el pedido de salida tiene un <c>CrossDock</c> abierto con algo ya confirmado, leído de la base.</summary>
+    Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
     /// <summary>Con líneas y eventos, sin rastreo: la ficha del supervisor. Los eventos vienen sin orden: los de una misma transacción
     /// comparten fecha, así que quien los muestra ordena por <c>recorded_at</c>, tipo (orden del enum) e id.</summary>
     Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
