@@ -24,4 +24,10 @@ public enum TaskEventKind
 
     /// <summary>Sus dependencias cerraron y volvió al pool.</summary>
     Unblocked,
+
+    /// <summary>Se tomó parte o todo de una línea de un tipo de dos pasos: salió del bin hacia <c>HANDLING</c> (spec T6 §5.5.1).</summary>
+    LineTaken,
+
+    /// <summary>El reclamo venció con mercancía en la mano y la tarea pasó a <c>NeedsRecovery</c> (spec T6 §5.3), sin <c>LeaseExpired</c>.</summary>
+    NeedsRecovery,
 }

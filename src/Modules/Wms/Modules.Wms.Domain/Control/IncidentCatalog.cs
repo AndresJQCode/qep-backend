@@ -23,6 +23,9 @@ public static class IncidentCatalog
     // Un almacenamiento dirigido declara la diferencia del muelle (D-3); el bin lleno no pasa por short: tiene su propia acción.
     private static readonly HashSet<IncidentType> OnAPutaway = [IncidentType.QtyMismatch];
 
+    // Un picking declara el faltante del bin o que la ubicación no era la que decía la línea (spec T6 §5.5.2).
+    private static readonly HashSet<IncidentType> OnAPick = [IncidentType.ShortPick, IncidentType.LocationMismatch];
+
     private static readonly HashSet<IncidentType> NoType = [];
 
     /// <summary>Los tipos que se pueden reportar sueltos, sin una línea de tarea (DA-49).</summary>
@@ -32,7 +35,7 @@ public static class IncidentCatalog
     /// <summary>Las resoluciones que un supervisor puede dar. <c>CountVariance</c> no tiene: la cierra su ajuste.</summary>
     public static IReadOnlySet<IncidentResolution> ResolutionsOf(IncidentType type) => type switch
     {
-        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel => AcceptOnly,
+        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.ShortPick => AcceptOnly,
         IncidentType.LocationFull or IncidentType.QtyMismatch => AcceptOnly,
         IncidentType.SyncConflict => IntoStockOnly,
         IncidentType.CountVariance => NoResolution,
@@ -51,14 +54,15 @@ public static class IncidentCatalog
         IncidentType.SyncConflict or IncidentType.LotMissing or IncidentType.LateCount => true,
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.CountVariance
             or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt or IncidentType.ShortReceipt
-            or IncidentType.LocationFull or IncidentType.QtyMismatch => false,
+            or IncidentType.LocationFull or IncidentType.QtyMismatch or IncidentType.ShortPick => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
     /// <summary>Si la novedad pide un conteo ciego de verificación de la ubicación.</summary>
     public static bool RequestsVerification(IncidentType type) => type switch
     {
-        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.LocationFull or IncidentType.QtyMismatch => true,
+        IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.LocationFull or IncidentType.QtyMismatch
+            or IncidentType.ShortPick => true,
         IncidentType.UnreadableLabel or IncidentType.CountVariance or IncidentType.SyncConflict
             or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt
             or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount => false,
@@ -80,6 +84,7 @@ public static class IncidentCatalog
         {
             "Move" or "Replenish" => OnAMove,
             "Putaway" => OnAPutaway,
+            "Pick" => OnAPick,
             _ => NoType,
         };
     }

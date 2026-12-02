@@ -39,9 +39,9 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         "wms.adjustment.approve", "wms.count.approve", "wms.outbound.manage",
     ];
 
-    // T4 D-7: el operario cuenta en el muelle, así que lleva wms.receipt.perform.
+    // T4 D-7: el operario cuenta en el muelle, así que lleva wms.receipt.perform. T6 D-10: y recoge pedidos.
     private static readonly string[] OperatorPermissions =
-        ["wms.document.read", "wms.receipt.perform", "wms.putaway.perform", "wms.count.perform"];
+        ["wms.document.read", "wms.receipt.perform", "wms.putaway.perform", "wms.count.perform", "wms.pick.perform"];
     private static readonly string[] ReadDocuments = ["wms.document.read"];
     private static readonly string[] SupervisorRole = [RoleTemplateKeys.WarehouseSupervisor];
     private static readonly string[] OperatorRole = [RoleTemplateKeys.WarehouseOperator];

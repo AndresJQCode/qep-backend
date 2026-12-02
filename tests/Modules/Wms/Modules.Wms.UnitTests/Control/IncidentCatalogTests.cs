@@ -104,9 +104,30 @@ public sealed class IncidentCatalogTests
             [IncidentType.ShortMove, IncidentType.LocationMismatch],
             IncidentCatalog.DeclarableOnShort("Move").Order());
 
+    // T6 §5.5.2: el faltante en el bin de un picking. Como ShortMove: se acepta, no se descarta y pide un Count ciego del bin.
+    [Fact]
+    public void IncidentCatalogShortPickHasAnEntry()
+    {
+        Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(IncidentType.ShortPick));
+        Assert.False(IncidentCatalog.CanBeRejected(IncidentType.ShortPick));
+        Assert.True(IncidentCatalog.RequestsVerification(IncidentType.ShortPick));
+        Assert.False(IncidentCatalog.IsReceiving(IncidentType.ShortPick));
+        Assert.DoesNotContain(IncidentType.ShortPick, IncidentCatalog.DeclarableStandalone);
+    }
+
+    [Fact]
+    public void ShortPickAndLocationMismatchAreDeclarableOnAPick()
+    {
+        Assert.Equal(
+            [IncidentType.LocationMismatch, IncidentType.ShortPick],
+            IncidentCatalog.DeclarableOnShort("Pick").Order());
+        // Cada tipo de tarea declara lo suyo: un movimiento no declara el faltante de un picking.
+        Assert.DoesNotContain(IncidentType.ShortPick, IncidentCatalog.DeclarableOnShort("Move"));
+        Assert.DoesNotContain(IncidentType.ShortMove, IncidentCatalog.DeclarableOnShort("Pick"));
+    }
+
     [Theory]
     [InlineData("Count")]
-    [InlineData("Pick")]
     [InlineData("")]
     public void AnyOtherTaskTypeDeclaresNothingOnAShort(string taskType) =>
         Assert.Empty(IncidentCatalog.DeclarableOnShort(taskType));
@@ -143,7 +164,7 @@ public sealed class IncidentCatalogTests
     }
 
     [Fact]
-    public void ThereAreThirteenTypes() => Assert.Equal(13, Enum.GetValues<IncidentType>().Length);
+    public void ThereAreFourteenTypes() => Assert.Equal(14, Enum.GetValues<IncidentType>().Length);
 
     // Un tipo nuevo sin fila en el catálogo se pone en rojo aquí, no en producción.
     [Fact]
@@ -163,6 +184,7 @@ public sealed class IncidentCatalogTests
 
         Assert.Empty(IncidentCatalog.DeclarableOnShort("Move").Except(Enum.GetValues<IncidentType>()));
         Assert.Empty(IncidentCatalog.DeclarableOnShort("Putaway").Except(Enum.GetValues<IncidentType>()));
+        Assert.Empty(IncidentCatalog.DeclarableOnShort("Pick").Except(Enum.GetValues<IncidentType>()));
         Assert.Empty(IncidentCatalog.DeclarableStandalone.Except(Enum.GetValues<IncidentType>()));
     }
 }

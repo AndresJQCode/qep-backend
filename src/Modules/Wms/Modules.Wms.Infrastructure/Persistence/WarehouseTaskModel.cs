@@ -29,9 +29,10 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick')");
             table.HasCheckConstraint(
-                "CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked')");
+                "CK_tasks_status",
+                "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
             // Una bloqueada dice por qué espera (spec T5 §5.7); el motivo sólo vale mientras espera.
             table.HasCheckConstraint("CK_tasks_blocked", "status <> 'Blocked' OR blocked_reason IS NOT NULL");
             table.HasCheckConstraint("CK_tasks_priority", "priority BETWEEN 1 AND 9");
@@ -134,6 +135,11 @@ internal static class WarehouseTaskModel
                 "CK_task_lines_quantity",
                 "quantity_planned >= 0 AND quantity_confirmed >= 0 AND quantity_confirmed <= quantity_planned"
                 + " AND (quantity_counted IS NULL OR quantity_counted >= 0)");
+            // T6 §5.3: lo tomado no supera lo planeado ni queda por debajo de lo entregado; una línea de un paso lo deja en cero.
+            table.HasCheckConstraint(
+                "CK_task_lines_taken",
+                "quantity_taken >= 0 AND quantity_taken <= quantity_planned"
+                + " AND (quantity_taken = 0 OR quantity_taken >= quantity_confirmed)");
         });
         line.HasKey(value => value.Id);
         // El id lo pone el dominio: así EF inserta lo que aparece nuevo en la colección en vez de intentar actualizarlo.
@@ -153,6 +159,8 @@ internal static class WarehouseTaskModel
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
         line.Property(value => value.QuantityPlanned).HasColumnName("quantity_planned").HasPrecision(18, 6);
         line.Property(value => value.QuantityConfirmed).HasColumnName("quantity_confirmed").HasPrecision(18, 6);
+        // T6: lo tomado hacia HANDLING en un tipo de dos pasos. El DEFAULT cubre a los pods viejos, que no escriben la columna.
+        line.Property(value => value.QuantityTaken).HasColumnName("quantity_taken").HasPrecision(18, 6).HasDefaultValue(0m);
         // Nulo salvo en la línea de un Count que ya se contó (T2). Cero es una cuenta válida.
         line.Property(value => value.QuantityCounted).HasColumnName("quantity_counted").HasPrecision(18, 6);
         // `status` es de la tarea: en la línea la columna se llama line_status (spec §6.1).

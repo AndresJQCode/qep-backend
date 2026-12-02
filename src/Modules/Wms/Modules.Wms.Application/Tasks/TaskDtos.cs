@@ -147,7 +147,8 @@ public sealed record TaskDto(
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que
-/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las ocho (con <c>Blocked</c>, T5d).
+/// <see cref="AdjustmentStatusCountsDto"/>: la clave es el nombre del estado y <c>all</c> la suma; siempre vienen las nueve (con <c>Blocked</c>,
+/// T5d, y <c>NeedsRecovery</c>, T6), también en cero.
 /// </summary>
 public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("Planned")] int Planned,
@@ -157,6 +158,7 @@ public sealed record TaskStatusCountsDto(
     [property: JsonPropertyName("Done")] int Done,
     [property: JsonPropertyName("Cancelled")] int Cancelled,
     [property: JsonPropertyName("Blocked")] int Blocked,
+    [property: JsonPropertyName("NeedsRecovery")] int NeedsRecovery,
     [property: JsonPropertyName("all")] int All)
 {
     public static TaskStatusCountsDto From(IReadOnlyList<TaskStatusCount> counts)
@@ -172,8 +174,17 @@ public sealed record TaskStatusCountsDto(
         var done = Of(WarehouseTaskStatus.Done);
         var cancelled = Of(WarehouseTaskStatus.Cancelled);
         var blocked = Of(WarehouseTaskStatus.Blocked);
+        var needsRecovery = Of(WarehouseTaskStatus.NeedsRecovery);
         return new(
-            planned, ready, assigned, inProgress, done, cancelled, blocked, planned + ready + assigned + inProgress + done + cancelled + blocked);
+            planned,
+            ready,
+            assigned,
+            inProgress,
+            done,
+            cancelled,
+            blocked,
+            needsRecovery,
+            planned + ready + assigned + inProgress + done + cancelled + blocked + needsRecovery);
     }
 }
 

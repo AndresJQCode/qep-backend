@@ -15,4 +15,8 @@ public enum WarehouseTaskType
     /// <summary>Llevar de reserva a picking lo que un pedido de salida necesita y picking no tiene (spec T5 §5.5, D-6): un solo paso, la
     /// asignación viaja con la mercancía.</summary>
     Replenish,
+
+    /// <summary>Recoger un pedido de salida en dos pasos (spec T6 §5.3): tomar del bin a <c>HANDLING</c> y entregar en una estación de
+    /// empaque. La asignación viaja con la mercancía en los dos pasos.</summary>
+    Pick,
 }

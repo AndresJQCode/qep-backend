@@ -29,6 +29,10 @@ public sealed class WarehouseTaskLine
 
     public decimal QuantityConfirmed { get; private set; }
 
+    /// <summary>Spec T6 §5.3: en un tipo de dos pasos, lo que salió del bin hacia <c>HANDLING</c> (<see cref="QuantityConfirmed"/> es lo que
+    /// salió de <c>HANDLING</c> hacia el destino). Cero siempre en uno de un paso.</summary>
+    public decimal QuantityTaken { get; private set; }
+
     /// <summary>Lo que el operario contó, sólo en la línea de un <c>Count</c>; <c>null</c> mientras no cuenta. Cero es una cuenta
     /// válida.</summary>
     public decimal? QuantityCounted { get; private set; }

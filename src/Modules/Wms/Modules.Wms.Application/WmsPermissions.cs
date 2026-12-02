@@ -67,4 +67,7 @@ public static class WmsPermissions
     /// <summary>Gestionar pedidos de salida y sus reglas (spec T5 2026-11-28 D-8): liberar, asignar y cancelar pedidos de clientes, y
     /// decidir por fuente si se liberan y asignan solos. No es lo mismo que mover tareas (<see cref="TaskManage"/>).</summary>
     public const string OutboundManage = "wms.outbound.manage";
+
+    /// <summary>Recoger pedidos de salida (spec T6 §6.5, D-10): tomar del bin y entregar en una estación de empaque.</summary>
+    public const string PickPerform = "wms.pick.perform";
 }

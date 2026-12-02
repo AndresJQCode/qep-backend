@@ -77,7 +77,7 @@ internal static class InboundModel
         modes.ToTable("task_assignment_modes", Schema, table =>
         {
             table.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
-            table.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish')");
+            table.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick')");
         });
         modes.HasKey(value => new { value.TenantId, value.TaskType }).HasName(WmsDbContext.AssignmentModePrimaryKey);
         modes.Property(value => value.TenantId).HasColumnName("tenant_id");

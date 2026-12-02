@@ -1028,6 +1028,8 @@ public sealed class CompositionRootTests
             (WmsPermissions.TaskManage, "wms.task", "Tareas de bodega", "manage"),
             (WmsPermissions.InventoryEventsManage, "wms.inventory_event", "Eventos de inventario detenidos", "manage"),
             (WmsPermissions.OutboundManage, "wms.outbound", "Pedidos de salida", "manage"),
+            // T6 D-10 (aprobado por el owner, 2026-11-29): recoger pedidos de salida.
+            (WmsPermissions.PickPerform, "wms.pick", "Picking de pedidos", "perform"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1056,6 +1058,7 @@ public sealed class CompositionRootTests
             WmsPermissions.ReceiptPerform,
             WmsPermissions.PutawayPerform,
             WmsPermissions.CountPerform,
+            WmsPermissions.PickPerform,
         ];
         var wmsPermissions = expected.Select(row => row.Permission).ToHashSet(StringComparer.Ordinal);
         // Una plantilla que no es de bodega no lleva ningún permiso del WMS.
@@ -1101,6 +1104,8 @@ public sealed class CompositionRootTests
                     WmsPermissions.ReceiptPerform,
                     WmsPermissions.PutawayPerform,
                     WmsPermissions.CountPerform,
+                    // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida.
+                    WmsPermissions.PickPerform,
                 }.Order(StringComparer.Ordinal),
             operatorTemplate.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
