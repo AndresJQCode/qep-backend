@@ -152,7 +152,7 @@ public sealed class AssignmentSettingsApiTests
 
         var response = await PutAsync(CreateManager(factory), new
         {
-            assignmentModes = new[] { new { type = "Pick", mode = "Free" }, new { type = "Move", mode = "Auto" } },
+            assignmentModes = new[] { new { type = "Pack", mode = "Free" }, new { type = "Move", mode = "Auto" } },
             signalLostMinutes = 1,
             inactivityMinutes = 241,
             version = 0,
