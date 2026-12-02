@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.IntegrationTests.Inbound;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -74,14 +75,22 @@ public sealed class ReceivingCrossDockTests
     [Fact]
     public async Task TheCrossDockedQuantityIsReservedAtTheDockInTheSameBatch()
     {
-        await using var f = await CrossDockFixture.CreateAsync();
+        var ledger = new LedgerSpy();
+        await using var f = await CrossDockFixture.CreateAsync(ledger: ledger);
         var order = await f.ShortOrderAsync(5m);
+        ledger.Batches.Clear();
 
         await f.ReceiveAsync(8m);
 
-        Assert.Equal(5m, await f.Outbound.ReservedAtAsync(f.Outbound.Setup.Receiving));
-        Assert.Equal(1L, await ScalarAsync<long>(
-            f.Outbound.Database, "SELECT count(DISTINCT batch_id) FROM wms.stock_movements WHERE document_type = 'InboundDocument'"));
+        // Apartar no deja movimiento, así que la base no dice en qué lote fue: lo dice el único lote que recibió el ledger.
+        var batch = Assert.Single(ledger.Batches);
+        var dock = f.Outbound.Setup.Receiving;
+        Assert.Equal(
+            [(StockStatus.Available, 5m), (StockStatus.Received, 3m)],
+            batch.Entries.Where(entry => entry.To.LocationId == dock).Select(entry => (entry.To.Status, entry.Quantity)).Order());
+        var shift = Assert.Single(batch.ReservationShifts);
+        Assert.Equal((dock, StockStatus.Available, 5m), (shift.Key.LocationId, shift.Key.Status, shift.Quantity));
+        Assert.Equal(5m, await f.Outbound.ReservedAtAsync(dock));
         // La demanda de la línea se cerró: lo apartado no cuenta dos veces.
         Assert.Equal("Open:5", await f.Outbound.ReservationsAsync(order.OrderId, located: true));
         Assert.Equal("Released:5", await f.Outbound.ReservationsAsync(order.OrderId, located: false));
@@ -154,6 +163,96 @@ public sealed class ReceivingCrossDockTests
         Assert.Equal(string.Empty, await f.TaskQuantitiesAsync("Pick"));
     }
 
+    // D-10: si el cruce falla, falla la confirmación entera y no queda nada a medias. Reintentar con el problema resuelto confirma.
+    [Fact]
+    public async Task WhenTheCrossDockFailsTheWholeConfirmationFails()
+    {
+        var ledger = new LedgerSpy();
+        await using var f = await CrossDockFixture.CreateAsync(ledger: ledger);
+        var order = await f.ShortOrderAsync(5m);
+        var (document, receipt) = await f.CountedReceiptAsync(8m);
+        ledger.Fail = true;
+
+        var response = await f.Receiving.ConfirmRawAsync(receipt.Id, receipt.Version);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.location.blocked", await CodeOfAsync(response));
+        Assert.Equal(
+            (string.Empty, string.Empty, 0m, 0m),
+            (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway"),
+             await f.Receiving.OnHandAtDockAsync(f.Variant, "Available"), await f.Receiving.OnHandAtDockAsync(f.Variant, "Received")));
+        Assert.Equal((string.Empty, "Open:5"), (await f.Outbound.ReservationsAsync(order.OrderId, located: true), await f.Outbound.ReservationsAsync(order.OrderId, located: false)));
+        var untouched = await f.Outbound.GetAsync(order.Id);
+        Assert.Equal(("Short", order.Version, 5m), (untouched.Status, untouched.Version, untouched.QuantityShort));
+        Assert.Equal(0m, (await f.Receiving.GetDocumentAsync(document.Id)).Lines[0].ReceivedQty);
+        Assert.Equal(0, await CountAuditEntriesAsync(f.Outbound.Factory, "wms.outbound.cross_dock_planned", order.Id.ToString()));
+
+        ledger.Fail = false;
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+        Assert.Equal(("5", "3"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+    }
+
+    [Fact]
+    public async Task RepeatingTheConfirmationCrossDocksOnce()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var order = await f.ShortOrderAsync(5m);
+        var (_, receipt) = await f.CountedReceiptAsync(8m);
+
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+
+        Assert.Equal(("5", "3"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+        Assert.Equal("Open:5", await f.Outbound.ReservationsAsync(order.OrderId, located: true));
+        Assert.Equal(5m, await f.Outbound.ReservedAtAsync(f.Outbound.Setup.Receiving));
+    }
+
+    // Novedad, lote que nace en la misma transacción y cruce: las tres numeraciones y el lote del ledger en una sola confirmación.
+    [Fact]
+    public async Task AReceiptWithAnIncidentAndANewLotAlsoCrossDocks()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var lotted = await f.Receiving.VariantAsync("V-LOTE");
+        var document = await f.Receiving.OpenDocumentAsync(f.Receiving.ConfirmedOrder(ReceivingFixture.Line(lotted, 4m)).Id);
+        await f.Receiving.SetTrackingAsync(lotted, "Lot");
+        var order = await f.ShortOrderAsync(3m, variant: lotted);
+        var receipt = await f.Receiving.StartReceiptAsync(document.Id);
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(lotted, 5m, lot: "L-1"));
+
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+
+        Assert.Single(await f.Receiving.IncidentsOfAsync(document.Id, "OverReceipt"));
+        Assert.Equal(("3", "1"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            f.Outbound.Database,
+            """
+            SELECT count(*) FROM wms.reservations r JOIN wms.lots l ON l.id = r.lot_id
+            WHERE r.demand_id = @d AND r.location_id = @dock AND r.status = 'Open' AND r.quantity = 3 AND l.code = 'L-1'
+            """,
+            ("d", order.OrderId),
+            ("dock", f.Outbound.Setup.Receiving)));
+    }
+
+    // Plan V-2: una asignación por línea del pedido y lote, aunque venga de dos líneas de compra.
+    [Fact]
+    public async Task TwoPurchaseLinesOfTheSameVariantMakeOneCrossDockLine()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var order = await f.ShortOrderAsync(5m);
+        var (first, second) = (ReceivingFixture.Line(f.Variant, 3m), ReceivingFixture.Line(f.Variant, 4m));
+        var document = await f.Receiving.OpenDocumentAsync(f.Receiving.ConfirmedOrder(first, second).Id);
+        var receipt = await f.Receiving.StartReceiptAsync(document.Id);
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(f.Variant, 3m, first.LineId));
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(f.Variant, 4m, second.LineId));
+
+        await f.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
+
+        Assert.Equal(("5", "2"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+        Assert.Equal("Open:5", await f.Outbound.ReservationsAsync(order.OrderId, located: true));
+        Assert.Equal([3m, 4m], (await f.Receiving.GetDocumentAsync(document.Id)).Lines.Select(line => line.ReceivedQty).Order());
+        Assert.Equal((5m, 2m), (await f.Receiving.OnHandAtDockAsync(f.Variant, "Available"), await f.Receiving.OnHandAtDockAsync(f.Variant, "Received")));
+    }
+
     // D-5 y D-7: una tarea por pedido, en orden de vencimiento con los sin fecha al final.
     [Fact]
     public async Task CrossDockPicksOrdersByDueAtNullsLast()
@@ -195,9 +294,13 @@ public sealed class ReceivingCrossDockTests
             f.Outbound.Database, "UPDATE wms.outbound_orders SET warehouse_id = @w WHERE id = @id", ("w", other.Id), ("id", foreignWarehouse.Id));
         var otherVariant = await f.ShortOrderAsync(5m, variant: await f.Receiving.VariantAsync("V-OTRA"));
 
+        // El único que sí se cruza, y el último en la fila: si otro fuera candidato, le quitaría lo recibido.
+        var candidate = await f.ShortOrderAsync(5m);
+
         await f.ReceiveAsync(8m);
 
-        Assert.Equal((string.Empty, "8"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+        Assert.Equal(("5", "3"), (await f.TaskQuantitiesAsync("CrossDock"), await f.TaskQuantitiesAsync("Putaway")));
+        Assert.Equal(5m, await f.CrossDockedForAsync(candidate.Id));
         foreach (var id in new[] { pending.Id, foreignOwner.Id, foreignWarehouse.Id, otherVariant.Id })
         {
             Assert.Equal(0m, await f.CrossDockedForAsync(id));

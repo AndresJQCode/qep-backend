@@ -2,10 +2,38 @@ using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
+using Modules.Wms.Domain;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.IntegrationTests.Inbound;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Outbound;
+
+/// <summary>Mira los lotes que llegan al ledger real y, con <see cref="Fail"/>, hace que rechace después de asentar: lo último que puede fallar en una
+/// recepción, con todo lo demás ya escrito.</summary>
+internal sealed class LedgerSpy
+{
+    public List<LedgerBatch> Batches { get; } = [];
+
+    public bool Fail { get; set; }
+
+    public void Install(IServiceCollection services)
+    {
+        var real = services.Last(descriptor => descriptor.ServiceType == typeof(IInventoryLedger)).ImplementationType!;
+        services.RemoveAll<IInventoryLedger>();
+        services.AddScoped<IInventoryLedger>(provider => new Ledger(this, (IInventoryLedger)ActivatorUtilities.CreateInstance(provider, real)));
+    }
+
+    private sealed class Ledger(LedgerSpy spy, IInventoryLedger inner) : IInventoryLedger
+    {
+        public async Task<LedgerPosting> PostAsync(LedgerBatch batch, CancellationToken cancellationToken)
+        {
+            spy.Batches.Add(batch);
+            var posting = await inner.PostAsync(batch, cancellationToken);
+            return spy.Fail ? throw new WmsDomainException(WmsErrorCodes.LocationBlocked, "El muelle está bloqueado.") : posting;
+        }
+    }
+}
 
 /// <summary>Spec T8: pedidos de salida y recepción sobre la misma bodega. Compras y Quotations son los falsos de sus fixtures.</summary>
 internal sealed class CrossDockFixture : IAsyncDisposable
@@ -22,13 +50,14 @@ internal sealed class CrossDockFixture : IAsyncDisposable
 
     public Guid Variant => Outbound.Variant;
 
-    public static async Task<CrossDockFixture> CreateAsync(bool enabled = true)
+    public static async Task<CrossDockFixture> CreateAsync(bool enabled = true, LedgerSpy? ledger = null)
     {
         var purchases = new FakePurchaseOrderReader();
         var outbound = await OutboundFixture.CreateAsync(services =>
         {
             services.RemoveAll<IWmsPurchaseOrderReader>();
             services.AddSingleton<IWmsPurchaseOrderReader>(purchases);
+            ledger?.Install(services);
         });
         var receiving = ReceivingFixture.Over(outbound.Database, outbound.Factory, purchases, outbound.Manager, outbound.WarehouseId);
         await receiving.SetReceivingAsync(true);
