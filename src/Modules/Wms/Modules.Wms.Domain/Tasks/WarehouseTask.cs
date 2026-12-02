@@ -313,6 +313,67 @@ public sealed class WarehouseTask
         Version++;
     }
 
+    /// <summary>El empaque de un pedido de salida (spec T7 §5.4, D-6): nace publicado, sin asignado y del sistema (<see cref="CreatedBy"/> es
+    /// <see cref="Guid.Empty"/>), con el vencimiento del pedido, cuando el pedido llega a <c>Picked</c>. Cada línea es una fila de asignación
+    /// suelta del pedido en una estación de empaque (<see cref="WarehouseTaskLine.CreatePack"/>).</summary>
+    public static WarehouseTask CreatePack(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        EnsurePackLines(lines);
+
+        var task = NewTask(
+            WarehouseTaskType.Pack, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
+    /// <summary>Spec T7 §5.4 (D-7): agrega líneas a un <c>Pack</c> abierto (también en curso) cuando llega mercancía nueva del pedido a empaque.
+    /// Como <see cref="AddPickLines"/>: sube la versión sin evento y el tope es <see cref="MaxLines"/>.</summary>
+    public void AddPackLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        if (Type != WarehouseTaskType.Pack)
+        {
+            throw new InvalidOperationException($"Task {Id} is not a pack: it takes no pack lines.");
+        }
+
+        EnsureOpen("add-pack-lines");
+        if (lines.Count == 0 || _lines.Count + lines.Count > MaxLines)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, $"Una tarea lleva entre 1 y {MaxLines} líneas.");
+        }
+
+        EnsurePackLines(lines);
+        var next = _lines.Count == 0 ? 0 : _lines.Max(line => line.Position) + 1;
+        foreach (var line in lines)
+        {
+            line.Place(next++);
+            _lines.Add(line);
+        }
+
+        Version++;
+    }
+
+    private static void EnsurePackLines(IReadOnlyList<WarehouseTaskLine> lines)
+    {
+        if (lines.Any(line => line.ToLocationId != line.FromLocationId || line.StockStatus != StockStatus.Available || line.ReservationId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un empaque es una fila asignada y disponible en su estación, sin otro destino.");
+        }
+    }
+
     private static void EnsurePickLines(IReadOnlyList<WarehouseTaskLine> lines)
     {
         if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Available))
@@ -1353,7 +1414,8 @@ public sealed class WarehouseTask
     /// </summary>
     private void CloseIfFinished(Guid by, DateTimeOffset now, DateTimeOffset recordedAt, string? cancelReason = null)
     {
-        if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand)
+        // Spec T7 §5.4 (plan V-2): un Pack no cierra al empacar la última unidad; cierra con finish, que compara el pedido con Quotations.
+        if (_lines.Exists(line => line.Status == TaskLineStatus.Open) || HasStockInHand || Type == WarehouseTaskType.Pack)
         {
             return;
         }

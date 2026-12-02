@@ -101,6 +101,15 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return ids.Count == 0 ? null : ids[0];
     }
 
+    public async Task<Guid?> FindOpenPackIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken)
+    {
+        var ids = await OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pack)
+            .Select(task => task.Id)
+            .Take(1)
+            .ToListAsync(cancellationToken);
+        return ids.Count == 0 ? null : ids[0];
+    }
+
     public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
         OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
 

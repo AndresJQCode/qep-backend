@@ -116,6 +116,30 @@ public sealed class WarehouseTaskLine
     public static WarehouseTaskLine CreatePick(Guid variantId, LotId? lotId, LocationId from, decimal quantity, Guid? reservationId) =>
         Create(variantId, lotId, StockStatus.Available, from, null, quantity, reservationId);
 
+    /// <summary>La línea de un empaque (spec T7 §5.4, plan V-1): lo que una fila de asignación suelta del pedido tiene en una estación, que se
+    /// empaca en placas en la misma estación. Origen y destino son la estación (no se mueve de ubicación: entra a una placa), <c>Available</c>,
+    /// con el lote y la asignación de la fila.</summary>
+    public static WarehouseTaskLine CreatePack(Guid variantId, LotId? lotId, LocationId station, decimal quantity, Guid reservationId)
+    {
+        if (quantity <= 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad de una línea de tarea tiene que ser mayor que cero.");
+        }
+
+        return new WarehouseTaskLine
+        {
+            Id = Guid.CreateVersion7(),
+            VariantId = variantId,
+            LotId = lotId,
+            StockStatus = StockStatus.Available,
+            FromLocationId = station,
+            ToLocationId = station,
+            QuantityPlanned = quantity,
+            ReservationId = reservationId,
+            Status = TaskLineStatus.Open,
+        };
+    }
+
     /// <summary>Si <paramref name="location"/> es la sugerida (o una de las sugeridas) de la línea o su destino planeado.</summary>
     public bool IsSuggested(LocationId location) =>
         ToLocationId == location || (_suggestedLocationIds?.Contains(location.Value) ?? false);

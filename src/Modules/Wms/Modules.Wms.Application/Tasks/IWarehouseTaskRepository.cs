@@ -84,6 +84,9 @@ public interface IWarehouseTaskRepository
     /// que esta transacción no envió no se ve). A lo sumo uno: <c>IX_tasks_open_pick</c>.</summary>
     Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T7 §5.4: el id del <c>Pack</c> abierto de un pedido de salida, leído de la base. A lo sumo uno: <c>IX_tasks_open_pack</c>.</summary>
+    Task<Guid?> FindOpenPackIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 

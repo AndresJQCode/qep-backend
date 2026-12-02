@@ -62,6 +62,7 @@ public sealed class DeliverTaskHandler(
     IInventoryLedger ledger,
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
+    OutboundPackPlanner packPlanner,
     IClock clock,
     IValidator<DeliverTaskCommand> validator)
     : ICommandHandler<DeliverTaskCommand, TaskDto>
@@ -125,6 +126,9 @@ public sealed class DeliverTaskHandler(
             }
 
             order.ObservePicking(task.Lines.Any(line => line.QuantityTaken > 0m));
+
+            // T7 §5.4 (D-6, D-7): lo entregado en empaque pasa al Pack del pedido; task-seq ya se tomó antes del ledger.
+            await packPlanner.SyncAsync(order, clock.UtcNow, cancellationToken);
             return;
         }
 
