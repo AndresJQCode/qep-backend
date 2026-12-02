@@ -365,6 +365,35 @@ public sealed class WarehouseTask
         Version++;
     }
 
+    /// <summary>El alistamiento de un pedido empacado (spec T7 §5.7): nace publicado, del sistema y con el vencimiento del pedido, cuando
+    /// <c>finish</c> cierra el empaque. Una línea por placa <c>Active</c> (<see cref="WarehouseTaskLine.CreateStage"/>); el carril se escoge al
+    /// confirmar.</summary>
+    public static WarehouseTask CreateStage(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.HandlingUnitId is null || line.VariantId is not null || line.ToLocationId is not null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un alistamiento es una placa, sin variante ni destino: el carril se escoge al confirmar.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Stage, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
     private static void EnsurePackLines(IReadOnlyList<WarehouseTaskLine> lines)
     {
         if (lines.Any(line => line.ToLocationId != line.FromLocationId || line.StockStatus != StockStatus.Available || line.ReservationId is null))

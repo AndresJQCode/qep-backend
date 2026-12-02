@@ -212,6 +212,7 @@ public sealed class FinishPackHandler(
     IWmsOrderReader orders,
     IIncidentRepository incidents,
     IHandlingUnitRepository units,
+    IWarehouseTaskRepository tasks,
     IWmsEventPublisher events,
     IWmsUnitOfWork unitOfWork,
     WmsNumberingDay numberingDay,
@@ -312,6 +313,23 @@ public sealed class FinishPackHandler(
                         .Select(line => new OutboundPackedLine(line.OrderLineId, line.VariantId, line.QuantityRequested, line.QuantityPacked)),
                 ]),
             now);
+
+        // §5.7: el alistamiento del pedido, una línea por placa Active. Numera después de la lectura de Quotations y sin ledger (§7).
+        if (state.ActiveBoxes.Count > 0)
+        {
+            var number = await tasks.NextNumberAsync(
+                task.TenantId, await numberingDay.OfAsync(task.TenantId, now, cancellationToken), cancellationToken);
+            tasks.Add(WarehouseTask.CreateStage(
+                task.TenantId,
+                number,
+                task.WarehouseId,
+                task.OwnerId,
+                [.. state.ActiveBoxes.OrderBy(box => box.CreatedAt).ThenBy(box => box.Id)
+                    .Select(box => WarehouseTaskLine.CreateStage(box.Id, new LocationId(box.CurrentLocationId)))],
+                order.Id,
+                order.DueAt,
+                now));
+        }
     }
 
     private static List<OrderChangedLine> SnapshotOf(OutboundOrder order) =>

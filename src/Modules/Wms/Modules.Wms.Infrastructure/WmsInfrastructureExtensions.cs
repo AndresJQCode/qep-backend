@@ -113,6 +113,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ITaskClosedHook, OutboundReplenishClosedHook>();
         // T6 §5.6 (D-3): un Pick del pedido que cierra deja creado el siguiente si quedó algo descubierto.
         services.AddScoped<ITaskClosedHook, OutboundPickClosedHook>();
+        // T7 §5.7 (D-24): un Stage que cierra con todas las placas en carril deja el pedido Staged.
+        services.AddScoped<ITaskClosedHook, OutboundStageClosedHook>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
         // Libera a los dependientes de lo que cierra: el último gancho, después de los de proceso (spec T5 §5.7).
         services.AddScoped<ITaskClosedHook, UnblockDependentsHook>();

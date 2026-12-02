@@ -158,7 +158,7 @@ public sealed class OutboundOrderComposer(
     }
 
     /// <summary>Los nombres de las bodegas del tenant y, para decir dónde está cada asignación, sus ubicaciones <c>HANDLING</c> y de empaque.</summary>
-    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing);
+    private sealed record Places(Dictionary<Guid, string> Names, HashSet<Guid> Handling, HashSet<Guid> Packing, HashSet<Guid> Shipping);
 
     private async Task<Places> PlacesAsync(Guid tenantId, CancellationToken cancellationToken)
     {
@@ -166,12 +166,15 @@ public sealed class OutboundOrderComposer(
         return new Places(
             all.ToDictionary(warehouse => warehouse.Id.Value, warehouse => warehouse.Name),
             [.. all.Where(warehouse => warehouse.HandlingLocationId is not null).Select(warehouse => warehouse.HandlingLocationId!.Value.Value)],
-            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)]);
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Packing).Select(location => location.Id.Value)],
+            [.. all.SelectMany(warehouse => warehouse.Locations).Where(location => location.Role == LocationRole.Shipping).Select(location => location.Id.Value)]);
     }
 
     private static string KindOf(Reservation reservation, Places places, IReadOnlySet<Guid> waiting) =>
         places.Handling.Contains(reservation.LocationId!.Value) ? "InHand"
         : places.Packing.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Packed"
+        // T7 §6.3: una fila dentro de una placa en un carril de despacho.
+        : places.Shipping.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Staged"
         : places.Packing.Contains(reservation.LocationId!.Value) ? "Picked"
         : waiting.Contains(reservation.Id) ? "Reserve"
         : "Pickable";

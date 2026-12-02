@@ -29,7 +29,8 @@ public sealed class OutboundPackPlanner(
     public async Task SyncAsync(OutboundOrder order, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(order);
-        if (order.Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed)
+        if (order.Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed or OutboundOrderStatus.Staged
+            or OutboundOrderStatus.Shipped)
         {
             return;
         }

@@ -121,7 +121,8 @@ public sealed class ShortTaskLineHandler(
         var (task, line, member) = (context.Task, context.Line, context.MemberId);
 
         // Una línea de conteo no declara faltante: se cuenta. Antes que el tipo de novedad, que tampoco admite un Count.
-        if (TaskTypePolicy.ConfirmsByCount(task.Type))
+        // T7 §5.7 (D-23): una placa que no aparece en el alistamiento no es un faltante en T7; el supervisor cancela la línea o la busca.
+        if (TaskTypePolicy.ConfirmsByCount(task.Type) || task.Type == WarehouseTaskType.Stage)
         {
             throw new TaskTransitionException(task.Status.ToString(), "short-line");
         }
