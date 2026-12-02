@@ -100,7 +100,9 @@
       "PowerShell(.\\scripts\\test-feature.ps1)",
       "PowerShell(.\\scripts\\test-feature.ps1 *)",
       "PowerShell(.\\scripts\\run-all-tests.ps1)",
-      "PowerShell(.\\scripts\\run-all-tests.ps1 *)"
+      "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
+      "PowerShell(.\\scripts\\test-feature.ps1*)",
+      "PowerShell(.\\scripts\\run-all-tests.ps1*)"
     ],
     "deny": [
       "PowerShell(git push*)",
@@ -169,7 +171,8 @@
     "ask": [
       "Bash(*tablero-pruebas*)",
       "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)",
-      "PowerShell(*tablero-pruebas*-*)"
+      "PowerShell(*tablero-pruebas*-*)",
+      "PowerShell(*tablero-pruebas*)"
     ]
   }
 }
