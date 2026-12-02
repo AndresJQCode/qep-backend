@@ -12,6 +12,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => 3,
         WarehouseTaskType.Putaway or WarehouseTaskType.Pack => 5,
+        WarehouseTaskType.Stage => 6,
         WarehouseTaskType.Pick => 7,
         WarehouseTaskType.Replenish => 8,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
@@ -21,7 +22,8 @@ public static class TaskTypePolicy
     /// ubicación.</summary>
     public static TimeSpan LeaseDuration(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick => TimeSpan.FromMinutes(15),
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick
+            or WarehouseTaskType.Stage => TimeSpan.FromMinutes(15),
         WarehouseTaskType.Count or WarehouseTaskType.Pack => TimeSpan.FromMinutes(30),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -31,7 +33,8 @@ public static class TaskTypePolicy
     public static bool AllowsDestinationOverride(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway => true,
-        WarehouseTaskType.Count or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack => false,
+        WarehouseTaskType.Count or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack
+            or WarehouseTaskType.Stage => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -44,6 +47,7 @@ public static class TaskTypePolicy
         WarehouseTaskType.Replenish => MovementReason.Replenish,
         WarehouseTaskType.Pick => MovementReason.Pick,
         WarehouseTaskType.Pack => MovementReason.Pack,
+        WarehouseTaskType.Stage => MovementReason.Stage,
         WarehouseTaskType.Count => throw new ArgumentOutOfRangeException(nameof(type), "A count never moves stock."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -54,7 +58,7 @@ public static class TaskTypePolicy
     public static bool ConfirmsByCount(WarehouseTaskType type) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick
-            or WarehouseTaskType.Pack => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage => false,
         WarehouseTaskType.Count => true,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
@@ -66,7 +70,8 @@ public static class TaskTypePolicy
     public static StockStatus DestinationStatus(WarehouseTaskType type, StockStatus lineStatus) => type switch
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count => lineStatus,
-        WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack => StockStatus.Available,
+        WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack
+            or WarehouseTaskType.Stage => StockStatus.Available,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -77,7 +82,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Replenish => true,
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Count or WarehouseTaskType.Pick
-            or WarehouseTaskType.Pack => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
@@ -87,7 +92,7 @@ public static class TaskTypePolicy
     {
         WarehouseTaskType.Pick => true,
         WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish
-            or WarehouseTaskType.Pack => false,
+            or WarehouseTaskType.Pack or WarehouseTaskType.Stage => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

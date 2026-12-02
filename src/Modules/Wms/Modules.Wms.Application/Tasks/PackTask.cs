@@ -224,8 +224,8 @@ public static class PackRules
         return
         [
             .. rows.Select(item => new LedgerEntry(
-                new StockKey(owner, station, line.VariantId, lot, StockStatus.Available, fromUnit),
-                new StockKey(owner, station, line.VariantId, lot, StockStatus.Available, toUnit),
+                new StockKey(owner, station, line.RequireVariant(), lot, StockStatus.Available, fromUnit),
+                new StockKey(owner, station, line.RequireVariant(), lot, StockStatus.Available, toUnit),
                 item.Quantity,
                 null,
                 MovementReason.Pack,

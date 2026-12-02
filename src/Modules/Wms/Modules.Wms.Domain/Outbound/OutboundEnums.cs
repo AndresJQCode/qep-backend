@@ -25,6 +25,12 @@ public enum OutboundOrderStatus
 
     /// <summary>T7 §5.4: el empaque terminó (<c>finish</c>) y todo el pedido está en placas. Estado guardado: ningún recálculo lo baja.</summary>
     Packed,
+
+    /// <summary>T7 §5.7 (D-24): todas las placas del pedido están en un carril de despacho (el <c>Stage</c> cerró <c>Done</c>). Estado guardado.</summary>
+    Staged,
+
+    /// <summary>T7 §5.8: el pedido salió de la bodega (despacho). Terminal: no se cancela.</summary>
+    Shipped,
 }
 
 public enum OutboundLineStatus
@@ -59,6 +65,12 @@ public enum OutboundAction
 {
     Allocate,
     Cancel,
+
+    /// <summary>T7 §5.8: despachar las placas del pedido.</summary>
+    Dispatch,
+
+    /// <summary>T7 §5.9: renunciar a lo que falta y seguir con lo que hay (sólo con el despacho parcial encendido).</summary>
+    AcceptShort,
 }
 
 /// <summary>Las cinco fuentes del pedido (los nombres de <c>OrderSource</c> de Quotations, que el WMS no referencia).</summary>

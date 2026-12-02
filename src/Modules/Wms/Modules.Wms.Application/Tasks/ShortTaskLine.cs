@@ -159,7 +159,7 @@ public sealed class ShortTaskLineHandler(
         if (line.LotId is null && command.LotId is { } scanned)
         {
             await TaskLotRules.EnsureLotAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.VariantId, scanned, cancellationToken);
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), scanned, cancellationToken);
         }
 
         // En dos pasos lo encontrado entra a HANDLING con la clave de la línea, la que la entrega va a sacar (la línea no guarda otro lote).
@@ -312,7 +312,7 @@ public sealed class ShortTaskLineHandler(
         [
             .. byOrderLine.Select(pair => new OutboundLineRelease(order.Lines.Single(candidate => candidate.OrderLineId == pair.Key).Id, pair.Value)),
         ]);
-        var key = new StockKey(order.OwnerId, line.FromLocationId.Value, line.VariantId, line.LotId?.Value, StockStatus.Available);
+        var key = new StockKey(order.OwnerId, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available);
         return new Dictionary<StockKey, decimal> { [key] = missing };
     }
 
@@ -375,8 +375,8 @@ public sealed class ShortTaskLineHandler(
             ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value
             : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            new StockKey(owner, to, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.QuantityFound,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),

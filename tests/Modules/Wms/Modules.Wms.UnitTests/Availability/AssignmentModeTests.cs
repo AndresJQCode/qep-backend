@@ -50,6 +50,8 @@ public sealed class AssignmentModeTests
                 (WarehouseTaskType.Pick, TaskAssignmentMode.Free),
                 // T7: el empaque también, con su valor por defecto.
                 (WarehouseTaskType.Pack, TaskAssignmentMode.Free),
+                // T7b: el alistamiento también.
+                (WarehouseTaskType.Stage, TaskAssignmentMode.Free),
             ],
             modes.Select(pair => (pair.Key, pair.Value)));
     }

@@ -1087,6 +1087,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasDefaultValue((short)600)
                         .HasColumnName("max_shift_minutes");
 
+                    b.Property<bool>("PartialDispatchEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("partial_dispatch_enabled");
+
                     b.Property<bool>("ReceivingEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1910,6 +1916,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("packed_by");
 
+                    b.Property<bool>("Partial")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("partial");
+
                     b.Property<DateTimeOffset>("ReleasedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("released_at");
@@ -1923,6 +1935,14 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("released_via");
+
+                    b.Property<DateTimeOffset?>("ShippedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shipped_at");
+
+                    b.Property<Guid?>("ShippedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shipped_by");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -1948,6 +1968,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("TrackingNumber")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("tracking_number");
+
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint")
@@ -1971,7 +1996,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_outbound_orders_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
 
-                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked','Packed')");
+                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked','Packed','Staged','Shipped')");
                         });
                 });
 
@@ -2027,6 +2052,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("quantity_requested");
+
+                    b.Property<decimal>("QuantityWaived")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity_waived");
 
                     b.Property<Guid>("VariantId")
                         .HasColumnType("uuid")
@@ -2332,7 +2364,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
 
-                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack')");
+                            t.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
                         });
                 });
 
@@ -2520,6 +2552,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
 
+                    b.HasIndex(new[] { "TenantId", "SourceId" }, "IX_tasks_open_stage")
+                        .IsUnique()
+                        .HasFilter("type = 'Stage' AND status NOT IN ('Done','Cancelled')");
+
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_tasks_pool")
                         .HasFilter("status IN ('Ready','Assigned')");
 
@@ -2539,7 +2575,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_tasks_status", "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
 
-                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack')");
+                            t.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
                         });
                 });
 
@@ -2621,6 +2657,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("from_location_id");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<Guid?>("LotId")
                         .HasColumnType("uuid")
                         .HasColumnName("lot_id");
@@ -2675,7 +2715,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("to_location_id");
 
-                    b.Property<Guid>("VariantId")
+                    b.Property<Guid?>("VariantId")
                         .HasColumnType("uuid")
                         .HasColumnName("variant_id");
 
@@ -2686,6 +2726,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("FromLocationId");
+
+                    b.HasIndex("HandlingUnitId");
 
                     b.HasIndex("LotId");
 
@@ -2702,6 +2744,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_task_lines_quantity", "quantity_planned >= 0 AND quantity_confirmed >= 0 AND quantity_confirmed <= quantity_planned AND (quantity_counted IS NULL OR quantity_counted >= 0)");
 
                             t.HasCheckConstraint("CK_task_lines_status", "line_status IN ('Open','Done','Short','Cancelled')");
+
+                            t.HasCheckConstraint("CK_task_lines_subject", "variant_id IS NOT NULL OR handling_unit_id IS NOT NULL");
 
                             t.HasCheckConstraint("CK_task_lines_taken", "quantity_taken >= 0 AND quantity_taken <= quantity_planned AND (quantity_taken = 0 OR quantity_taken >= quantity_confirmed)");
                         });
@@ -3533,6 +3577,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_task_lines_from_location");
+
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_task_lines_handling_unit");
 
                     b.HasOne("Modules.Wms.Domain.Inventory.Lot", null)
                         .WithMany()

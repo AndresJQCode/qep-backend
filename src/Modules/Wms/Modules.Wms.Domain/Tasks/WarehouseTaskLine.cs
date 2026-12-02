@@ -13,7 +13,12 @@ public sealed class WarehouseTaskLine
 
     public Guid Id { get; private set; }
 
-    public Guid VariantId { get; private set; }
+    /// <summary><c>null</c> sólo en la línea de un <c>Stage</c> (spec T7 §5.7), que mueve una placa entera (<see cref="HandlingUnitId"/>):
+    /// <c>CK_task_lines_subject</c> exige una de las dos. Toda línea que mueve una variante la tiene.</summary>
+    public Guid? VariantId { get; private set; }
+
+    /// <summary>Spec T7 §5.7: la placa que mueve la línea de un <c>Stage</c>; <c>null</c> en las demás.</summary>
+    public Guid? HandlingUnitId { get; private set; }
 
     /// <summary><c>null</c>: la línea no fija lote.</summary>
     public LotId? LotId { get; private set; }
@@ -139,6 +144,33 @@ public sealed class WarehouseTaskLine
             Status = TaskLineStatus.Open,
         };
     }
+
+    /// <summary>La línea de un alistamiento (spec T7 §5.7): una placa entera desde la estación, sin variante ni destino (el carril se escoge al
+    /// confirmar), <c>Available</c>, planeado 1 (una placa).</summary>
+    public static WarehouseTaskLine CreateStage(Guid handlingUnitId, LocationId station)
+    {
+        if (handlingUnitId == Guid.Empty)
+        {
+            throw new ArgumentException("A stage line moves a handling unit.", nameof(handlingUnitId));
+        }
+
+        return new WarehouseTaskLine
+        {
+            Id = Guid.CreateVersion7(),
+            VariantId = null,
+            HandlingUnitId = handlingUnitId,
+            StockStatus = StockStatus.Available,
+            FromLocationId = station,
+            ToLocationId = null,
+            QuantityPlanned = 1,
+            Status = TaskLineStatus.Open,
+        };
+    }
+
+    /// <summary>La variante de una línea que mueve una variante (todas salvo la de un <c>Stage</c>). Leerla en una línea de placa es un defecto del
+    /// llamador.</summary>
+    public Guid RequireVariant() =>
+        VariantId ?? throw new InvalidOperationException($"Task line {Id} moves a handling unit, not a variant.");
 
     /// <summary>Si <paramref name="location"/> es la sugerida (o una de las sugeridas) de la línea o su destino planeado.</summary>
     public bool IsSuggested(LocationId location) =>

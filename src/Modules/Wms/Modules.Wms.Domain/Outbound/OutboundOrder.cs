@@ -84,6 +84,22 @@ public sealed class OutboundOrder
     /// <summary>T7 §5.4: la membresía que terminó el empaque.</summary>
     public Guid? PackedBy { get; private set; }
 
+    /// <summary>T7 §5.8: cuándo salió de la bodega (despacho).</summary>
+    public DateTimeOffset? ShippedAt { get; private set; }
+
+    /// <summary>T7 §5.8: la membresía que despachó.</summary>
+    public Guid? ShippedBy { get; private set; }
+
+    /// <summary>T7 §5.8: la guía de la transportadora, si el despacho la trajo.</summary>
+    public string? TrackingNumber { get; private set; }
+
+    /// <summary>T7 §5.9: el supervisor aceptó despachar con menos de lo pedido (<c>accept-short</c>).</summary>
+    public bool Partial { get; private set; }
+
+    public const int TrackingNumberMaxLength = 64;
+
+    public const int CarrierNameMaxLength = 120;
+
     public long Version { get; private set; }
 
     public IReadOnlyList<OutboundOrderLine> Lines => _lines;
@@ -147,11 +163,17 @@ public sealed class OutboundOrder
         return order;
     }
 
-    public IReadOnlyList<OutboundAction> AllowedActions => Status switch
+    /// <summary>Las acciones sin saber el interruptor del despacho parcial (apagado): <see cref="ActionsWith"/>.</summary>
+    public IReadOnlyList<OutboundAction> AllowedActions => ActionsWith(partialDispatchEnabled: false);
+
+    /// <summary>T7 §6.3: <c>AcceptShort</c> sólo con el pedido <c>Short</c> y el despacho parcial encendido (D-12: apagado, el pedido corto espera
+    /// stock o se cancela a mano); <c>Dispatch</c> desde <c>Packed</c> o <c>Staged</c>; <c>Shipped</c> no admite nada.</summary>
+    public IReadOnlyList<OutboundAction> ActionsWith(bool partialDispatchEnabled) => Status switch
     {
+        OutboundOrderStatus.Short when partialDispatchEnabled => [OutboundAction.Allocate, OutboundAction.Cancel, OutboundAction.AcceptShort],
         OutboundOrderStatus.Pending or OutboundOrderStatus.Short => [OutboundAction.Allocate, OutboundAction.Cancel],
-        OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked or OutboundOrderStatus.Packed =>
-            [OutboundAction.Cancel],
+        OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked => [OutboundAction.Cancel],
+        OutboundOrderStatus.Packed or OutboundOrderStatus.Staged => [OutboundAction.Cancel, OutboundAction.Dispatch],
         _ => [],
     };
 
@@ -209,8 +231,8 @@ public sealed class OutboundOrder
 
     private void Recompute(bool anyTaken)
     {
-        // T7 (plan V-3): Packed es un estado guardado; las líneas no lo explican (las placas no se ven desde acá).
-        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed)
+        // T7 (plan V-3): Packed, Staged y Shipped son estados guardados; las líneas no los explican (las placas no se ven desde acá).
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed or OutboundOrderStatus.Staged or OutboundOrderStatus.Shipped)
         {
             return;
         }
@@ -218,7 +240,7 @@ public sealed class OutboundOrder
         var active = _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled).ToList();
         Status = active.Any(line => line.LineStatus == OutboundLineStatus.Short)
             ? OutboundOrderStatus.Short
-            : active.Count > 0 && active.All(line => line.QuantityPicked >= line.QuantityRequested)
+            : active.Count > 0 && active.All(line => line.QuantityPicked >= line.QuantityEffective)
                 ? OutboundOrderStatus.Picked
                 : anyTaken || active.Any(line => line.QuantityPicked > 0m)
                     ? OutboundOrderStatus.Picking
@@ -285,7 +307,8 @@ public sealed class OutboundOrder
     public void ReleaseFromPacking(IReadOnlyList<OutboundLineRelease> releases)
     {
         ArgumentNullException.ThrowIfNull(releases);
-        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed || releases.Count == 0)
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed or OutboundOrderStatus.Staged or OutboundOrderStatus.Shipped
+            || releases.Count == 0)
         {
             return;
         }
@@ -320,6 +343,63 @@ public sealed class OutboundOrder
         Version++;
     }
 
+    /// <summary>T7 §5.7 (D-24): todas las placas están en un carril (el <c>Stage</c> cerró <c>Done</c>). Sólo desde <c>Packed</c>; otro estado no
+    /// cambia (un despacho desde la estación ya lo dejó <c>Shipped</c>, una cancelación lo dejó <c>Cancelled</c>).</summary>
+    public bool MarkStaged()
+    {
+        if (Status != OutboundOrderStatus.Packed)
+        {
+            return false;
+        }
+
+        Status = OutboundOrderStatus.Staged;
+        Version++;
+        return true;
+    }
+
+    /// <summary>T7 §5.8: el pedido salió. Sólo desde <c>Packed</c> o <c>Staged</c> (D-11). La transportadora del despacho pisa la de la liberación
+    /// si viene.</summary>
+    public void MarkShipped(Guid by, string? carrierName, string? trackingNumber, DateTimeOffset now)
+    {
+        if (Status is not (OutboundOrderStatus.Packed or OutboundOrderStatus.Staged))
+        {
+            throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.Dispatch));
+        }
+
+        Status = OutboundOrderStatus.Shipped;
+        ShippedAt = now;
+        ShippedBy = by;
+        CarrierName = string.IsNullOrWhiteSpace(carrierName) ? CarrierName : carrierName.Trim();
+        TrackingNumber = string.IsNullOrWhiteSpace(trackingNumber) ? null : trackingNumber.Trim();
+        Version++;
+    }
+
+    /// <summary>T7 §5.9: el supervisor renuncia a lo que falta. Sólo desde <c>Short</c>. Cada línea activa renuncia a lo que no está asignado
+    /// y deja de esperar reposición; el pedido queda <c>Partial</c> y recalcula (<c>Picked</c> si lo que queda ya está en empaque). Devuelve lo
+    /// renunciado por línea.</summary>
+    public IReadOnlyList<OutboundLineRelease> AcceptShort()
+    {
+        if (Status != OutboundOrderStatus.Short)
+        {
+            throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.AcceptShort));
+        }
+
+        var waived = new List<OutboundLineRelease>();
+        foreach (var line in _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled))
+        {
+            var quantity = line.Waive();
+            if (quantity > 0m)
+            {
+                waived.Add(new OutboundLineRelease(line.Id, quantity));
+            }
+        }
+
+        Partial = true;
+        Recompute();
+        Version++;
+        return waived;
+    }
+
     /// <summary>T7 §5.5: el supervisor aceptó el pedido cambiado en Quotations (<c>Accept</c> de <c>OrderChanged</c>). La foto se queda; la versión
     /// vista queda como trazabilidad y el aviso temprano se apaga.</summary>
     public void AcceptSourceVersion(long sourceVersion, DateTimeOffset now)
@@ -338,7 +418,8 @@ public sealed class OutboundOrder
     public void Cancel(string reason, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        if (Status == OutboundOrderStatus.Cancelled)
+        // T7 §5.11: un pedido despachado ya no está en la bodega.
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Shipped)
         {
             throw new OutboundTransitionException(Status.ToString(), nameof(OutboundAction.Cancel));
         }
@@ -401,8 +482,14 @@ public sealed class OutboundOrderLine
     /// <summary>T7 §5.4: lo que la línea tiene en placas al terminar el empaque (<c>finish</c>); cero antes.</summary>
     public decimal QuantityPacked { get; private set; }
 
+    /// <summary>T7 §5.9: lo que el supervisor renunció con <c>accept-short</c>; cero antes.</summary>
+    public decimal QuantityWaived { get; private set; }
+
+    /// <summary>Lo que la línea va a despachar: lo pedido menos lo renunciado.</summary>
+    public decimal QuantityEffective => QuantityRequested - QuantityWaived;
+
     /// <summary>Nada derivable se guarda: lo que ni está apartado ni viene en camino.</summary>
-    public decimal QuantityShort => Math.Max(0m, QuantityRequested - QuantityAllocated - QuantityAwaiting);
+    public decimal QuantityShort => Math.Max(0m, QuantityEffective - QuantityAllocated - QuantityAwaiting);
 
     internal static OutboundOrderLine Create(Guid outboundOrderId, int position, Guid orderLineId, Guid variantId, decimal quantity) =>
         new()
@@ -420,9 +507,7 @@ public sealed class OutboundOrderLine
     {
         QuantityAllocated += allocatedAdded;
         QuantityAwaiting += awaitingAdded;
-        LineStatus = QuantityAllocated >= QuantityRequested
-            ? OutboundLineStatus.Allocated
-            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+        LineStatus = StatusOf();
     }
 
     internal void ApplyReplenished(decimal confirmed, decimal released)
@@ -434,14 +519,12 @@ public sealed class OutboundOrderLine
 
         QuantityAllocated += confirmed;
         QuantityAwaiting = Math.Max(0m, QuantityAwaiting - released);
-        LineStatus = QuantityAllocated >= QuantityRequested
-            ? OutboundLineStatus.Allocated
-            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+        LineStatus = StatusOf();
     }
 
     internal void ApplyPicked(decimal quantity)
     {
-        if (LineStatus == OutboundLineStatus.Cancelled || QuantityPicked + quantity > QuantityRequested)
+        if (LineStatus == OutboundLineStatus.Cancelled || QuantityPicked + quantity > QuantityEffective)
         {
             throw new InvalidOperationException(
                 $"Outbound line {Id} cannot take {quantity} more picked: it has {QuantityPicked} of {QuantityRequested} ({LineStatus}).");
@@ -464,9 +547,7 @@ public sealed class OutboundOrderLine
         }
 
         QuantityAllocated -= quantity;
-        LineStatus = QuantityAllocated >= QuantityRequested
-            ? OutboundLineStatus.Allocated
-            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+        LineStatus = StatusOf();
     }
 
     internal void ReleaseFromPacking(decimal quantity)
@@ -484,9 +565,7 @@ public sealed class OutboundOrderLine
 
         QuantityPicked -= quantity;
         QuantityAllocated -= quantity;
-        LineStatus = QuantityAllocated >= QuantityRequested
-            ? OutboundLineStatus.Allocated
-            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+        LineStatus = StatusOf();
     }
 
     internal void MarkPacked(decimal quantity)
@@ -503,4 +582,18 @@ public sealed class OutboundOrderLine
     {
         LineStatus = OutboundLineStatus.Cancelled;
     }
+
+    internal decimal Waive()
+    {
+        var quantity = Math.Max(0m, QuantityEffective - QuantityAllocated);
+        QuantityWaived += quantity;
+        QuantityAwaiting = 0m;
+        LineStatus = StatusOf();
+        return quantity;
+    }
+
+    private OutboundLineStatus StatusOf() =>
+        QuantityAllocated >= QuantityEffective
+            ? OutboundLineStatus.Allocated
+            : QuantityAllocated + QuantityAwaiting >= QuantityEffective ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
 }

@@ -51,6 +51,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string TaskMemberInProgressIndex = "IX_tasks_member_in_progress";
     public const string TaskOpenPickIndex = "IX_tasks_open_pick";
     public const string TaskOpenPackIndex = "IX_tasks_open_pack";
+    public const string TaskOpenStageIndex = "IX_tasks_open_stage";
 
     // Placas (spec T7 §5.3).
     public const string HandlingUnitCodeIndex = "IX_handling_units_tenant_code";

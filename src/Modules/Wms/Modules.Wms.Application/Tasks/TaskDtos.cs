@@ -80,11 +80,13 @@ public sealed record SuggestedLocationDto(Guid LocationId, string Code, string P
 /// <para>T6 §6.3: en un tipo de dos pasos <c>QuantityTaken</c> es lo que salió del bin hacia <c>HANDLING</c>, <c>QuantityConfirmed</c> lo
 /// entregado y <c>QuantityInHand</c> la diferencia (lo calcula el servidor para que la app no reconstruya la regla);
 /// <c>QuantityRemaining</c> es lo que falta tomar. Fuera de dos pasos, <c>QuantityTaken</c> y <c>QuantityInHand</c> van en cero.</para>
+/// <para>T7 §6.3: en un <c>Stage</c> la línea mueve una placa entera: <c>VariantId</c> va nulo (y código y nombre vacíos) y <c>HandlingUnitId</c> y
+/// <c>HandlingUnitCode</c> la nombran, para que la app sepa qué línea confirma al escanear la placa sin pedirla aparte.</para>
 /// </summary>
 public sealed record TaskLineDto(
     Guid Id,
     int Position,
-    Guid VariantId,
+    Guid? VariantId,
     string VariantCode,
     string ProductName,
     Guid? LotId,
@@ -103,7 +105,9 @@ public sealed record TaskLineDto(
     IReadOnlyList<SuggestedLocationDto> SuggestedLocations,
     decimal QuantityTaken = 0,
     decimal QuantityInHand = 0,
-    decimal QuantityPacked = 0);
+    decimal QuantityPacked = 0,
+    Guid? HandlingUnitId = null,
+    string? HandlingUnitCode = null);
 
 public sealed record TaskEventDto(
     string Kind,

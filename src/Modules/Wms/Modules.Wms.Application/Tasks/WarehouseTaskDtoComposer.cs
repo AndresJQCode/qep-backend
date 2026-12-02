@@ -33,7 +33,8 @@ public sealed class WarehouseTaskDtoComposer(
 
         var codes = await warehouses.FindLocationCodesAsync(
             task.TenantId, [.. task.Lines.SelectMany(LocationsOf).Distinct()], cancellationToken);
-        var variantIds = task.Lines.Select(line => line.VariantId).Distinct().ToList();
+        // T7 §5.7: la línea de un Stage no tiene variante (mueve una placa).
+        var variantIds = task.Lines.Where(line => line.VariantId is not null).Select(line => line.VariantId!.Value).Distinct().ToList();
         var variants = (await catalog.GetVariantsAsync(task.TenantId, variantIds, cancellationToken))
             .ToDictionary(variant => variant.VariantId);
         var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
@@ -84,7 +85,7 @@ public sealed class WarehouseTaskDtoComposer(
             inProgress ? task.LeaseExpiresAt : null,
             [.. task.Lines.OrderBy(line => line.Position).Select(line =>
             {
-                var variant = variants.GetValueOrDefault(line.VariantId);
+                var variant = line.VariantId is { } variantId ? variants.GetValueOrDefault(variantId) : null;
                 return new TaskLineDto(
                     line.Id,
                     line.Position,
@@ -102,13 +103,15 @@ public sealed class WarehouseTaskDtoComposer(
                     line.QuantityConfirmed,
                     line.Remaining,
                     line.Status.ToString(),
-                    baseUoms.GetValueOrDefault(line.VariantId) ?? string.Empty,
+                    (line.VariantId is { } uomVariant ? baseUoms.GetValueOrDefault(uomVariant) : null) ?? string.Empty,
                     // Sólo lo que el operario contó; lo esperado nunca viaja (DA-39). Un Count muestra planeado y faltante en cero.
                     line.QuantityCounted,
                     suggestions.GetValueOrDefault(line.Id) ?? [],
                     line.QuantityTaken,
                     line.InHand,
-                    task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m);
+                    task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m,
+                    line.HandlingUnitId,
+                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -147,10 +150,11 @@ public sealed class WarehouseTaskDtoComposer(
         return (order.SourceChanged, state.Blockers());
     }
 
-    /// <summary>T7 §6.3: las placas vivas (no <c>Closed</c>) del pedido de un <c>Pack</c>, con su contenido. Vacío en cualquier otro tipo.</summary>
+    /// <summary>T7 §6.3: las placas vivas (no <c>Closed</c>) del pedido de un <c>Pack</c> o un <c>Stage</c>, con su contenido. Vacío en cualquier otro
+    /// tipo.</summary>
     private async Task<IReadOnlyList<HandlingUnitDto>> HandlingUnitsOfAsync(WarehouseTask task, CancellationToken cancellationToken)
     {
-        if (task.Type != WarehouseTaskType.Pack || task.SourceId is not { } outboundOrderId)
+        if (task.Type is not (WarehouseTaskType.Pack or WarehouseTaskType.Stage) || task.SourceId is not { } outboundOrderId)
         {
             return [];
         }
@@ -196,7 +200,7 @@ public sealed class WarehouseTaskDtoComposer(
                 task.TenantId,
                 task.WarehouseId.Value,
                 task.OwnerId.Value,
-                line.VariantId,
+                line.RequireVariant(),
                 line.LotId?.Value,
                 [],
                 [.. line.SuggestedLocationIds.Select(location => location.Value)],

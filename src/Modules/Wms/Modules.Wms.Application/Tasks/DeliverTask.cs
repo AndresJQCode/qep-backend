@@ -139,8 +139,8 @@ public sealed class DeliverTaskHandler(
                 var line = task.FindLine(item.LineId)!;
                 var lot = line.LotId?.Value;
                 return new LedgerEntry(
-                    new StockKey(owner, from.Value, line.VariantId, lot, StockStatus.Available),
-                    new StockKey(owner, destination.Id.Value, line.VariantId, lot, StockStatus.Available),
+                    new StockKey(owner, from.Value, line.RequireVariant(), lot, StockStatus.Available),
+                    new StockKey(owner, destination.Id.Value, line.RequireVariant(), lot, StockStatus.Available),
                     item.Quantity,
                     null,
                     TaskTypePolicy.MovementReasonOf(task.Type),
@@ -197,7 +197,7 @@ public sealed class DeliverTaskHandler(
 
             var orderLine = OrderLineOf(reservation.DemandLineId);
             expected[orderLine] = expected.GetValueOrDefault(orderLine) + quantity;
-            documentLine.TryAdd((orderLine, line.VariantId, line.LotId?.Value), line.Id);
+            documentLine.TryAdd((orderLine, line.RequireVariant(), line.LotId?.Value), line.Id);
         }
 
         var carried = new Dictionary<Guid, decimal>();

@@ -104,7 +104,7 @@ public sealed class CountTaskLineHandler(
             throw new WmsDomainException(WmsErrorCodes.TaskLocationMismatch, "La ubicación escaneada no es la de la línea.");
         }
 
-        var profile = await profiles.FindAsync(command.TenantId, line.VariantId, cancellationToken);
+        var profile = await profiles.FindAsync(command.TenantId, line.RequireVariant(), cancellationToken);
 
         // Un Count de una variante de series no se genera (DA-44); esto atrapa un cambio de control posterior a la generación:
         // no se registra nada y el supervisor cancela la tarea.
@@ -130,7 +130,7 @@ public sealed class CountTaskLineHandler(
         if (line.LotId is null && command.LotId is { } scanned)
         {
             await TaskLotRules.EnsureLotAsync(
-                lots, command.TenantId, task.OwnerId.Value, line.VariantId, scanned, cancellationToken);
+                lots, command.TenantId, task.OwnerId.Value, line.RequireVariant(), scanned, cancellationToken);
         }
 
         task.RecordCount(

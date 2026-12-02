@@ -22,4 +22,7 @@ public enum MovementReason
 
     /// <summary>Meter o sacar mercancía de una placa en la estación de empaque (spec T7 §5.4). Se guarda por nombre, sin <c>CHECK</c>.</summary>
     Pack,
+
+    /// <summary>Llevar una placa entera de la estación a un carril de despacho (spec T7 §5.7). Se guarda por nombre, sin <c>CHECK</c>.</summary>
+    Stage,
 }

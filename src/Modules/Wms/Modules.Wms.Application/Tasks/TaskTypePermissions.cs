@@ -12,7 +12,8 @@ public static class TaskTypePermissions
         WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => WmsPermissions.PutawayPerform,
         WarehouseTaskType.Count => WmsPermissions.CountPerform,
         WarehouseTaskType.Pick => WmsPermissions.PickPerform,
-        WarehouseTaskType.Pack => WmsPermissions.PackPerform,
+        // T7 §5.4: alistar es parte del empaque (§6.2 del diseño general).
+        WarehouseTaskType.Pack or WarehouseTaskType.Stage => WmsPermissions.PackPerform,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

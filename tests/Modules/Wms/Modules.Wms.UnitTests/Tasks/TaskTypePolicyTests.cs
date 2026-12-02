@@ -67,6 +67,23 @@ public sealed class TaskTypePolicyTests
         Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Pack));
     }
 
+    // Spec T7 §5.4 y §5.7: el Stage lleva placas al carril, un paso; el carril se escoge al confirmar y no es un «override».
+    [Fact]
+    public void StagePolicyCoversEveryMethod()
+    {
+        Assert.Equal(6, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Stage));
+        Assert.Equal(TimeSpan.FromMinutes(15), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Stage));
+        Assert.Equal(MovementReason.Stage, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Stage));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Stage, StockStatus.Available));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Stage));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Stage));
+        Assert.Equal(WmsPermissions.PackPerform, TaskTypePermissions.For(WarehouseTaskType.Stage));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Stage));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Stage));
+    }
+
     [Fact]
     public void PutawayDefaultsAreSpecified()
     {

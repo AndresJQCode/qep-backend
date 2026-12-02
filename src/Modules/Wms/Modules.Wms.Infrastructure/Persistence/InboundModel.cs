@@ -48,6 +48,8 @@ internal static class InboundModel
         settings.HasKey(value => value.TenantId).HasName(WmsDbContext.SettingsPrimaryKey);
         settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
         settings.Property(value => value.ReceivingEnabled).HasColumnName("receiving_enabled").HasDefaultValue(false);
+        // T7 §5.9 (O-4): el despacho parcial, apagado por defecto; una fila vieja (o un pod viejo que inserta sin la columna) queda apagada.
+        settings.Property(value => value.PartialDispatchEnabled).HasColumnName("partial_dispatch_enabled").HasDefaultValue(false);
         // Spec WMS 2026-11-28 §4.7: by name, like the other enums; the row's absence (or an old row) means Off.
         settings.Property(value => value.UrgentFreeTaskPush).HasColumnName("urgent_free_task_push").HasConversion<string>().HasMaxLength(24)
             .HasDefaultValueSql("'Off'");
@@ -77,7 +79,7 @@ internal static class InboundModel
         modes.ToTable("task_assignment_modes", Schema, table =>
         {
             table.HasCheckConstraint("CK_task_assignment_modes_mode", "mode IN ('Automatic','Manual','Free')");
-            table.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack')");
+            table.HasCheckConstraint("CK_task_assignment_modes_type", "task_type IN ('Move','Count','Putaway','Replenish','Pick','Pack','Stage')");
         });
         modes.HasKey(value => new { value.TenantId, value.TaskType }).HasName(WmsDbContext.AssignmentModePrimaryKey);
         modes.Property(value => value.TenantId).HasColumnName("tenant_id");

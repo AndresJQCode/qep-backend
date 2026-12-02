@@ -23,4 +23,8 @@ public enum WarehouseTaskType
     /// <summary>Verificar y empacar en placas lo que un pedido de salida tiene en la estación (spec T7 §5.4): un paso, sin <c>HANDLING</c>; la
     /// asignación entra a la placa. No cierra al empacar la última unidad: cierra con <c>finish</c>.</summary>
     Pack,
+
+    /// <summary>Llevar las placas de un pedido empacado de la estación a un carril de despacho (spec T7 §5.7): una línea por placa, sin variante;
+    /// el carril se escoge al confirmar. La placa se mueve entera, con sus reservas.</summary>
+    Stage,
 }

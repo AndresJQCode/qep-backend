@@ -117,8 +117,8 @@ public sealed class ConfirmTaskLineHandler(
 
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            new StockKey(owner, to, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
