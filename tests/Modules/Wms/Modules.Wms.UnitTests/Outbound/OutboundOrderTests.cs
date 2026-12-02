@@ -93,6 +93,83 @@ public sealed class OutboundOrderTests
             (order.Status, order.Lines[0].LineStatus, order.Version, order.Lines[0].QuantityAllocated - 0m));
     }
 
+    // T6 §5.11: lo tomado deja el pedido Picking y lo entregado en empaque, Picked.
+    [Fact]
+    public void OutboundOrderGoesPickingThenPicked()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 5m, 0m)]);
+        Assert.Equal(OutboundOrderStatus.Allocated, order.Status);
+
+        order.ObservePicking(anyTaken: true);
+        Assert.Equal(OutboundOrderStatus.Picking, order.Status);
+
+        var version = order.Version;
+        order.ApplyPicked(order.Lines[0].Id, 2m);
+        Assert.Equal((2m, OutboundOrderStatus.Picking), (order.Lines[0].QuantityPicked, order.Status));
+        Assert.True(order.Version > version);
+
+        // Lo entregado basta para seguir en Picking aunque el Pick ya no tenga nada tomado.
+        order.ObservePicking(anyTaken: false);
+        Assert.Equal(OutboundOrderStatus.Picking, order.Status);
+
+        order.ApplyPicked(order.Lines[0].Id, 3m);
+        Assert.Equal((5m, OutboundOrderStatus.Picked), (order.Lines[0].QuantityPicked, order.Status));
+        order.ObservePicking(anyTaken: false);
+        Assert.Equal(OutboundOrderStatus.Picked, order.Status);
+
+        Assert.Throws<InvalidOperationException>(() => order.ApplyPicked(order.Lines[0].Id, 1m));
+    }
+
+    [Fact]
+    public void ShortStillWinsOverPicking()
+    {
+        var order = Release(Line(5m), Line(3m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 5m, 0m), new(order.Lines[1].Id, 0m, 0m)]);
+
+        order.ObservePicking(anyTaken: true);
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+
+        order.ApplyPicked(order.Lines[0].Id, 5m);
+        Assert.Equal(OutboundOrderStatus.Short, order.Status);
+    }
+
+    // V-9: soltar lo asignado (faltante de picking, línea cancelada) baja allocated, deja la línea Short y admite asignar otra vez.
+    [Fact]
+    public void ReleasingAllocatedLeavesTheLineShortAndAllowsAllocating()
+    {
+        var order = Release(Line(5m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 5m, 0m)]);
+        order.ObservePicking(anyTaken: true);
+        var version = order.Version;
+
+        order.ReleaseAllocated([new OutboundLineRelease(order.Lines[0].Id, 2m)]);
+
+        Assert.Equal((3m, 2m, OutboundLineStatus.Short, OutboundOrderStatus.Short),
+            (order.Lines[0].QuantityAllocated, order.Lines[0].QuantityShort, order.Lines[0].LineStatus, order.Status));
+        Assert.True(order.Version > version);
+        order.EnsureCanAllocate();
+
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 2m, 0m)]);
+        Assert.Equal(OutboundOrderStatus.Allocated, order.Status);
+    }
+
+    [Fact]
+    public void PickingAndPickedOnlyAllowCancel()
+    {
+        var order = Release(Line(2m));
+        order.ApplyAllocationPass([new(order.Lines[0].Id, 2m, 0m)]);
+
+        order.ObservePicking(anyTaken: true);
+        Assert.Equal([OutboundAction.Cancel], order.AllowedActions);
+        Assert.Throws<OutboundTransitionException>(() => order.EnsureCanAllocate());
+
+        order.ApplyPicked(order.Lines[0].Id, 2m);
+        Assert.Equal(OutboundOrderStatus.Picked, order.Status);
+        Assert.Equal([OutboundAction.Cancel], order.AllowedActions);
+        Assert.Throws<OutboundTransitionException>(() => order.EnsureCanAllocate());
+    }
+
     [Fact]
     public void ReleaseNeedsPhysicalLinesWithVariant()
     {

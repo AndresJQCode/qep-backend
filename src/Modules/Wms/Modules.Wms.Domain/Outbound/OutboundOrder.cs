@@ -13,6 +13,9 @@ public sealed record OutboundLineAllocation(Guid LineId, decimal AllocatedAdded,
 /// asignación (pasa a asignado) y <c>Released</c> es lo que la tarea cubría y ya no espera (todo lo planeado de sus líneas).</summary>
 public sealed record OutboundLineReplenishment(Guid LineId, decimal Confirmed, decimal Released);
 
+/// <summary>Lo asignado que una línea suelta sin haberlo tomado (T6 §5.7, V-9): faltante de picking, línea o tarea cancelada.</summary>
+public sealed record OutboundLineRelease(Guid LineId, decimal Quantity);
+
 /// <summary>Una acción que el estado del pedido no admite (<c>wms.outbound.invalid_transition</c>, 422): lleva el estado de partida y la acción.</summary>
 public sealed class OutboundTransitionException(string from, string action)
     : DomainException(WmsErrorCodes.OutboundInvalidTransition, $"El pedido de salida está en estado {from} y no admite la acción '{action}'."),
@@ -141,7 +144,7 @@ public sealed class OutboundOrder
     public IReadOnlyList<OutboundAction> AllowedActions => Status switch
     {
         OutboundOrderStatus.Pending or OutboundOrderStatus.Short => [OutboundAction.Allocate, OutboundAction.Cancel],
-        OutboundOrderStatus.Allocated => [OutboundAction.Cancel],
+        OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked => [OutboundAction.Cancel],
         _ => [],
     };
 
@@ -191,9 +194,13 @@ public sealed class OutboundOrder
         Version++;
     }
 
-    /// <summary>El estado del pedido sale de sus líneas: alguna <c>Short</c> es <c>Short</c>; todas <c>Allocated</c> es <c>Allocated</c>; el resto
-    /// (sin asignar o esperando reposición) es <c>Pending</c>. Un pedido cancelado no se recalcula.</summary>
-    public void Recompute()
+    /// <summary>El estado del pedido sale de sus líneas: alguna <c>Short</c> es <c>Short</c>; todas entregadas en empaque es <c>Picked</c>; algo
+    /// entregado es <c>Picking</c>; todas <c>Allocated</c> es <c>Allocated</c>; el resto (sin asignar o esperando reposición) es <c>Pending</c>.
+    /// Lo que está en la mano no se ve desde acá: lo informa quien conoce el <c>Pick</c> con <see cref="ObservePicking"/>, siempre al final de su
+    /// camino. Un pedido cancelado no se recalcula.</summary>
+    public void Recompute() => Recompute(anyTaken: false);
+
+    private void Recompute(bool anyTaken)
     {
         if (Status == OutboundOrderStatus.Cancelled)
         {
@@ -203,9 +210,65 @@ public sealed class OutboundOrder
         var active = _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled).ToList();
         Status = active.Any(line => line.LineStatus == OutboundLineStatus.Short)
             ? OutboundOrderStatus.Short
-            : active.Count > 0 && active.All(line => line.LineStatus == OutboundLineStatus.Allocated)
-                ? OutboundOrderStatus.Allocated
-                : OutboundOrderStatus.Pending;
+            : active.Count > 0 && active.All(line => line.QuantityPicked >= line.QuantityRequested)
+                ? OutboundOrderStatus.Picked
+                : anyTaken || active.Any(line => line.QuantityPicked > 0m)
+                    ? OutboundOrderStatus.Picking
+                    : active.Count > 0 && active.All(line => line.LineStatus == OutboundLineStatus.Allocated)
+                        ? OutboundOrderStatus.Allocated
+                        : OutboundOrderStatus.Pending;
+    }
+
+    /// <summary>T6 §5.11 (V-9): recalcula sabiendo si el <c>Pick</c> abierto del pedido tiene algo tomado (en la mano o ya entregado). Lo llaman
+    /// la toma y el planificador al final de su camino, porque un recálculo sin ese dato (una pasada de asignación) bajaría el pedido de
+    /// <c>Picking</c>. Sube la versión sólo si el estado cambió.</summary>
+    public void ObservePicking(bool anyTaken)
+    {
+        var before = Status;
+        Recompute(anyTaken);
+        if (Status != before)
+        {
+            Version++;
+        }
+    }
+
+    /// <summary>T6 §5.11: lo entregado en empaque de una línea (sólo <c>deliver</c> a una estación <c>Packing</c>). Entregar más de lo pedido
+    /// es un defecto del llamador.</summary>
+    public void ApplyPicked(Guid lineId, decimal quantity)
+    {
+        if (quantity <= 0m)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), quantity, "A delivered quantity is positive.");
+        }
+
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            throw new InvalidOperationException($"Outbound order {Id} is cancelled: nothing is picked for it.");
+        }
+
+        _lines.Single(candidate => candidate.Id == lineId).ApplyPicked(quantity);
+        Recompute(anyTaken: true);
+        Version++;
+    }
+
+    /// <summary>V-9: lo asignado que una línea suelta sin tomarlo baja <c>allocated</c> y la deja <c>Short</c> (lo soltado vuelve a ser demanda),
+    /// así que el pedido queda <c>Short</c> y admite asignar otra vez. Quien llama re-asigna (faltante) o no (cancelación del supervisor, D-16).
+    /// Un pedido cancelado no se toca.</summary>
+    public void ReleaseAllocated(IReadOnlyList<OutboundLineRelease> releases)
+    {
+        ArgumentNullException.ThrowIfNull(releases);
+        if (Status == OutboundOrderStatus.Cancelled || releases.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var release in releases)
+        {
+            _lines.Single(candidate => candidate.Id == release.LineId).ReleaseAllocated(release.Quantity);
+        }
+
+        Recompute();
+        Version++;
     }
 
     public void Cancel(string reason, DateTimeOffset now)
@@ -267,6 +330,10 @@ public sealed class OutboundOrderLine
 
     public OutboundLineStatus LineStatus { get; private set; }
 
+    /// <summary>Lo entregado en una estación de empaque (T6 §5.11, D-11). Sigue contando en <see cref="QuantityAllocated"/>: la asignación viajó
+    /// con la mercancía hasta empaque.</summary>
+    public decimal QuantityPicked { get; private set; }
+
     /// <summary>Nada derivable se guarda: lo que ni está apartado ni viene en camino.</summary>
     public decimal QuantityShort => Math.Max(0m, QuantityRequested - QuantityAllocated - QuantityAwaiting);
 
@@ -300,6 +367,36 @@ public sealed class OutboundOrderLine
 
         QuantityAllocated += confirmed;
         QuantityAwaiting = Math.Max(0m, QuantityAwaiting - released);
+        LineStatus = QuantityAllocated >= QuantityRequested
+            ? OutboundLineStatus.Allocated
+            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+    }
+
+    internal void ApplyPicked(decimal quantity)
+    {
+        if (LineStatus == OutboundLineStatus.Cancelled || QuantityPicked + quantity > QuantityRequested)
+        {
+            throw new InvalidOperationException(
+                $"Outbound line {Id} cannot take {quantity} more picked: it has {QuantityPicked} of {QuantityRequested} ({LineStatus}).");
+        }
+
+        QuantityPicked += quantity;
+    }
+
+    internal void ReleaseAllocated(decimal quantity)
+    {
+        if (LineStatus == OutboundLineStatus.Cancelled)
+        {
+            return;
+        }
+
+        if (quantity <= 0m || quantity > QuantityAllocated - QuantityPicked)
+        {
+            throw new InvalidOperationException(
+                $"Outbound line {Id} cannot release {quantity}: it has {QuantityAllocated} allocated and {QuantityPicked} picked.");
+        }
+
+        QuantityAllocated -= quantity;
         LineStatus = QuantityAllocated >= QuantityRequested
             ? OutboundLineStatus.Allocated
             : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;

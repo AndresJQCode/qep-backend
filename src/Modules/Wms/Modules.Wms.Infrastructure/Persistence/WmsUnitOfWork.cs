@@ -615,6 +615,11 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new TaskMemberBusyException(null, exception);
         }
+        // T6 §5.6: dos Pick abiertos del mismo pedido. El planificador corre bajo el candado del documento, así que llegar acá es un defecto.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskOpenPickIndex))
+        {
+            throw new InvalidOperationException("An outbound order already has an open pick task.", exception);
+        }
         // Último recurso, como el número de ajuste: el lock de la numeración serializa las creaciones.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskNumberIndex))
         {

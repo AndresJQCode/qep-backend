@@ -49,6 +49,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     // Motor de tareas (spec 2026-11-26 §6.1).
     public const string TaskNumberIndex = "IX_tasks_tenant_number";
     public const string TaskMemberInProgressIndex = "IX_tasks_member_in_progress";
+    public const string TaskOpenPickIndex = "IX_tasks_open_pick";
 
     // Novedades (spec 2026-11-26 §8.1).
     public const string IncidentNumberIndex = "IX_incidents_tenant_number";

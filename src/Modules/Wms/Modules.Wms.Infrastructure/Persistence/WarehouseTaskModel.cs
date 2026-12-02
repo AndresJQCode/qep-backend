@@ -92,6 +92,11 @@ internal static class WarehouseTaskModel
         // Las ofertas que vencen (el motor) y las pendientes de un operario: parcial, sólo las tareas con oferta.
         task.HasIndex(value => value.OfferExpiresAt, "IX_tasks_offer_expires").HasFilter("offer_expires_at IS NOT NULL");
         task.HasIndex(value => new { value.TenantId, value.SourceType, value.SourceId }, "IX_tasks_source");
+        // T6 §5.6: un solo Pick abierto por pedido de salida. Es la última red detrás del planificador (OutboundPickPlanner, bajo el candado
+        // del documento): chocar acá es un defecto, no un caso de usuario.
+        task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenPickIndex)
+            .IsUnique()
+            .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
         // Los conteos del tablero (por estado y abiertas por tipo) salen sólo del índice; ListAssignedOpenAsync lo usa para acotar
         // por bodega y estado, pero sí lee la tabla para traer el asignado (revisión T1, M4).
         task.HasIndex(value => new { value.TenantId, value.WarehouseId, value.Status, value.Type }, "IX_tasks_board");

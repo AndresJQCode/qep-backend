@@ -1867,7 +1867,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_outbound_orders_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
 
-                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled')");
+                            t.HasCheckConstraint("CK_outbound_orders_status", "status IN ('Pending','Allocated','Short','Cancelled','Picking','Picked')");
                         });
                 });
 
@@ -1905,6 +1905,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,6)")
                         .HasColumnName("quantity_awaiting");
 
+                    b.Property<decimal>("QuantityPicked")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("quantity_picked");
+
                     b.Property<decimal>("QuantityRequested")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)")
@@ -1923,7 +1930,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("outbound_order_lines", "wms", t =>
                         {
-                            t.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0");
+                            t.HasCheckConstraint("CK_outbound_order_lines_quantities", "quantity_requested > 0 AND quantity_allocated >= 0 AND quantity_awaiting >= 0 AND quantity_picked >= 0");
 
                             t.HasCheckConstraint("CK_outbound_order_lines_status", "line_status IN ('Pending','Allocated','Awaiting','Short','Cancelled')");
                         });
@@ -2393,6 +2400,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "OfferExpiresAt" }, "IX_tasks_offer_expires")
                         .HasFilter("offer_expires_at IS NOT NULL");
+
+                    b.HasIndex(new[] { "TenantId", "SourceId" }, "IX_tasks_open_pick")
+                        .IsUnique()
+                        .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
 
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status" }, "IX_tasks_pool")
                         .HasFilter("status IN ('Ready','Assigned')");
