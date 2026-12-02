@@ -217,14 +217,17 @@ public sealed class OutboundOrderAdjuster(
                 .OrderBy(row => row.HandlingUnitId is null ? 0 : 1)
                 .ThenBy(row => row.Id)
                 .ToList();
+            // Lo que un CrossDock abierto ya dejó en la estación no cuenta como entregado hasta que cierra (T8 §5.4): de ahí sale a lo sumo lo entregado.
+            var counted = line.QuantityPicked;
             foreach (var row in rows)
             {
-                if (left <= 0m)
+                var take = Math.Min(Math.Min(left, counted), row.Quantity);
+                if (take <= 0m)
                 {
                     break;
                 }
 
-                var take = Math.Min(left, row.Quantity);
+                counted -= take;
                 var closing = row;
                 if (take < row.Quantity)
                 {

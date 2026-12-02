@@ -111,6 +111,28 @@ public sealed class CrossDockWithdrawalTests
         Assert.Contains(await PacksAsync(f.Outbound, order.Id), pack => pack.Status == "Ready");
     }
 
+    // Revisión T8a #5: lo que el CrossDock ya dejó en la estación no cuenta como entregado hasta que cierra. Quitarlo antes era un 500.
+    [Fact]
+    public async Task AdjustOfWhatAnOpenCrossDockAlreadyMovedIs422UntilItCloses()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (_, b) => [b]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await ConfirmRawAsync(client, task, 5m, f.Outbound.Packing, line: 0));
+
+        var early = await AdjustRawAsync(f, incidentId);
+
+        Assert.Equal("wms.incident.resolution_not_allowed", await CodeOfAsync(early));
+        await OkAsync(await ConfirmRawAsync(client, task, 1m, f.Outbound.Packing, line: 1));
+        await AdjustAsync(f, incidentId);
+        var dto = await f.Outbound.GetAsync(order.Id);
+        Assert.Equal("Cancelled", dto.Lines.Single(line => line.VariantId == f.Variant).LineStatus);
+        Assert.Equal(0m, await f.Outbound.TotalReservedAsync());
+        Assert.Equal(1m, await f.Outbound.TotalReservedAsync(other));
+    }
+
     /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta
     /// y el supervisor cancela el <c>Pack</c>, así que el pedido queda corto por todo.</summary>
     private static async Task<(OutboundOrderDto Order, Guid Other, Guid IncidentId)> ChangedOrderAsync(
