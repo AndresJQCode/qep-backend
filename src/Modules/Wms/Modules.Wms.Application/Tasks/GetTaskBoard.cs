@@ -64,6 +64,11 @@ public sealed class GetTaskBoardHandler(
             .ToList();
         // T6 V-5: lo que tiene mercancía en la mano y nadie tiene en curso (NeedsRecovery, o Assigned tras reasignarla).
         var recovery = await tasks.ListWithStockInHandAsync(query.TenantId, query.WarehouseId, cancellationToken);
+        // T8 §5.7 (D-11): calculado al leer, con el umbral de la bodega.
+        var warehouse = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
+            ?? throw WmsNotFound.Warehouse(query.WarehouseId);
+        var crossDocked = await tasks.ListCrossDockWaitingAsync(
+            query.TenantId, query.WarehouseId, CrossDockWaiting.Cutoff(now, warehouse.CrossDockMaxWaitHours), cancellationToken);
         var names = await members.FindNamesAsync(
             query.TenantId,
             [
@@ -114,6 +119,7 @@ public sealed class GetTaskBoardHandler(
                     task.MemberId is { } member ? names.GetValueOrDefault(member) ?? "Sin nombre" : null,
                     task.QuantityInHand,
                     task.Since)),
-            ]);
+            ],
+            [.. crossDocked.Select(item => new CrossDockWaitingDto(item.OutboundOrderId, item.OrderNumber, item.Status, item.Quantity, item.Since))]);
     }
 }

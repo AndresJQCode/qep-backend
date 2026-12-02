@@ -117,6 +117,69 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.CrossDock)
             .AnyAsync(task => task.Lines.Any(line => line.QuantityConfirmed > 0m), cancellationToken);
 
+    // SQL crudo (lee columnas por nombre): lo suelto en estaciones mezcla lo cruzado con lo recogido y ninguna fila dice de dónde vino, así que por
+    // variante y lote cuenta el menor de los dos. Lo que se empacó, se soltó o se devolvió ya no está suelto.
+    public async Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
+        Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken)
+    {
+        var statuses = CrossDockWaiting.Statuses.Select(status => status.ToString()).ToArray();
+        return await dbContext.Database.SqlQuery<CrossDockWaitingRef>(
+            $"""
+            WITH waiting AS (
+              SELECT o.tenant_id, o.id, o.order_id, o.order_number, o.status, min(t.completed_at) AS since
+              FROM wms.tasks t
+              JOIN wms.outbound_orders o ON o.tenant_id = t.tenant_id AND o.id = t.source_id
+              WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId} AND t.completed_at < {completedBefore}
+                AND t.type = 'CrossDock' AND t.status = 'Done' AND t.source_type = 'OutboundOrder' AND o.status = ANY({statuses})
+                AND EXISTS (SELECT 1 FROM wms.task_lines l WHERE l.task_id = t.id AND l.quantity_confirmed > 0)
+              GROUP BY o.tenant_id, o.id, o.order_id, o.order_number, o.status
+            ), crossed AS (
+              SELECT w.id, l.variant_id, l.lot_id, sum(l.quantity_confirmed) AS quantity
+              FROM waiting w
+              JOIN wms.tasks t ON t.tenant_id = w.tenant_id AND t.source_type = 'OutboundOrder' AND t.source_id = w.id
+                AND t.type = 'CrossDock' AND t.status = 'Done'
+              JOIN wms.task_lines l ON l.task_id = t.id
+              GROUP BY w.id, l.variant_id, l.lot_id
+            ), loose AS (
+              SELECT w.id, r.variant_id, r.lot_id, sum(r.quantity) AS quantity
+              FROM waiting w
+              JOIN wms.reservations r ON r.tenant_id = w.tenant_id AND r.demand_type = 'Order' AND r.demand_id = w.order_id
+                AND r.status = 'Open' AND r.handling_unit_id IS NULL
+              JOIN wms.locations p ON p.id = r.location_id AND p.role = 'Packing' AND NOT p.is_virtual
+              GROUP BY w.id, r.variant_id, r.lot_id
+            )
+            SELECT w.id AS "OutboundOrderId", w.order_number AS "OrderNumber", w.status AS "Status", w.since AS "Since",
+                   coalesce((
+                     SELECT sum(least(c.quantity, s.quantity)) FROM crossed c
+                     JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+                     WHERE c.id = w.id), 0) AS "Quantity"
+            FROM waiting w
+            ORDER BY w.since, w.order_number
+            """).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken)
+    {
+        if (outboundOrderIds.Count == 0)
+        {
+            return new Dictionary<Guid, DateTimeOffset>();
+        }
+
+        var ids = outboundOrderIds.Select(id => (Guid?)id).ToArray();
+        var rows = await OfTenant(tenantId)
+            .Where(task => task.Type == WarehouseTaskType.CrossDock
+                && task.Status == WarehouseTaskStatus.Done
+                && task.SourceType == TaskSourceType.OutboundOrder
+                && ids.Contains(task.SourceId)
+                && task.CompletedAt != null
+                && task.Lines.Any(line => line.QuantityConfirmed > 0m))
+            .GroupBy(task => task.SourceId!.Value)
+            .Select(group => new { OutboundOrderId = group.Key, At = group.Min(task => task.CompletedAt!.Value) })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.OutboundOrderId, row => row.At);
+    }
+
     public async Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
         Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
         await OpenOfOrder(tenantId, outboundOrderId, type)
