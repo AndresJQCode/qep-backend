@@ -306,6 +306,35 @@ public sealed class OutboundPickingApiTests
         Assert.Equal(4m, await f.ReservedAtAsync(f.Packing, lot: lot));
     }
 
+    // Revisión del Bloque 2 (4): dos transacciones aseguran a la vez la HANDLING de una bodega de un pod viejo. La segunda choca con el índice
+    // único al confirmar la primera: es un conflicto reintentable, no un 500.
+    [Fact]
+    public async Task TwoTransactionsEnsuringHandlingAtOnceGiveARetriableConflict()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await ExecuteAsync(
+            f.Database,
+            "UPDATE wms.warehouses SET handling_location_id = NULL WHERE id = @w; DELETE FROM wms.locations WHERE id = @h",
+            ("w", f.WarehouseId),
+            ("h", f.Handling));
+        await using var first = f.Factory.Services.CreateAsyncScope();
+        await using var second = f.Factory.Services.CreateAsyncScope();
+        var firstWork = first.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        var secondWork = second.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        var warehouse = new WarehouseId(f.WarehouseId);
+
+        await using var firstTransaction = await firstWork.BeginTransactionAsync(Ct);
+        await first.ServiceProvider.GetRequiredService<HandlingLocations>().RequireAsync(OutboundFixture.Tenant, warehouse, Ct);
+        await using var secondTransaction = await secondWork.BeginTransactionAsync(Ct);
+        // La segunda queda esperando el índice que tiene la primera.
+        var racing = second.ServiceProvider.GetRequiredService<HandlingLocations>().RequireAsync(OutboundFixture.Tenant, warehouse, Ct);
+        await Task.Delay(500, Ct);
+        await firstWork.SaveChangesAsync(Ct);
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Application.RequestConcurrencyException>(() => racing);
+        Assert.Equal("concurrency.conflict", error.Code);
+    }
+
     // --- T6c 3.6: lo que la ficha y la lista muestran ---
 
     [Fact]
