@@ -5,8 +5,8 @@ Fecha: 2026-12-02. Tarjeta: <https://trello.com/c/7ohHcTVW> (DP-6 de <https://tr
 
 **Estado.** El owner aprobó D-1 a D-10 el 2026-12-02. El bloque 1 (extracción y medición, `4321ff35c`..`b3b2ea336`) pasó el umbral y reabrió
 D-7 y D-8; el owner eligió ese mismo día, por chat: «A: ruta aparte». Esta versión saca las esperas de `GET …/messaging/reports/summary`,
-que queda **exactamente como está**, y propone una ruta propia. **Falta su aprobación del contrato nuevo (§ 4) y de las preguntas abiertas de
-§ 6**; el bloque 2 no empieza antes. No cambia arquitectura: mismo módulo, mismo puerto, sin permisos ni códigos de error nuevos. La
+que queda **exactamente como está**, a una ruta propia. El owner aprobó por chat, también el 2026-12-02, el contrato de § 4, D-11 y D-13
+(«APROBADO esperas») y V-6 («aprobado»). Los dos bloques están implementados. No cambia arquitectura: mismo módulo, mismo puerto, sin permisos ni códigos de error nuevos. La
 pantalla va en una tarjeta `[frontend]` aparte.
 
 Base: [2026-12-02 reportería](2026-12-02-reporteria-mensajeria-design.md) (DP-1..DP-13) y
@@ -217,7 +217,7 @@ Los nombres son **propuesta**, salvo los DTO reutilizados (`MessagingReportPerio
 | Campo | Tipo | Qué es |
 | --- | --- | --- |
 | `period`, `previous` | DTO de hoy | eco del periodo y del de comparación (mismos días, justo antes) |
-| `businessHoursApplied` | `bool` | al menos una espera del periodo actual usó un horario de atención |
+| `businessHoursApplied` | `bool` | al menos una espera del periodo actual es de una conexión con horario de atención, aunque siga pendiente (V-6, la regla de `summary`); con cero esperas es `false` |
 | `anyReply`, `advisorReply` | `WaitTimeDto` | los dos relojes de § 3.1; no se suman entre sí |
 | `….answered` | `int` | esperas respondidas |
 | `….pending` | `int` | sin respuesta ni cierre, evaluado ahora |
@@ -342,8 +342,9 @@ ya puede dar 500 en un tenant de ese tamaño. Lo infiero; no lo probé.
 
 **Aprobadas el 2026-12-02:** D-1 a D-10 con su recomendación. El mismo día D-8 cambió a «ruta aparte», y con ella la forma de D-2.
 
-**Preguntas abiertas del owner:** el contrato de § 4 (ruta y respuesta), **D-11** (tope de meses) y **D-13** (copiloto). D-7 (actualizada),
-D-12 y D-14 son técnicas, con recomendación; se aprueban con el spec.
+**Aprobadas después, el mismo día:** el contrato de § 4 (ruta y respuesta), **D-11** (tope de meses), **D-13** (copiloto) y las técnicas D-7
+(actualizada), D-12 y D-14, con su recomendación. Los textos automáticos de Soporte que cuentan como respuesta humana (M-1 de la revisión)
+van en la tarjeta <https://trello.com/c/as2US1vM>, para los dos reportes.
 
 - **D-1 (owner, de la tarjeta) ¿Qué abre una espera nueva?** *Recomiendo* el primer entrante después de una respuesta o un cierre, sin
   silencio mínimo. Un silencio mínimo borra lo que más importa: el cliente repregunta a los 3 minutos y espera 5 horas. Además agrega un
@@ -377,7 +378,7 @@ D-12 y D-14 son técnicas, con recomendación; se aprueban con el spec.
 - **D-9 Reintento de un fallido (H-4).** *Recomiendo* dejarlo igual que en el bloque actual y crear tarjeta aparte: afecta también a
   `firstResponse`, `advisorResponse` y `attendedContacts`. *Alternativa:* usar `occurred_at` en los salientes, que contradice D-3 del 2026-10-28.
 - **D-10 `channelsWithData`.** Aprobado no tocarlo. Vive sólo en `summary` y la ruta nueva no lo repite.
-- **D-11 (owner, abierta) Rangos largos.** *Recomiendo* un **tope propio: 92 días, 53 semanas o 12 meses**, con el código que ya existe
+- **D-11 (owner, aprobada) Rangos largos.** *Recomiendo* un **tope propio: 92 días, 53 semanas o 12 meses**, con el código que ya existe
   (`messaging.report.range_too_large`). *Por qué:* sólo cambia el de meses, de 24 a 12; cubre el rango por defecto de la pantalla (12 meses,
   `messaging-report-range.ts`) y baja el peor caso a algo como la mitad de filas (unas 550 000 y 130 MB: proporción, no medición). No duplica
   lógica. Se aparta de «mismos límites que `summary`», y por eso decide el owner. Alternativas:
@@ -389,7 +390,7 @@ D-12 y D-14 son técnicas, con recomendación; se aprueban con el spec.
 - **D-12 Tiempo de espera y concurrencia.** *Recomiendo* no agregar nada: heredar el límite de Npgsql y la cancelación de hoy. *Por qué:* lo medido
   cabe en 30 s, y un límite sólo aquí no protege de `summary`, que cuesta más con los mismos datos. *Alternativa:* limitar concurrencia o
   tiempo en **todos** los reportes, en otra tarjeta; un 429, 503 o 504 nuevo en estas rutas, y su código, serían decisión del owner.
-- **D-13 (owner, abierta) Copiloto.** *Recomiendo* que **no vea las esperas** en esta entrega. *Por qué:* nadie lo pidió; cada llamada gasta
+- **D-13 (owner, aprobada) Copiloto.** *Recomiendo* que **no vea las esperas** en esta entrega. *Por qué:* nadie lo pidió; cada llamada gasta
   segundos del plazo total del trabajo, 120 s por defecto (`AiOptions.cs:147`, `ModelToolLoop.cs:95-104`); y un vencimiento de Npgsql no está entre
   las excepciones que `CopilotToolExecutor.cs:137-149` convierte en error de herramienta. *Alternativa:* una herramienta nueva sobre la misma consulta,
   con el permiso y el módulo de esta ruta; suma su prueba en `CopilotDirectoryToolsTests`, el nombre en `EvalSetValidator.cs` y el README.
@@ -426,7 +427,7 @@ contenedores. Integración filtrada por el nombre de cada prueba; el gate lo cor
 2. Medición: `EXPLAIN (ANALYZE, BUFFERS)` con datos sembrados (un hilo de miles de mensajes incluido), 92 días y 24 meses. El resultado va en la
    tarjeta. Umbral propuesto, **sin respaldo en el código**: si 92 días añade más de 1 s, se reabren D-7 y D-8.
 
-### Bloque 2 — agregación y ruta propia (espera la aprobación de § 4, D-11 y D-13)
+### Bloque 2 — agregación y ruta propia
 
 3. DTO y agregación de esperas, sin tocar `MessagingReportSummaryDto` ni el resultado de `MessagingReportAggregator.Build`. RED: build.
    Unitarias en `MessagingWaitsAggregatorTests` (nueva):

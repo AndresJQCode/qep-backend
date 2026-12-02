@@ -1,8 +1,8 @@
 # Reporte de mensajería: cada espera dentro de una conversación abierta — plan
 
 Spec: [2026-12-02-messaging-reporte-esperas-design.md](../specs/2026-12-02-messaging-reporte-esperas-design.md). El owner aprobó D-1..D-10 el
-2026-12-02 y, tras la medición, eligió «A: ruta aparte». El bloque 1 está hecho. **El bloque 2 no empieza hasta que apruebe el
-contrato de la ruta (§ 4), D-11 y D-13.** Tarjeta: <https://trello.com/c/7ohHcTVW>. Rama `feature/messaging-reporte-esperas`. Dos bloques, un
+2026-12-02 y, tras la medición, eligió «A: ruta aparte». Después aprobó el contrato de la ruta (§ 4), D-11, D-13 y V-6.
+Los dos bloques están hechos. Tarjeta: <https://trello.com/c/7ohHcTVW>. Rama `feature/messaging-reporte-esperas`. Dos bloques, un
 implementador cada uno, un commit por tarea.
 
 Reglas: RED antes de GREEN (un RED de compilación se prueba con el build, sin contenedores); integración filtrada por el nombre de
