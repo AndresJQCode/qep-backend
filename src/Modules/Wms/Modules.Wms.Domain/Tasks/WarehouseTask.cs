@@ -1058,6 +1058,159 @@ public sealed class WarehouseTask
         return line;
     }
 
+    /// <summary>Spec T7 §5.4 pasos 1 y 4: el empacador abrió o cerró una placa. No toca líneas ni stock: deja el hecho
+    /// (<see cref="TaskEventKind.HandlingUnitOpened"/> o <see cref="TaskEventKind.HandlingUnitClosed"/>, con la placa en <c>detail</c>) y,
+    /// como toda acción del operario, reanuda con un lease reanudable salvo DA-32. El llamador responde antes el lease perdido.</summary>
+    public void RecordBoxAction(
+        TaskEventKind kind,
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("box-action");
+        if (kind is not (TaskEventKind.HandlingUnitOpened or TaskEventKind.HandlingUnitClosed))
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "A box action opens or closes a handling unit.");
+        }
+
+        EnsureOpen("box-action");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot act with a lost lease.");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(kind, memberId, scannedAt, deviceId: device, detail: handlingUnitId.ToString(), recordedAt: now);
+    }
+
+    /// <summary>Spec T7 §5.4 paso 2: el empacador mete <paramref name="quantity"/> de la línea en una placa. Un paso: <c>confirmed += q</c>, la
+    /// línea queda <c>Done</c> al llegar a lo planeado, pero la tarea no cierra (cierra con <c>finish</c>). Hecho <c>LineConfirmed</c> con
+    /// <c>detail = "pack:{placa}"</c>. Mismo lease, reanudación, DA-32, ventana y piso que <see cref="ConfirmLine"/>.</summary>
+    public WarehouseTaskLine PackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("pack-line");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "pack-line",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantity <= 0)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad empacada tiene que ser mayor que cero.");
+                }
+
+                if (quantity > line.Remaining)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskQuantityExceedsRemaining, "La cantidad empacada supera lo que falta de la línea.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        line.Confirm(quantity);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(
+            TaskEventKind.LineConfirmed,
+            memberId,
+            scannedAt,
+            deviceId: device,
+            lineId: lineId,
+            quantity: quantity,
+            detail: $"pack:{handlingUnitId}",
+            recordedAt: now);
+        return line;
+    }
+
+    /// <summary>Spec T7 §5.4 paso 3: el empacador saca de una placa <c>Building</c> lo que esa línea había metido (el error de dedo antes de
+    /// cerrarla). <c>confirmed −= q</c> y la línea vuelve a <c>Open</c>; hecho <see cref="TaskEventKind.LineUnpacked"/> con la placa en
+    /// <c>detail</c>. Vale sobre una línea <c>Open</c> o <c>Done</c>; cuánto metió esa línea en esa placa lo valida quien llama, que ve el
+    /// ledger.</summary>
+    public WarehouseTaskLine UnpackLine(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        Guid handlingUnitId,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("unpack-line");
+        EnsureOpen("unpack-line");
+        var lease = CheckLease(memberId, leaseToken);
+        if (lease == LeaseCheck.Lost)
+        {
+            throw new InvalidOperationException($"Task {Id} cannot act on a line with a lost lease.");
+        }
+
+        var device = RequiredDevice(deviceId);
+        var line = LineOf(lineId);
+        if (line.Status is not (TaskLineStatus.Open or TaskLineStatus.Done))
+        {
+            throw new TaskTransitionException(line.Status.ToString(), "unpack-line");
+        }
+
+        if (quantity <= 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad que se saca tiene que ser mayor que cero.");
+        }
+
+        if (quantity > line.QuantityConfirmed)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskQuantityExceedsRemaining, "No puedes sacar más de lo que esta línea metió en la placa.");
+        }
+
+        var scannedAt = ScannedAt(now, occurredAt);
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        line.Unconfirm(quantity);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        Record(
+            TaskEventKind.LineUnpacked,
+            memberId,
+            scannedAt,
+            deviceId: device,
+            lineId: lineId,
+            quantity: quantity,
+            detail: handlingUnitId.ToString(),
+            recordedAt: now);
+        return line;
+    }
+
+    private void EnsurePack(string action)
+    {
+        if (Type != WarehouseTaskType.Pack)
+        {
+            throw new TaskTransitionException(Status.ToString(), action);
+        }
+    }
+
     /// <summary>Spec T6 §5.5.1: el operario toma parte o todo de una línea de un tipo de dos pasos: sale del bin hacia <c>HANDLING</c>. La
     /// línea queda <c>Done</c> si se tomó todo lo planeado, pero la tarea no cierra: lo tomado sigue en la mano hasta entregar. El lote
     /// escaneado tiene que ser el de la línea si ella lo fija. Mismo lease, misma reanudación, misma regla de DA-32 y misma ventana y piso de

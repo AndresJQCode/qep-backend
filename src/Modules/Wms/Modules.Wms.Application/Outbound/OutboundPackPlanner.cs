@@ -9,8 +9,10 @@ namespace Modules.Wms.Application;
 /// candado <c>inventory-document:Order:{id}</c> de quien llama y dentro de su transacción: al final de <c>deliver</c> a una estación, tras el
 /// faltante de un <c>Pack</c> y (T7c) al cerrar una <c>Exchange</c>. Siempre hace lo mismo:
 /// <list type="number">
-/// <item>Lo descubierto: las asignaciones abiertas y <b>sueltas</b> del pedido en una estación <c>Packing</c> que ninguna línea abierta del
-/// <c>Pack</c> abierto apunta (lo que ya está en una placa no se vuelve a empacar).</item>
+/// <item>Lo descubierto, <b>por cantidad</b>: por estación, variante y lote, lo suelto del pedido (asignaciones abiertas sin placa en una estación
+/// <c>Packing</c>) menos lo que les falta a las líneas abiertas del <c>Pack</c> con esa clave. Por cantidad y no por fila: empacar y desempacar
+/// parten las filas (las acciones del empacador mueven por fila, plan V-5), y una fila suelta sin línea que la apunte no siempre es mercancía nueva.
+/// Lo que ya está en una placa no se vuelve a empacar.</item>
 /// <item>Si hay un <c>Pack</c> abierto, se lo agrega (cualquier estado no terminal). Si no, lo crea <b>sólo</b> cuando el pedido llegó a
 /// <c>Picked</c>: antes, lo entregado espera en la estación. Tope <see cref="WarehouseTask.MaxLines"/>: lo que no cabe lo toma el siguiente.</item>
 /// </list>
@@ -46,29 +48,38 @@ public sealed class OutboundPackPlanner(
             return;
         }
 
-        var covered = pack?.Lines
-            .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null)
-            .Select(line => line.ReservationId!.Value)
-            .ToHashSet() ?? [];
+        var openLines = pack?.Lines.Where(line => line.Status == TaskLineStatus.Open).ToList() ?? [];
+        var pending = openLines
+            .GroupBy(line => (Location: line.FromLocationId.Value, line.VariantId, Lot: line.LotId?.Value))
+            .ToDictionary(group => group.Key, group => group.Sum(line => line.Remaining));
+        var anchored = openLines.Where(line => line.ReservationId is not null).Select(line => line.ReservationId!.Value).ToHashSet();
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
-        var uncovered = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
-            .Where(reservation => reservation.HandlingUnitId is null && !covered.Contains(reservation.Id))
+        var loose = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
+            .Where(reservation => reservation.HandlingUnitId is null)
             .Select(reservation => (Reservation: reservation, Location: warehouse.FindLocation(new LocationId(reservation.LocationId!.Value))))
             .Where(pair => pair.Location is { Role: LocationRole.Packing, IsVirtual: false })
-            .OrderBy(pair => pair.Location!.Path, StringComparer.Ordinal)
-            .ThenBy(pair => pair.Reservation.Id)
+            .GroupBy(pair => (Location: pair.Reservation.LocationId!.Value, pair.Reservation.VariantId, Lot: pair.Reservation.LotId?.Value))
+            .Select(group =>
+            {
+                var rows = group.OrderBy(pair => anchored.Contains(pair.Reservation.Id) ? 1 : 0).ThenBy(pair => pair.Reservation.Id).ToList();
+                var excess = rows.Sum(pair => pair.Reservation.Quantity) - pending.GetValueOrDefault(group.Key);
+                return (Location: rows[0].Location!, Anchor: rows[0].Reservation, Excess: excess);
+            })
+            .Where(item => item.Excess > 0m)
+            .OrderBy(item => item.Location.Path, StringComparer.Ordinal)
+            .ThenBy(item => item.Anchor.Id)
             .ToList();
-        if (uncovered.Count == 0)
+        if (loose.Count == 0)
         {
             return;
         }
 
         var room = WarehouseTask.MaxLines - (pack?.Lines.Count ?? 0);
-        var lines = uncovered
+        var lines = loose
             .Take(room)
-            .Select(pair => WarehouseTaskLine.CreatePack(
-                pair.Reservation.VariantId, pair.Reservation.LotId, pair.Location!.Id, pair.Reservation.Quantity, pair.Reservation.Id))
+            .Select(item => WarehouseTaskLine.CreatePack(
+                item.Anchor.VariantId, item.Anchor.LotId, item.Location.Id, item.Excess, item.Anchor.Id))
             .ToList();
         if (lines.Count == 0)
         {

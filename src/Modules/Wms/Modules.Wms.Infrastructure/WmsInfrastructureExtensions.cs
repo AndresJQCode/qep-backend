@@ -88,6 +88,8 @@ public static class WmsInfrastructureExtensions
         // T6 §5.6: la única autoridad que sincroniza el Pick de un pedido de salida con sus asignaciones.
         services.AddScoped<OutboundPickPlanner>();
         services.AddScoped<OutboundPackPlanner>();
+        services.AddScoped<IHandlingUnitRepository, HandlingUnitRepository>();
+        services.AddScoped<HandlingUnitDtoComposer>();
         // T6 §5.7 y §5.9: soltar lo que un Pick no tomó (faltante, cancelación del supervisor).
         services.AddScoped<PickReleases>();
         services.AddScoped<PickCancellationReleaser>();

@@ -99,7 +99,8 @@ public sealed class ConfirmTaskLineHandler(
 
         // Una línea de conteo no se confirma, y una de dos pasos (T6, V-17) toma y entrega: el operario recibe la transición inválida y no
         // un location_mismatch confuso.
-        if (TaskTypePolicy.ConfirmsByCount(task.Type) || TaskTypePolicy.IsTwoStep(task.Type))
+        // T7 §6.2 (plan V-8): un Pack se empaca con pack; su línea tiene la estación como origen y destino.
+        if (TaskTypePolicy.ConfirmsByCount(task.Type) || TaskTypePolicy.IsTwoStep(task.Type) || task.Type == WarehouseTaskType.Pack)
         {
             throw new TaskTransitionException(task.Status.ToString(), "confirm-line");
         }

@@ -47,6 +47,8 @@ public sealed class TaskRoutesTests
             ("GET", "/summary", read),
             ("GET", "/{id:guid}", read),
             ("POST", "/{id:guid}/assign", manage),
+            ("POST", "/{id:guid}/boxes", read),
+            ("POST", "/{id:guid}/boxes/{handlingUnitId:guid}/close", read),
             ("POST", "/{id:guid}/cancel", manage),
             ("POST", "/{id:guid}/claim", read),
             ("POST", "/{id:guid}/deliver", read),
@@ -56,8 +58,10 @@ public sealed class TaskRoutesTests
             ("POST", "/{id:guid}/lines/{lineId:guid}/confirm", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/count", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/location-full", read),
+            ("POST", "/{id:guid}/lines/{lineId:guid}/pack", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/short", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/take", read),
+            ("POST", "/{id:guid}/lines/{lineId:guid}/unpack", read),
             ("POST", "/{id:guid}/priority", manage),
             ("POST", "/{id:guid}/publish", manage),
             ("POST", "/{id:guid}/unassign", manage),
@@ -71,6 +75,10 @@ public sealed class TaskRoutesTests
     [Theory]
     [InlineData("/{id:guid}/lines/{lineId:guid}/take")]
     [InlineData("/{id:guid}/deliver")]
+    [InlineData("/{id:guid}/boxes")]
+    [InlineData("/{id:guid}/lines/{lineId:guid}/pack")]
+    [InlineData("/{id:guid}/lines/{lineId:guid}/unpack")]
+    [InlineData("/{id:guid}/boxes/{handlingUnitId:guid}/close")]
     public void TakeAndDeliverAreIdempotencyKeyRoutes(string route)
     {
         var builder = WebApplication.CreateBuilder();

@@ -1,5 +1,6 @@
 using Modules.Wms.Application;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
+using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Outbound;
@@ -80,5 +81,266 @@ public sealed class OutboundPackingApiTests
 
         Assert.Equal("Picking", (await f.GetAsync(allocated.Id)).Status);
         Assert.Empty(await PacksAsync(f, allocated.Id));
+    }
+
+    // --- T7a 1.8: abrir, empacar, desempacar y cerrar placas ---
+
+    internal const string PackerSubject = "01900000-0000-7000-8000-000000000005";
+
+    internal static Task<(Guid MemberId, HttpClient Client)> SeedPackerAsync(OutboundFixture f) =>
+        SeedMemberAsync(f.Factory, PackerSubject, WmsPermissions.DocumentRead, WmsPermissions.PackPerform);
+
+    /// <summary>Un pedido entregado en la estación con su <c>Pack</c> reclamado por un empacador.</summary>
+    internal static async Task<(WmsSourceOrder Order, OutboundOrderDto Allocated, TaskDto Pack, HttpClient Packer)> ClaimedPackAsync(
+        OutboundFixture f, decimal quantity)
+    {
+        var (order, allocated) = await PickedAsync(f, quantity);
+        var (_, packer) = await SeedPackerAsync(f);
+        var pack = await NextAsync(packer, f.WarehouseId);
+        Assert.Equal("Pack", pack.Type);
+        return (order, allocated, pack, packer);
+    }
+
+    internal static Task<HttpResponseMessage> OpenBoxRawAsync(HttpClient client, TaskDto task, Guid station, string? key = null) =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/boxes",
+            new { leaseToken = task.LeaseToken, locationId = station, occurredAt = DateTimeOffset.UtcNow, deviceId = Device },
+            key);
+
+    /// <summary>Abre una placa en la estación y devuelve la tarea y la placa nueva.</summary>
+    internal static async Task<(TaskDto Task, Guid Box)> OpenBoxAsync(HttpClient client, TaskDto task, Guid station)
+    {
+        var known = task.HandlingUnits?.Select(unit => unit.Id).ToHashSet() ?? [];
+        var response = await OpenBoxRawAsync(client, task, station);
+        Assert.True(response.StatusCode == System.Net.HttpStatusCode.Created, await BodyAsync(response));
+        var opened = await ReadAsync<TaskDto>(response);
+        return (opened, opened.HandlingUnits!.Single(unit => !known.Contains(unit.Id)).Id);
+    }
+
+    internal static Task<HttpResponseMessage> PackRawAsync(
+        HttpClient client, TaskDto task, int line, Guid box, decimal quantity, string? key = null) =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/lines/{task.Lines[line].Id}/pack",
+            new { leaseToken = task.LeaseToken, handlingUnitId = box, quantity, occurredAt = DateTimeOffset.UtcNow, deviceId = Device },
+            key);
+
+    internal static Task<HttpResponseMessage> UnpackRawAsync(HttpClient client, TaskDto task, int line, Guid box, decimal quantity) =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/lines/{task.Lines[line].Id}/unpack",
+            new { leaseToken = task.LeaseToken, handlingUnitId = box, quantity, occurredAt = DateTimeOffset.UtcNow, deviceId = Device });
+
+    internal static Task<HttpResponseMessage> CloseBoxRawAsync(HttpClient client, TaskDto task, Guid box) =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/boxes/{box}/close",
+            new { leaseToken = task.LeaseToken, occurredAt = DateTimeOffset.UtcNow, deviceId = Device });
+
+    internal static Task<decimal> InUnitAsync(OutboundFixture f, Guid box, string column = "on_hand") =>
+        ScalarAsync<decimal>(
+            f.Database,
+            $"SELECT coalesce(sum({column}), 0) FROM wms.stock_balances WHERE handling_unit_id = @u",
+            ("u", box));
+
+    internal static Task<decimal> LooseAtAsync(OutboundFixture f, Guid location, string column = "on_hand") =>
+        ScalarAsync<decimal>(
+            f.Database,
+            $"SELECT coalesce(sum({column}), 0) FROM wms.stock_balances WHERE location_id = @l AND handling_unit_id IS NULL",
+            ("l", location));
+
+    [Fact]
+    public async Task PackingCarriesTheAllocationIntoTheBox()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 5));
+
+        Assert.Equal((5m, 5m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+        Assert.Equal((0m, 0m), (await LooseAtAsync(f, f.Packing), await LooseAtAsync(f, f.Packing, "reserved")));
+        Assert.Equal(
+            1L,
+            await ScalarAsync<long>(
+                f.Database, "SELECT count(*) FROM wms.reservations WHERE demand_id = @o AND status = 'Open' AND handling_unit_id = @u",
+                ("o", order.Id), ("u", box)));
+        // La línea queda hecha pero el Pack no cierra solo: cierra con finish.
+        Assert.Equal(("Done", 5m, "InProgress"), (packed.Lines[0].LineStatus, packed.Lines[0].QuantityPacked, packed.Status));
+        var unit = Assert.Single(packed.HandlingUnits!);
+        Assert.Equal(("Building", f.Packing, 5m), (unit.Status, unit.LocationId, unit.Contents.Sum(content => content.Quantity)));
+        Assert.Equal(5m, await f.TotalReservedAsync());
+    }
+
+    [Fact]
+    public async Task APartialPackLeavesTheRestAllocatedLoose()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 2));
+
+        Assert.Equal((2m, 2m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+        Assert.Equal((3m, 3m), (await LooseAtAsync(f, f.Packing), await LooseAtAsync(f, f.Packing, "reserved")));
+        Assert.Equal(("Open", 3m, 2m), (packed.Lines[0].LineStatus, packed.Lines[0].QuantityRemaining, packed.Lines[0].QuantityPacked));
+
+        // El resto sigue en la misma línea: se empaca sin otra.
+        await OkAsync(await PackRawAsync(packer, packed, 0, box, 3));
+        Assert.Equal((5m, 0m), (await InUnitAsync(f, box), await LooseAtAsync(f, f.Packing)));
+    }
+
+    [Fact]
+    public async Task UnpackingFromABuildingBoxReturnsItLoose()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 5));
+
+        var unpacked = await OkAsync(await UnpackRawAsync(packer, packed, 0, box, 2));
+
+        Assert.Equal((3m, 3m), (await InUnitAsync(f, box), await InUnitAsync(f, box, "reserved")));
+        Assert.Equal((2m, 2m), (await LooseAtAsync(f, f.Packing), await LooseAtAsync(f, f.Packing, "reserved")));
+        Assert.Equal(("Open", 3m, 2m), (unpacked.Lines[0].LineStatus, unpacked.Lines[0].QuantityPacked, unpacked.Lines[0].QuantityRemaining));
+        Assert.Contains(
+            "LineUnpacked",
+            await ScalarAsync<string>(f.Database, "SELECT string_agg(kind, ',') FROM wms.task_events WHERE task_id = @t", ("t", pack.Id)),
+            StringComparison.Ordinal);
+
+        // Más de lo que la línea tiene en la placa no se saca.
+        var tooMuch = await UnpackRawAsync(packer, unpacked, 0, box, 4);
+        Assert.Equal("wms.task.quantity_exceeds_remaining", await CodeOfAsync(tooMuch));
+
+        // Y lo devuelto se vuelve a empacar por la misma línea.
+        await OkAsync(await PackRawAsync(packer, unpacked, 0, box, 2));
+        Assert.Equal((5m, 0m), (await InUnitAsync(f, box), await LooseAtAsync(f, f.Packing)));
+    }
+
+    [Fact]
+    public async Task ClosingAnEmptyBoxClosesTheUnit()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, empty) = await OpenBoxAsync(packer, pack, f.Packing);
+
+        var closedEmpty = await OkAsync(await CloseBoxRawAsync(packer, opened, empty));
+        Assert.Equal("Closed", await ScalarAsync<string>(f.Database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", empty)));
+        Assert.DoesNotContain(closedEmpty.HandlingUnits!, unit => unit.Id == empty);
+
+        var (second, box) = await OpenBoxAsync(packer, closedEmpty, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, second, 0, box, 1));
+        var closed = await OkAsync(await CloseBoxRawAsync(packer, packed, box));
+        Assert.Equal("Active", closed.HandlingUnits!.Single(unit => unit.Id == box).Status);
+
+        // Una placa cerrada con saldo ya no recibe; una vacía cerrada, tampoco.
+        Assert.Equal("wms.handling_unit.not_building", await CodeOfAsync(await PackRawAsync(packer, closed, 0, box, 1)));
+        Assert.Equal("wms.handling_unit.closed", await CodeOfAsync(await PackRawAsync(packer, closed, 0, empty, 1)));
+    }
+
+    [Fact]
+    public async Task NothingPackedCountsAsAvailable()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pack, packer) = await ClaimedPackAsync(f, 6);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        await OkAsync(await PackRawAsync(packer, opened, 0, box, 4));
+
+        // reservado = suelto en la estación + en placa = pedido; nada volvió a contar como disponible.
+        Assert.Equal((2m, 4m, 6m), (await LooseAtAsync(f, f.Packing, "reserved"), await InUnitAsync(f, box, "reserved"), await f.TotalReservedAsync()));
+        var other = await f.ReservedOrderAsync([f.Line(1)]);
+        var released = await f.ReleaseAsync(other.Id);
+        Assert.Equal("Short", (await f.AllocateAsync(released.Id, released.Version)).Status);
+        Assert.NotEqual(order.Id, other.Id);
+    }
+
+    [Fact]
+    public async Task PackActionsAreIdempotentByKey()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (opened, box) = await OpenBoxAsync(packer, pack, f.Packing);
+        var key = Guid.NewGuid().ToString();
+        var url = $"{TasksUrl()}/{opened.Id}/lines/{opened.Lines[0].Id}/pack";
+        var body = new { leaseToken = opened.LeaseToken, handlingUnitId = box, quantity = 2, occurredAt = DateTimeOffset.UtcNow, deviceId = Device };
+
+        var first = await PostKeyedAsync(packer, url, body, key);
+        var again = await PostKeyedAsync(packer, url, body, key);
+
+        Assert.Equal((System.Net.HttpStatusCode.OK, System.Net.HttpStatusCode.OK), (first.StatusCode, again.StatusCode));
+        var (original, replayed) = (await ReadAsync<TaskDto>(first), await ReadAsync<TaskDto>(again));
+        Assert.Equal((original.Version, original.Lines[0].QuantityPacked), (replayed.Version, replayed.Lines[0].QuantityPacked));
+        Assert.Equal(2m, await InUnitAsync(f, box));
+        Assert.Equal(
+            1L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.stock_movements WHERE reason = 'Pack'"));
+    }
+
+    [Fact]
+    public async Task PackWithoutThePermissionIs403()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        var (_, picker) = await SeedPickerAsync(f, SecondOperatorSubject);
+        using var _k = picker;
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await OpenBoxRawAsync(picker, pack, f.Packing)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await PackRawAsync(picker, pack, 0, Guid.NewGuid(), 1)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ConfirmOnAPackIs422()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+
+        var response = await PostKeyedAsync(
+            packer,
+            $"{TasksUrl()}/{pack.Id}/lines/{pack.Lines[0].Id}/confirm",
+            new
+            {
+                leaseToken = pack.LeaseToken,
+                fromLocationId = f.Packing,
+                toLocationId = f.Packing,
+                quantity = 1,
+                occurredAt = DateTimeOffset.UtcNow,
+                deviceId = Device,
+            });
+
+        Assert.Equal("wms.task.invalid_transition", await CodeOfAsync(response));
+    }
+
+    [Fact]
+    public async Task ForeignTenantIs403OnEveryPackRoute()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
+        using var _p = packer;
+        await SeedTenantAsync(f.Factory, OtherTenantId);
+        using var stranger = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, AllPermissions);
+        var url = TasksUrl(OtherTenantId);
+        var box = Guid.NewGuid();
+        var token = pack.LeaseToken;
+        (string Path, object Body)[] routes =
+        [
+            ($"{url}/{pack.Id}/boxes", new { leaseToken = token, locationId = f.Packing, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
+            ($"{url}/{pack.Id}/lines/{pack.Lines[0].Id}/pack", new { leaseToken = token, handlingUnitId = box, quantity = 1, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
+            ($"{url}/{pack.Id}/lines/{pack.Lines[0].Id}/unpack", new { leaseToken = token, handlingUnitId = box, quantity = 1, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
+            ($"{url}/{pack.Id}/boxes/{box}/close", new { leaseToken = token, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
+        ];
+
+        foreach (var (path, body) in routes)
+        {
+            var response = await PostKeyedAsync(stranger, path, body);
+            Assert.True(response.StatusCode == System.Net.HttpStatusCode.Forbidden, $"{path}: {(int)response.StatusCode}");
+        }
     }
 }

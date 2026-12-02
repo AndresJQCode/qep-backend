@@ -1474,6 +1474,19 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DeliverTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.DeliverTaskHandler>();
+        // Spec T7 §6.1: abrir, llenar, vaciar y cerrar placas en el empaque.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.OpenHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.PackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.PackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UnpackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.UnpackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CloseHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.CloseHandlingUnitHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();

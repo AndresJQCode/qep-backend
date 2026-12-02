@@ -18,7 +18,9 @@ public sealed class WarehouseTaskDtoComposer(
     IWmsMemberDirectory members,
     IClock clock,
     IPutawayCandidateReader putawayCandidates,
-    IOutboundOrderRepository outboundOrders)
+    IOutboundOrderRepository outboundOrders,
+    IHandlingUnitRepository handlingUnits,
+    HandlingUnitDtoComposer handlingUnitComposer)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -103,7 +105,8 @@ public sealed class WarehouseTaskDtoComposer(
                     line.QuantityCounted,
                     suggestions.GetValueOrDefault(line.Id) ?? [],
                     line.QuantityTaken,
-                    line.InHand);
+                    line.InHand,
+                    task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -118,7 +121,26 @@ public sealed class WarehouseTaskDtoComposer(
             summary.BlockedReason,
             task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null,
             summary.QuantityInHand,
-            await DeliveryKindOfAsync(task, cancellationToken));
+            await DeliveryKindOfAsync(task, cancellationToken),
+            await HandlingUnitsOfAsync(task, cancellationToken),
+            false,
+            false,
+            []);
+    }
+
+    /// <summary>T7 §6.3: las placas vivas (no <c>Closed</c>) del pedido de un <c>Pack</c>, con su contenido. Vacío en cualquier otro tipo.</summary>
+    private async Task<IReadOnlyList<HandlingUnitDto>> HandlingUnitsOfAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pack || task.SourceId is not { } outboundOrderId)
+        {
+            return [];
+        }
+
+        var live = (await handlingUnits.ListBySourceAsync(task.TenantId, HandlingUnitSources.OutboundOrder, outboundOrderId, cancellationToken))
+            .Where(unit => unit.Status != Domain.Inventory.HandlingUnitStatus.Closed)
+            .ToList();
+        var order = live.Count == 0 ? null : await outboundOrders.FindUntrackedAsync(task.TenantId, outboundOrderId, cancellationToken);
+        return await handlingUnitComposer.ComposeAsync(task.TenantId, live, order?.OrderNumber, cancellationToken);
     }
 
     /// <summary>T6 §6.3 y §5.9: a qué clase de ubicación se entrega un tipo de dos pasos. Un <c>Pick</c> entrega en empaque, salvo que su

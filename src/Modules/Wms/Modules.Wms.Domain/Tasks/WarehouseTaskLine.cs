@@ -184,6 +184,14 @@ public sealed class WarehouseTaskLine
         }
     }
 
+    /// <summary>Spec T7 §5.4 paso 3: lo empacado vuelve suelto a la estación (el error de dedo). La línea vuelve a <c>Open</c>. La tarea ya
+    /// validó la cantidad.</summary>
+    internal void Unconfirm(decimal quantity)
+    {
+        QuantityConfirmed -= quantity;
+        Status = TaskLineStatus.Open;
+    }
+
     /// <summary>De lo que faltaba sólo había una parte: la línea se cierra sin completarse. Conserva lo confirmado y ya no admite
     /// más confirmaciones.</summary>
     internal void MarkShort() => Status = TaskLineStatus.Short;
