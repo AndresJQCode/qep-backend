@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
@@ -41,15 +42,23 @@ public sealed class DeliverTaskValidator : AbstractValidator<DeliverTaskCommand>
 
 /// <summary>
 /// Spec T6 §5.5.3: el operario entrega todo lo que tiene en la mano en una estación de empaque de la bodega (física, rol <c>Packing</c>;
-/// si no, 422 <c>wms.task.location_invalid</c>; bloqueada o en conteo la frena el ledger). <b>Una</b> llamada al ledger con una entrada
-/// por línea en mano, <c>HANDLING</c> → estación, con la asignación de la línea (el Bloque 3 la pasa a una entrada por fila en mano). La
-/// tarea cierra si ya no queda nada por tomar ni en la mano. Ruta IK; el molde es <see cref="OperatorLineRunner.RunTaskAsync"/> (V-18).
+/// si no, 422 <c>wms.task.location_invalid</c>; bloqueada o en conteo la frena el ledger). <b>Una</b> llamada al ledger, <c>HANDLING</c> →
+/// estación. La tarea cierra si ya no queda nada por tomar ni en la mano. Ruta IK; el molde es <see cref="OperatorLineRunner.RunTaskAsync"/>
+/// (V-18).
+/// <para>Un <c>Pick</c> de un pedido de salida (T6 §5.7, V-21) entrega <b>una entrada por fila de asignación en la mano</b>: una línea tomada
+/// en varias veces deja varias filas en <c>HANDLING</c> (la línea sigue al resto que quedó en el bin, no a lo que viajó), así que llevar la
+/// fila de la línea intentaría sacar del bin desde <c>HANDLING</c>. Las filas son las abiertas del pedido en <c>HANDLING</c> (un solo
+/// <c>Pick</c> abierto por pedido: todo lo de ahí es de éste); cada entrada mueve la clave exacta de su fila (su lote), que es la que entró a
+/// la mano. Por línea del pedido lo de las filas tiene que cuadrar con lo que el <c>Pick</c> tiene en la mano: si no, es un defecto. Después
+/// del ledger sube <c>quantity_picked</c> de cada línea del pedido.</para>
 /// </summary>
 public sealed class DeliverTaskHandler(
     OperatorLineRunner runner,
     IWarehouseRepository warehouses,
     HandlingLocations handling,
     IInventoryLedger ledger,
+    IOutboundOrderRepository outboundOrders,
+    IOutboundReservations reservations,
     IClock clock,
     IValidator<DeliverTaskCommand> validator)
     : ICommandHandler<DeliverTaskCommand, TaskDto>
@@ -87,7 +96,22 @@ public sealed class DeliverTaskHandler(
         }
 
         var from = await handling.RequireAsync(warehouse, cancellationToken);
+        var order = task.SourceType == TaskSourceType.OutboundOrder && task.SourceId is { } outboundOrderId
+            ? await outboundOrders.GetAsync(command.TenantId, outboundOrderId, cancellationToken)
+            : null;
         var delivered = task.Deliver(member, command.LeaseToken, command.DeviceId, clock.UtcNow, occurredAt, context.MemberIsBusy);
+
+        if (order is not null)
+        {
+            var picked = await DeliverRowsAsync(command, occurredAt, context, order, from, destination.Id, delivered, cancellationToken);
+            foreach (var (orderLineId, quantity) in picked)
+            {
+                order.ApplyPicked(orderLineId, quantity);
+            }
+
+            order.ObservePicking(task.Lines.Any(line => line.QuantityTaken > 0m));
+            return;
+        }
 
         var owner = task.OwnerId.Value;
         var entries = delivered
@@ -115,5 +139,88 @@ public sealed class DeliverTaskHandler(
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 entries),
             cancellationToken);
+    }
+
+    // Una entrada por fila en la mano, con su asignación; devuelve lo entregado por línea del pedido de salida.
+    private async Task<IReadOnlyDictionary<Guid, decimal>> DeliverRowsAsync(
+        DeliverTaskCommand command,
+        DateTimeOffset occurredAt,
+        OperatorTaskContext context,
+        OutboundOrder order,
+        LocationId handlingId,
+        LocationId destination,
+        IReadOnlyList<DeliveredLine> delivered,
+        CancellationToken cancellationToken)
+    {
+        var task = context.Task;
+        var lines = delivered.Select(item => (Line: task.FindLine(item.LineId)!, item.Quantity)).ToList();
+        // La fila de cada línea (la del resto en el bin, la que viajó entera o una ya cerrada) dice de qué línea del pedido es.
+        var ofLine = await reservations.GetManyAsync(
+            command.TenantId,
+            [.. lines.Where(item => item.Line.ReservationId is not null).Select(item => item.Line.ReservationId!.Value)],
+            cancellationToken);
+        var inHand = (await reservations.ListOpenLocatedAsync(command.TenantId, order.OrderId, cancellationToken))
+            .Where(row => row.LocationId == handlingId.Value)
+            .ToList();
+
+        Guid OrderLineOf(Guid? demandLineId) =>
+            order.Lines.FirstOrDefault(line => line.OrderLineId == demandLineId)?.Id
+            ?? throw new InvalidOperationException($"Pick {task.Id} carries stock of a line that is not in outbound order {order.Id}.");
+
+        var expected = new Dictionary<Guid, decimal>();
+        var documentLine = new Dictionary<(Guid OrderLine, Guid Variant, Guid? Lot), Guid>();
+        foreach (var (line, quantity) in lines)
+        {
+            if (line.ReservationId is not { } reservationId || !ofLine.TryGetValue(reservationId, out var reservation))
+            {
+                throw new InvalidOperationException($"Line {line.Id} of pick {task.Id} has stock in hand without its allocation.");
+            }
+
+            var orderLine = OrderLineOf(reservation.DemandLineId);
+            expected[orderLine] = expected.GetValueOrDefault(orderLine) + quantity;
+            documentLine.TryAdd((orderLine, line.VariantId, line.LotId?.Value), line.Id);
+        }
+
+        var carried = new Dictionary<Guid, decimal>();
+        foreach (var row in inHand)
+        {
+            var orderLine = OrderLineOf(row.DemandLineId);
+            carried[orderLine] = carried.GetValueOrDefault(orderLine) + row.Quantity;
+        }
+
+        if (expected.Count != carried.Count || expected.Any(pair => carried.GetValueOrDefault(pair.Key) != pair.Value))
+        {
+            throw new InvalidOperationException(
+                $"Pick {task.Id} has {string.Join(", ", expected.Select(pair => $"{pair.Key}={pair.Value}"))} in hand but HANDLING holds "
+                + $"{string.Join(", ", carried.Select(pair => $"{pair.Key}={pair.Value}"))} for outbound order {order.Id}.");
+        }
+
+        var owner = task.OwnerId.Value;
+        var entries = inHand
+            .Select(row =>
+            {
+                var orderLine = OrderLineOf(row.DemandLineId);
+                var lot = row.LotId?.Value;
+                return new LedgerEntry(
+                    new StockKey(owner, handlingId.Value, row.VariantId, lot, StockStatus.Available),
+                    new StockKey(owner, destination.Value, row.VariantId, lot, StockStatus.Available),
+                    row.Quantity,
+                    null,
+                    TaskTypePolicy.MovementReasonOf(task.Type),
+                    new LedgerDocument("Task", task.Id, documentLine.TryGetValue((orderLine, row.VariantId, lot), out var lineId) ? lineId : null),
+                    occurredAt,
+                    carriesReservation: row.Id);
+            })
+            .ToList();
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+        await ledger.PostAsync(
+            new LedgerBatch(
+                command.TenantId,
+                Guid.CreateVersion7(),
+                context.OperationKey,
+                new LedgerActor(context.MemberId, LedgerActorType.Human, command.DeviceId.Trim()),
+                entries),
+            cancellationToken);
+        return expected;
     }
 }

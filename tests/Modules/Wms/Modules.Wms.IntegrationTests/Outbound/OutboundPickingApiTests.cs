@@ -130,6 +130,189 @@ public sealed class OutboundPickingApiTests
         return (order, await f.AllocateAsync(released.Id, released.Version));
     }
 
+    /// <summary>Las filas de asignación abiertas del pedido en una ubicación, con su cantidad, ordenadas.</summary>
+    internal static async Task<IReadOnlyList<decimal>> RowsAtAsync(OutboundFixture f, Guid orderId, Guid location)
+    {
+        var joined = await ScalarAsync<string>(
+            f.Database,
+            """
+            SELECT coalesce(string_agg(trim_scale(quantity)::text, ',' ORDER BY quantity, id), '')
+            FROM wms.reservations WHERE demand_id = @d AND location_id = @l AND status = 'Open'
+            """,
+            ("d", orderId),
+            ("l", location));
+        return [.. joined.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(value => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture))];
+    }
+
+    /// <summary>Un pedido asignado con su Pick reclamado por un operario que recoge.</summary>
+    internal static async Task<(WmsSourceOrder Order, OutboundOrderDto Allocated, TaskDto Pick, HttpClient Picker)> ClaimedPickAsync(
+        OutboundFixture f, decimal quantity, decimal stock)
+    {
+        var (order, allocated) = await AllocatedAsync(f, quantity, stock);
+        var (_, picker) = await SeedPickerAsync(f);
+        var pick = await NextAsync(picker, f.WarehouseId);
+        Assert.Equal("Pick", pick.Type);
+        return (order, allocated, pick, picker);
+    }
+
+    // --- T6c 3.3: tomar y entregar con las filas de asignación ---
+
+    [Fact]
+    public async Task TakingCarriesTheAllocationToHandling()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+
+        var taken = await OkAsync(await TakeRawAsync(picker, pick, 0, 5));
+
+        Assert.Equal((5m, "Done"), (taken.QuantityInHand, taken.Lines[0].LineStatus));
+        Assert.Equal((0m, 5m), (await f.ReservedAtAsync(f.Bin), await f.ReservedAtAsync(f.Handling)));
+        Assert.Equal([5m], await RowsAtAsync(f, order.Id, f.Handling));
+        Assert.Equal("Picking", (await f.GetAsync(allocated.Id)).Status);
+    }
+
+    [Fact]
+    public async Task APartialTakeLeavesTheRestAllocatedInTheBin()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+
+        var taken = await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+
+        Assert.Equal((2m, 3m, "Open"), (taken.Lines[0].QuantityTaken, taken.Lines[0].QuantityRemaining, taken.Lines[0].LineStatus));
+        Assert.Equal((3m, 2m), (await f.ReservedAtAsync(f.Bin), await f.ReservedAtAsync(f.Handling)));
+        Assert.Equal([3m], await RowsAtAsync(f, order.Id, f.Bin));
+        Assert.Equal([2m], await RowsAtAsync(f, order.Id, f.Handling));
+        Assert.Equal("Picking", (await f.GetAsync(allocated.Id)).Status);
+    }
+
+    [Fact]
+    public async Task InHandRowsMatchTheLinesAfterPartialTakes()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pick, picker) = await ClaimedPickAsync(f, quantity: 6, stock: 6);
+        using var _p = picker;
+
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+        var taken = await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+
+        // Cada toma parcial deja su fila en la mano; la línea sigue al resto del bin.
+        Assert.Equal([1m, 1m, 2m], await RowsAtAsync(f, order.Id, f.Handling));
+        Assert.Equal([2m], await RowsAtAsync(f, order.Id, f.Bin));
+        Assert.Equal(4m, taken.Lines[0].QuantityInHand);
+        Assert.Equal((await RowsAtAsync(f, order.Id, f.Handling)).Sum(), taken.QuantityInHand);
+    }
+
+    [Fact]
+    public async Task DeliveringCarriesEveryInHandRowToPacking()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 3));
+
+        var delivered = await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+
+        Assert.Equal(("Done", 0m), (delivered.Status, delivered.QuantityInHand));
+        Assert.Equal((0m, 0m, 5m), (await f.ReservedAtAsync(f.Bin), await f.ReservedAtAsync(f.Handling), await f.ReservedAtAsync(f.Packing)));
+        Assert.Equal(5m, await OnHandAsync(f.Database, f.Packing, f.Variant, StockStatus.Available));
+        Assert.Equal([2m, 3m], await RowsAtAsync(f, order.Id, f.Packing));
+        Assert.Empty(await RowsAtAsync(f, order.Id, f.Handling));
+    }
+
+    [Fact]
+    public async Task DeliverWithManyPartialTakesFitsOneBatch()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pick, picker) = await ClaimedPickAsync(f, quantity: 12, stock: 12);
+        using var _p = picker;
+        for (var i = 0; i < 12; i++)
+        {
+            await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+        }
+
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+
+        Assert.Equal(12, (await RowsAtAsync(f, order.Id, f.Packing)).Count);
+        // Doce movimientos, una sola llamada al ledger.
+        Assert.Equal(
+            (12L, 1L),
+            (await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.stock_movements WHERE to_location_id = @l", ("l", f.Packing)),
+             await ScalarAsync<long>(f.Database, "SELECT count(DISTINCT batch_id) FROM wms.stock_movements WHERE to_location_id = @l", ("l", f.Packing))));
+    }
+
+    [Fact]
+    public async Task DeliveringMarksTheOrderPickingThenPicked()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 2));
+        var partly = await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+        Assert.Equal("InProgress", partly.Status);
+        var picking = await f.GetAsync(allocated.Id);
+        Assert.Equal("Picking", picking.Status);
+        Assert.Equal(2m, await ScalarAsync<decimal>(
+            f.Database, "SELECT quantity_picked FROM wms.outbound_order_lines WHERE outbound_order_id = @o", ("o", allocated.Id)));
+
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 3));
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+
+        Assert.Equal("Picked", (await f.GetAsync(allocated.Id)).Status);
+        Assert.Equal(5m, await ScalarAsync<decimal>(
+            f.Database, "SELECT quantity_picked FROM wms.outbound_order_lines WHERE outbound_order_id = @o", ("o", allocated.Id)));
+    }
+
+    [Fact]
+    public async Task NothingTakenOrDeliveredCountsAsAvailable()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, pick, picker) = await ClaimedPickAsync(f, quantity: 6, stock: 6);
+        using var _p = picker;
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 4));
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 1));
+
+        // reservado = asignado (bin) + en mano + entregado + demanda restante = pedido.
+        Assert.Equal((1m, 1m, 4m), (await f.ReservedAtAsync(f.Bin), await f.ReservedAtAsync(f.Handling), await f.ReservedAtAsync(f.Packing)));
+        Assert.Equal(6m, await f.TotalReservedAsync());
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: false), StringComparison.Ordinal);
+        // Otro pedido no encuentra nada disponible: ni lo tomado ni lo entregado volvió a contar.
+        var other = await f.ReservedOrderAsync([f.Line(1)]);
+        var released = await f.ReleaseAsync(other.Id);
+        Assert.Equal(("Short", 1m), ((await f.AllocateAsync(released.Id, released.Version)).Status, (await f.GetAsync(released.Id)).QuantityShort));
+    }
+
+    // Revisión del Bloque 2 (3): la entrega mueve exactamente la clave (el lote) que entró a HANDLING.
+    [Fact]
+    public async Task DeliveringALotPickMovesTheLotThatWasTaken()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await SetTrackingAsync(f.Manager, f.Variant, "Lot");
+        var lot = await CreateLotAsync(f.Factory, f.Setup, f.Variant, "L-PICK");
+        await f.StockAsync(f.Bin, 4, lot: lot);
+        var order = await f.ReservedOrderAsync([f.Line(4)]);
+        var released = await f.ReleaseAsync(order.Id);
+        await f.AllocateAsync(released.Id, released.Version);
+        var (_, picker) = await SeedPickerAsync(f);
+        using var _p = picker;
+        var pick = await NextAsync(picker, f.WarehouseId);
+        Assert.Equal(lot, pick.Lines[0].LotId);
+
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 1, lot: lot));
+        await OkAsync(await TakeRawAsync(picker, pick, 0, 3, lot: lot));
+        await OkAsync(await DeliverRawAsync(picker, pick, f.Packing));
+
+        Assert.Equal(4m, await OnHandAsync(f.Database, f.Packing, f.Variant, StockStatus.Available, lot));
+        Assert.Equal(0m, await OnHandAsync(f.Database, f.Handling, f.Variant, StockStatus.Available, lot));
+        Assert.Equal(4m, await f.ReservedAtAsync(f.Packing, lot: lot));
+    }
+
     // --- T6c 3.2: el planificador ---
 
     [Fact]

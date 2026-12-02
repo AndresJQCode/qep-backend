@@ -146,6 +146,12 @@ public sealed class ShortTaskLineHandler(
                 lots, command.TenantId, task.OwnerId.Value, line.VariantId, scanned, cancellationToken);
         }
 
+        // En dos pasos lo encontrado entra a HANDLING con la clave de la línea, la que la entrega va a sacar (la línea no guarda otro lote).
+        if (twoStep && line.LotId is null && command.LotId is not null && command.QuantityFound > 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
+        }
+
         var lot = line.LotId?.Value ?? command.LotId;
         var expected = line.Remaining;
         task.ShortLine(

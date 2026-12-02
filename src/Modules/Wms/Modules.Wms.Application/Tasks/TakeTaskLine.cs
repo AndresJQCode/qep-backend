@@ -57,6 +57,7 @@ public sealed class TakeTaskLineHandler(
     OperatorLineRunner runner,
     HandlingLocations handling,
     IInventoryLedger ledger,
+    IOutboundOrderRepository outboundOrders,
     IClock clock,
     IValidator<TakeTaskLineCommand> validator)
     : ICommandHandler<TakeTaskLineCommand, TaskDto>
@@ -97,6 +98,13 @@ public sealed class TakeTaskLineHandler(
             throw new WmsDomainException(WmsErrorCodes.TaskLocationMismatch, "La ubicación escaneada no es la de la línea.");
         }
 
+        // Lo que entra a HANDLING es la clave de la línea, la que la entrega va a sacar de ahí (la línea no guarda otro lote): en un Pick el lote
+        // lo fija la asignación, así que un lote escaneado sobre una línea sin lote no tiene con qué cuadrar.
+        if (line.LotId is null && command.LotId is not null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "El lote escaneado no es el de la línea.");
+        }
+
         var to = await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken);
         task.TakeLine(
             member,
@@ -109,8 +117,7 @@ public sealed class TakeTaskLineHandler(
             occurredAt,
             context.MemberIsBusy);
 
-        // El lote que se mueve es el de la línea (la asignación lo fija); sin él, el escaneado, como en confirm.
-        var lot = line.LotId?.Value ?? command.LotId;
+        var lot = line.LotId?.Value;
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
@@ -131,5 +138,13 @@ public sealed class TakeTaskLineHandler(
                 [entry]),
             cancellationToken);
         ReplenishReservations.FollowTheRest(task, line, posting);
+
+        // T6 §5.11: con algo en la mano el pedido está en Picking. El molde ya tomó el candado del documento.
+        if (task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } outboundOrderId
+            && await outboundOrders.GetAsync(command.TenantId, outboundOrderId, cancellationToken) is { } order)
+        {
+            order.ObservePicking(anyTaken: true);
+        }
     }
 }
