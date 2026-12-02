@@ -32,7 +32,11 @@ public static class WmsEndpoints
         SettingsEndpoints.Map(group);
         AvailabilityEndpoints.Map(group);
         ShiftEndpoints.Map(group);
+<<<<<<< HEAD
         HandlingUnitEndpoints.Map(group);
+=======
+        ProductivityEndpoints.Map(group);
+>>>>>>> develop
 
         return endpoints;
     }

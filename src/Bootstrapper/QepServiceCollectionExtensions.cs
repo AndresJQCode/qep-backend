@@ -1338,6 +1338,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListOperatorShiftsQuery, Modules.Wms.Application.OperatorShiftsOfDayDto>,
             Modules.Wms.Application.ListOperatorShiftsHandler>();
+        // Spec 2026-12-02 §6 («Mi día»): la productividad propia del operario. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetMyProductivityQuery, Modules.Wms.Application.MyProductivityDto>,
+            Modules.Wms.Application.GetMyProductivityHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
