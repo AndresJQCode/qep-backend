@@ -238,4 +238,30 @@ public sealed class OutboundDispatchApiTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
+
+    // T7 §6.3 (contrato que T7a dejó para T7b): la ficha trae sus placas vivas, el despacho y si es parcial; el resumen, cuántas placas.
+    [Fact]
+    public async Task TheOrderShowsItsBoxesShippingAndPartial()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (dispatcherId, dispatcher) = await SeedDispatcherAsync(f);
+        using var _d = dispatcher;
+        var (_, outbound, boxes, lane) = await StagedAsync(f, 2, 3);
+
+        Assert.Equal(boxes.Order(), outbound.HandlingUnits!.Select(unit => unit.Id).Order());
+        Assert.All(outbound.HandlingUnits!, unit => Assert.Equal((lane, "Active"), (unit.LocationId, unit.Status)));
+        Assert.Equal(5m, outbound.HandlingUnits!.Sum(unit => unit.Contents.Sum(content => content.Quantity)));
+        Assert.False(outbound.Partial);
+        Assert.Equal(0m, outbound.Lines[0].QuantityWaived);
+        var listed = await f.Manager.GetFromJsonAsync<OutboundOrderPageDto>($"{f.Url}/outbound-orders", TestContext.Current.CancellationToken);
+        var row = Assert.Single(listed!.Items, item => item.Id == outbound.Id);
+        Assert.Equal((2, false, (DateTimeOffset?)null), (row.HandlingUnitCount, row.Partial, row.ShippedAt));
+
+        var shipped = await ReadOrderAsync(await DispatchRawAsync(f, dispatcher, outbound.Id, outbound.Version, boxes, tracking: "GUIA-9"));
+
+        Assert.Equal(("GUIA-9", (Guid?)dispatcherId), (shipped.TrackingNumber, shipped.ShippedBy));
+        Assert.NotNull(shipped.ShippedAt);
+        Assert.False(string.IsNullOrEmpty(shipped.ShippedByName));
+        Assert.Empty(shipped.HandlingUnits!);
+    }
 }

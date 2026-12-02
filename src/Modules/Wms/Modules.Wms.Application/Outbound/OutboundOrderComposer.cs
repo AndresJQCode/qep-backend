@@ -13,7 +13,9 @@ public sealed class OutboundOrderComposer(
     ILotRepository lots,
     IOutboundReservations reservations,
     IWmsMemberDirectory members,
-    IWmsSettingsRepository settings)
+    IWmsSettingsRepository settings,
+    IHandlingUnitRepository handlingUnits,
+    HandlingUnitDtoComposer handlingUnitComposer)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -75,12 +77,18 @@ public sealed class OutboundOrderComposer(
                     inHand + PickedOf(order, line),
                     inHand,
                     PickedOf(order, line),
-                    line.QuantityPacked);
+                    line.QuantityPacked,
+                    line.QuantityWaived);
             })
             .ToList();
-        var packedByName = order.PackedBy is { } packer
-            ? (await members.FindNamesAsync(order.TenantId, [packer], cancellationToken)).GetValueOrDefault(packer)
-            : null;
+        var people = new[] { order.PackedBy, order.ShippedBy }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
+        var memberNames = people.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await members.FindNamesAsync(order.TenantId, people, cancellationToken);
+        var packedByName = order.PackedBy is { } packer ? memberNames.GetValueOrDefault(packer) : null;
+        var shippedByName = order.ShippedBy is { } shipper ? memberNames.GetValueOrDefault(shipper) : null;
+        var live = await LiveUnitsAsync(order, cancellationToken);
+        var boxes = live.Count == 0 ? [] : await handlingUnitComposer.ComposeAsync(order.TenantId, live, order.OrderNumber, cancellationToken);
 
         var (requested, allocated, awaiting, missing) = Totals(order);
         return new OutboundOrderDto(
@@ -111,8 +119,21 @@ public sealed class OutboundOrderComposer(
             lines,
             order.PackedAt,
             order.PackedBy,
-            packedByName);
+            packedByName,
+            order.ShippedAt,
+            order.ShippedBy,
+            shippedByName,
+            order.TrackingNumber,
+            order.Partial,
+            boxes);
     }
+
+    // T7 §6.3: las placas vivas del pedido (no Closed): las que están en una estación o en un carril.
+    private async Task<IReadOnlyList<HandlingUnit>> LiveUnitsAsync(OutboundOrder order, CancellationToken cancellationToken) =>
+        [
+            .. (await handlingUnits.ListBySourceAsync(order.TenantId, HandlingUnitSources.OutboundOrder, order.Id, cancellationToken))
+                .Where(unit => unit.Status != HandlingUnitStatus.Closed),
+        ];
 
     public async Task<IReadOnlyList<OutboundOrderSummaryDto>> ComposeSummariesAsync(
         IReadOnlyList<OutboundOrder> orders, CancellationToken cancellationToken)
@@ -127,6 +148,12 @@ public sealed class OutboundOrderComposer(
         var names = places.Names;
         var located = await reservations.ListOpenLocatedForDisplayAsync(
             orders[0].TenantId, [.. orders.Select(order => order.OrderId).Distinct()], cancellationToken);
+        var unitCounts = new Dictionary<Guid, int>();
+        foreach (var order in orders.Where(order => order.PackedAt is not null))
+        {
+            unitCounts[order.Id] = (await LiveUnitsAsync(order, cancellationToken)).Count;
+        }
+
         return
         [
             .. orders.Select(order =>
@@ -156,7 +183,10 @@ public sealed class OutboundOrderComposer(
                     order.Lines.Sum(line => PickedOf(order, line)),
                     order.Lines.Sum(line => InHandOf(order, line, rows, places)),
                     order.Lines.Sum(line => line.QuantityPacked),
-                    order.PackedAt);
+                    order.PackedAt,
+                    unitCounts.GetValueOrDefault(order.Id),
+                    order.Partial,
+                    order.ShippedAt);
             }),
         ];
     }
