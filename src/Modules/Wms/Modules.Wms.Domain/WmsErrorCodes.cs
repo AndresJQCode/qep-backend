@@ -164,6 +164,7 @@ public static class WmsErrorCodes
     public const string PackLooseStockLeft = "wms.pack.loose_stock_left";
     public const string PackBoxOpen = "wms.pack.box_open";
     public const string TaskBlockedByIncident = "wms.task.blocked_by_incident";
+    public const string TaskNotAWrongItem = "wms.task.not_a_wrong_item";
     public const string OutboundOrderChanged = "wms.outbound.order_changed";
     public const string OutboundDispatchMismatch = "wms.outbound.dispatch_mismatch";
     public const string OutboundPartialDispatchDisabled = "wms.outbound.partial_dispatch_disabled";

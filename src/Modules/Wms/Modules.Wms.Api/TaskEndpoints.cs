@@ -152,7 +152,16 @@ internal static partial class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // T7 §5.10: producto equivocado enviado desde picking.
+        OperatorAction<WrongItemTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/wrong-item", WrongItemAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> WrongItemAsync(
+        Guid tenantId, Guid id, Guid lineId, WrongItemTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(WrongItemTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
 
     private static async Task<IResult> FinishAsync(
         Guid tenantId, Guid id, FinishPackRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

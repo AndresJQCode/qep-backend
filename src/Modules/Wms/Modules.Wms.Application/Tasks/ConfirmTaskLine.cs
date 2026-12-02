@@ -128,15 +128,16 @@ public sealed class ConfirmTaskLineHandler(
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
-            new StockKey(owner, to, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
             overrideReason: overrideReason,
-            // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5).
-            carriesReservation: task.Type == WarehouseTaskType.Replenish ? line.ReservationId : null);
+            // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5). La
+            // línea «traer» de una Exchange (T7 §5.10) también: lleva la asignación de A del bin del pick a la estación.
+            carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange ? line.ReservationId : null);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(

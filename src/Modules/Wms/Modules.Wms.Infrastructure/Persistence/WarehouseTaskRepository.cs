@@ -113,6 +113,34 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
     public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
         OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
 
+    public async Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
+        Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+        await OpenOfOrder(tenantId, outboundOrderId, type)
+            .SelectMany(task => task.Lines)
+            .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId != null)
+            .Select(line => line.ReservationId!.Value)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<WarehouseTask>> ListOfOrderAsync(
+        Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+        await WithLines(OfTenantKnown(tenantId))
+            .Where(task => task.Type == type && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId)
+            .OrderBy(task => task.CreatedAt)
+            .ThenBy(task => task.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken) =>
+        await dbContext.Set<WarehouseTaskEvent>()
+            .AsNoTracking()
+            .Where(taskEvent => taskEvent.TenantId == tenantId
+                && taskEvent.TaskId == taskId
+                && taskEvent.LineId == lineId
+                && taskEvent.Kind == TaskEventKind.LineTaken)
+            .OrderByDescending(taskEvent => taskEvent.RecordedAt)
+            .ThenByDescending(taskEvent => taskEvent.Id)
+            .Select(taskEvent => new TaskLineTake(taskEvent.MemberId, taskEvent.DeviceId, taskEvent.OccurredAt))
+            .FirstOrDefaultAsync(cancellationToken);
+
     private IQueryable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
         OfTenant(tenantId).Where(task => task.Type == type
             && task.SourceType == TaskSourceType.OutboundOrder

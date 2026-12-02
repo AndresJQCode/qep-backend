@@ -87,8 +87,9 @@ public sealed class OperatorLineRunner(
     }
 
     private Task LockNumberingBeforeLedgerAsync(WarehouseTask task, CancellationToken cancellationToken) =>
-        // T7 (plan V-9): el faltante de un Pack re-asigna y puede crear un Pick.
-        task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack
+        // T7 (plan V-9): el faltante de un Pack re-asigna y puede crear un Pick; el de la línea «traer» de una Exchange también, y su cierre corre
+        // el planificador del Pack.
+        task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Pick or WarehouseTaskType.Pack or WarehouseTaskType.Exchange
             ? tasks.LockNumberingAsync(task.TenantId, cancellationToken)
             : Task.CompletedTask;
 

@@ -98,7 +98,12 @@ public sealed record IncidentDto(
     // pinta el ícono de fotos sin traer la evidencia de cada fila. Nulos / falso en una novedad que no es de recepción.
     Guid? InboundDocumentId,
     Guid? ReceiptId,
-    bool HasEvidence);
+    bool HasEvidence,
+    // T7 §5.10 (D-17): un producto equivocado queda «ligado al pick y a su operario» en el tablero sin que la consola lea la historia del Pick
+    // (pickedBy es la membresía de su último LineTaken), y la ficha enlaza la Exchange que lo corrige. Nulos en las demás novedades.
+    Guid? PickedBy = null,
+    string? PickedByName = null,
+    Guid? FollowUpTaskId = null);
 
 public sealed record IncidentPageDto(IReadOnlyList<IncidentSummaryDto> Items, int Page, int PageSize, int TotalCount);
 

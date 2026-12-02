@@ -131,8 +131,11 @@ public sealed class IncidentDtoComposer(
         // La historia sigue el orden del servidor (RecordedAt); los hechos de una transacción comparten fecha y un UUID v7 no ordena
         // dentro del mismo milisegundo: dentro de una fecha manda el tipo, que el enum declara en orden causal.
         var history = incident.Events.OrderBy(value => value.RecordedAt).ThenBy(value => value.Kind).ThenBy(value => value.Id).ToList();
+        // T7 §5.10: el operario del pick sale de lo que la novedad guardó de su último LineTaken.
+        var pickedBy = incident.Type == IncidentType.WrongItemPicked ? WrongItemFacts.FromJson(incident.RawPayload)?.PickedBy : null;
         var extraMembers = history.Where(value => value.MemberId is not null).Select(value => value.MemberId!.Value)
-            .Concat(incident.ResolvedBy is { } resolver ? [resolver] : []);
+            .Concat(incident.ResolvedBy is { } resolver ? [resolver] : [])
+            .Concat(pickedBy is { } picker ? [picker] : []);
         var lookups = await LoadAsync(incident.TenantId, [incident], extraMembers, cancellationToken);
         var summary = ToSummary(incident, lookups);
         var linked = await references.ReadAsync(incident, cancellationToken);
@@ -206,7 +209,10 @@ public sealed class IncidentDtoComposer(
                 value.OccurredAt))],
             incident.InboundDocumentId,
             incident.ReceiptId,
-            incident.Evidence.Count > 0);
+            incident.Evidence.Count > 0,
+            pickedBy,
+            pickedBy is { } pickerId ? NameOf(lookups.Names, pickerId) : null,
+            incident.FollowUpTaskId);
     }
 
     /// <summary>Lo que <c>AcceptIntoStock</c> mira de la línea y de la variante: la misma lectura estrecha que usa <c>resolve</c>, sin

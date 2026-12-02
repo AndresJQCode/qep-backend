@@ -182,6 +182,8 @@ public sealed class PackFinishReader(
         var stocked = contents.Select(content => content.HandlingUnitId).ToHashSet();
         var related = await incidents.ListBySourceTaskAsync(order.TenantId, pack.Id, cancellationToken);
         var open = related.Where(incident => incident.Status is IncidentStatus.Open or IncidentStatus.InReview).ToList();
+        // §5.10: un producto equivocado nace del Pick (su source_task_id), no del Pack; bloquea mientras siga abierto.
+        var wrongItems = await incidents.ListOpenWrongItemsOfOrderAsync(order.TenantId, order.Id, cancellationToken);
 
         return new PackFinishState(
             rows.Where(row => row.HandlingUnitId is null).Sum(row => row.Quantity),
@@ -189,7 +191,12 @@ public sealed class PackFinishReader(
             [.. boxes.Where(unit => unit.Status == HandlingUnitStatus.Building && !stocked.Contains(unit.Id))],
             [.. boxes.Where(unit => unit.Status == HandlingUnitStatus.Active)],
             [.. open.Where(incident => incident.Type == IncidentType.OrderChanged)],
-            [.. open.Where(incident => incident.Type != IncidentType.OrderChanged && IncidentCatalog.BlocksTheTask(incident.Type)).Select(incident => incident.Id)],
+            [
+                .. open.Where(incident => incident.Type != IncidentType.OrderChanged && IncidentCatalog.BlocksTheTask(incident.Type))
+                    .Select(incident => incident.Id)
+                    .Concat(wrongItems)
+                    .Distinct(),
+            ],
             [.. rows.Where(row => row.HandlingUnitId is not null)],
             order.Status);
     }

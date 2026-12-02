@@ -1490,6 +1490,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.FinishPackHandler>();
+        // Spec T7 §5.10: producto equivocado enviado desde picking.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.WrongItemTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.WrongItemTaskLineHandler>();
         // Spec T7 §5.8: despachar un pedido de salida (SK).
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DispatchOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,

@@ -85,7 +85,8 @@ public sealed class ShortTaskLineHandler(
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
     IWmsAuditRecorder auditRecorder,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IWarehouseRepository warehouses)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -202,6 +203,25 @@ public sealed class ShortTaskLineHandler(
         if (order is { Status: not OutboundOrderStatus.Cancelled })
         {
             await ReallocateAsync(command, context, order, cancellationToken);
+        }
+
+        // T7 §5.10 paso 5 y §6.2: en la línea «traer» de una Exchange (la que lleva la asignación de A) lo que no estaba se suelta y se re-asigna como
+        // el faltante de un Pick; el repick llega al mismo Pack.
+        if (task.Type == WarehouseTaskType.Exchange
+            && line.ReservationId is not null
+            && task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } exchangeOrderId
+            && await outboundOrders.GetAsync(command.TenantId, exchangeOrderId, cancellationToken) is { Status: not OutboundOrderStatus.Cancelled } exchangeOrder)
+        {
+            await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+            var releases = await ExchangeRules.ReleaseUnbroughtAsync(reservations, demandReservations, exchangeOrder, line, cancellationToken);
+            var allocated = await allocator.AllocateAsync(
+                exchangeOrder, new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()), cancellationToken, releases);
+            await packPlanner.SyncAsync(exchangeOrder, context.Now, cancellationToken);
+            if (allocated > 0m)
+            {
+                AuditAllocated(command, exchangeOrder, allocated, context.Now);
+            }
         }
     }
 
@@ -377,7 +397,7 @@ public sealed class ShortTaskLineHandler(
             : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
             new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
-            new StockKey(owner, to, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
+            new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.QuantityFound,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),

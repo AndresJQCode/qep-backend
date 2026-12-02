@@ -63,6 +63,7 @@ public sealed class TaskRoutesTests
             ("POST", "/{id:guid}/lines/{lineId:guid}/short", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/take", read),
             ("POST", "/{id:guid}/lines/{lineId:guid}/unpack", read),
+            ("POST", "/{id:guid}/lines/{lineId:guid}/wrong-item", read),
             ("POST", "/{id:guid}/priority", manage),
             ("POST", "/{id:guid}/publish", manage),
             ("POST", "/{id:guid}/unassign", manage),
@@ -81,6 +82,7 @@ public sealed class TaskRoutesTests
     [InlineData("/{id:guid}/lines/{lineId:guid}/unpack")]
     [InlineData("/{id:guid}/boxes/{handlingUnitId:guid}/close")]
     [InlineData("/{id:guid}/finish")]
+    [InlineData("/{id:guid}/lines/{lineId:guid}/wrong-item")]
     public void TakeAndDeliverAreIdempotencyKeyRoutes(string route)
     {
         var builder = WebApplication.CreateBuilder();

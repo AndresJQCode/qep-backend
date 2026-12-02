@@ -54,6 +54,8 @@ public sealed class OutboundPickPlanner(
             .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null)
             .Select(line => line.ReservationId!.Value)
             .ToHashSet() ?? [];
+        // T7 §5.10: la asignación de lo correcto que volvió al bin del pick la trae la Exchange, no otro Pick.
+        covered.UnionWith(await tasks.ListOpenLineReservationsAsync(order.TenantId, order.Id, WarehouseTaskType.Exchange, cancellationToken));
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
         var uncovered = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))

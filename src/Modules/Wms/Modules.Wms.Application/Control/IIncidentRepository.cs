@@ -39,6 +39,13 @@ public interface IIncidentRepository
     /// <summary>Spec T7 §5.5: las novedades que nacieron de una tarea (<c>source_task_id</c>), sin rastreo y sin hijos, en cualquier estado.</summary>
     Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T7 §5.10: la novedad que esa tarea corrige (<c>follow_up_task_id</c>), rastreada con sus eventos; <c>null</c> si no hay.</summary>
+    Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T7 §5.4 «Cierre del <c>Pack</c>» y §5.10: los ids de las <c>WrongItemPicked</c> abiertas (<c>Open</c> o <c>InReview</c>) que nacieron
+    /// de una tarea de ese pedido de salida (el <c>Pick</c> de origen), sin rastreo: bloquean el <c>finish</c> de su <c>Pack</c>.</summary>
+    Task<IReadOnlyList<Guid>> ListOpenWrongItemsOfOrderAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
+
     /// <summary>Las novedades <c>Open</c> e <c>InReview</c> que ese <c>Count</c> verifica, rastreadas con sus eventos: cuando el
     /// conteo se cierra, el hook las resuelve o las desenlaza.</summary>
     Task<IReadOnlyList<Incident>> ListOpenVerifiedByAsync(Guid tenantId, Guid countTaskId, CancellationToken cancellationToken);

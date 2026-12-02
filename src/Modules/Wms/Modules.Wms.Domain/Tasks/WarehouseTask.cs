@@ -394,6 +394,35 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>La corrección de un producto equivocado (spec T7 §5.10, D-19): nace publicada, del sistema y con el vencimiento del pedido. Cada
+    /// línea es un paso con su destino: devolver lo equivocado (sin asignación) y traer lo correcto (con la asignación que viaja con la mercancía).
+    /// <paramref name="outboundOrderId"/> es el pedido de salida: así toma el candado del documento como las demás tareas del pedido.</summary>
+    public static WarehouseTask CreateExchange(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.ToLocationId is null || line.VariantId is null || line.HandlingUnitId is not null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de una corrección lleva una variante y su destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.Exchange, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
     private static void EnsurePackLines(IReadOnlyList<WarehouseTaskLine> lines)
     {
         if (lines.Any(line => line.ToLocationId != line.FromLocationId || line.StockStatus != StockStatus.Available || line.ReservationId is null))
@@ -1305,6 +1334,49 @@ public sealed class WarehouseTask
         line.MarkShort();
         Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
         return missing;
+    }
+
+    /// <summary>Spec T7 §5.10: el empacador escaneó otro producto donde la línea espera el suyo. La línea no cambia de planeado (lo que tenía en la
+    /// estación vuelve al bin del pick y lo trae la <c>Exchange</c>); sólo valida la línea abierta y la cantidad (<c>0 &lt; q ≤</c> lo que falta) y, como
+    /// toda acción del operario, reanuda con un lease reanudable salvo DA-32 y sube la versión. No deja un hecho propio: la novedad es el registro
+    /// (un <see cref="TaskEventKind"/> nuevo sería un riesgo de despliegue).</summary>
+    public WarehouseTaskLine ReportWrongItem(
+        Guid memberId,
+        Guid leaseToken,
+        string deviceId,
+        Guid lineId,
+        decimal quantity,
+        DateTimeOffset now,
+        DateTimeOffset? occurredAt = null,
+        bool memberIsBusy = false)
+    {
+        EnsurePack("wrong-item");
+        var (line, lease, device, scannedAt) = PrepareLineWrite(
+            memberId,
+            leaseToken,
+            deviceId,
+            lineId,
+            "wrong-item",
+            now,
+            occurredAt,
+            line =>
+            {
+                if (quantity <= 0)
+                {
+                    throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "La cantidad tiene que ser mayor que cero.");
+                }
+
+                if (quantity > line.Remaining)
+                {
+                    throw new WmsDomainException(
+                        WmsErrorCodes.TaskQuantityExceedsRemaining, "La cantidad supera lo que falta por empacar de la línea.");
+                }
+            });
+
+        var staysReleased = ApplyLease(lease, memberIsBusy, memberId, device, scannedAt, now);
+        FinishLineWrite(staysReleased, now);
+        Version++;
+        return line;
     }
 
     private void EnsurePack(string action)

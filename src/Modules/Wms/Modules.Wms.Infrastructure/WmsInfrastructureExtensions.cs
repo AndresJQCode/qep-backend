@@ -115,6 +115,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ITaskClosedHook, OutboundPickClosedHook>();
         // T7 §5.7 (D-24): un Stage que cierra con todas las placas en carril deja el pedido Staged.
         services.AddScoped<ITaskClosedHook, OutboundStageClosedHook>();
+        // T7 §5.10: la Exchange que cierra resuelve su producto equivocado y el Pack vuelve a mirar la estación.
+        services.AddScoped<ITaskClosedHook, ExchangeClosedHook>();
         // Revisión T7a #4: cancelar un Pack o su línea vuelve a cubrir lo suelto de la estación.
         services.AddScoped<PackCancellationResync>();
         services.AddScoped<ITaskClosedHook, CountVerificationHook>();
