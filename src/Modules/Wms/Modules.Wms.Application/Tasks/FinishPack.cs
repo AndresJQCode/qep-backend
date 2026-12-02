@@ -270,7 +270,11 @@ public sealed class FinishPackHandler(
         if (!seen.Preparable || !seen.SameLinesAs(SnapshotOf(order)))
         {
             var accepted = await reader.LastAcceptedAsync(task, cancellationToken);
-            if (accepted is null || !seen.Preparable || !seen.SameLinesAs(accepted.Lines))
+            // §5.5: un Accept deja pasar si Quotations sigue como estaba al aceptarlo. Si ya no era preparable (anulado, archivado, preparado a
+            // mano) y sigue sin serlo, pasa igual: Quotations ignorará el packed (revisión T7a #1).
+            var stillAsAccepted = accepted is not null
+                && (seen.Preparable ? accepted.Preparable && seen.SameLinesAs(accepted.Lines) : !accepted.Preparable);
+            if (!stillAsAccepted)
             {
                 var incident = await ReportOrderChangedAsync(task, order, seen, context, occurredAt, cancellationToken);
                 await unitOfWork.SaveChangesAsync(cancellationToken);

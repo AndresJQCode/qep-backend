@@ -328,8 +328,9 @@ public sealed class OutboundPackingApiTests
         var (_, _, pack, packer) = await ClaimedPackAsync(f, 5);
         using var _p = packer;
         await SeedTenantAsync(f.Factory, OtherTenantId);
-        using var stranger = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, AllPermissions);
-        var url = TasksUrl(OtherTenantId);
+        // Revisión T7a #3: quien es de otro tenant (con el permiso de empacar en el suyo) llama la ruta del tenant dueño: 403, nunca 404.
+        using var stranger = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, [.. AllPermissions, WmsPermissions.PackPerform]);
+        var url = TasksUrl();
         var box = Guid.NewGuid();
         var token = pack.LeaseToken;
         (string Path, object Body)[] routes =
@@ -338,6 +339,7 @@ public sealed class OutboundPackingApiTests
             ($"{url}/{pack.Id}/lines/{pack.Lines[0].Id}/pack", new { leaseToken = token, handlingUnitId = box, quantity = 1, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
             ($"{url}/{pack.Id}/lines/{pack.Lines[0].Id}/unpack", new { leaseToken = token, handlingUnitId = box, quantity = 1, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
             ($"{url}/{pack.Id}/boxes/{box}/close", new { leaseToken = token, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
+            ($"{url}/{pack.Id}/finish", new { leaseToken = token, occurredAt = DateTimeOffset.UtcNow, deviceId = Device }),
         ];
 
         foreach (var (path, body) in routes)
