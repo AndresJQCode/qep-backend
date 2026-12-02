@@ -331,6 +331,38 @@ public sealed class ProductivityCalculatorTests
     }
 
     [Fact]
+    public void TheAvailabilityWindowGoesFromTheFirstSegmentStartToTheLastSegmentEnd()
+    {
+        // §5.3: el Assigned de las 9:00 no abre tramo, así que no estira la ventana hacia atrás.
+        var first = Task(
+            At(10, 20),
+            [TaskLineStatus.Done],
+            E(TaskEventKind.Assigned, Supervisor, At(9, 0)),
+            E(TaskEventKind.Claimed, Me, At(10, 0)),
+            E(TaskEventKind.LineConfirmed, Me, At(10, 20)),
+            E(TaskEventKind.Completed, Me, At(10, 20)));
+        var second = Task(
+            At(11, 30),
+            [TaskLineStatus.Done],
+            E(TaskEventKind.Claimed, Other, At(11, 0)),
+            E(TaskEventKind.LeaseExpired, null, At(11, 10)),
+            E(TaskEventKind.LeaseResumed, Other, At(11, 20)),
+            E(TaskEventKind.LineConfirmed, Other, At(11, 30)),
+            E(TaskEventKind.Completed, Other, At(11, 30)));
+
+        Assert.Equal((At(10, 0), At(11, 30)), ProductivityCalculator.AvailabilityWindow([first, second]));
+    }
+
+    [Fact]
+    public void WithoutSegmentsThereIsNoAvailabilityWindow()
+    {
+        var closedBySystem = Task(At(10, 20), [TaskLineStatus.Short], E(TaskEventKind.Completed, null, At(10, 20)));
+
+        Assert.Null(ProductivityCalculator.AvailabilityWindow([closedBySystem]));
+        Assert.Null(ProductivityCalculator.AvailabilityWindow([]));
+    }
+
+    [Fact]
     public void AScanBeforeTheClaimNeverGivesANegativeSegment()
     {
         // El celular escaneó con la hora atrasada: el cierre trae una hora anterior al reclamo (guardado después).

@@ -464,6 +464,7 @@ TDD: RED antes que GREEN. El RED de compilación no levanta contenedores; la int
   heredado del cambio anterior).
 - `WithoutAvailabilityHistoryNothingIsDiscounted`.
 - `AScanBeforeTheClaimNeverGivesANegativeSegment`.
+- `TheAvailabilityWindowGoesFromTheFirstSegmentStartToTheLastSegmentEnd` y `WithoutSegmentsThereIsNoAvailabilityWindow` (§5.3).
 - `OverlappingSegmentsAreCountedOnce`, `APauseOverTwoOverlappingSegmentsIsDiscountedOnce` y
   `APauseSpanningTwoSeparateSegmentsIsDiscountedFromEach`.
 - `ANightShiftTaskBelongsToTheShiftDay` y `ATaskOutsideAnyShiftBelongsToItsLocalDate`.

@@ -115,6 +115,26 @@ public static class ProductivityCalculator
     public static IReadOnlyList<TaskEventKind> RelevantKinds { get; } =
         [TaskEventKind.Claimed, TaskEventKind.LeaseResumed, .. LineWork, .. SegmentEnds];
 
+    /// <summary>
+    /// §5.3: la ventana del historial de disponibilidad que el cálculo necesita, del primer inicio de tramo (<c>Claimed</c>/<c>LeaseResumed</c>)
+    /// al último hecho que cierra uno (los de §4.3, incluido un <c>Claimed</c>). Un <c>Assigned</c> o un <c>Held</c> anterior al reclamo no la
+    /// estira. <c>null</c> si ninguna tarea tiene tramos: no hay nada que descontar.
+    /// </summary>
+    public static (DateTimeOffset Since, DateTimeOffset Until)? AvailabilityWindow(IReadOnlyList<ProductivityTask> tasks)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+
+        var events = tasks.SelectMany(task => task.Events).ToList();
+        var starts = events.Where(value => value.Kind is TaskEventKind.Claimed or TaskEventKind.LeaseResumed).ToList();
+        var ends = events.Where(value => SegmentEnds.Contains(value.Kind) || value.Kind == TaskEventKind.Claimed).ToList();
+        if (starts.Count == 0 || ends.Count == 0)
+        {
+            return null;
+        }
+
+        return (starts.Min(value => value.OccurredAt), ends.Max(value => value.OccurredAt));
+    }
+
     public static ProductivityComputation Compute(
         Guid memberId,
         DateOnly from,

@@ -98,9 +98,12 @@ public sealed class GetMyProductivityHandler(
         {
             // El turno de from − 1 hace falta para excluir lo que le pertenece (la Noche de ayer que terminó hoy).
             shiftsOfSigners = await reads.ListShiftsAsync(query.TenantId, signers, from.AddDays(-1), to, cancellationToken);
-            var instants = tasks.SelectMany(task => task.Events).Select(value => value.OccurredAt).ToList();
-            availability = await reads.ListAvailabilityChangesAsync(
-                query.TenantId, signers, instants.Min(), instants.Max(), cancellationToken);
+
+            // §5.3: del primer inicio de tramo al último fin; el estado al empezar lo trae la lectura (último cambio anterior).
+            if (ProductivityCalculator.AvailabilityWindow(tasks) is var (since, until))
+            {
+                availability = await reads.ListAvailabilityChangesAsync(query.TenantId, signers, since, until, cancellationToken);
+            }
         }
 
         var computed = ProductivityCalculator.Compute(member, from, to, zone, now, tasks, shiftsOfSigners, availability);
