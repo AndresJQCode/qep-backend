@@ -111,6 +111,62 @@ public sealed class WarehouseTaskRecoveryTests
         Assert.Equal(3, task.QuantityInHand);
     }
 
+    // Revisión del Bloque 2 (1): el lease de un Pick sin nada en la mano vence (vuelve al pool conservando reclamo y token); la toma de la cola
+    // offline llega mientras la persona tiene otra tarea en curso. No puede quedar Ready (ni Assigned) con mercancía en la mano.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALateTakeFromThePoolWhileBusyGoesToNeedsRecoveryForItsClaimant(bool assigned)
+    {
+        var world = new TaskWorld();
+        var task = world.AddPick(world.PickLine(), world.PickLine());
+        if (assigned)
+        {
+            task.Assign(TaskWorld.Member, Supervisor, null, TaskWorld.Start);
+        }
+
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        var token = task.LeaseToken!.Value;
+        Assert.True(task.ExpireLease(Expired));
+        Assert.Equal(assigned ? WarehouseTaskStatus.Assigned : WarehouseTaskStatus.Ready, task.Status);
+
+        task.TakeLine(TaskWorld.Member, token, TaskWorld.Device, task.Lines[0].Id, 1, null, Expired, memberIsBusy: true);
+
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Equal((TaskWorld.Member, token, (DateTimeOffset?)null), (task.ClaimedByMemberId!.Value, task.LeaseToken!.Value, task.LeaseExpiresAt));
+        Assert.Equal(TaskEventKind.NeedsRecovery, task.Events[^1].Kind);
+        Assert.Equal(1, task.QuantityInHand);
+    }
+
+    [Fact]
+    public void ALateShortWithSomethingFoundWhileBusyGoesToNeedsRecovery()
+    {
+        var world = new TaskWorld();
+        var task = world.AddPick(world.PickLine(), world.PickLine());
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        var token = task.LeaseToken!.Value;
+        Assert.True(task.ExpireLease(Expired));
+
+        task.ShortLine(TaskWorld.Member, token, TaskWorld.Device, task.Lines[0].Id, 1, Expired, memberIsBusy: true);
+
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Equal(1, task.QuantityInHand);
+    }
+
+    [Fact]
+    public void ALateShortWithNothingFoundWhileBusyStaysInThePool()
+    {
+        var world = new TaskWorld();
+        var task = world.AddPick(world.PickLine(), world.PickLine());
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        var token = task.LeaseToken!.Value;
+        Assert.True(task.ExpireLease(Expired));
+
+        task.ShortLine(TaskWorld.Member, token, TaskWorld.Device, task.Lines[0].Id, 0, Expired, memberIsBusy: true);
+
+        Assert.Equal(WarehouseTaskStatus.Ready, task.Status);
+    }
+
     [Fact]
     public void AssigningANeedsRecoveryNeedsAReason()
     {

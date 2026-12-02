@@ -990,6 +990,7 @@ public sealed class WarehouseTask
         var missing = line.Remaining;
         line.MarkShort();
         Record(TaskEventKind.LineShort, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: missing, recordedAt: now);
+        KeepStockInHandWithItsClaimant(staysReleased, now);
         CloseIfFinished(memberId, scannedAt, now);
         return line;
     }
@@ -1042,6 +1043,7 @@ public sealed class WarehouseTask
         FinishLineWrite(staysReleased, now);
         Version++;
         Record(TaskEventKind.LineTaken, memberId, scannedAt, deviceId: device, lineId: lineId, quantity: quantity, recordedAt: now);
+        KeepStockInHandWithItsClaimant(staysReleased, now);
         return line;
     }
 
@@ -1123,6 +1125,24 @@ public sealed class WarehouseTask
         }
 
         CloseIfFinished(Guid.Empty, now, now, detail);
+    }
+
+    /// <summary>Revisión del Bloque 2 (T6 §5.3): con mercancía en la mano una tarea sólo está <c>InProgress</c>, <c>NeedsRecovery</c> o
+    /// <c>Assigned</c> tras reasignarla. Una toma (o un faltante con algo encontrado) tardía de quien la tuvo, mientras está ocupado en otra
+    /// (DA-32), no la reanuda: si la tarea estaba en el pool o asignada, quedaría ahí con stock en la mano y el motor, «siguiente» o el barrido
+    /// la tratarían como libre. Pasa a <c>NeedsRecovery</c> a nombre del mismo reclamante (conserva reclamo y token), como si su lease hubiera
+    /// vencido con la mercancía.</summary>
+    private void KeepStockInHandWithItsClaimant(bool staysReleased, DateTimeOffset now)
+    {
+        if (!staysReleased || !HasStockInHand || Status is not (WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned))
+        {
+            return;
+        }
+
+        Status = WarehouseTaskStatus.NeedsRecovery;
+        LeaseExpiresAt = null;
+        OfferExpiresAt = null;
+        Record(TaskEventKind.NeedsRecovery, null, now);
     }
 
     private void EnsureTwoStep(string action)
