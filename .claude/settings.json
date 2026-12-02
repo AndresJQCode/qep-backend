@@ -169,7 +169,8 @@
     "ask": [
       "Bash(*tablero-pruebas*)",
       "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)",
-      "PowerShell(*tablero-pruebas*-*)"
+      "PowerShell(*tablero-pruebas*-*)",
+      "PowerShell(*tablero-pruebas*)"
     ]
   }
 }
