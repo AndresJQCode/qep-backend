@@ -76,6 +76,12 @@ public interface IMessagingReportSource
     /// Va aparte de <see cref="LoadAsync"/> porque ese corre también para el periodo anterior, y este dato no tiene comparación.
     /// </summary>
     Task<IReadOnlyList<ReportResolutionRow>> ResolutionsAsync(Guid tenantId, ReportWindow window, ConversationChannel? channel, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-02 § B: por ventana, las conversaciones distintas con al menos una respuesta humana (la misma definición que el tiempo
+    /// de asesor) con <c>created_at</c> en ella. Una sola consulta para las cuatro ventanas.
+    /// </summary>
+    Task<AttendedContactCounts> AttendedContactsAsync(Guid tenantId, AttendedContactsWindows windows, ConversationChannel? channel, CancellationToken cancellationToken);
 }
 
 public sealed class GetMessagingReportSummaryHandler(
@@ -145,7 +151,21 @@ public sealed class GetMessagingReportSummaryHandler(
         var chatbotIds = resolutions.Select(row => row.ChatbotId).OfType<Guid>().Distinct().ToArray();
         var chatbots = await chatbotNames.ResolveAsync(query.TenantId, chatbotIds, cancellationToken);
 
-        return MessagingReportAggregator.Build(current, currentData, previous, previousData, groupBy, calendar.TimeZone, schedules, names, channelsWithData, resolutions, chatbots);
+        // Spec 2026-12-02 § B: anclado en el hoy del tenant, no en from/to.
+        var attendedWindows = MessagingAttendedWindows.For(calendar.Today);
+        var attendedCounts = await source.AttendedContactsAsync(query.TenantId, AttendedRange(calendar, attendedWindows), channel, cancellationToken);
+        var attended = MessagingAttendedWindows.ToDtos(attendedWindows, attendedCounts);
+
+        return MessagingReportAggregator.Build(
+            current, currentData, previous, previousData, groupBy, calendar.TimeZone, schedules, names, channelsWithData, resolutions, chatbots, attended);
+    }
+
+    private static AttendedContactsWindows AttendedRange(TenantCalendar calendar, IReadOnlyList<AttendedWindowRange> windows)
+    {
+        DateTimeOffset StartOf(AttendedWindow window) => calendar.StartOfDayUtc(windows.Single(w => w.Window == window).From);
+        return new AttendedContactsWindows(
+            StartOf(AttendedWindow.Today), StartOf(AttendedWindow.Last7Days), StartOf(AttendedWindow.Last30Days), StartOf(AttendedWindow.ThisMonth),
+            calendar.EndOfDayExclusiveUtc(calendar.Today));
     }
 
     private static ReportWindow Window(TenantCalendar calendar, DateOnly from, DateOnly to) =>

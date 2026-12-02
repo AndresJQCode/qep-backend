@@ -49,18 +49,38 @@ public sealed record MessagingReportTotalsDto(int Conversations, int NewContacts
 
 public sealed record MessagingReportTotalsPairDto(MessagingReportTotalsDto Current, MessagingReportTotalsDto Previous);
 
-public sealed record MessagingReportPointDto(DateOnly Start, int Conversations, int NewContacts);
+/// <summary>
+/// Un bucket de la serie. Spec 2026-12-02 § A, decisiones de BFF: los tiempos por bucket los calcula el servidor porque la mediana de un
+/// bucket no se saca de las medianas de sus días. <c>Conversations</c> va por la fecha local del arranque de la sesión; los tres campos de
+/// tiempo, por la del entrante de arranque (una conversación del 30 respondida el 1.º queda en el 30), así que una sesión que abrió un
+/// asesor el último día y el contacto contestó después del periodo no aparece en ningún bucket de tiempo aunque sí en los totales.
+/// <c>AdvisorMedianSeconds</c> es <c>null</c> con <c>AdvisorAnsweredSessions = 0</c> y <c>FirstMedianSeconds</c> es <c>null</c> sin
+/// respondidas: «sin datos» nunca viaja como 0.
+/// </summary>
+public sealed record MessagingReportPointDto(
+    DateOnly Start,
+    int Conversations,
+    int NewContacts,
+    int AdvisorAnsweredSessions,
+    long? AdvisorMedianSeconds,
+    long? FirstMedianSeconds);
 
 public sealed record ResponseBucketDto(string Key, int Count);
 
-public sealed record ResponsePreviousDto(long? MedianSeconds, long? P90Seconds);
+/// <summary>La comparación con el periodo anterior; <c>AverageSeconds</c> con la misma regla que en <see cref="ResponseTimeDto"/>.</summary>
+public sealed record ResponsePreviousDto(long? MedianSeconds, long? P90Seconds, long? AverageSeconds);
 
-/// <summary>Un tiempo de respuesta. <c>null</c> en mediana y p90 cuando no hay sesiones respondidas (nunca 0).</summary>
+/// <summary>
+/// Un tiempo de respuesta. <c>null</c> en mediana, p90 y promedio cuando no hay sesiones respondidas (nunca 0). Spec 2026-12-02 DP-3:
+/// <c>AverageSeconds</c> es el promedio redondeado al segundo (mitades hacia arriba); viaja junto a la mediana y no la reemplaza, porque
+/// una sola conversación olvidada lo dispara.
+/// </summary>
 public sealed record ResponseTimeDto(
     int AnsweredSessions,
     int UnansweredSessions,
     long? MedianSeconds,
     long? P90Seconds,
+    long? AverageSeconds,
     ResponsePreviousDto Previous,
     IReadOnlyList<ResponseBucketDto> Buckets);
 
@@ -86,7 +106,20 @@ public sealed record MessagingReportChatbotChannelDto(string Channel, int Resolv
 /// </summary>
 public sealed record MessagingReportChatbotDto(Guid? ChatbotId, string DisplayName, IReadOnlyList<MessagingReportChatbotChannelDto> Channels);
 
-/// <summary>Spec 2026-10-28: el contrato de <c>GET /messaging/reports/summary</c>.</summary>
+/// <summary>
+/// Spec 2026-12-02 § B: usuarios atendidos en una ventana. Usuario = conversación (contacto en una conexión, DP-8); atendido = al menos
+/// una respuesta humana con <c>created_at</c> en la ventana, contada por mensajes y no por sesiones, para no perder a quien escribe en una
+/// conversación que sigue abierta (DP-9). Decisiones de BFF: las cuatro ventanas viajan siempre, en orden y aun en 0 (si una faltara la
+/// pantalla tendría que conocer las ventanas); <c>Window</c> va por nombre (<c>Today</c>, <c>Last7Days</c>, <c>Last30Days</c>,
+/// <c>ThisMonth</c>) porque el texto es del frontend; <c>From</c>/<c>To</c> llegan calculados en días del tenant para que la pantalla no
+/// haga calendario ni zona horaria. Los conteos no se suman entre sí: un usuario está en varias ventanas.
+/// </summary>
+public sealed record MessagingAttendedContactsDto(string Window, DateOnly From, DateOnly To, int Contacts);
+
+/// <summary>
+/// Spec 2026-10-28: el contrato de <c>GET /messaging/reports/summary</c>. <c>AttendedContacts</c> (spec 2026-12-02) no depende de
+/// <c>from</c>/<c>to</c> ni de <c>groupBy</c>: está anclado en el hoy del tenant; sí respeta <c>channel</c> (DP-10).
+/// </summary>
 public sealed record MessagingReportSummaryDto(
     MessagingReportPeriodDto Period,
     MessagingReportPreviousDto Previous,
@@ -97,4 +130,5 @@ public sealed record MessagingReportSummaryDto(
     ResponseTimeDto AdvisorResponse,
     IReadOnlyList<MessagingReportAdvisorDto> Advisors,
     IReadOnlyList<string> ChannelsWithData,
-    IReadOnlyList<MessagingReportChatbotDto> Chatbots);
+    IReadOnlyList<MessagingReportChatbotDto> Chatbots,
+    IReadOnlyList<MessagingAttendedContactsDto> AttendedContacts);
