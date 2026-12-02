@@ -2750,6 +2750,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_locations_warehouse_code");
 
+                    b.HasIndex(new[] { "WarehouseId" }, "IX_locations_handling")
+                        .IsUnique()
+                        .HasFilter("role = 'Handling'");
+
                     b.HasIndex(new[] { "WarehouseId", "Role" }, "IX_locations_warehouse_role");
 
                     b.HasIndex(new[] { "WarehouseId", "Role" }, "IX_locations_warehouse_virtual_role")
@@ -2760,7 +2764,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_locations_kind", "kind IN ('Zone','Aisle','Rack','Level','Bin','Dock','Virtual')");
 
-                            t.HasCheckConstraint("CK_locations_role", "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer')");
+                            t.HasCheckConstraint("CK_locations_role", "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer','Handling','Packing')");
 
                             t.HasCheckConstraint("CK_locations_status", "status IN ('Active','Blocked','Counting')");
 
@@ -3032,6 +3036,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("GeneralLocationId")
                         .HasColumnType("uuid")
                         .HasColumnName("general_location_id");
+
+                    b.Property<Guid?>("HandlingLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_location_id");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")

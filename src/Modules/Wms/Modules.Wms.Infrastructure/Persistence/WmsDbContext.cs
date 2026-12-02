@@ -21,6 +21,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string WarehouseCodeIndex = "IX_warehouses_tenant_code";
     public const string LocationCodeIndex = "IX_locations_warehouse_code";
     public const string LocationVirtualRoleIndex = "IX_locations_warehouse_virtual_role";
+    public const string LocationHandlingIndex = "IX_locations_handling";
     public const string LocationParentForeignKey = "FK_locations_parent";
     public const string OwnerSelfIndex = "IX_owners_tenant_self";
     public const string UomPrimaryKey = "PK_units_of_measure";
@@ -155,6 +156,10 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         warehouse.Property(value => value.ReceivingDockId)
             .HasColumnName("receiving_dock_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        // T6: HANDLING por identidad, como el muelle. Nula sólo en una bodega que un pod viejo creó tras la migración (V-20).
+        warehouse.Property(value => value.HandlingLocationId)
+            .HasColumnName("handling_location_id")
+            .HasConversion(id => id!.Value.Value, value => new LocationId(value));
         warehouse.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         warehouse.Property(value => value.CreatedAt).HasColumnName("created_at");
         warehouse.Property(value => value.UpdatedAt).HasColumnName("updated_at");
@@ -177,7 +182,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
             table.HasCheckConstraint("CK_locations_kind", "kind IN ('Zone','Aisle','Rack','Level','Bin','Dock','Virtual')");
             table.HasCheckConstraint(
                 "CK_locations_role",
-                "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer')");
+                "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer','Handling','Packing')");
             table.HasCheckConstraint("CK_locations_status", "status IN ('Active','Blocked','Counting')");
             // Una virtual nunca guarda existencias: lo dice el dominio y lo repite la base.
             table.HasCheckConstraint("CK_locations_virtual_storage", "NOT is_virtual OR NOT allows_storage");
@@ -233,6 +238,10 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
             .IsUnique()
             .HasFilter("is_virtual");
         location.HasIndex(value => new { value.WarehouseId, value.Role }, "IX_locations_warehouse_role");
+        // T6: una HANDLING por bodega, también ante el backfill y un Warehouse.Create concurrentes.
+        location.HasIndex(value => value.WarehouseId, LocationHandlingIndex)
+            .IsUnique()
+            .HasFilter("role = 'Handling'");
         // text_pattern_ops: el subárbol se busca con `path LIKE 'prefijo%'`, que un btree común no sirve fuera de la colación C.
         location.HasIndex(value => value.Path)
             .HasDatabaseName("IX_locations_path")
