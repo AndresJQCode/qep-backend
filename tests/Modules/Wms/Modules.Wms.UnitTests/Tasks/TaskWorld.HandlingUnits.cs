@@ -15,6 +15,9 @@ internal sealed partial class TaskWorld
     /// <summary>Las pruebas de tareas no tienen Pack: el planificador no se alcanza.</summary>
     public PackCancellationResync PackResync() => new(new FakeOutbound(this), null!, null!, null!, null!, null!);
 
+    /// <summary>Tampoco tienen Exchange: lo que suelta su cancelación no se alcanza.</summary>
+    public ExchangeCancellationReleaser ExchangeReleaser() => new(new FakeOutbound(this), null!, null!, null!, null!, null!, null!, null!, null!);
+
     private HandlingUnitDtoComposer HandlingUnitComposer() =>
         new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this));
 
