@@ -63,6 +63,7 @@ public sealed class ResolveIncidentHandler(
     ReceivingGate gate,
     ReceivingIncidentResolver receivingResolver,
     IOutboundOrderRepository outboundOrders,
+    OutboundOrderAdjuster adjuster,
     IValidator<ResolveIncidentCommand> validator)
     : ICommandHandler<ResolveIncidentCommand, IncidentResolutionDto>
 {
@@ -111,6 +112,11 @@ public sealed class ResolveIncidentHandler(
         else if (resolution == IncidentResolution.AcceptIntoStock)
         {
             batchId = await MoveIntoStockAsync(incident, member, key, now, cancellationToken);
+        }
+        else if (incident.Type == IncidentType.OrderChanged && resolution == IncidentResolution.Adjust)
+        {
+            // T7 §5.5 (D-5): rehace la foto con las líneas que la novedad vio en Quotations.
+            await adjuster.AdjustAsync(incident, member, key, now, cancellationToken);
         }
         else if (incident.Type == IncidentType.OrderChanged)
         {

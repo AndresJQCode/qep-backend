@@ -415,6 +415,52 @@ public sealed class OutboundOrder
         Version++;
     }
 
+    /// <summary>T7 §5.5 (D-5, <c>Adjust</c> de <c>OrderChanged</c>): la foto toma las líneas físicas de Quotations. Una línea que baja queda con lo nuevo
+    /// (quien llama ya soltó lo que sobraba: nunca queda pedido menos de lo entregado), una que desaparece se cancela (sin nada asignado) y una nueva
+    /// entra al final; lo que sube queda <c>Short</c> para que el alocador lo pida. La versión vista queda como trazabilidad y el aviso temprano se
+    /// apaga. Sólo antes de terminar el empaque. Devuelve, por línea del pedido de Quotations, cuánto más pide ahora (lo que la demanda tiene que
+    /// volver a contar).</summary>
+    public IReadOnlyDictionary<Guid, decimal> ApplySourceLines(IReadOnlyList<OutboundLineSnapshot> lines, long sourceVersion, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        _ = now;
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed or OutboundOrderStatus.Staged or OutboundOrderStatus.Shipped)
+        {
+            throw new OutboundTransitionException(Status.ToString(), "Adjust");
+        }
+
+        var wanted = lines
+            .Where(line => line.IsPhysical && line.VariantId is not null && line.Quantity > 0m)
+            .ToDictionary(line => line.OrderLineId);
+        var added = new Dictionary<Guid, decimal>();
+        foreach (var line in _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled))
+        {
+            var quantity = wanted.TryGetValue(line.OrderLineId, out var snapshot) ? snapshot.Quantity : 0m;
+            if (quantity > line.QuantityRequested)
+            {
+                added[line.OrderLineId] = quantity - line.QuantityRequested;
+            }
+
+            line.Resize(quantity);
+        }
+
+        var position = _lines.Count == 0 ? 0 : _lines.Max(line => line.Position);
+        foreach (var snapshot in wanted.Values.Where(snapshot => _lines.All(line => line.OrderLineId != snapshot.OrderLineId)))
+        {
+            var line = OutboundOrderLine.Create(Id, ++position, snapshot.OrderLineId, snapshot.VariantId!.Value, snapshot.Quantity);
+            // Sin nada asignado queda Short: el pedido pasa por Short y el alocador la pide.
+            line.Resize(snapshot.Quantity);
+            _lines.Add(line);
+            added[snapshot.OrderLineId] = snapshot.Quantity;
+        }
+
+        SourceVersion = Math.Max(SourceVersion, sourceVersion);
+        SourceChangedAt = null;
+        Recompute();
+        Version++;
+        return added;
+    }
+
     public void Cancel(string reason, DateTimeOffset now)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
@@ -581,6 +627,27 @@ public sealed class OutboundOrderLine
     internal void Cancel()
     {
         LineStatus = OutboundLineStatus.Cancelled;
+    }
+
+    /// <summary>T7 §5.5 (<c>Adjust</c>): lo pedido pasa a <paramref name="quantity"/>; cero cancela la línea. Pedir menos de lo entregado o de lo asignado
+    /// es un defecto del llamador (tenía que soltarlo antes).</summary>
+    internal void Resize(decimal quantity)
+    {
+        if (quantity < QuantityPicked || quantity < QuantityAllocated)
+        {
+            throw new InvalidOperationException(
+                $"Outbound line {Id} cannot ask {quantity}: it has {QuantityAllocated} allocated and {QuantityPicked} picked.");
+        }
+
+        if (quantity == 0m)
+        {
+            Cancel();
+            return;
+        }
+
+        QuantityRequested = quantity;
+        QuantityWaived = Math.Min(QuantityWaived, quantity);
+        LineStatus = StatusOf();
     }
 
     internal decimal Waive()
