@@ -668,13 +668,15 @@ public sealed class WarehouseTask
     public void Cancel(string reason, Guid by, DateTimeOffset now)
     {
         EnsureOpen("cancel");
+        // Spec T6 §6.2 y §6.4: con mercancía en la mano (una NeedsRecovery siempre la tiene) es 422 wms.task.stock_in_hand, antes que la
+        // guarda de estado.
+        EnsureNoStockInHand();
         // T6 §5.3: una NeedsRecovery se recupera (se reasigna) antes; no se cancela.
         if (Status == WarehouseTaskStatus.NeedsRecovery)
         {
             throw new TaskTransitionException(Status.ToString(), "cancel");
         }
 
-        EnsureNoStockInHand();
         var detail = RequiredReason(reason);
         var open = _lines.Where(line => line.Status == TaskLineStatus.Open).ToList();
         foreach (var line in open)
