@@ -378,6 +378,8 @@ public sealed class PickTaskApiTests
         using var __ = factory;
         var f = await ArrangeFloorAsync(database, factory);
         var task = await ClaimedPickAsync(factory, f, NewPick(f.Setup));
+        // Con algo en la mano, para que la entrega negada tenga qué mover.
+        var taken = await OkAsync(await TakeRawAsync(f.Client, task, TakeBody(task, 2)));
         // La misma persona, con un rol que mueve mercancía pero no recoge pedidos.
         using var mover = CreateClient(factory, OperatorSubject, TenantId, WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform);
 
@@ -385,6 +387,16 @@ public sealed class PickTaskApiTests
         var deliver = await DeliverRawAsync(mover, task, DeliverBody(task, f.Packing));
 
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (take.StatusCode, deliver.StatusCode));
+        // Como con el tenant ajeno: nada se movió y la tarea sigue igual.
+        Assert.Equal((8m, 2m, 0m), (
+            await AtAsync(database, f.Setup, f.Setup.BinA),
+            await AtAsync(database, f.Setup, f.Handling),
+            await AtAsync(database, f.Setup, f.Packing)));
+        Assert.Equal(
+            1L,
+            await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE document_id = @t", ("t", task.Id)));
+        var after = await GetAsync(f.Setup.Manager, task.Id);
+        Assert.Equal((taken.Version, "InProgress", 2m), (after.Version, after.Status, after.QuantityInHand));
     }
 
     // V-18: el deliver con el lease perdido deja la novedad SyncConflict sin línea (es de la tarea) y responde el 409 de siempre.
