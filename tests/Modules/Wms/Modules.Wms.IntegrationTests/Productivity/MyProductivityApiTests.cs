@@ -394,4 +394,19 @@ public sealed class MyProductivityApiTests
         Assert.Equal(("Today", "Week"), (absent.Period, upper.Period));
         Assert.Equal((new ProductivityFiguresDto(0, 0, 0), 0, false), (absent.Mine, absent.Completed.Count, absent.CompletedTruncated));
     }
+
+    // §7: «las cerradas de una bodega entre dos fechas» no recorre todas las tareas Done (que crecen para siempre).
+    [Fact]
+    public async Task TheCompletedIndexExists()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var definition = await ScalarAsync<string>(
+            database, "SELECT coalesce(max(indexdef), '') FROM pg_indexes WHERE schemaname = 'wms' AND indexname = 'IX_tasks_completed'");
+
+        Assert.Contains("(tenant_id, warehouse_id, completed_at)", definition, StringComparison.Ordinal);
+        Assert.Contains("WHERE ((status)::text = 'Done'::text)", definition, StringComparison.Ordinal);
+    }
 }
