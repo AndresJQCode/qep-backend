@@ -29,7 +29,8 @@ public static class LedgerReservationRules
         if (reservation.LocationId != entry.From.LocationId
             || reservation.OwnerId != entry.From.OwnerId
             || reservation.VariantId != entry.From.VariantId
-            || reservation.LotId?.Value != entry.From.LotId)
+            || reservation.LotId?.Value != entry.From.LotId
+            || reservation.HandlingUnitId != entry.From.HandlingUnitId)
         {
             throw new InvalidOperationException(
                 $"Reservation '{reservation.Id}' is not allocated on the origin balance of the movement.");

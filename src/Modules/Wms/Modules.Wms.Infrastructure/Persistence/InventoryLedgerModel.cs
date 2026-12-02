@@ -165,6 +165,8 @@ internal static class InventoryLedgerModel
         reservation.Property(value => value.LotId)
             .HasColumnName("lot_id")
             .HasConversion(id => id!.Value.Value, value => new LotId(value));
+        // La columna llega con la migración de las placas (tarea 1.3 del plan T7).
+        reservation.Ignore(value => value.HandlingUnitId);
         reservation.Property(value => value.Quantity).HasColumnName("quantity").HasPrecision(18, 6);
         reservation.Property(value => value.DemandType).HasColumnName("demand_type").HasMaxLength(32);
         reservation.Property(value => value.DemandId).HasColumnName("demand_id");
