@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS Mi día**, productividad propia del operario con promedio de bodega anónimo (rama `feature/wms-mi-dia`, tarjeta `ub6gvlJB`).
 - 2026-12-02 — Mergeado a `develop`, sin push: la **encuesta de Soporte deja de contar como respuesta** en el reporte de mensajería, por decisión del owner (rama `fix/reporte-encuesta-soporte`, tarjeta `9TlxaHPo`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **reporte de mensajería exacto** — respuesta de asesor sólo humana, promedio y medianas por bucket, y usuarios atendidos por ventana (rama `feature/reporteria-mensajeria`, tarjeta `9TlxaHPo`).
 - 2026-12-01 — Mergeado a `develop`, sin push: **WMS T6 picking de dos pasos** (`HANDLING`, `Pick`, `NeedsRecovery`, pedido `Picking`/`Picked`); se despliega con corte (rama `feature/wms-t6-picking`, tarjeta `ywZpqnWn`).

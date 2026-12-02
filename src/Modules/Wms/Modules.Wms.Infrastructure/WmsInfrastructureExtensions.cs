@@ -68,6 +68,8 @@ public static class WmsInfrastructureExtensions
         // El turno del operario (spec 2026-12-01 §4.6, S2).
         services.AddScoped<IOperatorShiftRepository, OperatorShiftRepository>();
         services.AddScoped<OperatorShiftLifecycle>();
+        // «Mi día» (spec 2026-12-02 §5.3): las lecturas de la productividad propia.
+        services.AddScoped<IProductivityReadQueries, ProductivityReadQueries>();
         services.AddScoped<MyAvailabilityComposer>();
         // Lo que pasa al dejar de estar disponible (soltar la oferta, correr el plazo del reclamo): lo comparten el PUT /me/availability y
         // el cierre automático del turno.

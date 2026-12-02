@@ -2388,6 +2388,9 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "TenantId", "WarehouseId", "Status", "Type" }, "IX_tasks_board");
 
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "CompletedAt" }, "IX_tasks_completed")
+                        .HasFilter("status = 'Done'");
+
                     b.HasIndex(new[] { "LeaseExpiresAt" }, "IX_tasks_lease")
                         .HasFilter("status = 'InProgress'");
 

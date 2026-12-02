@@ -103,6 +103,10 @@ internal static class WarehouseTaskModel
         // El listado del supervisor: la página sale del índice en el orden de ListAsync.
         task.HasIndex(value => new { value.TenantId, value.WarehouseId, value.CreatedAt, value.Number }, "IX_tasks_list")
             .IsDescending(false, false, true, true);
+        // Spec 2026-12-02 §7 («Mi día», ProductivityReadQueries): las cerradas de una bodega entre dos fechas, sin recorrer todas las Done
+        // (crecen para siempre). Parcial por el nombre del estado: renombrar WarehouseTaskStatus.Done compila y deja el índice sin uso, sin error.
+        task.HasIndex(value => new { value.TenantId, value.WarehouseId, value.CompletedAt }, "IX_tasks_completed")
+            .HasFilter("status = 'Done'");
 
         task.HasOne<Warehouse>()
             .WithMany()
