@@ -155,10 +155,14 @@ sin importar la hora; con D-6, `Manual` frena siempre. Hoy el botón sólo apare
 el bloque tenga un destino (spec 2026-10-25 D-1), y el asistente queda `Paused` con `Handoff`. El asesor dueño es el único que tiene
 contexto del cliente; reasignar de noche le quitaría la conversación, que es justo el anti-objetivo.
 
-**D-14 (del owner, DP-6).** Durante la cobertura, el bloque Resolver **resuelve** la conversación asignada, como en cualquier otra.
-`Conversation.Resolve` no toca `assigned_member_id` (`Conversation.cs:249-260`): la conversación queda resuelta **a nombre del
-asesor**, y un mensaje nuevo del cliente la reabre con él. El anti-objetivo de §2 aplica a la bandeja abierta mientras la charla sigue,
-no a una que el flujo dio por terminada.
+**D-14 (del owner, DP-6; corregida por el owner el 2026-12-02).** Durante la cobertura, el bloque Resolver **resuelve** la conversación
+asignada, como en cualquier otra. `Conversation.Resolve` no toca `assigned_member_id`: la conversación queda resuelta **a nombre del
+asesor**. El anti-objetivo de §2 aplica a la bandeja abierta mientras la charla sigue, no a una que el flujo dio por terminada.
+**Corrección:** un mensaje del cliente que reabre una conversación resuelta la deja **sin asesor**, la haya resuelto una persona o el
+bot, y ese mismo mensaje se encola para el bot de la conexión. Antes la reabría con el mismo asesor y el bot no la atendía más. La suelta
+la ingesta al reabrir (`InboundIngestion.IngestOnceAsync`), con un evento `Released` sin actor; así vale también para las ya resueltas.
+Reabrir a mano conserva el asesor, y una conversación abierta con asesor sigue sin bot (D-4). Decisión del owner por chat el 2026-12-02:
+«Sí, créala», «pero esto debería ser un hotfix» (<https://trello.com/c/SUGppPdj>).
 
 **D-11 (del redactor).** Mientras el bot cubre una conversación asignada, la bandeja y el hilo lo muestran, con algo como «Asignada a Ana
 · el asistente atiende fuera de horario». La forma exacta es del frontend.
@@ -237,8 +241,8 @@ conversación con el asistente `Active`: ese envío también tiene que pausar co
 - Cobertura viva y empieza el horario → el flujo sigue en el siguiente entrante (D-7).
 - «Pasar a un asesor» durante la cobertura → sigue asignada al mismo asesor, `Paused Handoff`, y el siguiente entrante no arranca
   (D-10, D-13b).
-- Resolver durante la cobertura → `Resolved` con `assigned_member_id` intacto; el siguiente entrante la reabre con el mismo asesor
-  (D-14).
+- Resolver durante la cobertura → `Resolved` con `assigned_member_id` intacto; el siguiente entrante la reabre **sin asesor** y se
+  encola (D-14, corregida el 2026-12-02; la reapertura la prueba `InboundReopenReleasesAdvisorTests`).
 - Fuera de horario, el asesor responde después del cierre y el cliente contesta → `skipped` (D-16); en la ventana fuera de horario
   siguiente, el primer entrante → `started`.
 - El asesor respondió 20 min antes del cierre con margen 30 → `skipped`; 40 min antes → `started`; con margen `0`, 1 min antes →
