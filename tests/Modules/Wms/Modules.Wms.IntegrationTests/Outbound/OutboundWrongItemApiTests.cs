@@ -118,6 +118,32 @@ public sealed class OutboundWrongItemApiTests
         Assert.Equal("wms.task.not_a_wrong_item", await CodeOfAsync(await WrongItemRawAsync(packer, reported, 0, f.Variant, 1)));
     }
 
+    // Revisión de seguridad: la variante escaneada tiene que ser del catálogo del tenant, como en POST /incidents. Una de otro tenant o una que no
+    // existe no deja novedad, conteo, Exchange ni movimiento.
+    [Fact]
+    public async Task AWrongItemOfAnUnknownOrForeignVariantIsRejected()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await SeedTenantAsync(f.Factory, OtherTenantId);
+        var foreign = await CreateVariantAsync(f.Factory, "V9", null, [12], tenantId: OtherTenantId);
+        var (allocated, pack, packer, _, _) = await ArrangeAsync(f, 0);
+        using var _p = packer;
+        var movements = await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.stock_movements");
+
+        foreach (var variant in new[] { foreign, Guid.NewGuid() })
+        {
+            var response = await WrongItemRawAsync(packer, pack, 0, variant, 2);
+            Assert.Equal(System.Net.HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("wms.profile.variant_unknown", await CodeOfAsync(response));
+        }
+
+        Assert.Equal(0L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.incidents"));
+        Assert.Equal(0L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.tasks WHERE type IN ('Count', 'Exchange')"));
+        Assert.Equal(movements, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM wms.stock_movements"));
+        Assert.Equal(5m, await LooseAtAsync(f, f.Packing, "reserved"));
+        Assert.NotEqual(Guid.Empty, allocated.Id);
+    }
+
     [Fact]
     public async Task TheWrongItemIncidentNamesThePickAndItsOperator()
     {

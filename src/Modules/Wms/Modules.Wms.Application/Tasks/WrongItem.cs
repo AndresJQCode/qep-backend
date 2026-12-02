@@ -129,6 +129,7 @@ public sealed class WrongItemTaskLineHandler(
     IWarehouseRepository warehouses,
     IStockReadQueries stockQueries,
     ILotRepository lots,
+    IWmsCatalogReader catalog,
     IInventoryLedger ledger,
     IWmsUnitOfWork unitOfWork,
     WmsNumberingDay numberingDay,
@@ -170,6 +171,13 @@ public sealed class WrongItemTaskLineHandler(
         if (command.VariantId == expected)
         {
             throw new WmsDomainException(WmsErrorCodes.TaskNotAWrongItem, "Ese es el producto de la línea: empácalo.");
+        }
+
+        // Como POST /incidents (ReportIncidentHandler): lo escaneado tiene que ser una variante del catálogo del tenant. Antes de tocar nada: una de
+        // otro tenant o inexistente no deja novedad, conteo, Exchange ni movimiento.
+        if ((await catalog.GetVariantsAsync(command.TenantId, [command.VariantId], cancellationToken)).Count == 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.ProfileVariantUnknown, $"Variant '{command.VariantId}' is not known to the catalog.");
         }
 
         var order = await PackRules.RequireOrderAsync(outboundOrders, task, cancellationToken);
