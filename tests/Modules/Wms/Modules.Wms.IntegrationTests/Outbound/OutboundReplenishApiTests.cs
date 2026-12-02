@@ -130,6 +130,26 @@ public sealed class OutboundReplenishApiTests
         Assert.Equal(1, await CountAuditEntriesAsync(f.Factory, "wms.outbound.allocated", released.Id.ToString()));
     }
 
+    // Revisión T8a #4: un muelle que admite picking no es destino de reposición, ni con el rol editado: lo que llegara ahí no sería candidato (D-3).
+    [Theory]
+    [InlineData("Receiving")]
+    [InlineData("Storage")]
+    public async Task AReplenishNeverGoesToTheReceivingDock(string role)
+    {
+        var (f, reserve, _, released) = await ArrangeAsync(quantity: 5, picking: 0, reserve: 10);
+        await using var __ = f;
+        await ExecuteAsync(
+            f.Database,
+            "UPDATE wms.locations SET allows_picking = true, putaway_priority = 99, role = @r WHERE id = @id",
+            ("r", role),
+            ("id", f.Setup.Receiving));
+
+        await f.AllocateAsync(released.Id, released.Version);
+
+        var task = await GetAsync(f.Manager, await ReplenishIdAsync(f, released.Id, "Ready"));
+        Assert.Equal((reserve, f.Bin), (task.Lines[0].FromLocationId, task.Lines[0].ToLocationId));
+    }
+
     [Fact]
     public async Task ConfirmingAReplenishMovesTheAllocationToPicking()
     {

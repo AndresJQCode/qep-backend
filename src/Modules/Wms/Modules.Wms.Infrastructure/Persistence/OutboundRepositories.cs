@@ -265,6 +265,7 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
     }
 
     // Una sola consulta para todas las variantes: el bin que ya guarda la variante (ruta menor) gana a la prioridad de almacenamiento.
+    // El muelle tampoco es destino (T8 D-3): lo que una reposición dejara ahí no volvería a ser candidato.
     public async Task<IReadOnlyDictionary<Guid, Guid>> FindPickingBinsAsync(
         Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
@@ -282,6 +283,8 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
             CROSS JOIN wms.locations l
             WHERE l.tenant_id = {tenantId} AND l.warehouse_id = {warehouseId}
               AND NOT l.is_virtual AND l.status = 'Active' AND l.allows_picking
+              AND l.role <> 'Receiving'
+              AND NOT EXISTS (SELECT 1 FROM wms.warehouses w WHERE w.id = l.warehouse_id AND w.receiving_dock_id = l.id)
             ORDER BY v.variant_id,
               (EXISTS (
                  SELECT 1 FROM wms.stock_balances b
