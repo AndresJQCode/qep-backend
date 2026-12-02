@@ -23,6 +23,8 @@ namespace Modules.Wms.Application;
 /// <para>Spec 2026-12-01 §7.2: <see cref="ShiftGraceMinutes"/> y <see cref="MaxShiftMinutes"/> son la tolerancia tras el fin del turno y
 /// la duración máxima de un turno fuera de horario; sin fila, los del owner (30 y 600). Los usa la consola; la app no los necesita (lee
 /// <c>closesAt</c> y <c>warnAt</c> ya calculados).</para>
+/// <para>Spec T7 §5.9 (O-4): <see cref="PartialDispatchEnabled"/> es el interruptor del despacho parcial; sin fila, apagado. La pantalla del pedido
+/// no lo lee: <c>allowedActions</c> ya dice si <c>acceptShort</c> se puede.</para>
 /// </summary>
 public sealed record WmsSettingsDto(
     bool ReceivingEnabled,
@@ -32,7 +34,8 @@ public sealed record WmsSettingsDto(
     short InactivityMinutes,
     short ShiftGraceMinutes,
     short MaxShiftMinutes,
-    long Version)
+    long Version,
+    bool PartialDispatchEnabled = false)
 {
     public static WmsSettingsDto Defaults { get; } = new(
         false,
@@ -60,7 +63,8 @@ public sealed record WmsSettingsDto(
                 settings.InactivityMinutes,
                 settings.ShiftGraceMinutes,
                 settings.MaxShiftMinutes,
-                settings.Version);
+                settings.Version,
+                settings.PartialDispatchEnabled);
     }
 
     private static List<AssignmentModeDto> ModesOf(IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode> modes) =>
@@ -196,6 +200,78 @@ public sealed class UpdateReceivingSettingHandler(
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        return WmsSettingsDto.Of(row, await modes.FindAsync(command.TenantId, cancellationToken));
+    }
+}
+
+/// <summary>Spec T7 §5.9: el cuerpo de <c>PUT /settings/dispatch</c>. <c>Version = 0</c> crea la fila, como <c>/settings/receiving</c>.</summary>
+public sealed record UpdateDispatchSettingRequest(bool PartialDispatchEnabled, long Version);
+
+public sealed record UpdateDispatchSettingCommand(Guid TenantId, bool PartialDispatchEnabled, long Version) : ICommand<WmsSettingsDto>
+{
+    public static UpdateDispatchSettingCommand From(Guid tenantId, UpdateDispatchSettingRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return new(tenantId, request.PartialDispatchEnabled, request.Version);
+    }
+}
+
+public sealed class UpdateDispatchSettingValidator : AbstractValidator<UpdateDispatchSettingCommand>
+{
+    public UpdateDispatchSettingValidator() => RuleFor(command => command.Version).GreaterThanOrEqualTo(0);
+}
+
+/// <summary>
+/// Spec T7 §5.9 (O-4): enciende o apaga el despacho parcial de la empresa. Permiso <c>wms.warehouse.manage</c>; la versión va en el cuerpo (412 si
+/// es vieja, <c>0</c> crea la fila; dos creaciones a la vez chocan en <c>PK_settings</c>, el mismo 412). Repetir el mismo valor es 200 sin subir
+/// la versión ni auditar. Apagarlo no toca pedidos ya aceptados como parciales.
+/// </summary>
+public sealed class UpdateDispatchSettingHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWmsSettingsRepository settings,
+    ITaskAssignmentModeRepository modes,
+    IWmsUnitOfWork unitOfWork,
+    IWmsAuditRecorder auditRecorder,
+    IClock clock,
+    IValidator<UpdateDispatchSettingCommand> validator)
+    : ICommandHandler<UpdateDispatchSettingCommand, WmsSettingsDto>
+{
+    public async Task<WmsSettingsDto> HandleAsync(UpdateDispatchSettingCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.WarehouseManage, ct: cancellationToken);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+
+        var row = await settings.FindForUpdateAsync(command.TenantId, cancellationToken);
+        WmsVersions.Ensure(row?.Version ?? 0, command.Version);
+        var now = clock.UtcNow;
+        bool changed;
+        if (row is null)
+        {
+            row = WmsSettings.CreateWithPartialDispatch(command.TenantId, command.PartialDispatchEnabled, now);
+            settings.Add(row);
+            changed = true;
+        }
+        else
+        {
+            changed = row.SetPartialDispatch(command.PartialDispatchEnabled, now);
+        }
+
+        if (changed)
+        {
+            auditRecorder.Record(
+                command.TenantId,
+                executionContext.SubjectId,
+                WmsActorType.Human,
+                SettingsUpdated,
+                Resources.Settings,
+                command.TenantId.ToString(),
+                new Dictionary<string, string?> { ["partialDispatchEnabled"] = row.PartialDispatchEnabled ? "true" : "false" },
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
         return WmsSettingsDto.Of(row, await modes.FindAsync(command.TenantId, cancellationToken));
     }
 }

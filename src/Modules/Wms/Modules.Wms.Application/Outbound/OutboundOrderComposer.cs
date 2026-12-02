@@ -12,7 +12,8 @@ public sealed class OutboundOrderComposer(
     IVariantProfileRepository profiles,
     ILotRepository lots,
     IOutboundReservations reservations,
-    IWmsMemberDirectory members)
+    IWmsMemberDirectory members,
+    IWmsSettingsRepository settings)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -103,7 +104,10 @@ public sealed class OutboundOrderComposer(
             order.SourceChanged,
             order.Version,
             order.CancelReason,
-            WmsActionNames.Of(order.AllowedActions),
+            // T7 §6.3: AcceptShort depende del interruptor de la empresa; la pantalla no lo conoce.
+            WmsActionNames.Of(order.ActionsWith(
+                order.Status == OutboundOrderStatus.Short
+                && (await settings.FindAsync(order.TenantId, cancellationToken))?.PartialDispatchEnabled == true)),
             lines,
             order.PackedAt,
             order.PackedBy,

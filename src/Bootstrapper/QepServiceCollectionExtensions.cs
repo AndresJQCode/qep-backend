@@ -1494,6 +1494,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DispatchOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
             Modules.Wms.Application.DispatchOutboundOrderHandler>();
+        // Spec T7 §5.9: aceptar el faltante y el interruptor del despacho parcial.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AcceptShortOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AcceptShortOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateDispatchSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateDispatchSettingHandler>();
         // Spec T7 §6.1: leer una placa y su etiqueta.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetHandlingUnitQuery, Modules.Wms.Application.HandlingUnitDto>,

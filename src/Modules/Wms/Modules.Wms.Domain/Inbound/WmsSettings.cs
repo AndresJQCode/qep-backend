@@ -182,6 +182,14 @@ public sealed class WmsSettings
         return true;
     }
 
+    /// <summary>T7 §5.9: la primera escritura del despacho parcial crea la fila (versión 1, como las otras secciones).</summary>
+    public static WmsSettings CreateWithPartialDispatch(Guid tenantId, bool enabled, DateTimeOffset now)
+    {
+        var settings = Create(tenantId, now);
+        settings.PartialDispatchEnabled = enabled;
+        return settings;
+    }
+
     /// <summary>The first write of the task push switch creates the row (the client read <c>version = 0</c> from the defaults).</summary>
     public static WmsSettings CreateWithTaskPush(Guid tenantId, UrgentFreeTaskPushMode mode, DateTimeOffset now)
     {

@@ -36,6 +36,8 @@ public sealed class SettingsRoutesTests
         [
             ("GET", "", WmsPermissions.DocumentRead),
             ("PUT", "/assignment", WmsPermissions.TaskManage),
+            // Spec T7 §5.9 (O-4): el despacho parcial.
+            ("PUT", "/dispatch", WmsPermissions.WarehouseManage),
             ("PUT", "/receiving", WmsPermissions.WarehouseManage),
             // Spec 2026-12-01 §7.2 (D-6): tolerancia y duración máxima del turno.
             ("PUT", "/shifts", WmsPermissions.TaskManage),
