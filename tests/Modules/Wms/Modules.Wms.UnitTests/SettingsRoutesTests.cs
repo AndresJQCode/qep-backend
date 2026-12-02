@@ -35,7 +35,10 @@ public sealed class SettingsRoutesTests
         (string Method, string Route, string Policy)[] expected =
         [
             ("GET", "", WmsPermissions.DocumentRead),
+            ("PUT", "/assignment", WmsPermissions.TaskManage),
             ("PUT", "/receiving", WmsPermissions.WarehouseManage),
+            // Spec 2026-12-01 §7.2 (D-6): tolerancia y duración máxima del turno.
+            ("PUT", "/shifts", WmsPermissions.TaskManage),
             ("PUT", "/task-push", WmsPermissions.TaskManage),
         ];
         Assert.Equal(expected, routes);

@@ -78,7 +78,7 @@ public sealed class SiigoAccountChangeApiTests
     {
         var siigo = new FakeSiigoApi();
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString, siigo);
+        var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
         await EnableSiigoAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
@@ -106,7 +106,8 @@ public sealed class SiigoAccountChangeApiTests
     [Fact]
     public async Task AnotherAccountWithoutConfirmationIs409WithTheMismatchesAndSavesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeConfiguredAsync(database);
         using var factory = world.Factory;
         using var client = world.Client;
@@ -134,7 +135,8 @@ public sealed class SiigoAccountChangeApiTests
     [Fact]
     public async Task AnotherAccountWithConfirmationSavesTheCredentialsAndResetsTheConfigurationAtomically()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeConfiguredAsync(database);
         using var factory = world.Factory;
         using var client = world.Client;
@@ -180,7 +182,8 @@ public sealed class SiigoAccountChangeApiTests
     [Fact]
     public async Task TheSameAccountWithANewKeyKeepsTheConfigurationEvenWithTheConfirmationFlag()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeConfiguredAsync(database);
         using var factory = world.Factory;
         using var client = world.Client;
@@ -199,7 +202,8 @@ public sealed class SiigoAccountChangeApiTests
     [Fact]
     public async Task ASiigoOutageReadingTheListsSavesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var world = await ArrangeConfiguredAsync(database);
         using var factory = world.Factory;
         using var client = world.Client;

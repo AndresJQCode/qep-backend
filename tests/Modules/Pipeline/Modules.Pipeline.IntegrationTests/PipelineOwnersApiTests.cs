@@ -40,9 +40,10 @@ public sealed class PipelineOwnersApiTests
     [Fact]
     public async Task ListsOnlyTheActiveMembersOfTheTenantOrderedByName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (zoe, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Zoe Ramos");
@@ -67,9 +68,10 @@ public sealed class PipelineOwnersApiTests
     [Fact]
     public async Task AnActiveMemberWithoutNameOrEmailIsListedWithAPlaceholder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (unnamed, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, displayName: null);
@@ -84,9 +86,10 @@ public sealed class PipelineOwnersApiTests
     [Fact]
     public async Task EveryListedMemberCanOwnADeal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Marta Ruiz");
@@ -110,9 +113,10 @@ public sealed class PipelineOwnersApiTests
     [Fact]
     public async Task WithoutManageTheListIs403AndWithoutTheCapabilityModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using var reader = CreateClient(factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, ReadPermissions);
@@ -130,9 +134,10 @@ public sealed class PipelineOwnersApiTests
     [Fact]
     public async Task AnotherTenantsRouteIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setupA = await SetupAsync(factory, connectionString);
         var setupB = await SetupAsync(factory, connectionString);
         using var a = setupA.Client;

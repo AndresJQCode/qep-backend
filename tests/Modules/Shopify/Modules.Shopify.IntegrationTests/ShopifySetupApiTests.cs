@@ -38,9 +38,10 @@ public sealed class ShopifySetupApiTests
     [Fact]
     public async Task GetSetupOfANewStoreCreatesItAndAnswersPending()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await SetShopProfileAsync(connectionString, world.ConnectionId, StoredProfile);
         using var client = ClientOf(factory, world);
@@ -68,9 +69,10 @@ public sealed class ShopifySetupApiTests
     [Fact]
     public async Task TheStoreSettingsCarryTheVersionThePutNeeds()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await world.ConfigureStoreAsync(factory);
         using var client = ClientOf(factory, world);
@@ -86,9 +88,10 @@ public sealed class ShopifySetupApiTests
     [Fact]
     public async Task WaitingGroupsTheStoreOrdersByReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await world.ConfigureStoreAsync(factory);
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -123,9 +126,10 @@ public sealed class ShopifySetupApiTests
     [Fact]
     public async Task ReadPermissionOnlyIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, ShopifyPermissions.ConnectionRead);
 
@@ -138,9 +142,10 @@ public sealed class ShopifySetupApiTests
     [Fact]
     public async Task AnotherTenantsConnectionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var otherTenant = Guid.CreateVersion7();
         using var client = CreateClient(

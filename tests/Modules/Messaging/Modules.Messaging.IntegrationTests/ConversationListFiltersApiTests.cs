@@ -17,7 +17,7 @@ public sealed class ConversationListFiltersApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -61,7 +61,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task AutomationFilterAndCountNeedTheHarnessToActivate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (active, _) = await IngestAsync(f, "CO.A", "w1", 1760000100, "Ana");
@@ -96,7 +97,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task TheTagFilterKeepsOnlyConversationsOfCustomersWithThatTagAndTheCountsDoNotMove()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (laura, lauraCustomer) = await IngestAsync(f, "CO.L", "w1", 1760000100, "Laura");
@@ -122,7 +124,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task TheConnectionFilterKeepsOnlyConversationsOfThatNumberInBothTabsAndTheCountsDoNotMove()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var ventas = await ScalarAsync<Guid>(f.ConnectionString,
@@ -154,7 +157,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task UnreadKeepsOnlyConversationsWithUnreadMessagesInBothTabs()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (read, _) = await IngestAsync(f, "CO.R", "w1", 1760000100, "Ana");
@@ -172,7 +176,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task OldestFirstReversesTheOrderAndPagesTheSameWay()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (first, _) = await IngestAsync(f, "CO.1", "w1", 1760000100, "Uno");
@@ -194,7 +199,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task TheCursorPagesByPositionSoActivityBetweenPagesNeitherRepeatsNorSkips()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (one, _) = await IngestAsync(f, "CO.1", "w1", 1760000100, "Uno");
@@ -216,7 +222,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task ACursorTheServerDidNotIssueIsA422OnCursor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -232,7 +239,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task AnUnknownSortIsA422OnSort()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -245,7 +253,8 @@ public sealed class ConversationListFiltersApiTests
     [Fact]
     public async Task EachRowCarriesTheTagsOfItsCustomerAndAnEmptyListWhenItHasNone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (laura, lauraCustomer) = await IngestAsync(f, "CO.L", "w1", 1760000100, "Laura");

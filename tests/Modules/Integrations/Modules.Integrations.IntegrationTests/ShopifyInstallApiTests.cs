@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Integrations.Api;
 using Modules.Integrations.Application.Shopify;
 using Modules.Integrations.Domain;
+using Qep.Testing;
 using static Modules.Integrations.IntegrationTests.IntegrationsApiHarness;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -85,9 +86,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartAReturns200WithAuthorizeUrlAndStoresRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -126,9 +128,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartAWithoutPermissionReturns403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var reader = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
         using var manager = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -150,9 +153,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartAInvalidShopOrRedirectReturns422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -174,10 +178,11 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartBValidHmacStoresRowWithoutTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
 
         var response = await SendAsync(client, HttpMethod.Post, AnonymousStartUrl, AnonymousBody());
 
@@ -199,10 +204,11 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartBBadHmacReturns401()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
 
         var response = await SendAsync(client, HttpMethod.Post, AnonymousStartUrl, AnonymousBody(hmac: new string('0', 64)));
         var body = await response.Content.ReadAsStringAsync(Ct);
@@ -218,6 +224,7 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task StartBIsAnonymousAndWithoutCsrfHeader()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithRealAuthentication), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -237,9 +244,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteThenGetInstallListsUserTenantsWithFlags()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.ShopifyHandler.ScriptHappyInstall(Shop, SentinelShopifyAccessToken);
         var tenant = await RegisterTenantAsync(factory);
         var advisorTenant = await RegisterTenantAsync(factory);
@@ -249,7 +257,7 @@ public sealed class ShopifyInstallApiTests
         await SetModuleStatusAsync(connectionString, moduleOffTenant.TenantId, "shopify", "inactive");
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
 
         // El canje fecha con el reloj de la API (SystemClock, el del host), no con el de Postgres: el contenedor
         // puede ir corrido respecto del host, así que la ventana se arma con el reloj del host alrededor del canje.
@@ -336,9 +344,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task GetInstallUnknownReturns404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId);
         using var manager = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -359,14 +368,15 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteSameStateTwiceReturns404AndExchangesOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.ShopifyHandler.ScriptHappyInstall(Shop, SentinelShopifyAccessToken);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
 
         var first = await SendAsync(anonymous, HttpMethod.Post, CompleteUrl, CompleteBody(state));
         var second = await SendAsync(anonymous, HttpMethod.Post, CompleteUrl, CompleteBody(state));
@@ -384,15 +394,16 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteConcurrentSameStateExchangesTheCodeOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.ShopifyHandler.ScriptHappyInstall(Shop, SentinelShopifyAccessToken, exchangeDelay: TimeSpan.FromSeconds(1));
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
-        using var first = factory.CreateClient();
-        using var second = factory.CreateClient();
+        using var first = factory.CreateUntrackedClient();
+        using var second = factory.CreateUntrackedClient();
 
         var responses = await Task.WhenAll(
             SendAsync(first, HttpMethod.Post, CompleteUrl, CompleteBody(state)),
@@ -413,9 +424,10 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task ClaimSameStateTwiceOnlyOneWins()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
@@ -444,14 +456,15 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteRejectedByShopifyReturns422AndKeepsTheRowUnexchanged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.ShopifyHandler.Respond("/admin/oauth/access_token$", HttpStatusCode.BadRequest, $$"""{"error":"invalid_request","error_description":"{{SentinelShopifyCode}}"}""");
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
 
         var response = await SendAsync(anonymous, HttpMethod.Post, CompleteUrl, CompleteBody(state));
 
@@ -468,15 +481,16 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteWithANonExpiringTokenReturns422AndStoresNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.ShopifyHandler.Respond(
             "/admin/oauth/access_token$", HttpStatusCode.OK, $$"""{"access_token":"{{SentinelShopifyAccessToken}}","scope":"read_orders,write_orders,read_customers"}""");
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var state = await StartFromTenantAsync(owner, tenant.TenantId);
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
 
         var response = await SendAsync(anonymous, HttpMethod.Post, CompleteUrl, CompleteBody(state));
 
@@ -492,6 +506,7 @@ public sealed class ShopifyInstallApiTests
     [Fact]
     public async Task CompleteIsAnonymousButKeepsTheCsrfHeader()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithRealAuthentication), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

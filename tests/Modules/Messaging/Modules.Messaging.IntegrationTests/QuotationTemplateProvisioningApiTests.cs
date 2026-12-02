@@ -42,7 +42,7 @@ public sealed class QuotationTemplateProvisioningApiTests
         Func<HttpResponseMessage>? upload = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -83,7 +83,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningUploadsThePdfThenCreatesWithTheHandleAndStoresAPendingQuotationTemplate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -121,7 +122,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningTwiceIs422QuotationExistsWithoutTouchingMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, QuotationUrl(f))).StatusCode);
@@ -137,7 +139,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task ARejectedQuotationTemplateIsRecreatedAsTheNextVersionAndTheOldOneDeleted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, QuotationUrl(f))).StatusCode);
@@ -160,7 +163,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AFailedRetryKeepsTheRejectedRowAndDeletesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, create: attempt => attempt == 2
             ? FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(100))
             : null);
@@ -180,7 +184,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task ANameTakenInMetaMovesToTheNextVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, create: attempt => attempt == 1
             ? FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest, NameTakenError)
             : null);
@@ -203,7 +208,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AfterDeletingTheQuotationFromTheScreenTheQuarantinedNameMovesToTheNextVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, create: attempt => attempt == 2
             ? FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest, QuarantineError)
             : null);
@@ -226,7 +232,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AnExternalTemplateWithTheSameBodyIsAdoptedWithoutCallingMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ExternalQuotation());
         using var host = f.Factory;
         // La pantalla llena el espejo con la externa.
@@ -251,7 +258,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AnExternalTemplateWithAnotherBodyIs422QuotationConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ExternalQuotation());
         using var host = f.Factory;
         await f.Admin.GetAsync(TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId), Ct);
@@ -266,7 +274,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task ThePostAcceptsABodyAndWorksWithoutOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -289,7 +298,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task TheDraftRouteAnswersTheBaseTextAndABillingDraftWithoutModuleIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var baseUrl = TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId);
@@ -321,7 +331,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task TheDraftRoutesWithoutThePermissionAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -334,7 +345,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AVariableOutsideTheListIs422WithTheBodyKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -349,7 +361,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AFailedUploadIs422UploadFailedAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, uploadFails: true);
         using var host = f.Factory;
 
@@ -367,7 +380,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AnUploadRejectedWithTokenCodesIs422UploadFailedAndTheConnectionStaysActive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, upload: () => FakeMetaGraphHandler.Json(HttpStatusCode.Unauthorized, FakeMetaGraphHandler.GraphError(190)));
         using var host = f.Factory;
 
@@ -383,7 +397,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task WithoutThePermissionIs403AndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -399,7 +414,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task AFreeTemplateCannotTakeTheReservedName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -420,7 +436,8 @@ public sealed class QuotationTemplateProvisioningApiTests
     [Fact]
     public async Task TheReadinessPortReturnsTheApprovedQuotationTemplateOfThatConnectionOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 

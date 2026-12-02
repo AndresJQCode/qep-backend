@@ -18,7 +18,7 @@ public sealed class OpenCustomerConversationApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -37,7 +37,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task OpensAnEmptyConversationAssignedToTheCallerWith201()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -65,7 +66,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task ASecondOpenReturnsTheSameConversationWith200()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var first = await OpenAsync(f);
@@ -83,7 +85,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task AResolvedConversationComesBackOpen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var opened = await ConversationOf(await OpenAsync(f));
@@ -104,7 +107,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task SeveralWhatsAppConnectionsAnswer422ConnectionRequired()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "444");
@@ -124,7 +128,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task AnUnreachableCustomerLeavesNoConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE customers.customers SET phone_e164 = NULL, whatsapp_user_id = NULL WHERE id = @id", ("id", f.CustomerId));
@@ -142,7 +147,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task WithoutManagePermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var reader = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -156,7 +162,8 @@ public sealed class OpenCustomerConversationApiTests
     [Fact]
     public async Task TheInboundOfThatNumberLandsInTheOpenedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var created = (await ConversationOf(await OpenAsync(f))).GetProperty("id").GetGuid();

@@ -44,9 +44,10 @@ public sealed class RunsApiTests
     [Fact]
     public async Task ListsTheRunsOfAChatbotInTheRange()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var chatbotId = Guid.CreateVersion7();
@@ -72,9 +73,10 @@ public sealed class RunsApiTests
     [Fact]
     public async Task TheDefaultRangeIsTheLastSevenDays()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var chatbotId = Guid.CreateVersion7();
@@ -92,9 +94,10 @@ public sealed class RunsApiTests
     [Fact]
     public async Task AnotherTenantIs403AndOtherTenantRunsAreNotListed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);

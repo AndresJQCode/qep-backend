@@ -12,6 +12,9 @@ public sealed class FakeChatbotMediaStore : IChatbotMediaStore
 {
     private readonly ConcurrentDictionary<(Guid TenantId, Guid FileId), Entry> _files = new();
 
+    /// <summary>Sin archivos, como recién creado: el host del pool lo deja así al devolver el par.</summary>
+    public void Clear() => _files.Clear();
+
     public Task<ChatbotMediaSession> OpenUploadAsync(
         Guid tenantId, string fileName, string contentType, long sizeBytes, long maxBytes, CancellationToken cancellationToken)
     {

@@ -90,7 +90,8 @@ function Get-OrphanTestProcesses {
         [Parameter(Mandatory)][datetime]$Since
     )
 
-    $prefix = $BinDirectory.TrimEnd('\', '/') + '\'
+    # Se compara con «\» en los dos lados: así también casan las rutas de macOS («/Users/…/bin/…»).
+    $prefix = ($BinDirectory.TrimEnd('\', '/') + '\').Replace('/', '\')
     $born = @{}
     foreach ($process in @($Processes)) { $born[[int]$process.ProcessId] = $process.CreationDate }
     return @(@($Processes) | Where-Object {
@@ -98,10 +99,40 @@ function Get-OrphanTestProcesses {
             # Un padre de verdad nació antes que su hijo: Windows recicla los PID, y otro proceso puede haber heredado el del host muerto.
             $hasParent = $born.ContainsKey($parent) -and $born[$parent] -le $_.CreationDate
             $_.ExecutablePath -and
-            ([string]$_.ExecutablePath).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+            ([string]$_.ExecutablePath).Replace('/', '\').StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
             $_.CreationDate -ge $Since -and
             -not $hasParent
         })
 }
 
-Export-ModuleMember -Function Format-Elapsed, Get-ProjectStatus, Get-HangingTests, Format-SuiteProgress, Get-OrphanTestProcesses
+# Escribe el reporte o el log de avance sin cortar la corrida si otro proceso lo tiene abierto (un tail, un editor, el
+# espejo de Trello). Add-Content y Set-Content lanzan con el archivo bloqueado, y con ErrorActionPreference = Stop eso
+# mataba la suite entera a mitad de camino (2026-11-29). Reintenta unas veces; si sigue bloqueado, avisa y sigue: el
+# avance es informativo, las pruebas no.
+function Write-SharedFile {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Text,
+        [switch]$Append,
+        [int]$Retries = 5
+    )
+
+    $mode = if ($Append) { [IO.FileMode]::Append } else { [IO.FileMode]::Create }
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($Text)
+    for ($attempt = 1; $attempt -le $Retries; $attempt++) {
+        try {
+            $stream = [IO.FileStream]::new($Path, $mode, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+            return
+        } catch [IO.IOException] {
+            if ($attempt -lt $Retries) { Start-Sleep -Milliseconds (200 * $attempt) }
+        } catch {
+            # Las excepciones de .NET llegan envueltas en MethodInvocationException.
+            if (-not ($_.Exception.InnerException -is [IO.IOException])) { throw }
+            if ($attempt -lt $Retries) { Start-Sleep -Milliseconds (200 * $attempt) }
+        }
+    }
+    Write-Warning "No se pudo escribir ${Path}: otro proceso lo tiene abierto. La corrida sigue."
+}
+
+Export-ModuleMember -Function Format-Elapsed, Get-ProjectStatus, Get-HangingTests, Format-SuiteProgress, Get-OrphanTestProcesses, Write-SharedFile

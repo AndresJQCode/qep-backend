@@ -53,7 +53,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task AForeignCustomerWhoseCityIsInTheListIsInvoicedWithTheSiigoCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miami"));
 
         var rows = await IssueRowsThroughBatchAsync(world);
@@ -72,7 +73,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task AnUnlinkedCityShowsInThePreviewAndIsAnnotatedOncePerOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miamy"));
 
         var first = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/preview", Ct));
@@ -95,7 +97,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task TheAvailabilityCheckNeverAnnotates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miamy"));
 
         var response = await world.Client.GetAsync(world.BaseRoute + "/availability", Ct);
@@ -107,7 +110,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task AnUnlinkedCityIsSkippedByTheBatchAndAnnotated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miamy"));
 
         var item = await IssueThroughBatchAsync(world);
@@ -122,7 +126,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task APreviewAndThenTheBatchOfTheSameOrderLeaveOneOccurrenceAndTheRowStill()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miamy"));
         const string rowSql =
             "SELECT version::text || '|' || last_seen_at::text || '|' || updated_at::text FROM geography.unresolved_foreign_cities";
@@ -140,7 +145,8 @@ public sealed class SiigoForeignCityInvoiceTests
     [Fact]
     public async Task OnceTheOperatorLinksTheTextTheNextIssueInvoicesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database, foreignCustomer: new ForeignCustomer("US", "Miamy"));
         Assert.Equal(1, await LinkMiamyAsync(world));
 

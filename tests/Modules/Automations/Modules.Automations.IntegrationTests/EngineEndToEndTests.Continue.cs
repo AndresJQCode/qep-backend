@@ -81,7 +81,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ContinuingSendsNothingAndTheNextInboundFollowsThePendingStep()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeWaitingAsync(database);
         await InboundAsync(f, "w2", "no entendí");
         await DrainAutomationsAsync(f.Host);
@@ -124,7 +125,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task PausingKeepsTheRunWaitingAndContinueResumesThePendingStep()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeWaitingAsync(database);
         var runId = await RunAsync(f, "id::text");
         Assert.Equal(HttpStatusCode.OK, (await ConversationActionAsync(f, "automation/pause")).StatusCode);
@@ -149,7 +151,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ContinuingLeavesTheEventAndTheAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
 
@@ -169,7 +172,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ResumeStillRestartsTheFlow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var sends = f.Meta.Sends().Count;
 
@@ -199,7 +203,8 @@ public sealed partial class EngineEndToEndTests
     [InlineData("transferred-after-pause")]
     public async Task TheSummaryAndThePostAgreeWhenItCannotContinue(string scenario)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         switch (scenario)
         {
@@ -275,7 +280,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task AnAdvisorBeforeALaterPauseDoesNotCount()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeWaitingAsync(database);
         Assert.Equal(HttpStatusCode.OK, (await ConversationActionAsync(f, "take")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ConversationActionAsync(f, "automation/resume")).StatusCode);
@@ -295,7 +301,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ARunOfAManualStartContinues()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeStartableAsync(database);
         Assert.Equal(HttpStatusCode.OK, (await StartAsync(f)).StatusCode);
         await DrainAutomationsAsync(f.Host);
@@ -315,7 +322,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task APausedRunSweptAtTwentyFourHoursMovesToFlowStart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         await ExecuteAsync(f.ConnectionString, "UPDATE automations.conversation_runs SET updated_at = now() - interval '25 hours'");
 
@@ -331,7 +339,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task TheAbandonClockCountsFromTheClick()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         await ExecuteAsync(f.ConnectionString, "UPDATE automations.conversation_runs SET updated_at = now() - interval '23 hours'");
 
@@ -352,7 +361,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ARunClosedWithTheModalOpenCannotContinue()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var read = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
         await ExecuteAsync(f.ConnectionString, "UPDATE automations.conversation_runs SET updated_at = now() - interval '25 hours'");
@@ -372,7 +382,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task TheLockTakenIs412AndChangesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var conversationId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT id FROM messaging.conversations");
 
@@ -401,7 +412,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task TwoCallsInARowMakeOneTransition()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var read = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -420,7 +432,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task TwoSimultaneousCallsMakeOneTransition()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var read = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -436,7 +449,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task AnInboundInTheMiddleIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var read = await ScalarAsync<long>(f.ConnectionString, "SELECT version FROM messaging.conversations");
 
@@ -453,7 +467,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task AnInboundDuringThePauseAdvancesNothingUntilTheNextOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         await InboundAsync(f, "w2", "Servicio técnico", AfterNow(2));
         await DrainAutomationsAsync(f.Host);
@@ -478,7 +493,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task ANewVersionLeavesTheRunOnItsOwnAndTheRestartWordMovesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         using (var admin = CreateClient(f.Host, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions))
         {
@@ -503,7 +519,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task APausedChatbotOffersNoModalAndIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         Assert.Equal(HttpStatusCode.OK, (await ChatbotActionAsync(f, "pause")).StatusCode);
 
@@ -521,7 +538,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task AnUnreadableVersionCannotContinueAndTouchesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         await ExecuteAsync(f.ConnectionString, "UPDATE automations.chatbot_versions SET flow = '{\"schema\": 999}'");
         var clock = await RunAsync(f, "updated_at::text");
@@ -536,7 +554,8 @@ public sealed partial class EngineEndToEndTests
     [Trait("Slice", "Continue")]
     public async Task AnotherTenantAndAMissingPermissionAre403WithoutIfMatchIs428AndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangePausedAsync(database);
         var other = await RegisterTenantAsync(f.Host);
         using var foreign = CreateClient(f.Host, other.OwnerUserId, other.TenantId, MessagingManage);

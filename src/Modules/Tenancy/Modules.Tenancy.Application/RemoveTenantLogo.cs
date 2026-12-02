@@ -8,13 +8,18 @@ namespace Modules.Tenancy.Application;
 public sealed record RemoveTenantLogoCommand(
     TenantId TenantId,
     long ExpectedVersion,
-    string CorrelationId) : ICommand<TenantSettingsDto>;
+    string CorrelationId,
+    // DELETE /settings/identity/logo (spec 2026-11-30): same rule as SetTenantLogoCommand.ExpectedIdentityETag.
+    string? ExpectedIdentityETag = null) : ICommand<TenantSettingsDto>;
 
 public sealed class RemoveTenantLogoValidator : AbstractValidator<RemoveTenantLogoCommand>
 {
     public RemoveTenantLogoValidator()
     {
-        RuleFor(command => command.ExpectedVersion).GreaterThan(0);
+        RuleFor(command => command.ExpectedVersion).GreaterThan(0)
+            .When(command => command.ExpectedIdentityETag is null);
+        RuleFor(command => command.ExpectedIdentityETag).NotEmpty()
+            .When(command => command.ExpectedIdentityETag is not null);
     }
 }
 
@@ -40,11 +45,7 @@ public sealed class RemoveTenantLogoHandler(
             ?? throw new ResourceNotFoundException(
                 "tenancy.tenant.not_found", "Tenant settings were not found.");
 
-        if (tenant.Version != command.ExpectedVersion)
-        {
-            throw new RequestConcurrencyException(
-                "concurrency.conflict", "Tenant settings changed after they were loaded.");
-        }
+        TenantSettingsPreconditions.EnsureLogo(tenant, command.ExpectedVersion, command.ExpectedIdentityETag);
 
         if (tenant.LogoFileId is not { } fileId)
         {

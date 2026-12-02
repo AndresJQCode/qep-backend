@@ -38,6 +38,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task APublishedEventTravelsThroughPostgresToTheSink()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var sink = new RecordingEventSink();
@@ -65,6 +66,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task AnInboundNotifiesWithTheAssigneeAndTheWritesNotifyTheConversation()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -116,6 +118,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task AnInstagramDmRingsAndAnEchoFromTheAppOnlyChangesTheConversation()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var sink = new RecordingEventSink();

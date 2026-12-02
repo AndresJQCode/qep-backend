@@ -17,9 +17,10 @@ public sealed class AccountUpdateTests
     [InlineData("ACCOUNT_VIOLATION", null, "Active|-")]
     public async Task TheAccountEventDecidesTheConnectionStatus(string @event, string? banState, string expected)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");

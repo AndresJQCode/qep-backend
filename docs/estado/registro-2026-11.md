@@ -3,6 +3,35 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-01 — Mergeado a `develop`, sin push: **horarios de turno por bodega y cierre automático del turno** (extensiones, lista del día, interruptor apagado hasta Android 5/5) (rama `feature/wms-turnos`, tarjeta `lnJPO3e6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **carrera de adopción de conversación vieja en Messaging** — la entrega que pierde la adopción ya no lanza `CustomerVanishedException` ni espera al lease; relee y entra en la conversación adoptada (rama `fix/messaging-carrera-bsuid`, tarjeta `ykAsECav`).
+- 2026-12-01 — Mergeado a `develop`, sin push: la **asignación de salida no usa lotes vencidos** (merge `3331c949d`, tarjeta `20VaiNKf`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **reclamo de tarea mantenido por SignalR (R1)**; el latido sigue respondiendo hasta R2 (merge `590b62e90`, tarjeta `mzyMC4M6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **flujo de pruebas** — la suite completa corre en el Mac del owner, el gate corre las unitarias en paralelo (9 proyectos en 35 s), regla de bloques y de pruebas unitarias versionadas, y `run-all-tests.ps1` sin CIM para pwsh en macOS (merge `79b0e52ac`, tarjeta `2hfjScVk`).
+- 2026-12-01 — Mergeado a `develop`, sin push, los specs aprobados de **WMS turnos por bodega** y **reclamo por SignalR** (merge `766927dfb`, tarjetas `lnJPO3e6` y `mzyMC4M6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R3 a R5** (merge `f682ef3ea`, tarjeta `Sef5oi3J`): `NoSignal`, motor de asignación automática con ofertas y `next` exige `Available` tras un interruptor apagado; integración 90/90.
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R1 y R2** (merges `779aa0d50` y `93f434377`, tarjeta `Sef5oi3J`; contratos
+  en las tarjetas de Android y frontend) y **la causa de los 21,8 GB de RAM de Wms**: los `FileSystemWatcher` de configuración de cada host, apagados para
+  todos los proyectos de integración con `NoConfigReload` (`4a5d04238`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **suite completa 5 h 04 min de 68 proyectos** (antes más de 11 h; Wms parado a mano por RAM) y cuatro ramas
+  cerradas en lote: reintento de Docker para «Could not find resource» (`dc94ce6d8`), `RateLimiterRelease` compartido (`6f1fb9945`, tarjeta `1PatInKh`),
+  `/settings` por sección (`95716a2c1`, tarjeta `WYyytEeP`) y tope de hosts propios en Tenancy (`711f2e785`). Quotations repetido: 1014/1014 en 11,4 min.
+- 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en los diez harness con plantilla compartida**; por proyecto
+  completo, Quotations 1 h 36 min → 12,5, Messaging 1 h 26 → 33, Automations 1 h 12 → 3, Catalog 10 → 2,5 (merge `4b94dcdf6`, tarjeta `qIjS3utI`).
+- 2026-11-30 — Mergeado a `develop`, sin push: el Valkey de prueba reintenta su arranque y guarda el log del contenedor si falla;
+  una sola copia de `ValkeyTestServer` (merge `6fbffe1e1`, tarjeta `pLjRY8jU`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **20 proyectos más arrancan Postgres desde la imagen ya migrada**. Las pruebas de
+  migración y de semillas siguen sobre base vacía (rama `perf/postgres-migrada-harness`, tarjeta `mWTnie2K`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en Customers.IntegrationTests**, que pasa de 1 h 47 min a 7,5 min,
+  580/580 tres veces seguidas y sin `499` (merge `9b05caa29`, tarjeta `EnVoTFea`).
+- 2026-11-30 — Mergeado a `develop`, sin push: la suite completa sólo aborta por la API de su propio checkout y no se cae si alguien lee
+  su avance (`479b86944`); la prueba de semillas de Hr dejó de depender del orden (`4caa2ba28`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **pausa de GC por operación de Valkey** (`qep.valkey.operation.gc_pause`), para saber si el
+  GC explica el ~5 % de `late` antes de `replicas: 2` (rama `feature/valkey-gc-pause`, tarjeta `DiEiuy6b`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **las dos rojas de orden de `MessageTemplateKind` en Messaging** se corrigieron; contaban
+  la posición desde el final y cada plantilla nueva las rompía (merge `f1cbf182e`, tarjeta `QYSD4euv`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **el gate sólo aborta por la API de su propio checkout** (`Api.exe` o el `Api.dll` del
+  debugger), no por la de otro worktree (rama `feature/gate-api-mismo-checkout`, tarjeta `a9o2ZwH7`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **OTLP sólo con endpoint** (cada host de prueba gastaba 8 s al apagarse) y la imagen de
   Postgres ya migrada en Loans: de 25,0 a 13,1 s por prueba (merge `476b950b9`, tarjeta `PZ67naBf`).
 - 2026-11-29 — Mergeado a `develop`, sin push: **región en texto libre** (`regionName`) en clientes, direcciones y perfiles de un país

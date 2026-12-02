@@ -33,7 +33,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheConsentBlockAsksRecordsTheTapAndSkipsTheQuestionNextTime()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ConsentFlowJson);
 
         await InboundAsync(f, "w1", "Hola");
@@ -94,7 +95,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ATapOnAnOldPromptIsNotRecordedAsTheAnswerToTheCurrentOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ConsentFlowJson);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -129,7 +131,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AReplyAfterARepublishIsRecordedWithTheRunVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ConsentFlowJson);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -165,7 +168,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task RejectingTwiceRecordsTwoRowsAndHandsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: RepeatFlowJson);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -198,7 +202,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ATapOnTheFirstPromptAfterARepeatRecordsNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: RepeatFlowJson);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -220,7 +225,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ExhaustedConsentFollowsRejectedWithoutARow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, flowJson: ConsentFlowJson);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);

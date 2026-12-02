@@ -21,8 +21,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task ARoundTripKeepsNameFieldsSecretStatusAndVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var id = await SeedConnectionAsync(factory, tenantId, "WhatsApp Norte");
 
@@ -47,9 +48,10 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheSecretIsNeverInFieldsNorReadableInTheCiphertext()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var id = await SeedConnectionAsync(factory, Guid.CreateVersion7(), "Norte");
 
         var fields = await ScalarAsync<string>(connectionString, "SELECT fields::text FROM integrations.connections WHERE id = @id", ("id", id));
@@ -67,8 +69,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheProviderKeyCheckRejectsAKeyOutsideTheCatalog()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         _ = factory.Services;
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
@@ -88,8 +91,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheProviderKeyCheckAcceptsShopify()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         _ = factory.Services;
         var id = Guid.CreateVersion7();
 
@@ -113,8 +117,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheProviderKeyCheckAcceptsSiigo()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         _ = factory.Services;
         var id = Guid.CreateVersion7();
 
@@ -137,8 +142,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheStatusCheckRejectsAnUnknownStatus()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var id = await SeedConnectionAsync(factory, Guid.CreateVersion7(), "Norte");
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
@@ -153,8 +159,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task ANameRepeatedWithOtherCaseOrSpacesIsNameTakenOnlyInsideTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         await SeedConnectionAsync(factory, tenantId, "WhatsApp Norte");
 
@@ -168,8 +175,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TwoWritersOnTheSameVersionCollide()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var id = await SeedConnectionAsync(factory, tenantId, "Norte");
         using var first = factory.Services.CreateScope();
@@ -189,9 +197,10 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task DeletingAConnectionCascadesItsSecrets()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var id = await SeedConnectionAsync(factory, tenantId, "Norte");
 
@@ -209,9 +218,10 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task AuditAndEventsCommitWithTheConnectionInOneSave()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         Guid id;
 
@@ -251,8 +261,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheShopifyTokenLockExcludesASecondTransaction()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var id = Guid.CreateVersion7();
         using var first = factory.Services.CreateScope();
         using var second = factory.Services.CreateScope();
@@ -278,8 +289,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheWaitingShopifyTokenLockWaitsUntilTheFirstSaves()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var id = Guid.CreateVersion7();
         using var first = factory.Services.CreateScope();
         using var second = factory.Services.CreateScope();
@@ -301,8 +313,9 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task TheLockWithoutATransactionThrows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var scope = factory.Services.CreateScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IIntegrationsUnitOfWork>();
 
@@ -314,9 +327,10 @@ public sealed class IntegrationsPersistenceTests
     [Fact]
     public async Task StoringARefreshedTokenReplacesThePairOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var now = new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
         var install = ShopifyInstall.Start(
             Guid.CreateVersion7(), "mi-tienda.myshopify.com", "c3RhdGUtb2YtdGhlLXJlZnJlc2gtdGVzdC0wMTIzNDU2", "https://qep.qcode.co/shopify/callback",

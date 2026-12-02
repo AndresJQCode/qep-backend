@@ -24,7 +24,7 @@ public sealed class QuickReplyApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         return new Fixture(factory, connectionString, tenant, CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, AdminPermissions));
@@ -45,7 +45,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task CreatingStoresTheNormalizedReplyAndItsAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -60,7 +61,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task TheListIsOrderedByShortcutAndCarriesTheCallersVariables()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "pago");
@@ -79,7 +81,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task ACallerWithoutMembershipGetsAnEmptyAdvisorNotNull()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var stranger = CreateClient(f.Factory, Guid.CreateVersion7(), f.Tenant.TenantId, ReadPermissions);
@@ -96,7 +99,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task ACallerWhoseMembershipHasNoNameGetsAnEmptyAdvisorNeverTheEmail()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await ExecuteAsync(f.ConnectionString,
@@ -112,7 +116,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task CreatingWithoutThePermissionOrFromAnotherTenantIs403AndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var advisor = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -134,7 +139,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task WithTheModuleOffEveryRouteIs403WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await ExecuteAsync(f.ConnectionString,
@@ -154,7 +160,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task ATakenShortcutIs422EvenInAnotherCaseAndAnotherTenantCanUseIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "horarios");
@@ -173,7 +180,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task AnInvalidInputIs422WithErrorsByField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var url = QuickRepliesUrl(f.Tenant.TenantId);
@@ -203,7 +211,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task UpdatingKeepsItsOwnShortcutBumpsTheVersionAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();
@@ -220,7 +229,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task RenamingToATakenShortcutIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "horarios");
@@ -237,7 +247,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task AStaleVersionIs412OnUpdateAndOnDeleteAndNothingChanges()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();
@@ -257,7 +268,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task AMissingVersionIs422OnVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();
@@ -275,7 +287,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task DeletingRemovesItAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();
@@ -292,7 +305,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task AnUnknownOrForeignIdIs404AndAnotherTenantsRouteIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();
@@ -334,7 +348,8 @@ public sealed class QuickReplyApiTests
     [Fact]
     public async Task UpdatingOrDeletingWithoutThePermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f, "horarios")).GetProperty("id").GetGuid();

@@ -23,7 +23,7 @@ public sealed class StartConversationApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool withCustomer = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -50,7 +50,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task ACustomerWithOnlyAPhoneGetsAConversationAssignedToTheCallerAndTheTemplateGoesByPhone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -83,7 +84,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task TheBsuidThatArrivesLaterIsAdoptedByTheSameConversationWithoutDuplicating()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SendAsync(f.Client, HttpMethod.Post, f.Url, Body(f));
@@ -102,7 +104,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task AFollowingStartForTheSameCustomerAndConnectionSendsInTheSameConversationWith200()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var first = await SendAsync(f.Client, HttpMethod.Post, f.Url, Body(f));
@@ -121,7 +124,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task ARepeatedClientIdDoesNotSendTwice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var clientId = Guid.CreateVersion7();
@@ -137,7 +141,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task ALegacyPhoneOnlyConversationOfTheCustomerIsReusedNotDuplicated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var legacy = await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, "573001234567");
@@ -152,7 +157,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task ACustomerWhoWroteFirstWithABsuidIsReusedByCustomerId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var anonymous = f.Factory.CreateClient();
@@ -185,7 +191,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task StartingWithACustomerThatSharesTheNumberUsesTheConversationThatReceivesTheReplies()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, existing, shown, other) = await ArrangeSharedNumberAsync(database);
         using var host = f.Factory;
 
@@ -200,7 +207,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task AnOrphanOfTheOldDefectDoesNotWinOverTheConversationWithBsuid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, existing, _, other) = await ArrangeSharedNumberAsync(database);
         using var host = f.Factory;
         await ExecuteAsync(f.ConnectionString,
@@ -222,7 +230,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task AnUnknownCustomerIs404WithoutCreatingAnything()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -236,7 +245,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task ATemplateThatIsNotAvailableCreatesNoConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -252,7 +262,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task AnInvalidValueIs422OnItsKeyAndAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var intruder = CreateClient(f.Factory, f.Tenant.OwnerUserId, Guid.CreateVersion7(), ManagePermissions);
@@ -269,7 +280,8 @@ public sealed class StartConversationApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs422AndCreatesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 

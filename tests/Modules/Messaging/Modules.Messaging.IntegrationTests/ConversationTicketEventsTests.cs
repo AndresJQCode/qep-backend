@@ -36,6 +36,7 @@ public sealed class ConversationTicketEventsTests
     [Fact]
     public async Task AppendingTicketOpenedShowsInTheThreadWithTheTicketNumber()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -88,9 +89,10 @@ public sealed class ConversationTicketEventsTests
     [Fact]
     public async Task AppendingToAConversationOfAnotherTenantWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var owner = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, owner.TenantId);
@@ -107,9 +109,10 @@ public sealed class ConversationTicketEventsTests
     [Fact]
     public async Task AnyOtherEventTypeIsRefused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");

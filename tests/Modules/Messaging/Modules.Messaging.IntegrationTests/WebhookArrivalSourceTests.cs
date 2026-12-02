@@ -26,9 +26,10 @@ public sealed class WebhookArrivalSourceTests
     [Fact]
     public async Task ReturnsTheNewestDeliveryPerProvider()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var host = new QepApiFactory(connectionString);
+        using var host = FactoryFor(connectionString);
         // Relativas a ahora y en segundos enteros: WebhookPurgeWorker borra al arrancar lo procesado hace más de
         // DeliveryRetentionDays, así que una fecha fija dejaría la prueba en rojo una semana después.
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
@@ -47,9 +48,10 @@ public sealed class WebhookArrivalSourceTests
     [Fact]
     public async Task AProviderWithoutDeliveriesIsAbsent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var host = new QepApiFactory(connectionString);
+        using var host = FactoryFor(connectionString);
         await DeliveryAsync(connectionString, "whatsapp", DateTimeOffset.UtcNow);
 
         var lastReceived = await ReadAsync(host);
@@ -62,9 +64,10 @@ public sealed class WebhookArrivalSourceTests
     [Fact]
     public async Task TheLastReceivedQueryUsesTheProviderIndex()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var host = new QepApiFactory(connectionString);
+        using var host = FactoryFor(connectionString);
         _ = host.Services; // arranca el host: migra el esquema.
 
         // Con pocas filas el planificador prefiere el barrido; apagarlo deja ver si la consulta puede usar el índice.

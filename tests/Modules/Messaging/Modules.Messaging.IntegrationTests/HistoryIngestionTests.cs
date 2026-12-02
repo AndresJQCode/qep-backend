@@ -30,7 +30,7 @@ public sealed class HistoryIngestionTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool enableModule = true, bool withSync = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         if (enableModule)
         {
@@ -82,7 +82,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AnImportedThreadIsAClosedLegacyConversationWithoutWork()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, History(50,
@@ -116,7 +117,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task LastFromTheContactWithin24HoursOpensWithItsUnread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, History(50,
@@ -133,7 +135,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AnInboundInTheSameSecondAsTheLastOutboundCountsAsUnread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var second = HoursBefore(f, 1);
 
@@ -148,7 +151,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AThreadForAConnectionWithoutSyncIsClosedWithoutUnread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, withSync: false);
 
         await PostAsync(f, History(50, ("wamid.i", "¿Me ayudas?", HoursBefore(f, 1), false)));
@@ -160,7 +164,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task LastFromTheBusinessStaysClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, History(50,
@@ -175,7 +180,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AThreadWhoseLastMessageIsFromTheBusinessEntersClosedWithoutUnread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var json = History(50,
             ("wamid.i", "¿Tienen talla M?", HoursBefore(f, 3), false),
@@ -194,7 +200,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task LastFromTheContactOlderThan24HoursStaysClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, History(50, ("wamid.i", "¿Tienen talla M?", HoursBefore(f, 25), false)));
@@ -205,7 +212,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task ChunksOutOfOrderGiveTheSameResult()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.History(PhoneNumberId, 0, 2, 60, (WaId, [("wamid.i", "¿Y el envío?", HoursBefore(f, 1), false)])));
@@ -219,7 +227,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task ARepeatedChunkDoesNotDuplicateMessages()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var json = History(50, ("wamid.i", "Hola", HoursBefore(f, 1), false), ("wamid.o", "Hola, ¿en qué te ayudo?", HoursBefore(f, 2), true));
 
@@ -236,7 +245,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AMessageAlreadyIngestedIsNotDuplicatedOrOverwritten()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.InboundText(PhoneNumberId, WaId, "wamid.same", HoursBefore(f, 1), "el original"));
 
@@ -252,7 +262,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task ProgressAndPhaseAdvanceAndOneHundredCompletes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.History(PhoneNumberId, 1, 2, 40, (WaId, [("wamid.a", "uno", HoursBefore(f, 50), false)])));
@@ -271,7 +282,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AChunkWithoutPhaseOrProgressKeepsTheKnownOnes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.History(PhoneNumberId, 1, 2, 40, (WaId, [("wamid.a", "uno", HoursBefore(f, 50), false)])));
 
@@ -289,7 +301,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task ADeclinedHistoryMarksTheSyncDeclined()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.HistoryDeclined(PhoneNumberId));
@@ -302,7 +315,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task APausedConnectionStillImportsTheHistory()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, enableModule: false);
         await ExecuteAsync(f.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
 
@@ -315,7 +329,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task TheWindowStaysClosedOnAnOpenImportedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, History(50, ("wamid.i", "¿Me ayudas?", HoursBefore(f, 1), false)));
         var conversationId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT id FROM messaging.conversations");
@@ -334,7 +349,8 @@ public sealed class HistoryIngestionTests
     [Fact]
     public async Task AnAdvisorChangeLoadedBeforeAChunkFailsOptimistically()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, History(50, ("wamid.o", "Te escribo luego", HoursBefore(f, 40), true)));
 

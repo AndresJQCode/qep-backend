@@ -37,9 +37,10 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task TheDirectoryReadsTheStoredProfile()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await LinkStoreAsync(factory, tenant.TenantId, Guid.CreateVersion7());
         await SetShopProfileAsync(connectionString, connectionId, StoredProfile);
@@ -64,9 +65,10 @@ public sealed class ShopifySetupAdaptersTests
     [InlineData("\"texto\"")]
     public async Task ABrokenStoredProfileIsNull(string profile)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await LinkStoreAsync(factory, tenant.TenantId, Guid.CreateVersion7());
         await SetShopProfileAsync(connectionString, connectionId, profile);
@@ -83,8 +85,9 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task WaitingIsGroupedByReasonWithFiveSkus()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         string[] skus = ["SKU-1", "SKU-2", "SKU-3", "SKU-4", "SKU-5", "SKU-6", "SKU-1"];
@@ -119,8 +122,9 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task WaitingOfAnotherConnectionIsNotCounted()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SaveAsync(
@@ -140,9 +144,10 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task ListActiveCompaniesSkipsInactiveOnes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var active = await CreateCompanyAsync(tenant.Seeder, tenant.TenantId);
         var inactive = await CreateCompanyAsync(tenant.Seeder, tenant.TenantId);
@@ -166,6 +171,7 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task CreateRunsTheCompaniesUseCase()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithContext, con WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -203,6 +209,7 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task CreateWithoutCompanyManageIs403()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithContext, con WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -222,9 +229,10 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task InactiveClassificationsAreNotListed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var active = await CreateClassificationAsync(tenant.Seeder, tenant.TenantId);
         var other = await tenant.Seeder.PostAsJsonAsync(
@@ -246,6 +254,7 @@ public sealed class ShopifySetupAdaptersTests
     [Fact]
     public async Task ActiveMembersAreListedByName()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithContext, con WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

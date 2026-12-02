@@ -19,7 +19,7 @@ public sealed class TypingIndicatorApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string[]? permissions = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -39,7 +39,8 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task TheIndicatorGoesToMetaAndTheConversationDoesNotChange()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var __ = f.Client;
@@ -60,7 +61,8 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task AFailureFromMetaStillAnswers204()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var __ = f.Client;
@@ -77,7 +79,8 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task WithoutTheManagePermissionIs403AndNothingGoesToMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ReadPermissions);
         using var _ = f.Factory;
         using var __ = f.Client;
@@ -91,7 +94,8 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task AnUnknownConversationIs404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var __ = f.Client;
@@ -105,7 +109,8 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task AResolvedConversationAnswers204WithoutCallingMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var __ = f.Client;
@@ -120,9 +125,10 @@ public sealed class TypingIndicatorApiTests
     [Fact]
     public async Task InstagramGetsTypingOnAndTheConversationDoesNotChange()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);

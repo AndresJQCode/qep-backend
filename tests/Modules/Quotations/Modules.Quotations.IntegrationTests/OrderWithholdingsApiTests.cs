@@ -21,8 +21,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConvertedOrderInheritsTheQuotationPhoto()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         // Spec ReteICA por empresa (A15): el cliente ya no puede tener una ReteICA; la del pedido sale de la empresa y del
@@ -51,8 +52,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ManualOrderTakesCustomerRatesOfItsCompanyCountry()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId, withholdingTaxRateIds: [retefuente]);
@@ -73,8 +75,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task PendingEditChangesRatesAndNeverTouchesTheCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var compras = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var servicios = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente servicios 4 %", "Retefuente", 4m);
@@ -106,8 +109,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ResendingTheSameRatesAfterDeactivatingOneKeepsTheFrozenPhoto()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId, withholdingTaxRateIds: [retefuente]);
@@ -128,8 +132,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task PendingEditSetsBillingAccountAndEnablesSelectors()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId);
@@ -159,8 +164,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task AnAccountInAnotherCurrencyIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId);
         var created = await CreateManualAsync(setup, clientId, setup.Account);
@@ -180,8 +186,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ResendingAForeignRateAfterCountryChangeIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId, withholdingTaxRateIds: [retefuente]);
@@ -206,8 +213,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task PreviewEditReturnsTheSameWithholdingsTheSaveWouldStore()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         // Spec ReteICA por empresa §7.5: la ReteICA es la de la empresa colombiana en su municipio. La edición cambia de
@@ -245,8 +253,9 @@ public sealed class OrderWithholdingsApiTests
     // la empresa siguen la misma regla que el resto de la edición.
     public async Task APreparedOrderRejectsWithholdingAndAccountEdits()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory, ApproverPermissions);
         var retefuente = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente 2,5 %", "Retefuente", 2.5m);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId);
@@ -269,8 +278,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConvertedOrderCarriesTheBreakdown()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var servicios = await InsertWithholdingRateAsync(
             factory, setup.TenantId, "Retefuente servicios 4 %", "Retefuente", 4m, minimumBase: 4m);
@@ -294,8 +304,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task SavingAnEditableOrderRefreshesTheTaxUnit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var thisYear = TodayInBogota().Year;
         var setup = await SetUpAsync(factory, taxUnitYear: thisYear - 1);
         var servicios = await InsertWithholdingRateAsync(
@@ -324,8 +335,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConvertingRefreshesTheTaxUnitToTheOrderYear()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var thisYear = TodayInBogota().Year;
         var setup = await SetUpAsync(factory, taxUnitYear: thisYear - 1);
         var servicios = await InsertWithholdingRateAsync(
@@ -349,8 +361,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task DetailCarriesTheLatestTaxUnitYear()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var thisYear = TodayInBogota().Year;
         var setup = await SetUpAsync(factory, taxUnitYear: thisYear - 1);
         var servicios = await InsertWithholdingRateAsync(
@@ -373,8 +386,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConversionPreviewShowsTheTaxUnitChange()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var thisYear = TodayInBogota().Year;
         var setup = await SetUpAsync(factory, taxUnitYear: thisYear - 1);
         var servicios = await InsertWithholdingRateAsync(
@@ -406,8 +420,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConversionPreviewWithoutChangeHasNoTaxUnitChange()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var servicios = await InsertWithholdingRateAsync(
             factory, setup.TenantId, "Retefuente servicios 4 %", "Retefuente", 4m, minimumBase: 2m);
@@ -425,8 +440,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConversionPreviewDoesNotSpendTheOrderNumber()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var servicios = await InsertWithholdingRateAsync(
             factory, setup.TenantId, "Retefuente servicios 4 %", "Retefuente", 4m, minimumBase: 2m);
@@ -444,8 +460,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConversionPreviewOfAConvertedQuotationIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var clientId = await CreateActiveCustomerAsync(setup.Client, setup.TenantId);
         var quotation = await CreateSentQuotationAsync(setup.Client, factory, setup.TenantId, clientId, setup.ProductId);
@@ -460,8 +477,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task ConversionPreviewRequiresOrderManage()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, OrdersPermissions.OrderRead);
         using var _ = client;
 
@@ -476,8 +494,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task InvoicedOrderKeepsItsTaxUnit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var thisYear = TodayInBogota().Year;
         var setup = await SetUpAsync(
             factory, [.. ApproverPermissions, OrdersPermissions.OrderInvoice], taxUnitYear: thisYear - 1);
@@ -512,8 +531,9 @@ public sealed class OrderWithholdingsApiTests
     [Fact]
     public async Task AMixedOrderWithholdsByScope()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         var goods = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente compras 2,5 %", "Retefuente", 2.5m);
         var services = await InsertWithholdingRateAsync(factory, setup.TenantId, "Retefuente servicios 4 %", "Retefuente", 4m);

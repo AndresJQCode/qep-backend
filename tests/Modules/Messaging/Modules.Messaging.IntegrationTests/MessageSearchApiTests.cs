@@ -20,7 +20,7 @@ public sealed class MessageSearchApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -71,7 +71,8 @@ public sealed class MessageSearchApiTests
     [InlineData("q=foto", new[] { "w4" })]
     public async Task ItFindsByWordWithoutAccentsNorInflectionsOnlyInTheTenant(string query, string[] expectedWamids)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -91,7 +92,8 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task EachHitCarriesItsConversationContactCustomerAndConnection()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -108,7 +110,8 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task ItPagesWithBeforeAndFiltersByConversationAndDates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -131,7 +134,8 @@ public sealed class MessageSearchApiTests
     [InlineData("q=laura%40acme.co", "w13")]
     public async Task NumbersEmailsAndHyphenatedWordsAreSearchableAsExactTokens(string query, string expectedWamid)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var anonymous = f.Factory.CreateClient();
@@ -149,7 +153,8 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task DatesWithAnOffsetOtherThanUtcAreAccepted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var bogota = DateTimeOffset.FromUnixTimeSeconds(1760000003).ToOffset(TimeSpan.FromHours(-5)).ToString("O");
@@ -164,7 +169,8 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task OutOfRangeLimitsALongQAndANullByteAreValidationErrors()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var url = SearchUrl(f.Tenant.TenantId);
@@ -181,7 +187,8 @@ public sealed class MessageSearchApiTests
     [InlineData("q=%27%29%3B%20drop%20table")]
     public async Task OperatorsAndStopWordsAnswer200Empty(string query)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -194,7 +201,8 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task AShortQAnInvertedRangeAndAForeignBeforeAreRejectedWithTheirCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await RegisterTenantAsync(f.Factory);
@@ -220,6 +228,7 @@ public sealed class MessageSearchApiTests
     [Fact]
     public async Task ATimeoutIsAValidationErrorOnQ()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

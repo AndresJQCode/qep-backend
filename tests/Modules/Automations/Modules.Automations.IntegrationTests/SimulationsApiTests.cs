@@ -80,7 +80,7 @@ public sealed class SimulationsApiTests
     private static async Task<Setup> SetupAsync(TestDatabase database, FakeExternalApis? externalApis = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString, externalApis);
+        var factory = FactoryFor(connectionString, externalApis);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         return new Setup(factory, connectionString, tenant, CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions));
@@ -131,7 +131,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task StartReturnsTheInitialTranscriptAndCurrentNode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database, FakeExternalApis.WithAnnexA());
         var chatbotId = await CreateDraftAsync(setup, AnnexA.Json);
 
@@ -158,7 +159,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task StartOnADraftWithErrorsIs422Invalid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var chatbotId = await CreateDraftAsync(setup, flowJson: null);
 
@@ -174,7 +176,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task AReplyIdAdvancesAndAnAttachmentIsAccepted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var chatbotId = await CreateDraftAsync(setup, ButtonsThenAttachmentFlow);
         var started = await StartOkAsync(setup, chatbotId);
@@ -205,7 +208,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task BusinessHoursReadsTheRealPort()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var connectionId = await SeedWhatsAppConnectionAsync(setup.Factory, setup.Tenant.TenantId, "Ventas", "111", "222");
         // Un horario sin franjas ningún día: la conexión está siempre cerrada.
@@ -238,7 +242,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task SimulatingTheConsentBlockNeverWritesRows()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var chatbotId = await CreateDraftAsync(setup, ConsentFlow);
 
@@ -254,7 +259,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task LiveHttpRecordsInHttpCallsWithTheSimulationId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var api = await SeedExternalApiConnectionAsync(setup.Factory, setup.Tenant.TenantId, setup.Tenant.OwnerUserId, "Clientes", "Active");
         setup.Factory.ExternalApi.Respond("^/customers", HttpStatusCode.OK, """{ "data": [ { "id": 7 } ] }""");
@@ -280,7 +286,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task AnExpiredSimulationIs404ExpiredAndTheSweepDeletesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var chatbotId = await CreateDraftAsync(setup, ButtonsThenAttachmentFlow);
         var expiring = await StartOkAsync(setup, chatbotId);
@@ -304,7 +311,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task DeleteIs204AndReadIsManageOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         var chatbotId = await CreateDraftAsync(setup, ButtonsThenAttachmentFlow);
         using var reader = CreateClient(setup.Factory, setup.Tenant.OwnerUserId, setup.Tenant.TenantId, ReadPermissions);
@@ -331,7 +339,8 @@ public sealed class SimulationsApiTests
     [Fact]
     public async Task TheTesterChoosesTheAgentBlockOutput()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var setup = await SetupAsync(database);
         await EnableAiAsync(setup.ConnectionString, setup.Tenant.TenantId);
         var agentId = await SeedAgentAsync(setup.Factory, setup.Tenant);

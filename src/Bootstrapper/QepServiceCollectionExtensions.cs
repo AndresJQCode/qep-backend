@@ -132,6 +132,16 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<UpdateTenantSettingsCommand, TenantSettingsDto>,
             UpdateTenantSettingsHandler>();
+        // Spec 2026-11-30: una ruta y un etag por card de /settings.
+        services.AddScoped<
+            ICommandHandler<UpdateTenantIdentityCommand, TenantSettingsDto>,
+            UpdateTenantIdentityHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantRegionalSettingsCommand, TenantSettingsDto>,
+            UpdateTenantRegionalSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantCustomerRequirementsCommand, TenantSettingsDto>,
+            UpdateTenantCustomerRequirementsHandler>();
         services.AddScoped<
             IQueryHandler<GetPriceRoundingQuery, PriceRoundingSettingsDto>,
             GetPriceRoundingHandler>();
@@ -1302,6 +1312,32 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateTaskPushSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
             Modules.Wms.Application.UpdateTaskPushSettingHandler>();
+        // Spec 2026-11-30 §7.2 (R2): modos de asignación y umbrales.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateAssignmentSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateAssignmentSettingsHandler>();
+        // Spec 2026-12-01 §7.2: tolerancia y duración máxima del turno.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateShiftSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateShiftSettingsHandler>();
+        // Spec 2026-12-01 §7.1 y §7.3: el horario de turnos de una bodega y el turno que abriría ahora.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseShiftsQuery, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.GetWarehouseShiftsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReplaceWarehouseShiftsCommand, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.ReplaceWarehouseShiftsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetCurrentShiftQuery, Modules.Wms.Application.CurrentShiftDto>,
+            Modules.Wms.Application.GetCurrentShiftHandler>();
+        // Spec 2026-12-01 §7.4 (S3): «Seguir trabajando».
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExtendMyShiftCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ExtendMyShiftHandler>();
+        // Spec 2026-12-01 §7.5 (S3): los turnos del día de una bodega, para el supervisor.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOperatorShiftsQuery, Modules.Wms.Application.OperatorShiftsOfDayDto>,
+            Modules.Wms.Application.ListOperatorShiftsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
@@ -1402,6 +1438,17 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetMyTasksQuery, Modules.Wms.Application.MyTasksDto>,
             Modules.Wms.Application.GetMyTasksHandler>();
+        // Spec 2026-11-30 §7.1: el estado del operario (R1).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetMyAvailabilityQuery, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.GetMyAvailabilityHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ChangeMyAvailabilityCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ChangeMyAvailabilityHandler>();
+        // Spec 2026-11-30 §7.3: el tablero de operarios de una bodega (R1).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListWarehouseOperatorsQuery, Modules.Wms.Application.WarehouseOperatorsDto>,
+            Modules.Wms.Application.ListWarehouseOperatorsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.NextTaskCommand, Modules.Wms.Application.NextTaskResultDto>,
             Modules.Wms.Application.NextTaskHandler>();
@@ -3157,6 +3204,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
         services.AddScoped<Modules.Wms.Application.IWmsMemberDirectory, WmsMemberDirectory>();
+        // Spec WMS 2026-11-30 §5.2.4 (R3, D-11): si al operario se le llega ahora (hub o dispositivo push con fcm).
+        services.AddScoped<Modules.Wms.Application.IWmsOperatorReachability, WmsOperatorReachability>();
         // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
         services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
 

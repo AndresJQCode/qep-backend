@@ -21,6 +21,7 @@ public sealed class OperatorQueuesApiTests
     [Fact]
     public async Task TheOperatorGetsAllTheEightQueuesInOrder()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         using var client = CreateClient(factory, Guid.CreateVersion7(), OperatorTenantId, "operator.queues.read");
@@ -43,6 +44,7 @@ public sealed class OperatorQueuesApiTests
     [Fact]
     public async Task WithoutThePermissionIsForbidden()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         using var client = CreateClient(factory, Guid.CreateVersion7(), OperatorTenantId, "operator.usage.read");

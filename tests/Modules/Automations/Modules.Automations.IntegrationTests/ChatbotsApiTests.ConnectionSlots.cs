@@ -44,9 +44,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task SavingTheDraftOfAPublishedChatbotDoesNotRewriteItsSlot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -63,9 +64,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task ADraftDoesNotTakeTheSlotAndPublishingDoes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -81,9 +83,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task PausingKeepsTheSlotAndDeletingReleasesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -104,9 +107,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task DeletingAConnectionAChatbotServesIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -123,9 +127,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task DeletingAConnectionAPausedChatbotServesIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -169,9 +174,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task MovingAndRenamingAPublishedChatbotFollowsInTheSlot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var other = await SeedWhatsAppConnectionAsync(factory, setup.Tenant.TenantId, "Ventas", Digits(), Digits());
@@ -190,9 +196,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task TheSlotSyncWaitsForTheTenantLock()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -219,9 +226,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task TakingOverAConnectionMovesTheSlot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (first, firstVersion) = await PublishableAsync(setup);
@@ -237,9 +245,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task PublishingOnAConnectionHeldByAnAgentIs409NamingTheAgent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var agentId = Guid.CreateVersion7();
@@ -270,9 +279,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task PublishingOnAConnectionHeldByAChatbotCarriesTheOccupant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (first, firstVersion) = await PublishableAsync(setup);
@@ -295,6 +305,7 @@ public sealed partial class ChatbotsApiTests
     public async Task TheMigrationBackfillsTheChatbotsAlreadyPublished()
     {
         const string LastMigrationBeforeSlots = "20261111061438_MakeCampaignRecipientCustomerOptional";
+        // Host propio, fuera del pool: baja y sube migraciones (DDL) sobre la base del host.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());

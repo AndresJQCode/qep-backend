@@ -43,8 +43,19 @@ docker info *> $null
 if ($LASTEXITCODE -ne 0 -and $Kind -ne "Unit") {
     throw "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo."
 }
-$running = Get-Process Api, testhost -ErrorAction SilentlyContinue
-if ($running) { throw "Hay procesos Api/testhost corriendo (otra sesión o el API local). Espera o detenlos tú." }
+if (Get-Process testhost -ErrorAction SilentlyContinue) {
+    throw "Hay un testhost corriendo (otra sesión). Espera a que termine; no lo detengas."
+}
+# Sólo la API que corre desde los bin de este checkout bloquea la compilación; la de otro checkout no estorba.
+if (-not $NoBuild) {
+    # Get-LiveProcesses: CIM en Windows, Get-Process en el Mac (pwsh 7 no tiene CIM).
+    $apis = @(Get-LiveProcesses | Where-Object { $_.Name -in 'Api.exe', 'dotnet.exe' })
+    $blocking = @(Get-BlockingApiProcess -Processes $apis -Root $root)
+    if ($blocking) {
+        $ids = ($blocking | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ", "
+        throw "La API de este checkout está corriendo y bloquea la compilación: $ids. Detenla tú y vuelve a correr."
+    }
+}
 
 # Antes de compilar: es el árbol que se va a probar.
 $stamp = Get-GitStamp
@@ -73,7 +84,7 @@ if ($projects.Count -eq 0) { throw "Ningún proyecto de pruebas coincide con -Fi
 $rows = @(); $failures = @(); $hung = @()
 
 function Write-ProgressLog([string]$Text) {
-    "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Text" | Add-Content -LiteralPath $log -Encoding utf8
+    Write-SharedFile -Path $log -Text "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $Text`r`n" -Append
 }
 
 # Reescribe el reporte con lo que va hasta ahora. Se llama al empezar y al terminar cada proyecto: quien mire a mitad de
@@ -106,7 +117,7 @@ function Save-Progress([string]$Current = "", [datetime]$Since = [datetime]::Min
         foreach ($f in $g.Group | Select-Object -First 50) { [void]$sb.AppendLine("- ``$($f.Test)`` — $($f.Message)") }
         if ($g.Count -gt 50) { [void]$sb.AppendLine("- … y $($g.Count - 50) más en el .trx") }
     }
-    $sb.ToString() | Set-Content -LiteralPath $report -Encoding utf8
+    Write-SharedFile -Path $report -Text $sb.ToString()
 }
 
 $hang = @()
@@ -142,7 +153,7 @@ foreach ($p in $projects) {
     $sw.Stop()
 
     $binDirectory = Join-Path $p.DirectoryName "bin"
-    $live = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CreationDate)
+    $live = @(Get-LiveProcesses)
     $orphans = @(Get-OrphanTestProcesses -Processes $live -BinDirectory $binDirectory -Since $since)
     foreach ($orphan in $orphans) {
         Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue

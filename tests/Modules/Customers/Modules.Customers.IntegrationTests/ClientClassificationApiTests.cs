@@ -46,8 +46,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task ListReturnsOnlyTheClassificationsOfTheAuthenticatedTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var owner = CreateClassificationManager(factory);
         using var other = CreateClient(
             factory,
@@ -69,8 +70,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task CreateReturnsCreatedAndTheClassificationIsReadableAfterwards()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
 
         var response = await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY");
@@ -122,8 +124,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task CreatingTheSameNameTwiceInATenantReturnsNameTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var first = await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -138,8 +141,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task CreatingTheSamePrefixTwiceInATenantReturnsPrefixTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var first = await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY");
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -154,8 +158,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task TheSameNameAndPrefixAreAcceptedInADifferentTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var owner = CreateClassificationManager(factory);
         using var other = CreateClient(
             factory,
@@ -205,8 +210,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task GetForAnotherTenantIsForbiddenAndNotNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var owner = CreateClassificationManager(factory);
         using var intruder = CreateClient(
             factory,
@@ -227,8 +233,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task UpdateChangesTheFieldsAndAdvancesUpdatedAt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -248,8 +255,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task UpdateOverAnInactiveClassificationIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -271,8 +279,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task DeactivateTurnsTheClassificationInactiveAndRejectsASecondAttempt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -292,8 +301,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task ActivateRevivesAndRejectsAnAlreadyActiveClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -326,8 +336,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task ActivateReopensEditing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -352,8 +363,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task DeleteRemovesTheClassificationPhysicallyAndItDisappearsFromTheList()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -373,8 +385,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task UpdateIsBlockedWhileACustomerUsesTheClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -394,8 +407,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task DeactivateIsBlockedWhileACustomerUsesTheClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -419,8 +433,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task DeleteIsBlockedWhileACustomerUsesTheClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -443,8 +458,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task ARestrictViolationOnDeleteSaysInUse()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));
@@ -470,8 +486,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task DeleteOfAnotherTenantIsNotFoundAndDoesNotDeleteIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var owner = CreateClassificationManager(factory);
         using var intruder = CreateClient(
             factory,
@@ -505,8 +522,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task ClassificationPermissionsArePublishedAndTheirPoliciesResolve()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(
             factory,
             SubjectId,
@@ -537,8 +555,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task CreateWritesExactlyOneAuditEventToTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
 
         var created = await ReadClassificationAsync(
@@ -557,8 +576,9 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
     [Fact]
     public async Task UpdateActivateDeactivateAndDeleteEachWriteExactlyOneAuditEvent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClassificationManager(factory);
         var created = await ReadClassificationAsync(
             await CreateClassificationAsync(client, TenantId, "Mayorista", "MAY"));

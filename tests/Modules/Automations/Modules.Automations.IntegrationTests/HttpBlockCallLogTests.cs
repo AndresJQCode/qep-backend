@@ -14,8 +14,9 @@ public sealed class HttpBlockCallLogTests
     [Fact]
     public async Task TheRowSurvivesARollbackOfTheUnit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var runId = Guid.CreateVersion7();
 
@@ -45,8 +46,9 @@ public sealed class HttpBlockCallLogTests
     [Fact]
     public async Task TheColumnsArePersisted()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var runId = Guid.CreateVersion7();
 
         using (var scope = factory.Services.CreateScope())
@@ -69,8 +71,9 @@ public sealed class HttpBlockCallLogTests
     [Fact]
     public async Task TheColumnTakesTheLongestNetworkCodeAndTwoRowsPerStep()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var runId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();

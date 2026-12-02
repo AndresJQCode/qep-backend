@@ -30,7 +30,7 @@ public sealed class ScheduledMessageWorkerTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, Action<IServiceCollection>? configure = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeMessagingBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -95,6 +95,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ADueTextIsSentOnceAndTheRowBecomesSent()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -120,6 +121,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task TwoConcurrentDrainsSendOnce()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -137,6 +139,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task TwoConcurrentClaimsNeverReturnTheSameRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -163,6 +166,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task AnEditHoldingTheRowMakesTheWorkerSkipIt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -188,6 +192,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ASentRowDeletesItsScheduledObject()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -215,6 +220,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task AnExpiredSendingRowWithoutMessageIsUnknownOutcome()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -249,6 +255,7 @@ public sealed class ScheduledMessageWorkerTests
     [InlineData(HttpStatusCode.BadRequest, """{"error":{"message":"x","type":"OAuthException","code":131026,"fbtrace_id":"trace"}}""", "messaging.message.rejected")]
     public async Task AFailedSendClosesAsRejectedOnlyWhenMetaRejectedIt(HttpStatusCode status, string body, string expected)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -277,6 +284,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ClaimingExpiredRowsRenewsTheLeaseWithoutAddingAnAttempt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -301,6 +309,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ALateCloseWithAnOldAttemptWritesNothing()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -333,6 +342,7 @@ public sealed class ScheduledMessageWorkerTests
     [InlineData(false)]
     public async Task ALateExecutorCannotSendAfterRecoveryTookTheRow(bool recoveryClosedIt)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -369,6 +379,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ALeaseAboutToExpireIsNotUsedToSend()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -388,6 +399,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task AValidLeaseSends()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -406,6 +418,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task APurgeSweepClearsTerminalRowsAndRunsOncePerInterval()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -442,6 +455,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task OneSweepPurgesMoreThanOneBatch()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -469,6 +483,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task APurgeNeverTouchesAnActiveRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -487,6 +502,7 @@ public sealed class ScheduledMessageWorkerTests
     [Fact]
     public async Task ARecoveryFailureDoesNotStopTheDueRowsFromSending()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, services =>
             services.AddScoped<IScheduledMessageStore>(provider => new RecoveryFailingStore(ActivatorUtilities.CreateInstance<ScheduledMessageStore>(provider))));

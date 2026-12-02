@@ -15,6 +15,9 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Las pruebas que escriben usan vigencias desde 2090 para no chocar con las filas sembradas por la migración.
+    private static readonly DateOnly WrittenByTheseTests = new(2090, 1, 1);
+
     private readonly World _world;
 
     public LegalParameterPersistenceTests(World world) => _world = world;
@@ -58,10 +61,14 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
     [Fact]
     public async Task TheMigrationKeepsSeededRowsWithoutAuthor()
     {
+        // La base es de toda la clase y las otras pruebas escriben filas con autor desde 2090: sólo se miran las sembradas, o el
+        // resultado depende del orden en que corran (falló así en la suite del 2026-11-29).
         var (values, brackets) = await InScopeAsync(async provider =>
         {
             var repository = provider.GetRequiredService<ILegalParameterRepository>();
-            return (await repository.ListValuesAsync(Ct), await repository.ListBracketsAsync(Ct));
+            return (
+                (await repository.ListValuesAsync(Ct)).Where(row => row.EffectiveFrom < WrittenByTheseTests).ToList(),
+                (await repository.ListBracketsAsync(Ct)).Where(row => row.EffectiveFrom < WrittenByTheseTests).ToList());
         });
 
         Assert.NotEmpty(values);

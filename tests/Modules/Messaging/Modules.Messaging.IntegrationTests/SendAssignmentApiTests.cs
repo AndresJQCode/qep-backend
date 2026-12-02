@@ -15,7 +15,7 @@ public sealed class SendAssignmentApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -42,7 +42,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task AnswerToSomeoneElsesConversationIs422WithoutCallingMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -59,7 +60,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task AnswerToAnUnassignedOneTakesItEvenIfMetaRejects()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(131026));
@@ -77,7 +79,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task AutoTakeNeverConflictsWithAConcurrentInbound()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -98,7 +101,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task ARetryOfASentClientIdAfterSomeoneElseTookItIsTheSameMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -120,7 +124,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task ARetryAfterARejectedFirstAttemptIsNotAssignedToOtherNorASecondAutoTake()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(131026));
@@ -141,7 +146,8 @@ public sealed class SendAssignmentApiTests
     [Fact]
     public async Task TheAutoTakenEventSortsBeforeTheOutboundMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);

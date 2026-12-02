@@ -369,8 +369,9 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
     [Fact]
     public async Task AColombianTypeAbroadIsRejectedAndCreatesNoOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -392,8 +393,9 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
     [Fact]
     public async Task ANonConformingStoredBillingPartyStillReadsAndOnlyFailsWhenSaved()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -426,8 +428,9 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
     [Fact]
     public async Task CreateIsIdempotentByClientRequestId()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);

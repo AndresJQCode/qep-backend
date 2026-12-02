@@ -34,6 +34,8 @@ public sealed partial class QueueDoorbellInterceptor(IQueueDoorbell doorbell) : 
         ["support.ticket_surveys"] = DoorbellQueues.SupportSurvey,
         ["shopify.product_imports"] = DoorbellQueues.ShopifyProducts,
         ["siigo.invoice_batch_items"] = DoorbellQueues.SiigoInvoice,
+        // Spec WMS 2026-11-30 §5.4 (R4): el despertador del motor de asignación, un upsert por bodega desde WmsUnitOfWork.
+        ["wms.assignment_wakeups"] = DoorbellQueues.WmsAssignment,
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     // Las colas pendientes de cada DbContext con transacción abierta; se van con el contexto.

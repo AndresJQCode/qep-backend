@@ -26,9 +26,10 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task TheTenantIndexIsUniqueAndHasTheNameTheProvisionerReliesOn()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         _ = factory.Services;
 
         var definition = await ScalarAsync<string>(connectionString,
@@ -42,9 +43,10 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task ProvisioningSeedsOnceEvenWithTwoConcurrentCalls()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         async Task<Guid> EnsureAsync()
@@ -67,9 +69,10 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task EveryStageChangeIsSavedWithItsHistoryRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var saved = await SaveDealAsync(factory, tenantId, Guid.CreateVersion7());
 
@@ -103,9 +106,10 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task AStaleVersionIsAConcurrencyConflictAndWritesNoHistory()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var saved = await SaveDealAsync(factory, tenantId, Guid.CreateVersion7());
 
@@ -128,9 +132,10 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task ASecondDecisionAgainstTheSameInboundIsAlreadyDecidedAndLeavesOneDeal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var customerId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
@@ -163,8 +168,9 @@ public sealed class PipelinePersistenceTests
     [Fact]
     public async Task RepositoriesNeverCrossTenants()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantA = Guid.CreateVersion7();
         var tenantB = Guid.CreateVersion7();
         var customerId = Guid.CreateVersion7();

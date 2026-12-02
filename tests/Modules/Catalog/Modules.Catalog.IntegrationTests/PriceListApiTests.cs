@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -77,7 +77,7 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
     [Fact]
     public async Task WithoutThePermissionIs403AndAnotherTenantToo()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var noPermission = CreateClient(factory, SubjectId, TenantId, CatalogPermissions.ProductManage);
         using var otherTenant = CreateClient(factory, SubjectId, Guid.CreateVersion7().ToString(), CatalogPermissions.PriceListManage);
 
@@ -224,7 +224,7 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
     [Fact]
     public async Task TheChannelPricingAppliesTheListToWhatWasSaved()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var (_, fixedVariant) = await CreateProductAsync(client, "Olla", "P-1", cop: 100_000m);
         var (_, adjustedVariant) = await CreateProductAsync(client, "Tetera", "P-2", cop: 10_333m);
@@ -255,7 +255,7 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
 
     private async Task<HttpClient> ManagerAsync()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         return CreateClient(factory, SubjectId, TenantId, ManagePermissions);
     }
 
@@ -298,30 +298,10 @@ public sealed class PriceListApiTests(SharedCatalogHost sharedHost) : IClassFixt
 
     private static HttpClient CreateClient(QepApiFactory factory, string subjectId, string tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

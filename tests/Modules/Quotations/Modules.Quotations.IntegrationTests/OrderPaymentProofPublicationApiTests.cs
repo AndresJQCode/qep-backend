@@ -75,8 +75,9 @@ public sealed class OrderPaymentProofPublicationApiTests(SharedQuotationsHost sh
     [Fact]
     public async Task ConvertingWithPublicLinksOffCopiesNothingAndLeavesTheKeyEmpty()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var quotation = await NewSentQuotationAsync(client, factory, tenantId);
@@ -117,8 +118,9 @@ public sealed class OrderPaymentProofPublicationApiTests(SharedQuotationsHost sh
     [Fact]
     public async Task AddingProofsWithPublicLinksOffCopiesNothingAndLeavesTheKeyEmpty()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var quotation = await NewSentQuotationAsync(client, factory, tenantId);
@@ -860,8 +862,9 @@ public sealed class OrderPaymentProofPublicationApiTests(SharedQuotationsHost sh
     [Fact]
     public async Task RemovingAProofWithPublicLinksOffWritesTheDetachedEventWithoutKey()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var quotation = await NewSentQuotationAsync(client, factory, tenantId);

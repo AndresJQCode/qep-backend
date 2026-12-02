@@ -40,7 +40,7 @@ public sealed class CoexistenceReportTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
@@ -84,7 +84,8 @@ public sealed class CoexistenceReportTests
     [Fact]
     public async Task ImportedHistoryAloneDoesNotCountInTheReport()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         // Una abierta (el contacto escribió hace una hora) y una cerrada (respondida hace un mes).
@@ -106,7 +107,8 @@ public sealed class CoexistenceReportTests
     [Fact]
     public async Task LiveTrafficAfterTheConnectionCountsAlsoOnImportedConversations()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.History(PhoneNumberId, 0, 1, 50,
             ("573001110001", [("wamid.a1", "¿Tienen envío?", HoursBefore(f, 1), false)]),
@@ -142,7 +144,8 @@ public sealed class CoexistenceReportTests
     [Fact]
     public async Task AnEchoThenALiveInboundInThePeriodIsOneSession()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.SmbEchoes(PhoneNumberId, EchoWaId, "wamid.echo", "Te escribo desde el celular", f.ConnectedAt + 60));
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.E", EchoWaId, "wamid.live", f.ConnectedAt + 120, "Hola"));
@@ -162,7 +165,8 @@ public sealed class CoexistenceReportTests
     [Fact]
     public async Task APeriodWithOnlyTheEchoHasNoSessions()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.SmbEchoes(PhoneNumberId, EchoWaId, "wamid.echo", "Te escribo desde el celular", f.ConnectedAt + 60));
 
@@ -177,7 +181,8 @@ public sealed class CoexistenceReportTests
     [Fact]
     public async Task AConversationAnAdvisorStartsCountsFromItsCreation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, Catalog);
         f.Factory.MetaHandler.RespondWith("/111/messages", _ => FakeMetaGraphHandler.Json(

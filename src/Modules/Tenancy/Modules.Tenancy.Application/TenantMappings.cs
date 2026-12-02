@@ -18,7 +18,8 @@ internal static class TenantMappings
             LogoOf(tenant, logoStorage),
             tenant.PersonTypeRequirement.ToString(),
             tenant.CustomerFieldPolicy,
-            tenant.Language);
+            tenant.Language,
+            TenantSettingsSectionETags.All(tenant));
 
     private static TenantLogoDto? LogoOf(Tenant tenant, ITenantLogoStorage logoStorage) =>
         tenant.LogoFileId is { } fileId

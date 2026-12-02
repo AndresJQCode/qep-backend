@@ -17,9 +17,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task TheThreadShowsTheChatbotAuthor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -47,9 +48,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task TheThreadShowsTheRealChatbotName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -88,9 +90,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task AClaimWithAChatbotWritesKindTwoAndNoMember()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -112,9 +115,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task AFailedMemberRowRetriedByAChatbotEndsAsKindTwoWithoutMember()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -151,9 +155,10 @@ public sealed class MessageAuthorshipApiTests
 
     private static async Task<PostgresException> RawInsertFailsAsync(short kind, Guid? member, Guid? keyId, string? keyName)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -193,9 +198,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task TheThreadSignsAnApiMessageWithTheKeyName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -219,9 +225,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task ADraftNeedsExactlyOneAuthor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -238,9 +245,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task ARepeatedClientIdInAnotherConversationOfTheTenantFails()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var first = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -266,9 +274,10 @@ public sealed class MessageAuthorshipApiTests
     [Fact]
     public async Task TheSameClientIdInAnotherTenantIsAllowed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var clientId = Guid.CreateVersion7();
         var at = DateTimeOffset.UtcNow;
         var key = new OutboundApiKeyAuthor(Guid.CreateVersion7(), "ERP");

@@ -23,7 +23,7 @@ public sealed class TemplateStatusWebhookTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -48,7 +48,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task AnApprovedEventUpdatesOnlyThatWabaAndTheSendCatalogSeesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var reader = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -69,7 +70,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task ARejectedEventKeepsTheReasonAndTheScreenShowsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -86,7 +88,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task AnUnknownTemplateIdWritesNothingAndTheDeliveryIsProcessed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -101,7 +104,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task AnUnknownEventIsStoredAsTextForTheScreen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -116,7 +120,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task AFlaggedEventLeavesTheRowAsItWasAndTheTemplateStaysSendable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var reader = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -138,7 +143,8 @@ public sealed class TemplateStatusWebhookTests
     [Fact]
     public async Task AReinstatedEventOnAPausedRowLeavesItApprovedAndTheSendCatalogSeesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var reader = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);

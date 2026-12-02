@@ -11,7 +11,7 @@ public sealed class MarketingOptOutStatusTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool withCustomer = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -38,7 +38,8 @@ public sealed class MarketingOptOutStatusTests
     [Fact]
     public async Task A131050FailedStatusMarksTheCustomersMarketingOptOutFromMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.Tenant.TenantId, f.ConnectionId, "wamid.promo");
@@ -53,7 +54,8 @@ public sealed class MarketingOptOutStatusTests
     [Fact]
     public async Task AnotherFailureCodeLeavesTheCustomerAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.Tenant.TenantId, f.ConnectionId, "wamid.promo");
@@ -66,7 +68,8 @@ public sealed class MarketingOptOutStatusTests
     [Fact]
     public async Task A131050ForAConversationWithoutCustomerMarksNobodyAndDoesNotBreakTheDelivery()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, withCustomer: false);
         using var host = f.Factory;
         var id = await SeedOutboundAsync(f.ConnectionString, f.ConversationId, f.Tenant.TenantId, f.ConnectionId, "wamid.promo");

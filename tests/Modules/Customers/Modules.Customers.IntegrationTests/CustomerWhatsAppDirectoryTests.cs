@@ -30,8 +30,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task ANewBsuidCreatesAnIncompleteCustomerOnceAndAuditsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var contact = new WhatsAppContact("CO.1349120865530274", "+573001234567", "Laura Pérez", "laura.p");
 
@@ -49,8 +50,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AnExistingPhoneIsLinkedAndKeepsItsFirstBsuid()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -72,8 +74,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task ConcurrentEnsuresOfTheSameBsuidCreateOneCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var contact = new WhatsAppContact("CO.RACE", null, "Laura", null);
 
@@ -90,8 +93,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task ALosingInsertIsTranslatedAndLeavesTheScopeClean()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         _ = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.X", null, "Laura", null), TestContext.Current.CancellationToken));
 
@@ -111,8 +115,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AttachAndReplaceAreConditionalAndTranslated()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -141,8 +146,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task ReplacingMovesTheBsuidUnlessTheNewOneBelongsToAnotherCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var laura = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.OLD", null, "Laura", null), TestContext.Current.CancellationToken));
         _ = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.TAKEN", null, "Pedro", null), TestContext.Current.CancellationToken));
@@ -158,8 +164,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AnInboundWithTheBsuidLeftOnTheMergedLandsOnTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var ct = TestContext.Current.CancellationToken;
         var survivor = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.SURVIVOR", null, "Laura", null), ct));
@@ -178,8 +185,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task APhoneOnlyTheMergedHasResolvesToTheSurvivorAndAttachesThere()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -201,8 +209,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AnIgsidLeftOnTheMergedLandsOnTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var ct = TestContext.Current.CancellationToken;
 
@@ -225,8 +234,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task RefsAndIdsByNameReadOnlyThisTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var laura = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.L", null, "Laura Pérez", null), TestContext.Current.CancellationToken));
 
@@ -242,8 +252,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AnUnknownPhoneCreatesAnIncompleteCustomerWithoutBsuid()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
 
         var ensured = await InScopeAsync(factory, d => d.EnsureByPhoneAsync(
@@ -259,8 +270,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AKnownPhoneIsNotDuplicated()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -278,8 +290,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task ALaterLiveMessageAttachesTheBsuidToThePhoneCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var byPhone = await InScopeAsync(factory, d => d.EnsureByPhoneAsync(
             Tenant, new WhatsAppPhoneContact("+573001112233", "Ana"), TestContext.Current.CancellationToken));
@@ -296,8 +309,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task AContactNameReplacesOnlyThePhoneFallbackName()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -321,8 +335,9 @@ public sealed class CustomerWhatsAppDirectoryTests
     [Fact]
     public async Task APhoneTheLibraryRejectsIsNotDuplicated()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         var ct = TestContext.Current.CancellationToken;
 

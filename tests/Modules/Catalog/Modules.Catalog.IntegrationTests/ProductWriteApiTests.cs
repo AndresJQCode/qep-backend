@@ -1,13 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using BuildingBlocks.Application;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -25,7 +25,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreateReturnsCreatedAndTheProductIsReadableAfterwards()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -49,8 +49,9 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreateWritesExactlyOneAuditEventToTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -72,7 +73,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreateWithABlankNameReturnsUnprocessableWithTheFieldMap()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, "   ", "VS-001");
@@ -89,7 +90,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreateWithOnlyTheReadPermissionIsForbiddenAndPersistsNothing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var reader = CreateClient(
             factory, SubjectId, TenantId, [CatalogPermissions.ProductRead]);
 
@@ -110,7 +111,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreatingTheSameCodeTwiceInATenantReturnsCodeTaken()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var first = await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -128,7 +129,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task TheSameCodeIsAcceptedInADifferentTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -146,7 +147,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task ListReturnsOnlyTheProductsOfTheAuthenticatedTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var other = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -169,7 +170,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task SearchMatchesNameAndCodeIgnoringCase()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -186,7 +187,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task GetUpdateAndDeactivateReturnNotFoundForAnUnknownId()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var missing = Guid.CreateVersion7();
 
@@ -212,8 +213,9 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task UpdateChangesTheFieldsAndAdvancesUpdatedAt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadProductAsync(
@@ -242,8 +244,9 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task DeactivateTurnsTheProductInactiveAndRejectsASecondAttempt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadProductAsync(
@@ -272,7 +275,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CatalogPermissionsArePublishedInTheAuthorizationCatalog()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         // El endpoint del catálogo está protegido por advisorship.read, cuya definición
         // dice "consultar membresías y catálogo de roles/permisos". Tener los permisos de catalog
         // no alcanza para leer el catálogo que los publica.
@@ -307,7 +310,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task CreateForAnotherTenantIsForbiddenBeforeTheBodyIsValidated()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         // Autenticado en OtherTenant y con el permiso de gestión: la política del endpoint pasa.
         using var intruder = CreateClient(
             factory, OtherSubjectId, OtherTenantId, ManagePermissions);
@@ -328,7 +331,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task SearchTreatsLikeWildcardsAsLiteralCharacters()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -351,7 +354,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task SearchAlsoFindsByTheBarcodeOfAVariant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         (await client.PostAsJsonAsync(
@@ -376,7 +379,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task ListCombinesNameAndCodeWithAnd()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         await CreateProductAsync(client, TenantId, "Vela de soja", "VS-001");
@@ -415,8 +418,9 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task EditingAProductDeactivatedMidFlightIsRefusedInsteadOfOverwritingIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var created = await ReadProductAsync(
@@ -475,7 +479,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task ListPaginatesAndCountsEveryMatch()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         for (var index = 1; index <= 5; index++)
@@ -498,7 +502,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
     [Fact]
     public async Task ListFiltersByIsActiveOnTheServer()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var toDeactivate = await ReadProductAsync(
@@ -595,7 +599,7 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -604,28 +608,5 @@ public sealed class ProductWriteApiTests(SharedCatalogHost sharedHost) : IClassF
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

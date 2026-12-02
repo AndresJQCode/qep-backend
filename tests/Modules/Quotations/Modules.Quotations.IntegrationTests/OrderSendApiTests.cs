@@ -30,8 +30,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task SendAnswersTheDetailWithASentHistoryEntry()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -71,8 +72,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task TheOrderDocumentAndMessageUseTheTenantSeparators()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -186,8 +188,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task OrderSendWithoutChannelResponds422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         // El pedido nace de una cotización enviada: ese envío ya quedó en el sender.
@@ -209,8 +212,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task OrderSendWithoutAnOrderTemplateIsNoChannelAndAMetaChannelAloneSends()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -234,8 +238,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task OrderSendWithSeveralChannelsAsksRemembersAndThenRefusesAnotherChoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var order = await CreateOrderAsync(client, factory, tenantId);
@@ -304,8 +309,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task SendingToAContactDeliversToThatContact()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var companyId = await CreateActiveCustomerAsync(client, tenantId);
@@ -328,8 +334,9 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task AContactOfAnotherClientIs422AndNothingIsSent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var companyId = await CreateActiveCustomerAsync(client, tenantId);

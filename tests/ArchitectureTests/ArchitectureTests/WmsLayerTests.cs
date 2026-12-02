@@ -124,9 +124,12 @@ public sealed class WmsLayerTests
     [InlineData("Control", new[] { "Inventory", "Warehousing" })]
     [InlineData("Outbound", new[] { "Inventory", "Warehousing" })]
     [InlineData("Tasks", new[] { "Inventory", "Warehousing" })]
+    // Spec 2026-11-30 (disponibilidad del operario): el estado del operario no conoce ninguna otra área; la bodega va como Guid. Agregada con
+    // la autorización del owner del 2026-12-01 (desviación de «WmsLayerTests no cambia», §8.1).
+    [InlineData("Availability", new string[] { })]
     public void DomainAreasOnlyDependDownwards(string area, string[] allowed)
     {
-        var areas = new[] { "Inventory", "Warehousing", "Inbound", "Internal", "Control", "Outbound", "Tasks" };
+        var areas = new[] { "Inventory", "Warehousing", "Inbound", "Internal", "Control", "Outbound", "Tasks", "Availability" };
         var forbidden = areas
             .Where(other => other != area && !allowed.Contains(other))
             .Select(other => $"Modules.Wms.Domain.{other}")

@@ -1,24 +1,25 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Npgsql;
+using Qep.Testing;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
 public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
 {
-    private const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
     private const string OtherSubjectId = "01900000-0000-7000-8000-0000000000fe";
 
     [Fact]
     public async Task SuspendActiveMembershipTransitionsToSuspended()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
         // Se invita como advisor y se promueve después por el mismo camino que
@@ -46,7 +47,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task SuspendOwnerMembershipIsRejectedEvenWithAnotherActiveAdmin()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
         await AddActiveAdminAsync(factory, ownerClient, tenantId);
@@ -62,7 +63,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemoveOwnerMembershipIsRejectedEvenWithAnotherActiveAdmin()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
         await AddActiveAdminAsync(factory, ownerClient, tenantId);
@@ -78,7 +79,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesCannotStripAdminFromOwnerMembership()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
         await AddActiveAdminAsync(factory, ownerClient, tenantId);
@@ -95,7 +96,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesOnOwnerKeepingAdminIsAllowed()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
 
@@ -112,7 +113,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ListMarksOnlyTheOwnerMembership()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
         var invitedId = await InviteAsync(ownerClient, tenantId, NewEmail());
@@ -133,7 +134,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task SuspendNonActiveMembershipIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var invitedId = await InviteAsync(ownerClient, tenantId, NewEmail());
 
@@ -145,7 +146,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemoveInvitedMembershipTransitionsToRemoved()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var invitedId = await InviteAsync(ownerClient, tenantId, NewEmail());
 
@@ -163,7 +164,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemoveAlreadyRemovedMembershipIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var (otherTenantId, _, _, otherOwnerClient) = await RegisterTenantWithOwnerAsync(factory);
         var email = NewEmail();
@@ -192,7 +193,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ReinvitingARemovedMemberRenewsTheSameMembership()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var (otherTenantId, _, _, otherOwnerClient) = await RegisterTenantWithOwnerAsync(factory);
         var email = NewEmail();
@@ -240,7 +241,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task SuspendOwnMembershipIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, ownerUserId, _) =
             await RegisterTenantWithOwnerAsync(factory);
         using var selfClient = CreateClient(factory, ownerUserId.ToString(), tenantId);
@@ -253,7 +254,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemoveOwnMembershipIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, ownerUserId, _) =
             await RegisterTenantWithOwnerAsync(factory);
         using var selfClient = CreateClient(factory, ownerUserId.ToString(), tenantId);
@@ -266,7 +267,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task SuspendLastActiveManagerIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, _) =
             await RegisterTenantWithOwnerAsync(factory);
         using var sameTenantOtherSubject = CreateClient(
@@ -281,7 +282,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemoveLastActiveManagerIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, _) =
             await RegisterTenantWithOwnerAsync(factory);
         using var sameTenantOtherSubject = CreateClient(
@@ -299,7 +300,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
         // Prueba que la guarda es precisa a nivel manager, y no un chequeo genérico de "última
         // membresía activa": el owner (manager) sigue activo, así que quitar al único miembro
         // común tiene que funcionar aunque deje vacío el pool de activos no-manager.
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
         await ActivateMembershipAsync(factory.ConnectionString, memberId);
@@ -312,7 +313,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesChangesMembershipRoles()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -328,7 +329,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesForUnknownRoleIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -340,7 +341,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesCannotRemoveLastActiveManager()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) =
             await RegisterTenantWithOwnerAsync(factory);
 
@@ -353,7 +354,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesRequiresIfMatch()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -366,7 +367,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task UpdateRolesWithStaleVersionIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -379,7 +380,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ManageFromAnotherTenantIsForbidden()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, _) = await RegisterTenantWithOwnerAsync(factory);
         using var otherClient = CreateClient(factory, OtherSubjectId, OtherTenantId);
 
@@ -391,7 +392,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ManageOfUnknownMembershipIsNotFound()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
 
         var response = await SendActionAsync(
@@ -405,7 +406,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateReturnsTheRowWithANewEtagAndIsAudited()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -432,7 +433,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateWithoutChangesKeepsTheVersionAndRecordsNothing()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(
             ownerClient, tenantId, NewEmail(), AdvisorRoles, advisorCode: 12);
@@ -449,7 +450,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateRequiresIfMatch()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -465,7 +466,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateWithAStaleVersionIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -478,7 +479,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateWithAZeroCodeMarksTheField()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -496,7 +497,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateWithADecimalCodeMarksTheField()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -514,7 +515,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateWithACodeTakenInTheTenantIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles, advisorCode: 7);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
@@ -532,7 +533,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task TheSameCodeInAnotherTenantIsAccepted()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var (otherTenantId, _, _, otherOwnerClient) = await RegisterTenantWithOwnerAsync(factory);
         await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles, advisorCode: 7);
@@ -552,7 +553,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ClearingTheCodeWithNullFreesItForAnotherMember()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var holder = await InviteAsync(
             ownerClient, tenantId, NewEmail(), AdvisorRoles, advisorCode: 7);
@@ -576,7 +577,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateFromAnotherTenantIsForbidden()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, _) = await RegisterTenantWithOwnerAsync(factory);
         using var otherClient = CreateClient(factory, OtherSubjectId, OtherTenantId);
 
@@ -589,7 +590,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ProfileUpdateRequiresTheManagePermission()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
         using var readerOnly = CreateClient(factory, Guid.CreateVersion7().ToString(), tenantId);
@@ -606,7 +607,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task TheRetiredDisplayNameEndpointIsGone()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -621,7 +622,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task TheAdvisorCodeIndexIsUniquePerTenantAndSkipsMembersWithoutCode()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         // Registrar arranca la API, y arrancarla aplica las migraciones.
         await RegisterTenantWithOwnerAsync(factory);
 
@@ -650,7 +651,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ADuplicateCodeThatReachesTheDatabaseIsTheDomainCodeAndNotAServerError()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var first = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
         var second = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
@@ -670,7 +671,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task IsAdvisorCodeTakenSeesRemovedMembersSkipsTheExcludedOneAndIgnoresOtherTenants()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var (otherTenantId, _, _, otherOwnerClient) = await RegisterTenantWithOwnerAsync(factory);
         var email = NewEmail();
@@ -699,7 +700,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ListByIdsReturnsOnlyTheRequestedMembershipsOfTheTenant()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, ownerMembershipId, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var (_, otherOwnerMembershipId, _, _) = await RegisterTenantWithOwnerAsync(factory);
         var requested = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
@@ -997,7 +998,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task AddingTheCashierRoleWithoutPosIs422()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
 
@@ -1010,7 +1011,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task ARoleTheMemberAlreadyHoldsIsKeptWithoutItsModule()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         await SetModuleAsync(factory.ConnectionString, tenantId, "pos", active: true);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), ["advisor", "cashier"]);
@@ -1024,7 +1025,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task RemovingAnUnavailableRoleIsAllowed()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         await SetModuleAsync(factory.ConnectionString, tenantId, "pos", active: true);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), ["advisor", "cashier"]);
@@ -1038,7 +1039,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task InvitingWithAnUnavailableRoleIs422()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
 
         var response = await SendInviteAsync(
@@ -1052,7 +1053,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task AStaleEditThatResendsAHeldRoleIs412NotUnavailable()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         await SetModuleAsync(factory.ConnectionString, tenantId, "pos", active: true);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), ["advisor", "cashier"]);
@@ -1069,7 +1070,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
     [Fact]
     public async Task AddingTheCashierRoleWithPosIsAllowed()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var (tenantId, _, _, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
         await SetModuleAsync(factory.ConnectionString, tenantId, "pos", active: true);
         var memberId = await InviteAsync(ownerClient, tenantId, NewEmail(), AdvisorRoles);
@@ -1129,7 +1130,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
         string subjectId,
         string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -1156,34 +1157,4 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
         IReadOnlyList<MembershipListItemPayload> Items);
 
     private sealed record ProblemPayload(string Code);
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        public string ConnectionString => connectionString;
-
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra. Con "infobip" y las claves de Infobip ausentes —CI,
-            // un clon nuevo— NotificationsOptionsValidator falla al arrancar y todas las pruebas
-            // del archivo mueren antes de llegar a su aserción.
-            // El canal de log es el default de desarrollo (SDD-CT-03). SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-            builder.UseSetting("Registration:PublicTenantSignupEnabled", "true");
-        }
-    }
 }

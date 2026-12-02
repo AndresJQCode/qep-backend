@@ -17,7 +17,10 @@ public sealed class ChatbotDealMoverTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed class Fixture(TestDatabase database, QepApiFactory factory, RegisteredTenant tenant, Guid owner) : IAsyncDisposable
+    // release: devuelve el préstamo del pool o, con host propio, dispone el host y borra la base.
+    private sealed class Fixture(
+        TestDatabase database, QepApiFactory factory, RegisteredTenant tenant, Guid owner, Func<ValueTask> release)
+        : IAsyncDisposable
     {
         public string ConnectionString { get; } = database.GetConnectionString();
 
@@ -25,14 +28,32 @@ public sealed class ChatbotDealMoverTests
 
         public Guid TenantId => tenant.TenantId;
 
-        public static async Task<Fixture> StartAsync()
+        /// <summary>Un par del pool. Con <paramref name="ownHost"/>, base y host propios: para la prueba que deriva el host
+        /// (<see cref="WithInterference"/>), porque un par del pool tiene un solo host.</summary>
+        public static async Task<Fixture> StartAsync(bool ownHost = false)
         {
-            var database = await StartDatabaseAsync();
-            var factory = new QepApiFactory(database.GetConnectionString());
+            if (ownHost)
+            {
+                var database = await StartDatabaseAsync();
+                var factory = new QepApiFactory(database.GetConnectionString());
+                return await ArrangeAsync(database, factory, async () =>
+                {
+                    await factory.DisposeAsync();
+                    await database.DisposeAsync();
+                });
+            }
+
+            var lease = await RentAsync();
+            return await ArrangeAsync(lease.Database, lease.Factory, lease.DisposeAsync);
+        }
+
+        private static async Task<Fixture> ArrangeAsync(
+            TestDatabase database, QepApiFactory factory, Func<ValueTask> release)
+        {
             var tenant = await RegisterTenantAsync(factory);
             await EnablePipelineAsync(database.GetConnectionString(), tenant.TenantId);
             var owner = await OwnerMembershipIdAsync(database.GetConnectionString(), tenant);
-            return new Fixture(database, factory, tenant, owner);
+            return new Fixture(database, factory, tenant, owner, release);
         }
 
         public async Task<Guid> CustomerAsync(string name = "Laura") => (await SeedCustomerAsync(Factory, TenantId, name)).Id;
@@ -83,11 +104,7 @@ public sealed class ChatbotDealMoverTests
         public Task<ChatbotDealMoveOutcome> MoveAsync(Guid? customerId, Guid conversationId, Guid stageId) =>
             MoveAsync(Factory.Services, TenantId, customerId, conversationId, stageId);
 
-        public async ValueTask DisposeAsync()
-        {
-            await Factory.DisposeAsync();
-            await database.DisposeAsync();
-        }
+        public ValueTask DisposeAsync() => release();
     }
 
     private static Guid SecondOpenStage(SalesPipeline pipeline) =>
@@ -268,7 +285,8 @@ public sealed class ChatbotDealMoverTests
     [Fact]
     public async Task ConflictRetriesOnceThenSucceeds()
     {
-        await using var fixture = await Fixture.StartAsync();
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder (WithInterference), y un par del pool tiene un solo host.
+        await using var fixture = await Fixture.StartAsync(ownHost: true);
         var customer = await fixture.CustomerAsync();
         var conversation = await fixture.ConversationAsync(customer);
         var deal = await fixture.DealAsync(customer, conversation);
@@ -290,7 +308,8 @@ public sealed class ChatbotDealMoverTests
     [Fact]
     public async Task TwoConflictsAreConflict()
     {
-        await using var fixture = await Fixture.StartAsync();
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder (WithInterference), y un par del pool tiene un solo host.
+        await using var fixture = await Fixture.StartAsync(ownHost: true);
         var customer = await fixture.CustomerAsync();
         var conversation = await fixture.ConversationAsync(customer);
         var deal = await fixture.DealAsync(customer, conversation);

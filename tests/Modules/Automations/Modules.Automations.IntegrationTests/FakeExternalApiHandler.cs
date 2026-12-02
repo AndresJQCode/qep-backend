@@ -34,6 +34,13 @@ internal sealed class FakeExternalApiHandler : HttpMessageHandler
     public void RespondAfter(string pathPattern, TimeSpan delay, HttpStatusCode status, string body) =>
         _rules.Push((new Regex(pathPattern, RegexOptions.CultureInvariant), delay, status, body));
 
+    /// <summary>Como recién creado (reglas y requests anotadas): el host del pool lo deja así al devolver el par.</summary>
+    public void Clear()
+    {
+        _rules.Clear();
+        Requests.Clear();
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         string? body = null;

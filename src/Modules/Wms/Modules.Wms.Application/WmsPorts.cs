@@ -78,7 +78,11 @@ public static class WmsAuditActions
         public const string Settings = "wms.settings";
         public const string OutboundOrder = "wms.outbound_order";
         public const string OutboundRule = "wms.outbound_rule";
+        public const string ShiftSchedule = "wms.shift_schedule";
     }
+
+    /// <summary>Spec 2026-12-01 §7.1: el reemplazo del horario de turnos de una bodega (recurso = la bodega), con lo que cambió.</summary>
+    public const string ShiftScheduleUpdated = "wms.shift_schedule.updated";
 
     // Pedidos de salida (spec T5 §7): liberar, asignar, cancelar y cambiar una regla. Lo automático audita con actor System.
     public const string OutboundReleased = "wms.outbound.released";

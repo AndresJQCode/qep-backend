@@ -29,7 +29,7 @@ public sealed class TemplateManagementApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string listing = Listing)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -44,7 +44,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task TheFirstReadFillsTheMirrorAndShowsEveryStatusWithItsReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -75,7 +76,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ASecondReadServesTheMirrorAndSyncAsksMetaAgainDroppingWhatIsGone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var url = TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId);
@@ -100,7 +102,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ASyncThatDropsAnImageTemplateWritesTheRelease()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var url = TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId);
@@ -128,7 +131,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task WithoutThePermissionOrFromAnotherTenantIs403AndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -158,7 +162,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ProvisioningBillingTemplatesWithTheBillingModuleOffIs403AndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SetBillingModuleAsync(f, "inactive");
@@ -174,7 +179,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ProvisioningBillingTemplatesWithoutThePermissionIs403AndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SetBillingModuleAsync(f, "active");
@@ -189,7 +195,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ProvisioningBillingTemplatesWithTheModuleOnCreatesBothInMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SetBillingModuleAsync(f, "active");
@@ -222,7 +229,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ProvisioningBillingTemplatesSendsTheEditedBodiesToMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SetBillingModuleAsync(f, "active");
@@ -245,7 +253,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task ABillingBodyWithAVariableOfTheOtherNoticeIs422WithItsKeyAndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await SetBillingModuleAsync(f, "active");
@@ -263,7 +272,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs422ConnectionUnavailableNot404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -276,7 +286,8 @@ public sealed class TemplateManagementApiTests
     [Fact]
     public async Task AListingMetaDoesNotAnswerOnTheFirstReadIs422TemplatesUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         f.Factory.MetaHandler.Reset();

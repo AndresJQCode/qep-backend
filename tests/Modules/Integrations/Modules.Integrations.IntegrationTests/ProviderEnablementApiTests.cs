@@ -35,8 +35,9 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task TheCatalogHidesZenviaWhenItIsNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
 
@@ -50,9 +51,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task TheCatalogOffersZenviaOnceEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnableProviderAsync(connectionString, tenant.TenantId, "zenvia");
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
@@ -67,9 +69,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task ADisabledZenviaWithConnectionsStaysListed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -96,9 +99,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task AnEnabledProviderMarksItsConnectionsAsEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -114,9 +118,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task CreatingAZenviaConnectionWhileDisabledIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -132,9 +137,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task EditingTestingPausingResumingAreRefusedWhileDisabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var active = await CreateConnectionAsync(client, tenant.TenantId, "Activa");
@@ -171,9 +177,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task DeletingStillWorksWhileDisabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);
@@ -189,9 +196,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task AModuleOffStillAnswersModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         // Zenvia lo consumen cotizaciones y pedidos: se apagan los dos (spec 2026-11-21).
         await SetModuleStatusAsync(connectionString, tenant.TenantId, "quotations", "inactive");
@@ -207,9 +215,10 @@ public sealed class ProviderEnablementApiTests
     [Fact]
     public async Task ResolveSkipsADisabledProvider()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var created = await CreateConnectionAsync(client, tenant.TenantId);

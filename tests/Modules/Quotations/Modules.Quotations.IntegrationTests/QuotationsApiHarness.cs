@@ -7,6 +7,7 @@ using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,13 +22,14 @@ using Modules.Quotations.Infrastructure.Exports;
 using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Testcontainers.PostgreSql;
 
 // Las clases comparten un servidor de Postgres (ver StartServerAsync): este tope es el que dimensiona su
 // max_connections. Mismo valor que MessagingApiHarness.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Quotations.IntegrationTests.QuotationsApiHarness.MaxParallelThreads)]
 
 namespace Modules.Quotations.IntegrationTests;
 
@@ -53,6 +55,13 @@ namespace Modules.Quotations.IntegrationTests;
 /// </summary>
 internal static class QuotationsApiHarness
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
     /// <summary>Spec 2026-10-15 §8: la conversión responde el detalle (<see cref="OrderDetailResponse"/>);
     /// las pruebas que sólo necesitan el pedido lo sacan de ahí.</summary>
     public static async Task<OrderResponse?> ReadConvertedOrderAsync(
@@ -207,7 +216,9 @@ internal static class QuotationsApiHarness
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
     // (CREATE DATABASE … TEMPLATE) y su host sólo comprueba que no hay migraciones pendientes. Copia de
     // AutomationsApiHarness/MessagingApiHarness: no hay un proyecto de pruebas compartido donde ponerlo.
-    private static readonly Lazy<Task<PostgreSqlContainer>> SharedServer = new(StartServerAsync);
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<PostgreSqlContainer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
@@ -216,7 +227,7 @@ internal static class QuotationsApiHarness
     /// <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -231,17 +242,43 @@ internal static class QuotationsApiHarness
         return new TestDatabase(server, name);
     }
 
+    /// <summary>Un par base + host prestado del pool (<see cref="QuotationsTestPool"/>): la forma normal de una prueba que corre
+    /// con la configuración por defecto. El host no corre <c>IHostedService</c>; una prueba que espera el efecto de un worker, que
+    /// cambia la configuración del host o que deja DDL sigue con <see cref="StartDatabaseAsync"/> y su propio
+    /// <see cref="QepApiFactory"/>.</summary>
+    public static Task<PooledLease> RentAsync() => QuotationsTestPool.RentAsync();
+
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas de migración, que suben
     /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"e_{Guid.CreateVersion7():N}";
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
         return new TestDatabase(server, name);
     }
 
+    private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
+
     private static async Task<PostgreSqlContainer> StartServerAsync()
+    {
+        var server = await DockerTransientRetry.RunAsync(StartServerContainerAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    // Un intento: un contenedor que no llega a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+    private static async Task<PostgreSqlContainer> StartServerContainerAsync()
     {
         // Sin el token de una prueba: el servidor es de todas, y cancelar la primera no puede dejar a las
         // demás sin base.
@@ -254,12 +291,43 @@ internal static class QuotationsApiHarness
             // margen que MessagingApiHarness. fsync, synchronous_commit y full_page_writes apagados: la base
             // es desechable y lo que se mide es la lógica, no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"quotations-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer server)
+    {
+        try
+        {
+            await server.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"quotations-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
+    }
+
+    private static async Task CreateTemplateAsync(PostgreSqlContainer server)
+    {
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{TemplateDatabase}\"");
 
         // El host migra al arrancar: arrancarlo una vez contra la plantilla la deja con todo.
@@ -271,7 +339,6 @@ internal static class QuotationsApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     private static string ConnectionStringFor(PostgreSqlContainer server, string database) =>
@@ -297,13 +364,15 @@ internal static class QuotationsApiHarness
         }
     }
 
+    // Sin que la fábrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes sólo
+    // crecería. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(
         QepApiFactory factory,
         string subjectId,
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -1429,6 +1498,9 @@ internal static class QuotationsApiHarness
             LastDocument = document;
             return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
         }
+
+        /// <summary>Sin documento, como al crear la fábrica (<see cref="QepApiFactory.ResetTestDoubles"/>).</summary>
+        public void Reset() => LastDocument = null;
     }
 
     private sealed record ProductResponseDto(Guid Id, long Version, IReadOnlyList<ProductVariantIdDto> Variants);
@@ -1439,11 +1511,17 @@ internal static class QuotationsApiHarness
 
     internal sealed record UploadSessionResponseDto(Guid FileResourceId, string UploadUrl, string StorageKey);
 
+    /// <param name="hostedServices">
+    /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo). Es como arrancan los hosts del
+    /// pool (<see cref="QuotationsTestPool"/>): con dieciséis hosts vivos, los workers de todos consultaban el mismo Postgres sin
+    /// que ninguna prueba los pidiera.
+    /// </param>
     public sealed class QepApiFactory(
         string connectionString,
         bool runExportWorker = false,
         bool publicPaymentProofLinks = false,
-        DateTimeOffset? utcNow = null)
+        DateTimeOffset? utcNow = null,
+        bool hostedServices = true)
         : WebApplicationFactory<Program>
     {
         // Copia del flag para ConfigureWebHost. Si ese método leyera el parámetro, que además
@@ -1479,6 +1557,19 @@ internal static class QuotationsApiHarness
         /// <summary>Sólo en el host compartido de una clase: los eventos del outbox que existían cuando empezó la
         /// prueba en curso, que <see cref="OutboxMessagesAsync"/> descarta. <c>null</c> en un host propio.</summary>
         internal IReadOnlySet<Guid>? OutboxBaseline { get; set; }
+
+        /// <summary>Deja los dobles como al crear la fábrica: lo que una prueba anotó o armó en ellos no le llega a la siguiente que
+        /// reciba el mismo par del pool. Lo llama el pool al devolver el par (<see cref="QuotationsTestPool"/>).</summary>
+        internal void ResetTestDoubles()
+        {
+            ObjectStorage.Clear();
+            PdfRenderer.Reset();
+            SaveFailure.FailWhenSaving = null;
+            PublicObjectStorage.Reset();
+            WhatsAppChannels.Reset();
+            WhatsAppSender.Reset();
+            OutboxBaseline = null;
+        }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -1581,6 +1672,11 @@ internal static class QuotationsApiHarness
                     }
                 }
             });
+
+            if (!hostedServices)
+            {
+                builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+            }
         }
     }
 
@@ -1665,6 +1761,13 @@ internal static class QuotationsApiHarness
         public void Upload(string key, byte[] content) => _objects[key] = content.ToArray();
 
         public bool Exists(string key) => _objects.ContainsKey(key);
+
+        /// <summary>Vacío, como al crear la fábrica (<see cref="QepApiFactory.ResetTestDoubles"/>).</summary>
+        public void Clear()
+        {
+            _objects.Clear();
+            _contentTypes.Clear();
+        }
     }
 
     /// <summary>Spec 2026-10-13 §7: hace fallar el SaveChanges que intenta guardar un evento dado del outbox, después de que el
@@ -1748,6 +1851,16 @@ internal static class QuotationsApiHarness
             Task.FromResult(_copies.ContainsKey(publicKey));
 
         public string GetUrl(string publicKey) => $"{BaseUrl}/{publicKey}";
+
+        /// <summary>Sin copias, sin borrados, sin falla armada y con la cuenta de intentos en cero, como al crear la fábrica
+        /// (<see cref="QepApiFactory.ResetTestDoubles"/>). <see cref="IsConfigured"/> no cambia: es de la fábrica.</summary>
+        public void Reset()
+        {
+            _copies.Clear();
+            DeletedKeys.Clear();
+            _copyAttempts = 0;
+            FailingCopyAttempt = null;
+        }
 
         /// <summary>Las copias vigentes bajo el prefijo, en una sola página. La reconciliación de
         /// Storage no corre en estas pruebas (su intervalo es de horas): existe porque el puerto lo

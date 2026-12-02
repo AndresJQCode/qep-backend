@@ -8,6 +8,7 @@ using Modules.Integrations.Api;
 using Modules.Integrations.Application;
 using Modules.Integrations.Application.Shopify;
 using Modules.Integrations.Domain;
+using Qep.Testing;
 using static Modules.Integrations.IntegrationTests.IntegrationsApiHarness;
 
 namespace Modules.Integrations.IntegrationTests;
@@ -50,7 +51,7 @@ internal static class ShopifyFlow
         var state = Uri.UnescapeDataString(new Uri(authorize!.AuthorizeUrl).Query.TrimStart('?').Split('&')
             .Single(pair => pair.StartsWith("state=", StringComparison.Ordinal))[6..]);
 
-        using var anonymous = factory.CreateClient();
+        using var anonymous = factory.CreateUntrackedClient();
         var hmac = Convert.ToHexStringLower(HMACSHA256.HashData(
             Encoding.UTF8.GetBytes(SentinelShopifyClientSecret),
             Encoding.UTF8.GetBytes($"code={SentinelCode}&shop={Shop}&state={state}&timestamp={Timestamp}")));
@@ -77,9 +78,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkCreatesConnectionRouteAndWebhooks()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -145,9 +147,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkOtherTenantSameShopReturns422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var first = await RegisterTenantAsync(factory);
         var second = await RegisterTenantAsync(factory);
@@ -176,9 +179,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkRevalidatesPermissionTenantModuleAndOrigin()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
@@ -216,9 +220,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkWebhooksRejectedCreatesTheConnectionNeedingAttention()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler, rejectWebhooks: true);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -238,9 +243,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task TheShopProfileIsNotInTheConnectionResponse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -282,9 +288,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task TheInstallShowsTheShopAlreadyInTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -307,9 +314,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkSameTenantTwiceReactivatesTheSameConnectionWithTheNewToken()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -352,9 +360,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task ResumeWithWebhooksRejectedAnswersWebhooksNotRegistered()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -385,9 +394,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkAnInstallWhoseTokenIsAboutToExpireRefreshesItFirst()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptRefresh(factory.ShopifyHandler, HttpStatusCode.OK);
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
@@ -427,9 +437,10 @@ public sealed class ShopifyLinkApiTests
     [Fact]
     public async Task LinkWhenTheInstallRefreshAnswers401FailsWithoutAConnection()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptRefresh(factory.ShopifyHandler, HttpStatusCode.Unauthorized);
         ShopifyFlow.ScriptHappyShop(factory.ShopifyHandler);
         var tenant = await RegisterTenantAsync(factory);
@@ -479,8 +490,9 @@ public sealed class ShopifyLinkApiTests
     [InlineData(false, "Mi Tienda", "integrations.shopify.shop_already_linked")]
     public async Task LinkRaceOnTheSameShopIsTranslatedByWhoWon(bool sameTenant, string loserName, string expectedCode)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var loserTenant = sameTenant ? tenantId : Guid.CreateVersion7();
 

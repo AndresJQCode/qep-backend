@@ -4,13 +4,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Automations.Api;
 using Modules.Automations.Application;
 using Modules.Messaging.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Automations.IntegrationTests.AutomationsApiHarness;
 
 namespace Modules.Automations.IntegrationTests;
@@ -63,25 +62,27 @@ public sealed partial class EngineEndToEndTests
         Func<WebApplicationFactory<Program>, RegisteredTenant, Task<string>>? flowOf = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString, enqueueAutomation: enqueue);
+        var factory = FactoryFor(connectionString, enqueueAutomation: enqueue);
         var notifier = new RecordingNotifier();
-        var host = factory.WithWebHostBuilder(builder =>
+        factory.Replace<IMessagingNotifier>(notifier);
+        // Otra configuración deriva el host: sólo sobre una base propia (StartDatabaseAsync), nunca sobre el host del pool.
+        WebApplicationFactory<Program> host = factory;
+        if (inboxBatchSize is not null || settings is not null)
         {
-            builder.ConfigureTestServices(services =>
+            Assert.False(factory.Pooled, "A test that changes the host configuration keeps its own host (StartDatabaseAsync).");
+            host = factory.WithWebHostBuilder(builder =>
             {
-                services.RemoveAll<IMessagingNotifier>();
-                services.AddSingleton<IMessagingNotifier>(notifier);
-            });
-            if (inboxBatchSize is { } size)
-            {
-                builder.UseSetting("Automations:Workers:InboxBatchSize", size.ToString(CultureInfo.InvariantCulture));
-            }
+                if (inboxBatchSize is { } size)
+                {
+                    builder.UseSetting("Automations:Workers:InboxBatchSize", size.ToString(CultureInfo.InvariantCulture));
+                }
 
-            foreach (var (key, value) in settings ?? new Dictionary<string, string>())
-            {
-                builder.UseSetting(key, value);
-            }
-        });
+                foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+                {
+                    builder.UseSetting(key, value);
+                }
+            });
+        }
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Servicio", PhoneNumberId, "222");
@@ -94,7 +95,7 @@ public sealed partial class EngineEndToEndTests
 
         var chatbotId = await PublishChatbotAsync(admin, tenant.TenantId, flowJson, connectionId, trigger, keywords ?? []);
         var meta = new BotMeta(factory.MetaHandler);
-        return new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateClient(), notifier, meta);
+        return new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateUntrackedClient(), notifier, meta);
     }
 
     /// <summary>Segundos Unix recientes y crecientes con el número del wamid («w3» → +3): la ventana de 24 h está abierta y el orden del
@@ -154,7 +155,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AFirstInboundStartsTheRunAndSendsUntilTheButtons()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await InboundAsync(f, "w1", "Hola");
@@ -175,7 +177,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task TheTriggerInboundIsNotAnAnswer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         // «Servicio técnico» escrito es una opción válida de los botones: si el entrante que dispara contara como respuesta, avanzaría.
@@ -189,7 +192,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AButtonReplyAdvancesAndADigitsAnswerResolves()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -214,7 +218,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task MaintenanceHandsOffAndNotifiesTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -272,7 +277,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnExhaustedQuestionAssignsTheConversationToTheChosenMember()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var advisor = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Asesora Ana");
         await SaveExhaustedRuleAsync(f, "Handoff", advisor.MembershipId);
@@ -302,7 +308,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnExhaustedQuestionRestartsByDefault()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await ExhaustTheQuestionAsync(f);
@@ -317,7 +324,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ARejectedSendFailsTheRunAndHandsOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         f.Meta.RejectFrom = 2;
 
@@ -334,7 +342,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnAssignedConversationIsSkipped()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
 
@@ -351,7 +360,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AnAdvisorTakingBetweenClaimAndSendInterruptsTheRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
         // Plan Review Focus #1: el asesor la toma mientras Meta recibe el primer mensaje; el segundo ya no es del bot.
@@ -389,7 +399,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ABlockBetweenClaimAndSendInterruptsTheRunSilently()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var owner = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
         // Spec 2026-10-26 §3.4: bloquean al contacto mientras Meta recibe el primer mensaje; el segundo ya no sale.
@@ -425,7 +436,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AHumanResumeStartsANewRunWithoutTheTrigger()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database, trigger: "Keyword", keywords: ["hola"]);
         await InboundAsync(f, "w1", "buenas tardes");
         await DrainAutomationsAsync(f.Host);
@@ -446,7 +458,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task ARetriedRowDoesNotDuplicateTheMessages()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var failing = true;
         f.Meta.BeforeAnswer = sent =>
@@ -479,6 +492,7 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task WithTheFlagOffNothingHappens()
     {
+        // Host propio, fuera del pool: otra configuración del host (Messaging:Automation:Enqueue apagado).
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database, enqueue: false);
 
@@ -493,7 +507,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AReopenedConversationInterruptsTheStaleRunAndStartsANewOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -519,7 +534,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task RestartAfterANewPublicationStartsARunWithTheLatestVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
@@ -547,7 +563,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task RestartWithTheSameVersionKeepsTheRun()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);

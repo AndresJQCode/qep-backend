@@ -92,9 +92,90 @@ public sealed class AppHubMemberGroupTests
         Assert.Null(parsed.MemberId);
     }
 
-    private static (AppHub Hub, RecordingHubContext.RecordingGroups Groups) NewHub()
+    // Spec 2026-11-30 §6.1 (R3): el hub le cuenta a los módulos cuándo un miembro se conecta y cuándo cierra su última conexión del pod.
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 15, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task OnConnectedTellsEveryObserverWithTheTime()
     {
+        var observer = new RecordingObserver();
+        var (hub, _) = NewHub(observer);
+
+        await hub.OnConnectedAsync();
+
+        Assert.Equal([("connected", Tenant, Member, Now)], observer.Calls);
+    }
+
+    [Fact]
+    public async Task AnObserverThatFailsNeverRefusesTheConnection()
+    {
+        var (hub, groups) = NewHub(new RecordingObserver { Throws = true });
+
+        await hub.OnConnectedAsync();
+        await hub.OnDisconnectedAsync(null);
+
+        Assert.Contains(("conn-1", RealtimeTopics.MemberGroupOf(Tenant, Member)), groups.Added);
+    }
+
+    [Fact]
+    public async Task ClosingTheLastConnectionTellsTheObservers()
+    {
+        var observer = new RecordingObserver();
+        var (hub, _) = NewHub(observer);
+        await hub.OnConnectedAsync();
+
+        await hub.OnDisconnectedAsync(null);
+
+        Assert.Equal(("disconnected", Tenant, Member, Now), observer.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task ClosingOneOfTwoConnectionsOfThisPodTellsNobody()
+    {
+        var observer = new RecordingObserver();
         var connections = new AppHubConnections();
+        var (hub, _) = NewHub(observer, connections);
+        await hub.OnConnectedAsync();
+        connections.Register("conn-2", Tenant, Member);
+
+        await hub.OnDisconnectedAsync(null);
+
+        Assert.DoesNotContain(observer.Calls, call => call.Kind == "disconnected");
+    }
+
+    private sealed class RecordingObserver : IAppMemberConnectionObserver
+    {
+        public bool Throws { get; init; }
+
+        public List<(string Kind, Guid TenantId, Guid MemberId, DateTimeOffset At)> Calls { get; } = [];
+
+        public Task OnConnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
+            Record("connected", tenantId, memberId, at);
+
+        public Task OnDisconnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
+            Record("disconnected", tenantId, memberId, at);
+
+        private Task Record(string kind, Guid tenantId, Guid memberId, DateTimeOffset at)
+        {
+            if (Throws)
+            {
+                throw new InvalidOperationException("The module's database is down.");
+            }
+
+            Calls.Add((kind, tenantId, memberId, at));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FixedClock : BuildingBlocks.Application.IClock
+    {
+        public DateTimeOffset UtcNow => Now;
+    }
+
+    private static (AppHub Hub, RecordingHubContext.RecordingGroups Groups) NewHub(
+        IAppMemberConnectionObserver? observer = null, AppHubConnections? connections = null)
+    {
+        connections ??= new AppHubConnections();
         var context = new RecordingHubContext();
         var hub = new AppHub(
             new FixedMemberships(Member),
@@ -105,7 +186,9 @@ public sealed class AppHubMemberGroupTests
             new LocalAppMemberPresence(connections),
             new FixedMemberNames(),
             new NoPublisher(),
-            NullLogger<AppHub>.Instance)
+            NullLogger<AppHub>.Instance,
+            observer is null ? [] : [observer],
+            new FixedClock())
         {
             Context = new TestCallerContext("conn-1", Tenant, Guid.CreateVersion7()),
             Groups = context.AddedGroups,

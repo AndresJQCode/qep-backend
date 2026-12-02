@@ -64,7 +64,7 @@ public sealed class SupportInternalTasksBackfillTests(SupportInternalTasksBackfi
 
         public async ValueTask InitializeAsync()
         {
-            _container = await SupportApiHarness.StartDatabaseAsync();
+            _container = await SupportApiHarness.StartEmptyDatabaseAsync();
             await using var context = new SupportDbContext(
                 new DbContextOptionsBuilder<SupportDbContext>()
                     .UseNpgsql(ConnectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", SupportDbContext.Schema))

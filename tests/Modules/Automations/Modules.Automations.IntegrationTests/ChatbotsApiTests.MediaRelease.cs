@@ -13,9 +13,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task DeletingAChatbotWithMediaWritesOneReleaseInTheSameTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);
@@ -47,9 +48,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task DeletingAChatbotWithoutMediaWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (id, version) = await PublishableAsync(setup);

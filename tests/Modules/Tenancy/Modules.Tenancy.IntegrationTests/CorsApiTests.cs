@@ -297,6 +297,8 @@ public sealed class CorsApiTests
             // Ni "Development" ni "Local" para la rama real: mismo criterio que
             // RealAuthenticationApiTests (SDD-CT-14).
             builder.UseEnvironment(UseDevelopmentStub ? "Development" : "IntegrationTests");
+            // Fuera de Development no hay marca por defecto del consumidor de inventario (0176ce1bf): sin ella el host no arranca.
+            builder.UseSetting("Wms:InventoryEvents:StartAt", "2026-01-01T00:00:00+00:00");
             builder.UseSetting("Authentication:UseDevelopmentStub", UseDevelopmentStub ? "true" : "false");
             builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.

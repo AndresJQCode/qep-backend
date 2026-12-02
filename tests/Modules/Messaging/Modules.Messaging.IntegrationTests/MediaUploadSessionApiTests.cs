@@ -37,7 +37,7 @@ public sealed class MediaUploadSessionApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var staging = new FakeStaging();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingUploadStaging>(staging)));
         var tenant = await RegisterTenantAsync(host);
@@ -56,6 +56,7 @@ public sealed class MediaUploadSessionApiTests
     [Fact]
     public async Task AValidRequestAnswers200WithTheSignedUploadAndItsHeaders()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -79,6 +80,7 @@ public sealed class MediaUploadSessionApiTests
     [Fact]
     public async Task TheCallerNeedsThePermissionAndTheTenantOfTheRoute()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -101,6 +103,7 @@ public sealed class MediaUploadSessionApiTests
     [Fact]
     public async Task ABadBodyIs422WithTheFieldMapAndABadTypeIs422WithTheDomainCode()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

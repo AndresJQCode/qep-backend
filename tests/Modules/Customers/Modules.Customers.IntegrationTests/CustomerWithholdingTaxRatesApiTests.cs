@@ -84,8 +84,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task CreateWithRetefuenteReturnsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var retefuente = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente servicios", "Retefuente", 4m);
@@ -112,8 +113,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task PutAddsRateToCustomerCreatedWithoutRates()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var rate = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente servicios", "Retefuente", 4m);
@@ -133,8 +135,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task PutChangesRateToAnother()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var a = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente 2.5", "Retefuente", 2.5m);
@@ -157,8 +160,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task TwoRetefuenteRatesAreRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var first = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente 2.5", "Retefuente", 2.5m);
@@ -177,8 +181,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task CustomerAcceptsGoodsAndServicesOfTheSameType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var goods = await InsertRateAsync(
@@ -200,8 +205,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task SavedRatesCarryTheirScope()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var goods = await InsertRateAsync(
@@ -229,8 +235,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task CustomerRejectsAllWithAnotherScope()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var all = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente 2.5", "Retefuente", 2.5m);
@@ -252,8 +259,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [InlineData("otherTenant")]
     public async Task InvalidRateIsRejected(string kind)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var connectionString = database.GetConnectionString();
@@ -276,8 +284,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task UpdateWithoutIdsKeepsRates()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var retefuente = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente servicios", "Retefuente", 4m);
@@ -298,8 +307,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task UpdateWithEmptyListClearsRates()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var retefuente = await InsertRateAsync(database.GetConnectionString(), TenantId, "Retefuente servicios", "Retefuente", 4m);
@@ -318,8 +328,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task LegacyWithRetentionInBodyIsIgnored()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var body = Body(city.CityId);
@@ -335,8 +346,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task AssigningAReteIcaRateIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var reteIca = await InsertRateAsync(database.GetConnectionString(), TenantId, "ReteICA Bogota", "ReteICA", 0.966m);
@@ -352,8 +364,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task AgentWithRetefuenteTypeIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var body = Body(city.CityId);
@@ -368,8 +381,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task AgentWithUnknownCityIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var body = Body(city.CityId);
@@ -385,8 +399,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task AgentCitiesRoundTrip()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var body = Body(cities[0].CityId);
@@ -419,8 +434,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task EditWithoutAgentCitiesKeepsThem()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var body = Body(city.CityId);
@@ -437,8 +453,9 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     [Fact]
     public async Task EmptyListClearsThem()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var body = Body(city.CityId);

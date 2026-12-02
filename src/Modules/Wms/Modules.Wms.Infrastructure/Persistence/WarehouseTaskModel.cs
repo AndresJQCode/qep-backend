@@ -66,6 +66,8 @@ internal static class WarehouseTaskModel
         task.Property(value => value.ClaimedDeviceId).HasColumnName("claimed_device_id").HasMaxLength(WarehouseTask.DeviceIdMaxLength);
         task.Property(value => value.LeaseToken).HasColumnName("lease_token");
         task.Property(value => value.LeaseExpiresAt).HasColumnName("lease_expires_at");
+        // Spec 2026-11-30 §4.5 y §5.4 (R4): la oferta automática del motor.
+        task.Property(value => value.OfferExpiresAt).HasColumnName("offer_expires_at");
         task.Property(value => value.LastActivityAt).HasColumnName("last_activity_at");
         task.Property(value => value.CreatedBy).HasColumnName("created_by");
         task.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -86,6 +88,8 @@ internal static class WarehouseTaskModel
             .HasFilter("status = 'InProgress'");
         // El barrido de leases vencidos.
         task.HasIndex(value => value.LeaseExpiresAt, "IX_tasks_lease").HasFilter("status = 'InProgress'");
+        // Las ofertas que vencen (el motor) y las pendientes de un operario: parcial, sólo las tareas con oferta.
+        task.HasIndex(value => value.OfferExpiresAt, "IX_tasks_offer_expires").HasFilter("offer_expires_at IS NOT NULL");
         task.HasIndex(value => new { value.TenantId, value.SourceType, value.SourceId }, "IX_tasks_source");
         // Los conteos del tablero (por estado y abiertas por tipo) salen sólo del índice; ListAssignedOpenAsync lo usa para acotar
         // por bodega y estado, pero sí lee la tabla para traer el asignado (revisión T1, M4).
@@ -232,5 +236,9 @@ internal static class WarehouseTaskModel
         // El default sólo existe para el rollout: un pod viejo inserta sin la columna. El código nuevo siempre la escribe.
         history.Property(value => value.RecordedAt).HasColumnName("recorded_at").HasDefaultValueSql("now()");
         history.HasIndex(value => new { value.TaskId, value.OccurredAt }, "IX_task_events_task");
+        // Spec 2026-11-30 §7.1 (D-7): el resumen del turno cuenta los cierres de un miembro en una ventana
+        // (OperatorAvailabilityRepository.CountCompletedTasksAsync). Parcial: sólo los Completed, que es lo único que se pregunta.
+        history.HasIndex(value => new { value.TenantId, value.MemberId, value.RecordedAt }, "IX_task_events_member_completed")
+            .HasFilter("kind = 'Completed'");
     }
 }

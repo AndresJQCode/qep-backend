@@ -112,7 +112,8 @@ public sealed class WarehouseTaskDtoComposer(
                 value.Detail,
                 value.OccurredAt))],
             summary.AllowedActions,
-            summary.BlockedReason);
+            summary.BlockedReason,
+            task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null);
     }
 
     // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se

@@ -100,6 +100,14 @@ internal sealed class FakeShopifyHandler : HttpMessageHandler
         }
     }
 
+    /// <summary>Como nuevo: sin reglas (las dos listas) y sin requests anotados (<see cref="Reset"/> sólo borra las reglas). Lo
+    /// usa el pool al devolver el par.</summary>
+    public void Clear()
+    {
+        Reset();
+        Requests.Clear();
+    }
+
     public static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

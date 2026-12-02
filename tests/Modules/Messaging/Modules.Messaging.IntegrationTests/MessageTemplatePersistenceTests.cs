@@ -25,7 +25,7 @@ public sealed class MessageTemplatePersistenceTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -46,7 +46,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task APendingAndAMirroredTemplateRoundTripWithTheirColumns()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var member = Guid.CreateVersion7();
@@ -85,7 +86,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task ARepeatedNameAndLanguageIs422NameTakenByIndexName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -112,7 +114,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task ARepeatedMetaIdIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -139,7 +142,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task OneBillingTemplatePerKindInTheSameConnectionAndTheSecondIs422BillingExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -163,7 +167,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task ASecondQuotationTemplateInTheSameConnectionIs422QuotationExistsByIndexName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -196,7 +201,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task ASecondOrderTemplateInTheSameConnectionIs422OrderExistsByIndexName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -226,7 +232,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task ASecondInvoiceTemplateInTheSameConnectionIs422InvoiceExistsByIndexName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await InScopeAsync(f.Factory, async (repository, unitOfWork) =>
@@ -261,7 +268,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task TheSyncMarkerIsNullUntilMarkedAndThenUpserts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -288,7 +296,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task TwoFirstSyncsOfTheSameConnectionAreAConcurrencyConflictAndTheLoserCanStillSave()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var loser = f.Factory.Services.CreateScope();
@@ -313,7 +322,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task AScheduledOrSendingCampaignReferencesTheTemplateADraftOrFinishedOneDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var member = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
@@ -343,7 +353,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task TheHeaderImageColumnsRoundTrip()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var fileId = Guid.CreateVersion7();
@@ -376,7 +387,8 @@ public sealed class MessageTemplatePersistenceTests
     [Fact]
     public async Task RetiredHeaderImageRoundTripsAndCascadesWithItsTemplate()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var oldFileId = Guid.CreateVersion7();

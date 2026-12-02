@@ -1,6 +1,6 @@
 using System.Text;
-using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Qep.Tests.Shared;
 
 namespace Bootstrapper.UnitTests.Valkey;
 
@@ -12,7 +12,7 @@ namespace Bootstrapper.UnitTests.Valkey;
 /// </summary>
 internal static class ValkeyTestServer
 {
-    internal const string Image = "valkey/valkey:9.1.3-alpine";
+    internal const string Image = ValkeyStartup.Image;
 
     // Valor de prueba, no es un secreto: sólo existe dentro del contenedor efímero.
     internal const string QepPassword = "qep-acl-test";
@@ -20,7 +20,7 @@ internal static class ValkeyTestServer
     // Sólo para leer ACL LOG en las pruebas; no existe en producción y no cambia la línea de qep.
     internal const string AuditorPassword = "auditor-acl-test";
 
-    private const int Port = 6379;
+    private const int Port = ValkeyStartup.Port;
     private const string AclPath = "/etc/valkey/users.acl";
 
     private static readonly string Acl =
@@ -30,22 +30,18 @@ internal static class ValkeyTestServer
 
     internal static async Task<IContainer> StartAsync(bool withProductionAcl, CancellationToken ct)
     {
-        var builder = new ContainerBuilder(Image)
-            .WithPortBinding(Port, true)
-            // Con tope: sin él Testcontainers espera una hora (su tope por defecto) a un Valkey que no arrancó, y la clase
-            // entera se queda colgada ese tiempo antes de fallar.
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready to accept connections", wait => wait.WithTimeout(TimeSpan.FromMinutes(5))));
-
-        if (withProductionAcl)
-        {
-            builder = builder
-                .WithResourceMapping(Encoding.UTF8.GetBytes(Acl), AclPath)
-                .WithCommand("valkey-server", "--aclfile", AclPath);
-        }
-
-        var container = builder.Build();
-        await container.StartAsync(ct);
-        return container;
+        // Con reintento y con el log del contenedor en la excepción si no arranca (ValkeyStartup).
+        return await ValkeyStartup.StartAsync(
+            () =>
+            {
+                var builder = ValkeyStartup.NewBuilder();
+                return withProductionAcl
+                    ? builder
+                        .WithResourceMapping(Encoding.UTF8.GetBytes(Acl), AclPath)
+                        .WithCommand("valkey-server", "--aclfile", AclPath)
+                    : builder;
+            },
+            ct);
     }
 
     internal static string AuditorConnectionString(IContainer container) =>

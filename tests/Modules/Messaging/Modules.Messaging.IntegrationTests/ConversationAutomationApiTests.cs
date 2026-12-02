@@ -20,7 +20,7 @@ public sealed class ConversationAutomationApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -60,7 +60,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TheSummaryCarriesChatbotAndStep()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var chatbotId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT automation_chatbot_id FROM messaging.conversations WHERE id = @id", ("id", f.ConversationId));
@@ -78,7 +79,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task RecordBySystemWritesASystemActor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -97,7 +99,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task WithoutIfMatchIs428AndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -111,7 +114,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task PausingManuallyRecordsTheEventTheAuditAndTheActor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -131,7 +135,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task PausingTwiceIsAlreadyPausedAndANoneConversationIsNotAvailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -151,7 +156,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TakingPausesWithAdvisorTookAndReleasingKeepsItPaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -169,7 +175,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResumingWithAnAssigneeReleasesAndReactivates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "take", await VersionAsync(f));
@@ -188,7 +195,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResumingAResolvedConversationIsNotOpen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "automation/pause", await VersionAsync(f));
@@ -203,7 +211,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task PausingAResolvedConversationIsNotOpen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "resolve", await VersionAsync(f));
@@ -217,7 +226,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResumingAnActiveConversationIsAlreadyActive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -230,7 +240,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResolvingClearsTheAutomation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -245,7 +256,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task SendingInAnActiveConversationAutoAssignsAndPausesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, MetaSendOk);
@@ -265,7 +277,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task SendingAsTheAssigneeDoesNotWriteASecondPause()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, MetaSendOk);
@@ -290,7 +303,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResolvingAnAssistedConversationQueuesTheSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -324,7 +338,8 @@ public sealed class ConversationAutomationApiTests
     [InlineData("resolve")]
     public async Task TheSignalOfAnAgentConversationGoesToTheAgentQueue(string action)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await HandToAnAgentAsync(f);
@@ -338,7 +353,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TheSignalOfAChatbotConversationStaysInTheChatbotQueue()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -375,7 +391,8 @@ public sealed class ConversationAutomationApiTests
     [InlineData("automation/pause")]
     public async Task TakingADelegatedConversationSignalsTheAgentAndTheChatbot(string action)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var delegationId = await DelegateToAnAgentAsync(f);
@@ -396,7 +413,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ADelegatedConversationShowsTheChatbotThatDelegated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var chatbotId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT automation_chatbot_id FROM messaging.conversations WHERE id = @id", ("id", f.ConversationId));
@@ -419,7 +437,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TakingQueuesTheSignalAndTakingAgainDoesNot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -433,7 +452,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TransferringQueuesTheSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -446,7 +466,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ResumingQueuesTheSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "take", await VersionAsync(f));
@@ -461,7 +482,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task PausingDoesNotQueueTheReleaseSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -473,7 +495,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task TakingAManuallyPausedConversationQueuesTheSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "automation/pause", await VersionAsync(f));
@@ -486,7 +509,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task ActionsWithoutAssistantQueueNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ClearAssistantAsync(f);
@@ -503,7 +527,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task AutoAssigningQueuesTheSignalInItsTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, MetaSendOk);
@@ -518,7 +543,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task AutoAssigningAManuallyPausedConversationQueuesTheSignal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, MetaSendOk);
@@ -533,7 +559,8 @@ public sealed class ConversationAutomationApiTests
     [Fact]
     public async Task AutoAssigningWithoutAssistantQueuesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, MetaSendOk);

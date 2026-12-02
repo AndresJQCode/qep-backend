@@ -20,6 +20,7 @@ public sealed class OutboxIdempotencyTests
     [Fact]
     public async Task ReprocessingTheIntegrationEventDoesNotDuplicateEffects()
     {
+        // Host propio, fuera del pool: espera al worker del outbox, y el host del pool no corre IHostedService.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

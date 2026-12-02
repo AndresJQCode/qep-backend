@@ -22,10 +22,13 @@ public sealed class OperatorTaskHandlersTests
                 world.Caller(),
                 world.UnitOfWork(),
                 world.Repository(),
+                world.AssignmentModeRepository(),
                 world.Clock(),
                 world.Composer(),
                 world.ClaimedNotifier(),
-                new NextTaskValidator())
+                new NextTaskValidator(),
+                new Availability.AvailabilityWorld().Repository(),
+                new WmsAvailabilityOptions())
             .HandleAsync(
                 new NextTaskCommand(TaskWorld.Tenant, warehouse ?? world.Warehouse.Id.Value, device), Ct);
 

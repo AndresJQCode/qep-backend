@@ -20,7 +20,7 @@ public sealed class OutboundAudioPersistenceTests
     private static async Task<Seeded> SeedAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
         var conversationId = await SeedConversationAsync(factory, tenant.TenantId, connectionId, "573001234567");
@@ -34,7 +34,8 @@ public sealed class OutboundAudioPersistenceTests
     [Fact]
     public async Task ASentVoiceNoteWritesKindFourAndItsStoredMediaInTheSameTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;
@@ -61,7 +62,8 @@ public sealed class OutboundAudioPersistenceTests
     [Fact]
     public async Task AFailedVoiceNoteKeepsItsMediaWithoutMetaIdAndTheRetryOverwritesTheSameRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;
@@ -104,7 +106,8 @@ public sealed class OutboundAudioPersistenceTests
     [Fact]
     public async Task ATextMessageStaysKindOneWithoutMediaAndWithItsPreview()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var seeded = await SeedAsync(database);
         using var _ = seeded.Factory;
         var at = DateTimeOffset.UtcNow;

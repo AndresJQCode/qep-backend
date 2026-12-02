@@ -49,7 +49,7 @@ public sealed class ExternalApiAuthTests
         TestDatabase database, bool developer = true, bool messaging = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         if (developer)
         {
@@ -84,7 +84,8 @@ public sealed class ExternalApiAuthTests
     [InlineData(InventedKey)]
     public async Task AMissingMalformedOrUnknownKeyGetsTheSame401(string? key)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var client = CreateExternalClient(f.Factory, key);
@@ -106,7 +107,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task AKnownPrefixWithAWrongSecretIs401()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -125,7 +127,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TheFourBodiesAreEqualExceptForTheTraceId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -144,7 +147,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TheNextRequestAfterRevokingIs401()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (id, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -164,6 +168,7 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TheNextRequestAfterExpiringIs401()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         var f = await ArrangeAsync(database);
@@ -184,7 +189,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task AKeyOfASuspendedTenantIs401()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -207,7 +213,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TwoHeaderValuesAreRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -224,7 +231,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task AKeyWithoutTheScopeIs403WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, ["other.scope"]);
@@ -242,7 +250,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task HandlerRevalidatesTheScopeWhenCalledDirectly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await using var scope = f.Factory.Services.CreateAsyncScope();
@@ -258,7 +267,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task DeveloperOffIs403ModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, developer: false);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -273,7 +283,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task MessagingOffIs403ModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, messaging: false);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -288,7 +299,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TheApiWorksWithTheDevelopmentStubOn()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var (_, plaintext) = await SeedApiKeyAsync(f.ConnectionString, f.Tenant.TenantId, f.MemberId, SendScope);
@@ -302,7 +314,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task ConnectionsOnlyListTheNumbersTheKeyMayUse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var second = await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Atención", "333", "444");
@@ -326,7 +339,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TemplatesListTheExternallySendableOnesWithTheirHeader()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, TemplatesPage);
@@ -356,7 +370,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await RegisterTenantAsync(f.Factory);
@@ -382,7 +397,8 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task TemplatesOfAnInstagramConnectionAre422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var instagram = await SeedInstagramConnectionAsync(f.Factory, f.Tenant.TenantId, "Instagram", "555");
@@ -398,6 +414,7 @@ public sealed class ExternalApiAuthTests
     [Fact]
     public async Task LastUsedIsWrittenAndAFailureDoesNotBreakTheRequest()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

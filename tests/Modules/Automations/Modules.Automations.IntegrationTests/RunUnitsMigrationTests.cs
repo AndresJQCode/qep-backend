@@ -19,6 +19,7 @@ public sealed class RunUnitsMigrationTests
     [Fact]
     public async Task ExistingRunsAndCallsSurviveAddRunUnits()
     {
+        // Host propio, fuera del pool: baja y sube migraciones (DDL) sobre la base del host.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         await using (var factory = new QepApiFactory(connectionString))

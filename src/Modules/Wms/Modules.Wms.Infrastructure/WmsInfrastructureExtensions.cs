@@ -59,6 +59,23 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWarehouseTaskRepository, WarehouseTaskRepository>();
         services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddScoped<IWmsSettingsRepository, WmsSettingsRepository>();
+        // Disponibilidad del operario (spec 2026-11-30 §4.3).
+        services.AddScoped<IOperatorAvailabilityRepository, OperatorAvailabilityRepository>();
+        // Modos de asignación por tipo de tarea (spec 2026-11-30 §4.4, R2).
+        services.AddScoped<ITaskAssignmentModeRepository, TaskAssignmentModeRepository>();
+        // Horario de turnos por bodega (spec 2026-12-01 §4.3).
+        services.AddScoped<IWarehouseShiftScheduleRepository, WarehouseShiftScheduleRepository>();
+        // El turno del operario (spec 2026-12-01 §4.6, S2).
+        services.AddScoped<IOperatorShiftRepository, OperatorShiftRepository>();
+        services.AddScoped<OperatorShiftLifecycle>();
+        services.AddScoped<MyAvailabilityComposer>();
+        // Lo que pasa al dejar de estar disponible (soltar la oferta, correr el plazo del reclamo): lo comparten el PUT /me/availability y
+        // el cierre automático del turno.
+        services.AddScoped<OperatorStopsWorking>();
+        // La señal del operario (spec 2026-11-30 §6.1, R3): el hub global avisa al conectar y al cerrar la última conexión del pod.
+        services.AddScoped<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver, WmsConnectionObserver>();
+        // El reclamo de la tarea en curso (spec 2026-12-01 §4.2): su plazo cuenta desde que el hub ve conectar o irse al miembro.
+        services.AddScoped<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver, WmsClaimConnectionObserver>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
         services.AddScoped<IReceiptRepository, ReceiptRepository>();
         // Pedidos de salida (spec T5): repositorios, el lector de candidatos de la estrategia y lo que arma la asignación y la ficha.
@@ -132,8 +149,29 @@ public static class WmsInfrastructureExtensions
         services.AddHostedService(provider => provider.GetRequiredService<BalanceReconciliationWorker>());
         services.AddSingleton<PartitionMaintenanceWorker>();
         services.AddHostedService(provider => provider.GetRequiredService<PartitionMaintenanceWorker>());
+        // Reclamos (spec 2026-12-01 §4.2): la pasada es scoped, como la de «Sin señal»; el hosted, singleton.
+        services.AddScoped<TaskLeaseSweep>();
         services.AddSingleton<TaskLeaseSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<TaskLeaseSweeper>());
+        // «Sin señal» (spec 2026-11-30 §6.3, R3): la pasada es scoped (repositorio, unidad de trabajo, alcanzabilidad); el hosted, singleton.
+        services.AddScoped<OperatorSignalSweep>();
+        // El cierre automático del turno (spec 2026-12-01 §5, S2) es el segundo paso del mismo barrido: lista y cierre, scoped.
+        services.AddScoped<ShiftCloseSweep>();
+        services.AddScoped<ShiftCloser>();
+        // Wms:Shifts:AutoCloseEnabled (D-7), apagado hasta desplegar Android 5/5. Como WmsAvailabilityOptions, se registra el objeto.
+        services.AddOptions<WmsShiftOptions>().Bind(configuration.GetSection(WmsShiftOptions.SectionName));
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<WmsShiftOptions>>().Value);
+        services.AddSingleton<OperatorSignalSweeper>();
+        services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
+        // D-8 (R5): «Siguiente tarea» exige Available sólo con Wms:Availability:NextRequiresAvailable (apagado hasta desplegar Android 1/5). El
+        // handler recibe el objeto, no IOptions: Application no depende de Microsoft.Extensions.Options.
+        services.AddOptions<WmsAvailabilityOptions>().Bind(configuration.GetSection(WmsAvailabilityOptions.SectionName));
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<WmsAvailabilityOptions>>().Value);
+        // Motor de asignación automática (spec 2026-11-30 §5.4, R4): los pasos son scoped (cada uno con su DbContext); el hosted, singleton.
+        services.AddScoped<AutoAssignmentStore>();
+        services.AddScoped<AutoAssignmentEngine>();
+        services.AddSingleton<WmsAssignmentWorker>();
+        services.AddHostedService(provider => provider.GetRequiredService<WmsAssignmentWorker>());
 
         // Las sondas de «con existencias» leen el libro de saldos. Las pruebas las sustituyen con configureServices para ejercer las reglas.
         services.AddScoped<IVariantStockProbe, VariantStockProbe>();

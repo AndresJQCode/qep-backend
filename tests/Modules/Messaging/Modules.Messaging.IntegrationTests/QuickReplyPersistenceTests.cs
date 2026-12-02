@@ -25,9 +25,10 @@ public sealed class QuickReplyPersistenceTests
     [Fact]
     public async Task TheUniqueIndexHasTheNameTheUnitOfWorkLooksFor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
 
         var definition = await ScalarAsync<string>(connectionString,
@@ -41,9 +42,10 @@ public sealed class QuickReplyPersistenceTests
     [Fact]
     public async Task TheShortcutIsUniquePerTenantAndATakenOneIsADomainError()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         await SaveAsync(factory, tenantId, "horarios");
 
@@ -58,9 +60,10 @@ public sealed class QuickReplyPersistenceTests
     [Fact]
     public async Task UpdatingToItsOwnShortcutDoesNotTripTheIndexAndBumpsTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var saved = await SaveAsync(factory, tenantId, "horarios");
 
@@ -80,9 +83,10 @@ public sealed class QuickReplyPersistenceTests
     [Fact]
     public async Task AStaleVersionIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var saved = await SaveAsync(factory, tenantId, "horarios");
 
@@ -100,8 +104,9 @@ public sealed class QuickReplyPersistenceTests
     [Fact]
     public async Task TheListIsTheTenantsOnlyInOrdinalOrderAndFindIgnoresOtherTenants()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         await SaveAsync(factory, tenantId, "pago");
         await SaveAsync(factory, tenantId, "horarios");

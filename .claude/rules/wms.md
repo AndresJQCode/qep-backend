@@ -31,7 +31,27 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tarea, que la cargue antes de bloquearla o que la bloquee después de postear reabre las carreras de la cola offline y los deadlocks. Y
   quien pueda dejar una tarea en `InProgress` toma primero el lock del operario, o el choque llega al índice
   `IX_tasks_member_in_progress` como 409 sin `taskId`.
-- **`Heartbeat` no sube `version` a propósito**: si la subiera, cada latido (2 min) dejaría en 412 la pantalla del supervisor.
+- **`Heartbeat` y `ExtendLeaseTo` no suben `version` a propósito**: si la subieran, cada latido (2 min) o cada renovación del barrido
+  dejaría en 412 la pantalla del supervisor. `ExtendLeaseTo` tampoco mueve `LastActivityAt` (D-5 del spec 2026-12-01: estar conectado no
+  es actividad) y nunca acorta el lease (`max`): no lo cambies por un `Renew`.
+- **El reclamo de una tarea se mantiene vivo por la conexión al hub, no por el latido** (spec 2026-12-01, R1). Tres caminos, todos por
+  `WarehouseTask.ExtendLeaseTo`: (1) `WmsClaimConnectionObserver` (segundo `IAppMemberConnectionObserver` de Wms, separado de
+  `WmsConnectionObserver` para que una falla no deshaga al otro) fija `at + plazo` al conectar y al cerrar la última conexión del pod, con
+  `LockInProgressOfMemberSkipLockedAsync` (nunca espera: el hub no se cuelga detrás de una confirmación); (2) `TaskLeaseSweeper` toma con
+  `LockRenewableAsync` lo que vence dentro de `TaskLeaseSweep.RenewalMargin` (5 min), renueva al reclamante **vivo** (conectado y no
+  `Paused`/`OffShift`; **sin fila de disponibilidad cuenta como trabajando**, porque la app vieja no la tiene) y vence sólo al que no lo
+  está y ya pasó su plazo; (3) el `PUT /me/availability` que deja `Paused`/`OffShift` corre el plazo desde el cambio. **La pasada avanza
+  por keyset `(lease_expires_at, id)` y termina con un lote que no viene lleno**: las filas no vivas y sin vencer vuelven en cada lote, y un
+  «mientras venza algo» no termina. Si preguntar la presencia falla, ese tenant **ni vence ni renueva** en la pasada (al revés que la
+  señal, que cuenta como conectado y escribe). `RunOnceAsync` sigue devolviendo cuántas venció. `POST /tasks/{id}/heartbeat` queda igual
+  por la app vieja, con un log `Information` por llamada para medir cuándo retirarlo (R2, D-3).
+- **Con más de una réplica, «conectado» del barrido de reclamos exige `Valkey:Areas:Presence`**: sin el área pregunta la presencia de su
+  pod y **vencería el reclamo de un operario conectado a otro pod mientras trabaja** (regresión frente al latido). Valkey caído responde
+  el registro del pod sin lanzar: el riesgo existe mientras dure la caída y se acepta, como en la señal.
+- **El reclamante oye en vivo que perdió la tarea** (spec 2026-12-01 §6.2): `wmsTaskChanged` con `kind: "LeaseExpired"` cuando el
+  barrido vence su lease, y `kind: "Claimed"` cuando otra persona reclama la que él conservaba vencida. Sólo en vivo, sin campana.
+  `WmsTaskNoticePlanner` lo decide por transición (`InProgress` → no `InProgress` con el hecho `LeaseExpired`; reclamante anterior
+  conservado y `Claimed` de otro); la reasignación en curso sigue avisando `Unassigned`.
 - **El barrido conserva `claimed_by_member_id` y `lease_token` al vencer**: es lo que deja reanudar una confirmación tardía y conservar
   el token al retomar. No los «limpies»; por eso el composer sólo muestra el reclamo con la tarea `InProgress`, y `leaseToken` sólo a
   quien la tiene. **Retener (`hold`) sí los limpia** (revisión T1, B1): sin eso, retener y volver a publicar dejaba reanudable una confirmación de
@@ -42,7 +62,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Los números de `TaskPriority` están repetidos en el SQL de `LockNextCandidateAsync`**; `TaskCandidateQueryTests` los amarra. Cambiar
   uno sin el otro lo pone en rojo. El mismo SQL excluye lo saltado leyendo `task_events` por nombre (`kind = 'Unclaimed'`,
   `detail = 'Skipped'`): renombrar un valor de `TaskEventKind` o de `TaskUnclaimReason` compila y rompe el filtro sin error.
-- **Un tipo de tarea nuevo necesita**: valor del enum, `CK_tasks_type` (migración), `TaskTypePermissions.For`, cada método de
+- **Un tipo de tarea nuevo necesita**: valor del enum, `CK_tasks_type` **y `CK_task_assignment_modes_type`** (migración),
+  `TaskTypePermissions.For`, `AssignmentModePolicy.Default` (su modo por defecto), cada método de
   `TaskTypePolicy` **y `ConfirmsByCount`** (con cuál de las dos acciones, `confirm`/`short` o `count`, cierra sus líneas; la otra
   responde `wms.task.invalid_transition`). **Un estado nuevo** entra en `CK_tasks_status`; si todavía puede confirmar, también en la
   lista de `CatalogVariantUsageChecker`, y si es terminal, en la exclusión de `CountOpenByTypeAsync`.
@@ -149,3 +170,180 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Una confirmación parcial de un `Replenish` parte la asignación y la línea tiene que seguir al resto**: el ledger conserva el id de la fila que viaja (con lo confirmado) y deja lo que falta como **otra** fila abierta en la reserva; `LedgerPosting.ReservationRests` dice cuál, y `ReplenishReservations.FollowTheRest` repunta `task_lines.reservation_id`. Sin eso, la segunda confirmación intentaría llevar una fila que ya está en picking y el ledger la rechazaría. Quien lee las asignaciones de una tarea que se acaba de confirmar usa `IOutboundReservations.GetManyAsync` (mira el rastreador): la fila nueva todavía no está en la base.
 - **`Blocked` y las dependencias (T5d, spec §5.7)**: `blocked_reason` (`WaitingReplenishment`, `WaitingPicks`) con `CK_tasks_blocked`; una bloqueada sale del pool (`IX_tasks_pool` sólo cubre `Ready` y `Assigned`) y no se publica, retiene, reclama ni asigna; sí se cancela y cambia de prioridad. `UnblockDependentsHook` es el **último** `ITaskClosedHook` (el del pedido, primero): el dependiente sale de `Blocked` sólo si **todas** las demás dependencias están `Done` (mira las otras rastreadas, con su estado en memoria, y excluye la que cierra); si alguna se canceló se queda `Blocked` con un evento «dependencia cancelada». El primer dependiente real es el `Pick` de T6; hoy lo prueba un movimiento que nace `Blocked` (`WarehouseTask.CreateBlocked`). `CatalogVariantUsageChecker` cuenta `Blocked` como abierta.
 - **Un `Replenish` cierra con `confirm` y `short` (declara `ShortMove` o `LocationMismatch`, como un movimiento) y su destino lo fija la estrategia**: `AllowsDestinationOverride` es falso. Lo que no llegó se **suelta** y vuelve a contar como demanda (`IDemandReservations.RestoreAsync`; una línea sin reserva de demanda, la de lote o serie del inventario básico, no la recupera). Un `SyncConflict` aceptado sobre una línea de `Replenish` repite el movimiento **sin** llevar la asignación y el ledger lo frena con `wms.stock.reserved`: sin resolver, es del corte que lo necesite.
+- **El estado del operario es una fila por membresía y `OperatorAvailability.Change` es la única puerta** (spec 2026-11-30 §4.3, R1):
+  `wms.operator_availability` (PK `tenant_id, member_id`), sin fila = `OffShift` con `version = 0`. Repetir el mismo estado, motivo y
+  bodega devuelve `null` y no sube la versión (el `PUT` responde 200 sin escribir); `OffShift` → `Paused` es 422
+  `wms.availability.invalid_transition`; con `OffShift` la bodega que llega se ignora y se conserva la anterior (el tablero de esa bodega
+  lo sigue mostrando). El historial (`wms.operator_availability_events`) recibe **una fila por cambio efectivo**, con dispositivo (nulo si
+  `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
+  `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no suelta** la tarea en curso: no agregues ahí un `Unclaim`. Sí
+  corre su plazo desde el cambio (`ExtendLeaseTo`, spec 2026-12-01 §4.7): con la app conectada en la pausa, el barrido la renovaría para
+  siempre. Eso vive en `OperatorStopsWorking`, que también llama el cierre automático del turno (`ShiftCloser`): **un cierre del sistema no
+  reimplementa ese paso**, lo llama, bajo el orden operario → fila → turno → tarea.
+  El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
+  nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
+  historia sin dueño.
+- **`PUT /me/availability` toma `task-member:{id}` antes de leer la fila**, la misma clave que las tareas: serializa dos celulares del
+  mismo operario (la fila no se crea dos veces) y es el candado bajo el que el motor de R4 revalida la elegibilidad. Orden: operario →
+  fila de disponibilidad → tarea. Sin `version` ni `Idempotency-Key` en el cuerpo: el estado es absoluto y gana el último.
+- **Toda escritura de la fila de disponibilidad la lee con `LockForUpdateAsync` (`SELECT … FOR UPDATE`, en transacción)** (revisión I-2):
+  el barrido de señal la toma igual y escribe `signal_lost_at` sin subir la `version`. Leída sin candado, el `PUT` o el observador del hub
+  veían la fila de antes del barrido y EF **no reescribía** la columna que el dominio limpió (coincidía con lo leído): el operario conectado
+  quedaba «Sin señal» para siempre. El observador toma sólo la fila (sin `task-member`), para no quedar detrás de un `next` largo; nadie
+  espera otra cosa con esa fila tomada, así que no hay ciclo. Prueba de la carrera: `OperatorSignalApiTests.*WhileTheSweepHoldsTheRow*`.
+- **Lo en vivo de la disponibilidad sale de `WmsUnitOfWork`, como el de las tareas**: observa las filas `OperatorAvailability` rastreadas
+  (instantánea de la primera vez, en `WmsTaskNoticeBuffer`) y tras el commit manda `wmsAvailabilityChanged { version }` al miembro (todos
+  sus dispositivos, `IRealtimeMemberPublisher`) **sólo si la versión se movió**, y `wmsOperatorsChanged { warehouseId }` al tópico
+  `wms:operators:{id}` de la bodega de antes y la de ahora, uno por bodega y por commit, **sin** el coalescedor del tópico de la bodega.
+  También avisa al tablero cuando la «tarea en curso» de alguien cambia (tomarla, cerrarla, soltarla o pasarla a otro; el avance de líneas
+  no): al de la bodega de la tarea (`TaskNoticePlan.OperatorBoards`) **y** al de la bodega del turno de esos operarios
+  (`TaskNoticePlan.OperatorWorkers`, leída tras el commit), sin repetir si coinciden: `next` acepta cualquier bodega y el tablero que muestra
+  al operario es el de su turno. Un camino que cambie la fila por SQL o por otro contexto queda mudo **sin error**.
+- **`wms:operators:{id}` pide `wms.task.manage`** (D-2), el módulo y una bodega del tenant; `WmsRealtimeAccess` lo distingue de
+  `wms:warehouse:{id}` (que sigue con `wms.document.read`) por la forma canónica del Guid (`TryParseOperators`). Separados a propósito: el
+  tópico de la bodega lo escuchan los operarios y el estado de sus compañeros no les toca. No los fusiones.
+- **`FK_operator_availability_warehouse` (RESTRICT) está escrita a mano en `AddOperatorAvailability`**: el dominio guarda la bodega como
+  `Guid` y la clave de `Warehouse` es un `WarehouseId`, así que EF no la declara y el snapshot no la conoce. Hoy las bodegas no se borran;
+  si algún día se borran, el 23001 de esta FK se traduce por nombre en `WmsUnitOfWork` o sale 500.
+- **La lectura de disponibilidad filtra por `KnownAvailabilityValues`** (estado, motivo y origen que este build conoce), como
+  `KnownTaskValues`: `FindAsync`, `ListOfWarehouseAsync`, `FindManyAsync` y `ListChangesAsync` saltan una fila de un pod más nuevo.
+  `LockForUpdateAsync` **no** filtra a propósito: una fila con un valor desconocido hace fallar el `PUT` (500 al materializar) en vez de
+  crear otra; se acepta porque un valor nuevo llega con su migración y su build.
+- **`NoSignal` es derivado (`OperatorAvailabilityStatuses.Derive`) y nunca se escribe**: en turno y con `signal_lost_at`. Cualquier cambio
+  efectivo de estado limpia `signal_lost_at` y fija `signal_seen_at`.
+- **La señal del operario no tiene polling ni latido HTTP** (spec 2026-11-30 §6, R3). Tres caminos y ninguno sube la `version` ni va al
+  historial: (1) `WmsConnectionObserver` (el hub, por `IAppMemberConnectionObserver`) estampa `signal_seen_at` y limpia `signal_lost_at`
+  al conectar y al cerrar la última conexión del pod, **sólo** en filas en turno; (2) el `PUT /me/availability` es señal; (3)
+  `OperatorSignalSweeper` toma con `FOR UPDATE OF a SKIP LOCKED` las filas en turno con señal y sin una desde más que
+  `wms.settings.signal_lost_minutes` (10 sin fila; lo lee por nombre de columna) y pregunta al hub por `IWmsOperatorReachability`: al
+  conectado le corre la marca (una conexión larga no «late»: sin eso se miraría en cada pasada), al resto `LoseSignal`. **Una falla al
+  preguntar la presencia cuenta como «conectado»**, al revés que el push: marcar sin señal a alguien conectado le quita trabajo. Los tres
+  guardan por `WmsUnitOfWork`, que avisa al tablero cuando la señal se pierde o se recupera (`AvailabilitySnapshot.SignalLost`) sin avisar
+  al miembro. El barrido espera en `DoorbellQueues.WmsAssignment` (red de 15 s; R4 la timbra) o el próximo vencimiento, y sin timbres cada
+  `Wms:Workers:OperatorSignalSweepSeconds` (15); en las pruebas no corre solo (`WorkerStartupSeconds`): se llama `RunOnceAsync`.
+- **«Sin señal» exige `Valkey:Areas:Presence` con más de una réplica**, el mismo requisito del push: sin el área, el barrido pregunta la
+  presencia del pod que lo corre y marcaría sin señal a un operario conectado a otro pod. El observador del hub sólo informa la última
+  conexión **de su pod**; si otro pod sigue con una, la marca la corrige el barrido.
+- **`IWmsOperatorReachability.FindReachableAsync` cuenta un dispositivo push sólo con `Notifications:Push:Provider = fcm`** (con `off` o
+  `log` no sale ningún push): lo usa el motor de R4. El adaptador (`Bootstrapper/WmsOperatorReachability.cs`) lee
+  `notifications.push_devices (tenant_id, member_id)` por nombre de columna; su prueba corre contra el esquema migrado
+  (`OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`).
+- **El motor de asignación automática despierta por `wms.assignment_wakeups`, nunca por un barrido de tareas** (spec 2026-11-30 §5.4, R4).
+  `WmsUnitOfWork` planea con las mismas instantáneas de los avisos (`WmsAssignmentWakeupPlanner`) y hace el upsert **dentro** de la
+  transacción, después de guardar: una tarea que **queda** `Ready` sin asignado (de un tipo `Automatic`), un operario que **queda** elegible
+  (pasa a `Available`, recupera la señal, cierra o suelta su tarea en curso) **o que deja de serlo** (para soltar su oferta), y un tipo que
+  pasa a `Automatic` (todas las bodegas activas del tenant). Sólo si el tenant tiene algún tipo `Automatic`. El `INSERT … ON CONFLICT` timbra
+  `wms_assignment` tras el commit (`QueueDoorbellInterceptor`). Sin transacción explícita el cambio ya se confirmó: el despertador que falla
+  se loguea y no lanza.
+- **El despertador no es la única entrada: cada pasada del motor reconcilia** (revisión I-1). `AutoAssignmentStore.ReconcileAsync` pide (con
+  `ON CONFLICT DO NOTHING`) las bodegas con tareas `Ready` libres de un tipo `Automatic` y alguien `Available` con señal, con la fila marcada
+  por `Wms:Workers:AssignmentEngineSeconds` (sin la marca, una bodega sin a quién ofrecer se pediría en cada pasada y el `INSERT` timbraría
+  en bucle). Así un despertador perdido, un operario inalcanzable que vuelve antes del umbral de señal o un cambio por SQL se recuperan en
+  esa cadencia. Y **una bodega con trabajo pendiente no se borra**: el plan devuelve `RetryAt` (el fin del primer enfriamiento que dejó una
+  tarea sin oferta, `AutoAssignmentPlanner.RetryAt`, o `RetryDelay` si falló la alcanzabilidad) y la fila se queda marcada hasta ese
+  momento. No metas el horario de la reconciliación en un campo del worker: lo convierte en un singleton con estado (`MultiReplicaInventory`).
+  Límite conocido: el plan mira las 200 tareas libres más antiguas (`TaskWindow`).
+- **`WmsAssignmentWorker` aplica cada par bajo `task-member:{id}` → `FOR UPDATE` de la tarea, y revalida** (tarea `Ready`, sin asignado, de
+  la bodega y de un tipo `Automatic`; operario disponible ahí, con señal, sin tarea en curso ni otra oferta). Lo que arma el plan
+  (`AutoAssignmentStore`) **no bloquea nada**: tomar la tarea antes que el operario invierte el orden de `next`/`claim` y se traba. Por eso
+  las ofertas vencidas también se leen sin candado y se retiran bajo los dos. Dos réplicas no corren la misma bodega (`FOR UPDATE SKIP LOCKED`
+  + `claimed_until` de 60 s en el despertador); al terminar borra el pedido sólo si `requested_at` no cambió, y si un par no se pudo aplicar
+  corre la marca 5 s. `TaskMemberLocks` es pública desde R4 por esto: no la dupliques con otra clave.
+- **La oferta es una asignación del sistema con plazo** (`WarehouseTask.OfferTo`, `offer_expires_at = now + 3 min`, D-4): sale sola la
+  campana, el `wmsTaskChanged` y el push de «te asignaron». Reclamarla (`next`/`claim`) la acepta; cualquier asignación, retención o cierre
+  limpia el plazo (gana el supervisor) y el motor **nunca** toca una tarea `Assigned` sin `offer_expires_at`. Sale por `WithdrawOffer` con
+  un `Unassigned` cuyo `member_id` es el operario y cuyo `detail` es `OfferExpired` (activa el enfriamiento de 15 min para él, que el
+  motor lee por nombre junto con `Unclaimed`/`Skipped`) u `OfferReleased` (pausa, salida, sin señal: sin enfriamiento). **No agregues un
+  `TaskEventKind`**: renombrar esos detalles compila y apaga el enfriamiento. El `PUT /me/availability` suelta la oferta en el acto; el
+  barrido de señal **no** (no puede bloquear tareas): despierta la bodega y la suelta el motor.
+- **Alcanzable = conectado al hub o con dispositivo push y `Provider = fcm`** (`FindReachableAsync`): sin eso el motor no ofrece (rotaría
+  la tarea entre celulares mudos cada 3 min). Una falla al preguntar no ofrece nada en esa pasada. Con más de una réplica exige
+  `Valkey:Areas:Presence`, como la señal.
+- **`next` exige `Available` sólo con `Wms:Availability:NextRequiresAvailable = true`** (D-8, R5; `WmsAvailabilityOptions`, apagado por
+  defecto). Es un ajuste de **despliegue**, no del tenant: se prende cuando la app con «Iniciar turno» (Android 1/5) está en todos los
+  celulares; antes, la app vieja no tiene cómo ponerse disponible y `next` le respondería 422 siempre. Se mira bajo `task-member:{id}`,
+  antes de retomar la tarea en curso; sin fila es `OffShift`. El handler recibe el objeto de opciones (Application no depende de
+  `Microsoft.Extensions.Options`): las pruebas lo cambian registrando otro `WmsAvailabilityOptions`.
+- **El resumen del turno (`shift`, D-7) lee `wms.task_events` por nombre** (`kind = 'Completed'`, `member_id`, `recorded_at`) en
+  `OperatorAvailabilityRepository.CountCompletedTasksAsync`: renombrar `TaskEventKind.Completed` compila y deja `tasksCompleted` en 0. La
+  sirve el índice parcial `IX_task_events_member_completed` (`WHERE kind = 'Completed'`, migración `AddTaskEventsMemberCompletedIndex`):
+  el mismo renombre lo deja sin uso, también sin error.
+- **La disponibilidad del selector de asignado es la de la persona en la empresa, no en la bodega del selector** (spec §7.3): alguien
+  `Available` en otra bodega sale `Available`. Asignar a alguien en pausa se permite.
+- **El modo de asignación por tipo vive en `wms.task_assignment_modes` y no como colección de `WmsSettings`** (spec 2026-11-30 §4.4, R2):
+  `WmsSettings` es del área `Inbound` y no puede conocer `WarehouseTaskType` (`DomainAreasOnlyDependDownwards`), así que la fila
+  (`TaskAssignmentModeSetting`) es del área `Tasks` y cuelga de `wms.settings` con FK `Cascade`. **Los protege la `version` de la fila de
+  ajustes**: `PUT /settings/assignment` la sube una sola vez (`WmsSettings.MarkChanged`) si cambió un umbral o el modo **efectivo** de algún
+  tipo; un camino que escriba modos sin subirla deja a la consola sin 412. Un tipo sin fila vale `AssignmentModePolicy.Default` (`Free`), y
+  el `GET /settings` trae **todos** los tipos en el orden del enum. La lectura salta filas con un tipo o modo desconocido (como
+  `KnownTaskValues`). Los umbrales (`signal_lost_minutes` 2–60, `inactivity_minutes` 5–240) son columnas de `wms.settings` con default en
+  la base (10 y 30), así que un pod viejo que inserta la fila sin ellas queda con los del owner. Un tipo sin fila puesto en su valor por
+  defecto **no** escribe fila (ese caso no sube la versión y dos `PUT` a la vez chocarían). Un choque con `PK_task_assignment_modes` es 412
+  (`WmsUnitOfWork`): pasa cuando otra petición escribió el mismo tipo entre la lectura y el guardado, y durante un despliegue cuando un
+  pod viejo intenta escribir un tipo cuya fila tiene un modo que no conoce (la salta al leer y la cree inexistente). En ese mismo
+  despliegue, el pod viejo **lee ese tipo como `Free`** (salta la fila y aplica el default): abre su pool en `next` y deja salir la urgente
+  libre hasta que termine el rollout. Se acepta porque dura sólo el despliegue; un modo nuevo llega con su migración y su build.
+- **«Siguiente tarea» decide el pool por modo** (`AssignmentModePolicy.SplitForNext`, spec §5.1 y §7.6): `LockNextCandidateAsync` recibe
+  los tipos `Free` (pool y lo asignado a quien pide) y los `Manual`/`Automatic` (sólo lo asignado a quien pide). Sin filas todo es `Free` y
+  el comportamiento es el de antes. En `Automatic` lo asignado incluye la oferta del motor (R4): reclamarla con `next` o `claim` la
+  acepta y limpia `offer_expires_at`. **El push de la urgente libre va a quien puede actuar**
+  (`UrgentFreeAudience.PermissionFor` en `WmsUnitOfWork.WriteUrgentFreeNoticesAsync`; D-12 del spec, resuelta por el owner el 2026-12-01 y
+  ajustada en R4): en `Free`, los operarios del tipo; en `Manual`, los supervisores (`wms.task.manage`), porque los operarios ya no pueden
+  pedirla; en `Automatic`, **nadie** (`null`): la oferta del motor es una transición a `Assigned` con su campana y su push, y un segundo push
+  mandaría a otros a un 204. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de
+  Notifications no distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. Reanudar una tarea que el barrido devolvió
+  a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.
+- **La zona horaria de los turnos vive en el horario de la bodega, no en `wms.warehouses`** (spec 2026-12-01 §4.2, S1):
+  `warehouse_shift_schedules.time_zone` nula = la del tenant (`ITenantClock`), y la efectiva sale calculada en el DTO. No la pases a
+  `UpdateWarehouseRequest`: es posicional y obligatorio, y una consola vieja que no la mande la borraría en cada edición de la bodega. Se
+  valida como `Tenant.ValidateTimeZone` (IANA, `ShiftTimeZones`, repetido porque el dominio de Wms no ve el de Tenancy).
+- **Las horas de los turnos son puras y no leen el reloj** (`ShiftScheduleCalculator`): reciben el instante y la zona. Local → UTC con las
+  reglas de `TenantCalendar` (hueco → primer instante válido; ambigua → la primera). Los días de un turno son los días en que **empieza**
+  (máscara `1 << DayOfWeek`), el turno pertenece al día en que empieza y la ventana de inicio anticipado es la tolerancia (D-3). Los solapes
+  se comparan en minutos de pared sobre una semana circular (la noche del domingo choca con la mañana del lunes). Las pruebas usan zonas
+  reales y buscan la fecha del cambio de hora en la base de zonas, nunca una fecha escrita a mano.
+- **El índice único de nombres de turno es por `lower(name)` y lo escribe la migración a mano**, igual que
+  `FK_warehouse_shift_schedules_warehouse`: el snapshot no conoce ninguno. Como EF no lo ve, no sabe ordenar un intercambio de nombres ni un
+  borrado seguido de un alta con el mismo nombre: `PUT /warehouses/{id}/shifts` toma `shift-schedule:{id}` en una transacción, compara la
+  `version` y, si hace falta, suelta antes los nombres (`WarehouseShiftSchedule.ReleaseNames`: borra lo que no viene y deja con nombre
+  provisional `~{id}` lo que se renombra a un nombre ocupado) y manda ese paso con `FlushAsync` antes del reemplazo. No quites ese paso
+  «porque no hace falta»: sin él un intercambio responde 500 por `IX_warehouse_shifts_name`. Un horario nuevo sin cambios no escribe fila.
+- **La tolerancia y la duración máxima son columnas de `wms.settings` con default en la base** (`shift_grace_minutes` 30 en 0–120,
+  `max_shift_minutes` 600 en 60–960), cambiadas por `PUT /settings/shifts` con la misma `version` de la fila (`MarkChanged` una vez). La
+  tolerancia se lee al barrer (mueve el cierre de los turnos abiertos) y la duración máxima al abrir el turno (rige desde el siguiente).
+- **El turno del operario es `wms.operator_shifts`, a lo sumo uno abierto por membresía, y su fin se fija al abrir** (spec 2026-12-01 §4.6,
+  S2): lo abre `OperatorShiftLifecycle.OpenAsync` en el `PUT /me/availability` que pasa de fuera de turno a `Available` (después de `Change`,
+  misma transacción) y lo cierra con `Operator` el que pasa a `OffShift`; pausar, volver o cambiar de bodega no lo tocan (no se «renueva»
+  cambiando de bodega). Orden de candados: `task-member` → fila de disponibilidad → turno (`LockOpenAsync`, `FOR UPDATE`). El índice único
+  parcial `IX_operator_shifts_open` no le dice a EF en qué orden escribir: si queda un abierto de antes, se cierra y se manda con `FlushAsync`
+  antes del alta. `operator_shifts.member_id` está en `WmsUserReferenceProbe` y las lecturas filtran por `KnownShiftValues`.
+- **El motivo «Fin de turno» vive en `operator_shifts.end_reason` (`ShiftEnd` o `MaxDuration`), no en `PauseReason`** (§4.7):
+  `CK_operator_availability_pause` prohíbe un motivo fuera de `Paused`. El historial de disponibilidad sólo ve un `OffShift` con
+  `source = System` y dispositivo nulo.
+- **El cierre automático es el segundo paso de `OperatorSignalSweeper` y está apagado por defecto** (`Wms:Shifts:AutoCloseEnabled`,
+  `WmsShiftOptions`, D-7): con la app vieja un cierre la dejaría mostrando «Disponible». `ShiftCloseSweep` lista sin candados los vencidos
+  (tolerancia leída de `wms.settings.shift_grace_minutes` **por nombre de columna**, como el umbral de señal; `ends_at <= now` usa
+  `IX_operator_shifts_due`) y `ShiftCloser` cierra cada uno en su transacción bajo `task-member` → fila → turno, **revalidando** (mismo id,
+  abierto, vencido con la tolerancia de ahora). No tomes la fila con `SKIP LOCKED` antes del candado del operario: invierte el orden de bloqueos
+  y se cruza con su `PUT`. El cierre no exige `Valkey:Areas:Presence`.
+- **Lo que pase al «dejar de estar disponible» va en `OperatorStopsWorking`** (antes `OperatorOfferRelease`), que comparten el
+  `PUT /me/availability` y `ShiftCloser`: un efecto nuevo agregado sólo al handler deja al cierre automático sin él, sin error. Hoy suelta la
+  oferta automática y corre el plazo del reclamo de la tarea en curso desde el cambio (`ExtendLeaseTo`); la tarea sigue siendo suya en los
+  dos caminos (`AutoCloseStartsTheClaimLeaseLikeAManualClose`).
+- **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
+  `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
+  una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
+- **«Seguir trabajando» (`POST /me/shift/extensions`, S3) mira el `endsAt` viejo antes que la ventana** (`OperatorShift.Extend`): tras la
+  primera extensión el aviso se mueve una hora y el segundo toque (otro celular, doble toque) caería antes de él y respondería
+  `wms.shift.extension_not_due` en vez del 200 sin cambios del spec. Orden de las reglas: cerrado o `now >= closesAt` → `wms.shift.not_open`;
+  `endsAt` distinto (menos de 1 ms, la base guarda microsegundos) → `null`, nada se escribe; `now < warnAt` → `extension_not_due`. Toma
+  `task-member` → fila → turno, el mismo orden del cierre, así que el que gana el candado decide y el otro revalida. Sin auditoría aparte: la
+  fila de `operator_shift_extensions` es la traza (su `member_id` está en `WmsUserReferenceProbe`; FK en cascada al turno y sin navegación).
+- **Extender sólo sube la `version` de la disponibilidad** (`OperatorAvailability.TouchShift`, sin evento de historial ni `ChangedAt`): es lo
+  que hace que `WmsUnitOfWork` mande `wmsAvailabilityChanged` a los otros dispositivos y `wmsOperatorsChanged` al tablero. La instantánea de
+  `WmsTaskNoticeBuffer` ya compara la versión: no le agregues un caso para el turno. Si un día extender deja de subir la versión, la app no
+  reprograma la alarma de `warnAt` y nada falla.
+- **La lista del supervisor (`GET /warehouses/{id}/operator-shifts`) corta por `business_day` de la bodega donde se inició el turno**, no por
+  `started_at`: la Noche que empieza el martes es del martes aunque termine el miércoles. Sin `day`, el hoy de la zona efectiva (la del
+  horario o la del tenant). El tablero suma `extensions` (cuántas) además de `extendedMinutes`.
+- **La asignación nunca aparta un lote vencido** (owner, 2026-11-29): `PickAllocationStrategy.Plan` recibe `today` —la fecha del huso de la empresa, que `OutboundAllocator` saca de `WmsNumberingDay`, no de `DateTime.UtcNow`— y descarta el candidato con `ExpirationDate < today` (el que vence hoy sí se aparta; sin vencimiento siempre sirve), vigile o no la variante el vencimiento. Si sólo queda stock vencido la línea queda `Short`. El filtro vive **sólo en la estrategia**, no en el SQL de `PickCandidateReader`: el lector no conoce el huso. No hay margen de días mínimos de vida útil.

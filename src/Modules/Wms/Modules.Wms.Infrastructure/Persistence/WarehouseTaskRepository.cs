@@ -400,6 +400,13 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .FirstOrDefaultAsync(
                 task => task.ClaimedByMemberId == memberId && task.Status == WarehouseTaskStatus.InProgress, cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        await OfTenant(tenantId)
+            .Where(task => task.Status == WarehouseTaskStatus.Assigned && task.AssignedMemberId == memberId && task.OfferExpiresAt != null)
+            .OrderBy(task => task.Id)
+            .Select(task => task.Id)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken) =>
         dbContext.Set<WarehouseTaskEvent>()
             .AsNoTracking()
@@ -415,12 +422,14 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         Guid tenantId,
         Guid warehouseId,
         Guid memberId,
-        IReadOnlyCollection<WarehouseTaskType> types,
+        IReadOnlyCollection<WarehouseTaskType> poolTypes,
+        IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         EnsureTransaction(nameof(LockNextCandidateAsync));
-        var typeNames = types.Select(type => type.ToString()).ToArray();
+        var poolNames = poolTypes.Select(type => type.ToString()).ToArray();
+        var assignedOnlyNames = assignedOnlyTypes.Select(type => type.ToString()).ToArray();
         var skippedSince = now - TaskTypePolicy.SkipCooldown;
 
         // DA-33: lo que la persona saltó hace poco no se le vuelve a ofrecer, salvo que se lo hayan asignado. El FOR UPDATE sólo
@@ -435,7 +444,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId}
                   AND t.status IN ('Ready','Assigned')
                   AND (t.assigned_member_id IS NULL OR t.assigned_member_id = {memberId})
-                  AND t.type = ANY({typeNames})
+                  AND (t.type = ANY({poolNames})
+                       OR (t.type = ANY({assignedOnlyNames}) AND t.assigned_member_id = {memberId}))
                   AND (t.assigned_member_id = {memberId} OR NOT EXISTS (
                         SELECT 1 FROM wms.task_events e
                         WHERE e.task_id = t.id AND e.kind = 'Unclaimed' AND e.detail = 'Skipped'
@@ -461,12 +471,14 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return candidates.Count == 0 ? null : candidates[0];
     }
 
-    // El mismo corte que WarehouseTask.ExpireLease (vencido es estrictamente anterior). SKIP LOCKED reparte las filas entre réplicas
-    // y no espera a la confirmación que tenga una tomada: la ve en la pasada siguiente.
-    public async Task<IReadOnlyList<ExpiredTaskLease>> LockExpiredAsync(
-        DateTimeOffset now, int limit, CancellationToken cancellationToken)
+    // Spec 2026-12-01 §4.4: lo que vence antes de now + margin (el barrido renueva a los conectados antes de que venzan y vence a los demás
+    // con el corte de WarehouseTask.ExpireLease). Keyset por (lease_expires_at, id): las filas que no cambian (no vivas y sin vencer)
+    // volverían en cada lote. SKIP LOCKED reparte las filas entre réplicas y no espera a la confirmación que tenga una tomada: la ve en
+    // la pasada siguiente. Lo sirve el índice parcial de lease_expires_at con status = 'InProgress'.
+    public async Task<IReadOnlyList<RenewableTaskLease>> LockRenewableAsync(
+        DateTimeOffset now, TimeSpan margin, RenewableTaskLease? after, int limit, CancellationToken cancellationToken)
     {
-        EnsureTransaction(nameof(LockExpiredAsync));
+        EnsureTransaction(nameof(LockRenewableAsync));
 
         // Sólo lo que este build sabe materializar (KnownTaskValues): un pod más nuevo puede escribir un tipo, un origen o un estado de
         // línea que éste no conoce, y una fila que lanza al cargarse deshace todo el lote en cada pasada. Esa fila se salta: la barre
@@ -474,19 +486,47 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         var types = KnownTaskValues.TypeNames;
         var sources = KnownTaskValues.SourceNames;
         var lineStatuses = KnownTaskValues.LineStatusNames;
+        var cutoff = now + margin;
+        var afterAt = after?.LeaseExpiresAt;
+        var afterId = after?.TaskId;
         return await dbContext.Database
-            .SqlQuery<ExpiredTaskLease>(
+            .SqlQuery<RenewableTaskLease>(
                 $"""
-                SELECT t.tenant_id AS "TenantId", t.id AS "TaskId" FROM wms.tasks t
-                WHERE t.status = 'InProgress' AND t.lease_expires_at < {now}
+                SELECT t.tenant_id AS "TenantId", t.id AS "TaskId", t.claimed_by_member_id AS "ClaimedByMemberId",
+                       t.lease_expires_at AS "LeaseExpiresAt"
+                FROM wms.tasks t
+                WHERE t.status = 'InProgress' AND t.lease_expires_at < {cutoff} AND t.claimed_by_member_id IS NOT NULL
+                  AND ({afterAt}::timestamptz IS NULL OR (t.lease_expires_at, t.id) > ({afterAt}::timestamptz, {afterId}::uuid))
                   AND t.type = ANY({types}) AND t.source_type = ANY({sources})
                   AND NOT EXISTS (
                         SELECT 1 FROM wms.task_lines l WHERE l.task_id = t.id AND l.line_status <> ALL({lineStatuses}))
-                ORDER BY t.lease_expires_at
+                ORDER BY t.lease_expires_at, t.id
                 LIMIT {limit}
-                FOR UPDATE SKIP LOCKED
+                FOR UPDATE OF t SKIP LOCKED
                 """)
             .ToListAsync(cancellationToken);
+    }
+
+    // Spec 2026-12-01 §4.4: el observador del hub no espera a nadie. Sin composición de EF encima, como LockAsync. Mismo filtro de valores
+    // conocidos que el barrido: una tarea que este build no sabe cargar la renueva el pod que la entiende.
+    public async Task<Guid?> LockInProgressOfMemberSkipLockedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        EnsureTransaction(nameof(LockInProgressOfMemberSkipLockedAsync));
+        var types = KnownTaskValues.TypeNames;
+        var sources = KnownTaskValues.SourceNames;
+        var lineStatuses = KnownTaskValues.LineStatusNames;
+        var locked = await dbContext.Database
+            .SqlQuery<Guid>(
+                $"""
+                SELECT t.id AS "Value" FROM wms.tasks t
+                WHERE t.tenant_id = {tenantId} AND t.claimed_by_member_id = {memberId} AND t.status = 'InProgress'
+                  AND t.type = ANY({types}) AND t.source_type = ANY({sources})
+                  AND NOT EXISTS (
+                        SELECT 1 FROM wms.task_lines l WHERE l.task_id = t.id AND l.line_status <> ALL({lineStatuses}))
+                FOR UPDATE OF t SKIP LOCKED
+                """)
+            .ToListAsync(cancellationToken);
+        return locked.Count == 0 ? null : locked[0];
     }
 
     // Mismo mecanismo que la numeración de ajustes (S26): lock bloqueante antes del conteo, vivo hasta que la transacción confirme.

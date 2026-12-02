@@ -34,9 +34,31 @@ internal sealed partial class TaskWorld
     /// <summary>La que devuelve «la mejor candidata».</summary>
     public Guid? Candidate { get; set; }
 
+    /// <summary>Spec 2026-11-30 §5.1: los modos configurados del tenant (un tipo sin entrada vale su valor por defecto, <c>Free</c>).</summary>
+    public Dictionary<WarehouseTaskType, TaskAssignmentMode> AssignmentModes { get; } = [];
+
+    /// <summary>Con qué tipos se pidió cada candidata: los del pool y los que sólo cuentan si ya están asignados.</summary>
+    public List<(IReadOnlyCollection<WarehouseTaskType> Pool, IReadOnlyCollection<WarehouseTaskType> AssignedOnly)> CandidateRequests { get; } = [];
+
+    public ITaskAssignmentModeRepository AssignmentModeRepository() => new FakeAssignmentModes(this);
+
+    private sealed class FakeAssignmentModes(TaskWorld world) : ITaskAssignmentModeRepository
+    {
+        public Task<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>>(new Dictionary<WarehouseTaskType, TaskAssignmentMode>(world.AssignmentModes));
+
+        public Task<IReadOnlyList<TaskAssignmentModeSetting>> ListForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void Add(TaskAssignmentModeSetting setting) => throw new NotSupportedException();
+    }
+
     /// <summary>Lo que pasa con una tarea justo antes de que el repositorio la entregue al cargarla: el barrido o un supervisor que
     /// actúan entre la lectura y el bloqueo de quien la reclama.</summary>
     public Action<WarehouseTask>? OnLoadTask { get; set; }
+
+    /// <summary>Las tareas que otra transacción tiene bloqueadas: las lecturas con <c>SKIP LOCKED</c> las saltan.</summary>
+    public HashSet<Guid> LockedElsewhere { get; } = [];
 
     /// <summary>Los ganchos que corren cuando una tarea se cierra, en orden de registro.</summary>
     public List<ITaskClosedHook> Hooks { get; } = [];
@@ -99,6 +121,9 @@ internal sealed partial class TaskWorld
         new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
+
+    /// <summary>El reloj del tenant de prueba (Colombia).</summary>
+    public static ITenantClock TenantClock() => new FakeTenantClock();
 
     public IIncidentRepository IncidentRepository() => new FakeIncidents(this);
 
@@ -216,7 +241,11 @@ internal sealed partial class TaskWorld
             return Task.FromResult(1);
         }
 
-        public Task FlushAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task FlushAsync(CancellationToken cancellationToken)
+        {
+            world.Log.Add("flush");
+            return Task.CompletedTask;
+        }
 
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -424,6 +453,16 @@ internal sealed partial class TaskWorld
             Task.FromResult(world.Tasks.Find(task =>
                 task.Status == WarehouseTaskStatus.InProgress && task.ClaimedByMemberId == memberId));
 
+        public Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.Assigned
+                        && task.AssignedMemberId == memberId && task.OfferExpiresAt is not null)
+                    .Select(task => task.Id)
+                    .Order(),
+            ]);
+
         public Task<Guid?> FindOpenCountAsync(
             Guid tenantId,
             Guid warehouseId,
@@ -454,11 +493,13 @@ internal sealed partial class TaskWorld
             Guid tenantId,
             Guid warehouseId,
             Guid memberId,
-            IReadOnlyCollection<WarehouseTaskType> types,
+            IReadOnlyCollection<WarehouseTaskType> poolTypes,
+            IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
             DateTimeOffset now,
             CancellationToken cancellationToken)
         {
             world.Log.Add("candidate");
+            world.CandidateRequests.Add((poolTypes, assignedOnlyTypes));
             return Task.FromResult(world.Candidate);
         }
 
@@ -547,8 +588,33 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<ExpiredTaskLease>> LockExpiredAsync(
-            DateTimeOffset now, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RenewableTaskLease>> LockRenewableAsync(
+            DateTimeOffset now, TimeSpan margin, RenewableTaskLease? after, int limit, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-renewable");
+            return Task.FromResult<IReadOnlyList<RenewableTaskLease>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.Status == WarehouseTaskStatus.InProgress && task.LeaseExpiresAt < now + margin
+                        && task.ClaimedByMemberId is not null && !world.LockedElsewhere.Contains(task.Id))
+                    .Select(task => new RenewableTaskLease(task.TenantId, task.Id, task.ClaimedByMemberId!.Value, task.LeaseExpiresAt!.Value))
+                    .OrderBy(lease => lease.LeaseExpiresAt)
+                    .ThenBy(lease => lease.TaskId)
+                    .Where(lease => after is null || lease.LeaseExpiresAt > after.LeaseExpiresAt
+                        || (lease.LeaseExpiresAt == after.LeaseExpiresAt && lease.TaskId.CompareTo(after.TaskId) > 0))
+                    .Take(limit),
+            ]);
+        }
+
+        public Task<Guid?> LockInProgressOfMemberSkipLockedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-in-progress-skip-locked");
+            return Task.FromResult(world.Tasks
+                .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.InProgress
+                    && task.ClaimedByMemberId == memberId && !world.LockedElsewhere.Contains(task.Id))
+                .Select(task => (Guid?)task.Id)
+                .FirstOrDefault());
+        }
 
         public Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
         {

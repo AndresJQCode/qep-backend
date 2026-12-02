@@ -17,7 +17,7 @@ public sealed class ConversationListApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -48,7 +48,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task TheAssignedFilterAndItsCountsOnlyCountOpenConversations()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var mine = await IngestAsync(f, "CO.A", "w1", 1760000100);
@@ -79,7 +80,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task IsMeIsTrueOnlyForTheAssigneeAndAssignedToIsNullWhenUnassigned()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var hers = await IngestAsync(f, "CO.B", "w1", 1760000100);
@@ -104,7 +106,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task AnAssigneeThatNoLongerExistsIsMiembroEliminado()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var conversation = await IngestAsync(f, "CO.A", "w1", 1760000100);
@@ -123,7 +126,8 @@ public sealed class ConversationListApiTests
     [InlineData("unassigned")]
     public async Task AnUnknownAssignedIsAValidationErrorOnThatKey(string value)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -140,7 +144,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task TheSearchFindsByUsernameAndByTheLinkedCustomersName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var laura = await IngestAsync(f, "CO.L", "w1", 1760000100, username: "laura.p");
@@ -157,7 +162,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task TheCustomerCarriesIsCompleteAndALegacyConversationFallsBackToThePhone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var complete = await CreateCustomerAsync(f.Factory, f.Tenant, name: "Droguería Central", phone: "300 123 4567");
@@ -176,7 +182,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task TheCountsOfTheInboxAreOneStatement()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var mine = await IngestAsync(f, "CO.A", "w1", 1760000100);
@@ -210,7 +217,8 @@ public sealed class ConversationListApiTests
     [Fact]
     public async Task AnEmptyTenantGetsZeroCounts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);

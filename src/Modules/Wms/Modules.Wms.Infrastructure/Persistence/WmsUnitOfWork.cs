@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Tasks;
@@ -31,11 +32,14 @@ internal sealed partial class WmsUnitOfWork(
     IWmsEventPublisher events,
     IBalanceChangeQueue balanceChanges,
     IClock clock,
-    IWmsMemberDirectory members) : IWmsUnitOfWork
+    IWmsMemberDirectory members,
+    IRealtimePublisher topicPublisher) : IWmsUnitOfWork
 {
     /// <summary>Spec 2026-11-28 §4.7: most operators one free urgent task can reach. Past it the push stops and a warning says so: a tenant
     /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
     internal const int MaxUrgentFreeRecipients = 200;
+
+    private static readonly TaskAssignmentMode[] KnownAssignmentModes = Enum.GetValues<TaskAssignmentMode>();
 
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
@@ -123,7 +127,12 @@ internal sealed partial class WmsUnitOfWork(
         // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF
         // conserva los valores originales.
         ObserveTasks();
+        ObserveAvailability();
         var plan = _taskNotices.Plan(FinalSnapshotsOf());
+        var availabilityPlan = _taskNotices.PlanAvailability(FinalAvailabilityOf());
+        // Spec 2026-11-30 §5.4 (R4): el despertador del motor, planeado con las mismas instantáneas y escrito dentro de la transacción.
+        var wakeups = _taskNotices.PlanWakeups(FinalSnapshotsOf(), FinalAvailabilityOf());
+        var tenantsTurnedAutomatic = TenantsTurnedAutomatic();
 
         // La campana (spec §4.4) sí es parte de la transacción: un mensaje de outbox por miembro, atómico con el cambio. Si no se puede
         // escribir, la acción falla (como el resto del outbox de Wms).
@@ -137,6 +146,7 @@ internal sealed partial class WmsUnitOfWork(
         try
         {
             written = await PersistAsync(cancellationToken);
+            await WriteWakeupsSafelyAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
 
             // Lo último que toma la transacción: lo que el ledger y las reservas anotaron, en un solo INSERT ordenado (spec T5 §6.6).
             await balanceChanges.EnqueueStagedAsync(cancellationToken);
@@ -158,7 +168,198 @@ internal sealed partial class WmsUnitOfWork(
         // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
         _taskNotices.Clear();
         await PublishLiveAsync(plan);
+        await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards, plan.OperatorWorkers);
         return written;
+    }
+
+    // Spec 2026-11-30 §5.4: un tipo que pasa a Automatic despierta todas las bodegas activas del tenant. Se lee antes de guardar: después las
+    // filas quedan Unchanged.
+    private HashSet<Guid> TenantsTurnedAutomatic() =>
+    [
+        .. dbContext.ChangeTracker.Entries<TaskAssignmentModeSetting>()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.Mode == TaskAssignmentMode.Automatic)
+            .Select(entry => entry.Entity.TenantId),
+    ];
+
+    /// <summary>
+    /// Spec 2026-11-30 §5.4 (R4): el upsert del despertador por bodega, después de guardar y antes del commit (atómico con el cambio). Sólo
+    /// si el tenant tiene algún tipo en <c>Automatic</c>, y una tarea libre sólo si su tipo lo está: con todo en <c>Free</c> (el default) el
+    /// costo es una lectura de los modos y sólo cuando algo pudo crear un par tarea–operario. El <c>INSERT</c> timbra la cola
+    /// <c>wms_assignment</c> tras el commit (<c>QueueDoorbellInterceptor</c>).
+    /// </summary>
+    private async Task WriteWakeupsAsync(
+        IReadOnlyList<AssignmentWakeup> wakeups, HashSet<Guid> tenantsTurnedAutomatic, CancellationToken cancellationToken)
+    {
+        if (wakeups.Count == 0 && tenantsTurnedAutomatic.Count == 0)
+        {
+            return;
+        }
+
+        var targets = new HashSet<(Guid TenantId, Guid WarehouseId)>();
+        var knownTypes = KnownTaskValues.Types;
+        foreach (var tenant in wakeups.Select(wakeup => wakeup.TenantId).Concat(tenantsTurnedAutomatic).Distinct())
+        {
+            var automatic = (await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
+                    .Where(row => row.TenantId == tenant && row.Mode == TaskAssignmentMode.Automatic && knownTypes.Contains(row.TaskType))
+                    .Select(row => row.TaskType)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+            if (automatic.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var wakeup in wakeups.Where(item => item.TenantId == tenant))
+            {
+                if (wakeup.Type is not { } type || automatic.Contains(type))
+                {
+                    targets.Add((tenant, wakeup.WarehouseId));
+                }
+            }
+
+            if (tenantsTurnedAutomatic.Contains(tenant))
+            {
+                var tenantId = tenant;
+                var active = await dbContext.Warehouses.AsNoTracking()
+                    .Where(warehouse => warehouse.TenantId == tenantId && warehouse.IsActive)
+                    .Select(warehouse => warehouse.Id)
+                    .ToListAsync(cancellationToken);
+                targets.UnionWith(active.Select(id => (tenant, id.Value)));
+            }
+        }
+
+        var now = clock.UtcNow;
+        // Revisión M-1: en orden de clave, para que dos transacciones que piden las mismas bodegas no se traben en orden inverso.
+        foreach (var (tenantId, warehouseId) in targets.OrderBy(target => target.TenantId).ThenBy(target => target.WarehouseId))
+        {
+            await AssignmentWakeupModel.UpsertAsync(dbContext, tenantId, warehouseId, now, cancellationToken);
+        }
+    }
+
+    // Sin transacción explícita el cambio ya se confirmó en el SaveChanges de EF: si el despertador falla no se lanza (un reintento del
+    // llamador duplicaría el cambio); queda el log y la reconciliación del motor (WmsAssignmentWorker, revisión I-1) pide la bodega en su
+    // próxima pasada. Con transacción, falla todo junto.
+    private async Task WriteWakeupsSafelyAsync(
+        IReadOnlyList<AssignmentWakeup> wakeups, HashSet<Guid> tenantsTurnedAutomatic, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
+            return;
+        }
+
+        try
+        {
+            await WriteWakeupsAsync(wakeups, tenantsTurnedAutomatic, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            LogWakeupFailed(logger, exception);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms could not wake the assignment engine after a change saved without a transaction.")]
+    private static partial void LogWakeupFailed(ILogger logger, Exception exception);
+
+    // Revisión M-2: la bodega del turno de los operarios cuya «tarea en curso» cambió, leída después del commit y fuera de la transacción.
+    // Una falla al leer no rompe nada: se publica igual a la bodega de la tarea y se deja el log.
+    private async Task<IReadOnlyList<WarehouseTouch>> ShiftBoardsOfAsync(IReadOnlySet<MemberTouch> workers)
+    {
+        if (workers.Count == 0)
+        {
+            return [];
+        }
+
+        var found = new List<WarehouseTouch>();
+        foreach (var tenant in workers.GroupBy(worker => worker.TenantId))
+        {
+            var ids = tenant.Select(worker => worker.MemberId).ToArray();
+            try
+            {
+                var warehouses = await dbContext.Set<OperatorAvailability>().AsNoTracking()
+                    .Where(row => row.TenantId == tenant.Key && ids.Contains(row.MemberId) && row.WarehouseId != null)
+                    .Select(row => row.WarehouseId!.Value)
+                    .ToListAsync(CancellationToken.None);
+                found.AddRange(warehouses.Select(warehouse => new WarehouseTouch(tenant.Key, warehouse)));
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.ShiftBoardsUnresolved(logger, tenant.Key, exception);
+            }
+        }
+
+        return found;
+    }
+
+    // Spec 2026-11-30 §7.4: la fila de disponibilidad, como las tareas: la instantánea de «antes» sólo existe mientras EF conserva los
+    // valores originales, así que se toma la primera vez que la unidad la ve.
+    private void ObserveAvailability()
+    {
+        foreach (var entry in dbContext.ChangeTracker.Entries<OperatorAvailability>())
+        {
+            if (entry.State is EntityState.Detached or EntityState.Deleted or EntityState.Unchanged)
+            {
+                continue;
+            }
+
+            _taskNotices.ObserveAvailability(
+                (entry.Entity.TenantId, entry.Entity.MemberId),
+                () => entry.State == EntityState.Added
+                    ? null
+                    : new AvailabilitySnapshot(
+                        entry.Entity.TenantId,
+                        entry.Entity.MemberId,
+                        entry.Property(row => row.WarehouseId).OriginalValue,
+                        entry.Property(row => row.Version).OriginalValue,
+                        entry.Property(row => row.SignalLostAt).OriginalValue is not null,
+                        entry.Property(row => row.State).OriginalValue == OperatorAvailabilityState.Available));
+        }
+    }
+
+    private Func<(Guid TenantId, Guid MemberId), AvailabilitySnapshot?> FinalAvailabilityOf()
+    {
+        var finals = dbContext.ChangeTracker.Entries<OperatorAvailability>()
+            .Where(entry => entry.State is not (EntityState.Detached or EntityState.Deleted))
+            .ToDictionary(
+                entry => (entry.Entity.TenantId, entry.Entity.MemberId),
+                entry => new AvailabilitySnapshot(
+                    entry.Entity.TenantId, entry.Entity.MemberId, entry.Entity.WarehouseId, entry.Entity.Version, entry.Entity.SignalLostAt is not null,
+                    entry.Entity.State == OperatorAvailabilityState.Available));
+        return key => finals.GetValueOrDefault(key);
+    }
+
+    // Después del commit y sin romper la escritura, como las tareas: un try por publicación y log sólo con ids. El tablero va uno por bodega
+    // y por commit (spec §7.4), sin pasar por el coalescedor del tópico de la bodega.
+    private async Task PublishAvailabilityAsync(
+        AvailabilityNoticePlan plan, IReadOnlySet<WarehouseTouch> taskBoards, IReadOnlySet<MemberTouch> workers)
+    {
+        foreach (var notice in plan.Members)
+        {
+            try
+            {
+                await memberPublisher.PublishToMemberAsync(
+                    notice.TenantId, notice.MemberId, WmsRealtimeEvents.AvailabilityChanged, new { version = notice.Version }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.AvailabilityNoticeFailed(logger, notice.TenantId, notice.MemberId, exception);
+            }
+        }
+
+        var shiftBoards = await ShiftBoardsOfAsync(workers);
+        foreach (var board in WmsAvailabilityNoticePlanner.OperatorBoards(plan.Boards, taskBoards, shiftBoards))
+        {
+            try
+            {
+                await topicPublisher.PublishAsync(
+                    board.TenantId, WmsRealtimeTopics.OperatorsOf(board.WarehouseId), WmsRealtimeEvents.OperatorsChanged,
+                    new { warehouseId = board.WarehouseId }, CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.OperatorsBoardNoticeFailed(logger, board.TenantId, board.WarehouseId, exception);
+            }
+        }
     }
 
     public Task FlushAsync(CancellationToken cancellationToken) => PersistAsync(cancellationToken);
@@ -197,12 +398,27 @@ internal sealed partial class WmsUnitOfWork(
                 continue;
             }
 
-            // «Los operarios»: quien puede ejecutar ese tipo de tarea y ver documentos (no hay asignación de miembros a bodegas), sin quien
-            // hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no sale y la acción del supervisor sigue.
+            // D-12 del spec 2026-11-30 (resuelta por el owner el 2026-12-01): el aviso va a quien puede actuar. En Free, los operarios del
+            // tipo; en Manual, los supervisores (wms.task.manage), porque «Siguiente tarea» ya no les ofrece la tarea a los operarios; en
+            // Automatic, nadie: el motor (R4) se la ofrece a un operario y esa oferta ya es el aviso. Mismo evento, misma idempotencia: el
+            // consumidor sólo lee el memberId de cada mensaje.
+            var knownModes = KnownAssignmentModes;
+            var typeMode = await dbContext.Set<TaskAssignmentModeSetting>().AsNoTracking()
+                .Where(row => row.TenantId == notice.TenantId && row.TaskType == notice.Type && knownModes.Contains(row.Mode))
+                .Select(row => (TaskAssignmentMode?)row.Mode)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (UrgentFreeAudience.PermissionFor(notice.Type, typeMode) is not { } audience)
+            {
+                continue;
+            }
+
+            // «Quien puede actuar»: las membresías activas con ese permiso y con ver documentos (no hay asignación de miembros a bodegas:
+            // member_scopes está vacía y nadie la lee), sin quien hizo el cambio. Es Tenancy, otra base y otro contexto: si falla, el push no
+            // sale y la acción del supervisor sigue.
             IReadOnlyList<Guid> operators;
             try
             {
-                var performers = await members.ListWithPermissionAsync(notice.TenantId, TaskTypePermissions.For(notice.Type), cancellationToken);
+                var performers = await members.ListWithPermissionAsync(notice.TenantId, audience, cancellationToken);
                 var readers = await members.ListWithPermissionAsync(notice.TenantId, WmsPermissions.DocumentRead, cancellationToken);
                 var readable = readers.ToHashSet();
                 operators = [.. performers.Where(readable.Contains).Where(member => member != notice.ActorMemberId).Distinct().Order()];
@@ -270,7 +486,8 @@ internal sealed partial class WmsUnitOfWork(
             entry.Property(task => task.AssignedMemberId).OriginalValue,
             entry.Property(task => task.ClaimedByMemberId).OriginalValue,
             entry.Property(task => task.Urgent).OriginalValue,
-            entry.Entity.Type);
+            entry.Entity.Type,
+            entry.Property(task => task.OfferExpiresAt).OriginalValue is not null);
 
     private Func<Guid, TaskSnapshot?> FinalSnapshotsOf()
     {
@@ -306,6 +523,7 @@ internal sealed partial class WmsUnitOfWork(
     private async Task<int> PersistAsync(CancellationToken cancellationToken)
     {
         ObserveTasks();
+        ObserveAvailability();
 
         // Propio y no el automático de EF: la consulta del 23505 necesita la transacción viva, sin depender de una opción del contexto.
         // Sin transacción explícita no hace falta: SaveChanges ya revirtió la suya.
@@ -414,6 +632,19 @@ internal sealed partial class WmsUnitOfWork(
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SettingsPrimaryKey))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The settings were created by another request.", exception);
+        }
+        // Spec 2026-11-30 §7.2 (revisión I-1 de R2): la fila del modo de un tipo ya la escribió otra petición entre la lectura y el guardado
+        // (el INSERT puede ir antes del UPDATE con la versión), o la escribió un pod más nuevo con un modo que este build salta al leer.
+        // Las dos son «recarga», el mismo 412 de una versión vieja, no un 500.
+        // Spec 2026-12-01 §7.1: el horario de una bodega lo crea quien tiene el candado shift-schedule:{id}; si dos lo crearan a la vez sin
+        // él, la perdedora es el mismo 412 de una versión vieja, no un 500.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, ShiftModel.SchedulePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The shift schedule was created by another request.", exception);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AssignmentModePrimaryKey))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The assignment mode was written by another request.", exception);
         }
         // Dos peticiones que crean la regla de la misma fuente a la vez (las dos leyeron «sin fila», versión 0): la perdedora es el mismo 412.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.OutboundRulePrimaryKey))

@@ -45,9 +45,10 @@ public sealed class QuotationEventsWorkerTests
     [Fact]
     public async Task SentConvertedAndCancelledFlowThroughTheWorker()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var customerId = Guid.CreateVersion7();
@@ -77,9 +78,10 @@ public sealed class QuotationEventsWorkerTests
     [Fact]
     public async Task AnOrderWithoutQuotationAndItsCancellationFlowThroughTheWorker()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var customerId = Guid.CreateVersion7();
@@ -119,9 +121,10 @@ public sealed class QuotationEventsWorkerTests
     [Fact]
     public async Task AMessageIsAppliedOnceEvenIfDrainedTwice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var customerId = Guid.CreateVersion7();
@@ -137,9 +140,10 @@ public sealed class QuotationEventsWorkerTests
     [Fact]
     public async Task AMalformedPayloadIsMarkedProcessedWithoutEffect()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var messageId = await InsertOutboxAsync(connectionString, Sent, new { tenantId = "nope" });
 
         await DrainQuotationEventsAsync(factory);
@@ -153,9 +157,10 @@ public sealed class QuotationEventsWorkerTests
     [Fact]
     public async Task ATenantWithoutTheCapabilityIsProcessedWithoutEffect()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), Guid.CreateVersion7()));
 

@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -40,7 +40,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsReturnsSellableVariantsInOrder()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M", "L");
@@ -115,7 +115,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsReturnsTheSingleVariantOfAProductWithoutOptions()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var created = await ReadProductAsync(await PostProductAsync(
@@ -137,7 +137,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithoutFlagKeepsTodayShape()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M");
@@ -177,7 +177,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsHidesInactiveVariants()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M", "L");
@@ -210,7 +210,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsGivesNoVariantsForAnInactiveProduct()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var active = await ReadProductAsync(await PostProductAsync(
@@ -235,7 +235,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsReturnsTheVariantPhotoOrTheMainOne()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -274,7 +274,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsAndSearchReturnsAllSellableVariantsOfTheMatch()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M");
@@ -302,7 +302,7 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     [Fact]
     public async Task ListWithVariantsForAnotherTenantIsForbidden()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory, OtherSubjectId, OtherTenantId, CatalogPermissions.ProductRead);
 
@@ -399,34 +399,10 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
     private static HttpClient CreateClient(
         QepApiFactory factory, string subjectId, string tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
-            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

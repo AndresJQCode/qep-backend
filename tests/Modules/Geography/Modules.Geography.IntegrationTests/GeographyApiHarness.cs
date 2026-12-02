@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Geography.IntegrationTests;
@@ -23,6 +24,19 @@ internal static class GeographyApiHarness
     public const string TenantId = "01900000-0000-7000-8000-000000000001";
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
+    {
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas de semillas: la imagen migrada ya trae lo que siembra el arranque, y una
+    /// prueba de «se siembra al arrancar» pasaría sin que la semilla corra.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")

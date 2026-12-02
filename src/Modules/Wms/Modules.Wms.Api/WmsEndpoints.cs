@@ -30,6 +30,8 @@ public static class WmsEndpoints
         OutboundEndpoints.Map(group);
         InventoryEventStopEndpoints.Map(group);
         SettingsEndpoints.Map(group);
+        AvailabilityEndpoints.Map(group);
+        ShiftEndpoints.Map(group);
 
         return endpoints;
     }

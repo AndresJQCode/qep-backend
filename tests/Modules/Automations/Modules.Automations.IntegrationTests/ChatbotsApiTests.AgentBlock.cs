@@ -21,9 +21,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task TheEditorOffersAgentsAndPublishingRejectsAPausedOrDraftAgent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
 
@@ -63,9 +64,10 @@ public sealed partial class ChatbotsApiTests
     [Fact]
     public async Task TheListSumsTheAiUsageOfTheMonthPerChatbot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         await EnableAiAsync(connectionString, setup.Tenant.TenantId);
