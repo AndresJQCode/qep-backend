@@ -314,4 +314,79 @@ public sealed class OutboundWrongItemApiTests
         await OkAsync(await FinishRawAsync(packer, closed));
         Assert.Equal("Packed", (await f.GetAsync(allocated.Id)).Status);
     }
+
+    /// <summary>Los <c>Putaway</c> de devolución del pedido: variante, origen y cantidad de su línea.</summary>
+    private static Task<string> ReturnPutawaysAsync(OutboundFixture f, Guid outboundId) =>
+        ScalarAsync<string>(
+            f.Database,
+            """
+            SELECT coalesce(string_agg(l.variant_id::text || '|' || l.from_location_id::text || '|' || trim_scale(l.quantity_planned)::text, ','), '')
+            FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id
+            WHERE t.type = 'Putaway' AND t.source_type = 'OutboundOrder' AND t.source_id = @s
+            """,
+            ("s", outboundId));
+
+    // Revisión final T7 G2: cancelar la Exchange no deja la asignación de A abierta en el bin sin nadie que la traiga: se suelta y se re-asigna (un
+    // Pick nuevo la trae al mismo Pack). Y B, libre en la estación, vuelve por un Putaway de devolución (B3).
+    [Fact]
+    public async Task CancellingTheExchangeReallocatesAAndReturnsB()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var other = await CreateBinAsync(f.Manager, f.WarehouseId, "A", "A-01-03");
+        var (allocated, pack, packer, variantB, pickId) = await ArrangeAsync(f, 5);
+        using var _p = packer;
+        await f.StockAsync(other.Id, 2);
+        await OkAsync(await WrongItemRawAsync(packer, pack, 0, variantB, 2));
+        var exchange = await ExchangeOfAsync(f, allocated.Id);
+
+        var cancelled = await ActionRawAsync(f.Manager, exchange.Id, "cancel", new { reason = "No hay quién la haga", version = exchange.Version });
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        // Como el faltante de la línea «traer»: no se vuelve a pedir al mismo bin; el repick sale del otro.
+        Assert.Contains(await PicksAsync(f, allocated.Id), pick => pick.Id != pickId && pick.Status == "Ready");
+        Assert.Equal((0m, 2m), (await BalanceAsync(f, f.Bin, f.Variant, "reserved"), await BalanceAsync(f, other.Id, f.Variant, "reserved")));
+        Assert.Equal(5m, await f.TotalReservedAsync());
+        Assert.Equal($"{variantB}|{f.Packing}|2", await ReturnPutawaysAsync(f, allocated.Id));
+    }
+
+    // B3: cancelar sólo la línea «devolver B» deja a B con su Putaway de devolución; la línea «traer» sigue.
+    [Fact]
+    public async Task CancellingTheReturnLineOfAnExchangeReturnsBByPutaway()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (allocated, pack, packer, variantB, _) = await ArrangeAsync(f, 5);
+        using var _p = packer;
+        await OkAsync(await WrongItemRawAsync(packer, pack, 0, variantB, 2));
+        var exchange = await ExchangeOfAsync(f, allocated.Id);
+
+        var cancelled = await ActionRawAsync(
+            f.Manager, exchange.Id, $"lines/{exchange.Lines[0].Id}/cancel", new { reason = "B se queda para revisar", version = exchange.Version });
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal($"{variantB}|{f.Packing}|2", await ReturnPutawaysAsync(f, allocated.Id));
+        Assert.Equal("Open", (await GetAsync(f.Manager, exchange.Id)).Lines[1].LineStatus);
+    }
+
+    // G2: el supervisor acepta a mano la novedad con la Exchange abierta. A sigue en el bin, asignada al pedido: finish no termina sin ella.
+    [Fact]
+    public async Task FinishIsBlockedWhileAnOrderRowIsOutsideTheStations()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (allocated, pack, packer, variantB, _) = await ArrangeAsync(f, 5);
+        using var _p = packer;
+        var reported = await OkAsync(await WrongItemRawAsync(packer, pack, 0, variantB, 2));
+        var (opened, box) = await OpenBoxAsync(packer, reported, f.Packing);
+        var packed = await OkAsync(await PackRawAsync(packer, opened, 0, box, 3));
+        var closed = await OkAsync(await CloseBoxRawAsync(packer, packed, box));
+        var incident = await WrongItemIncidentAsync(f);
+        var accepted = await f.Manager.PostAsJsonAsync(
+            $"{WmsUrl()}/incidents/{incident.Id}/resolve", new { version = incident.Version, resolution = "Accept" }, Ct);
+        Assert.True(accepted.IsSuccessStatusCode, await BodyAsync(accepted));
+
+        var blocked = await FinishRawAsync(packer, closed);
+
+        Assert.Equal("wms.outbound.invalid_transition", await CodeOfAsync(blocked));
+        Assert.Contains("wms.outbound.invalid_transition", (await GetAsync(packer, pack.Id)).FinishBlockers!);
+        Assert.NotEqual("Packed", (await f.GetAsync(allocated.Id)).Status);
+    }
 }

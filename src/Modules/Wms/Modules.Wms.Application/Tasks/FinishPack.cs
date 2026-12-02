@@ -113,7 +113,8 @@ public sealed record PackFinishState(
     IReadOnlyList<Guid> OtherBlockingIncidents,
     IReadOnlyList<Reservation> PackedRows,
     OutboundOrderStatus OrderStatus = OutboundOrderStatus.Picked,
-    decimal FreeInBoxes = 0m)
+    decimal FreeInBoxes = 0m,
+    decimal OutsideStations = 0m)
 {
     /// <summary>Revisión T7a #2: sólo un pedido <c>Picked</c> se marca <c>Packed</c>. Uno que volvió a <c>Short</c> o <c>Picking</c> (un faltante de
     /// empaque que espera stock o un repick en curso, D-12) no se termina hasta que llegue lo que falta o el supervisor acepte el faltante.</summary>
@@ -121,8 +122,10 @@ public sealed record PackFinishState(
 
     /// <summary>Revisión final T7 G1: lo que un <c>Adjust</c> soltó dentro de una placa del pedido sigue ahí, sin asignación, hasta que su <c>Putaway</c>
     /// de devolución lo saque. Terminar antes llevaría lo libre al carril (el <c>Stage</c> mueve la placa entera) o lo cerraría con saldo al despachar.
+    /// Revisión final T7 G2: además, toda fila abierta del pedido tiene que estar en una estación (suelta o en placa). Una en otro lado (la A que una
+    /// <c>Exchange</c> abierta todavía no trajo, con su novedad aceptada a mano) se quedaría sin empacar ni despachar.
     /// Responde la transición inválida, como un pedido fuera de <c>Picked</c> (V-21): no se inventó un código.</summary>
-    public bool StockSettled => FreeInBoxes <= 0m;
+    public bool StockSettled => FreeInBoxes <= 0m && OutsideStations <= 0m;
 
     public IReadOnlyList<string> Blockers()
     {
@@ -206,7 +209,8 @@ public sealed class PackFinishReader(
             ],
             [.. rows.Where(row => row.HandlingUnitId is not null)],
             order.Status,
-            FreeIn(contents, located));
+            FreeIn(contents, located),
+            located.Where(row => row.LocationId is not { } location || !stations.Contains(location)).Sum(row => row.Quantity));
     }
 
     // Lo que hay en las placas del pedido sin una fila de asignación que lo respalde, por placa (G1).

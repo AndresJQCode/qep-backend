@@ -274,6 +274,7 @@ public sealed class CancelTaskHandler(
     SupervisorTaskRunner runner,
     PickCancellationReleaser pickReleaser,
     PackCancellationResync packResync,
+    ExchangeCancellationReleaser exchangeReleaser,
     IValidator<CancelTaskCommand> validator)
     : ICommandHandler<CancelTaskCommand, TaskDto>
 {
@@ -298,6 +299,7 @@ public sealed class CancelTaskHandler(
             afterMutate: async (task, actor, now) =>
             {
                 await pickReleaser.ReleaseAsync(task, open, actor, now, cancellationToken);
+                await exchangeReleaser.ReleaseAsync(task, open, actor, now, cancellationToken);
                 await packResync.ResyncAsync(task, actor, now, cancellationToken);
             });
     }
@@ -322,6 +324,7 @@ public sealed class CancelTaskLineHandler(
     SupervisorTaskRunner runner,
     PickCancellationReleaser pickReleaser,
     PackCancellationResync packResync,
+    ExchangeCancellationReleaser exchangeReleaser,
     IValidator<CancelTaskLineCommand> validator)
     : ICommandHandler<CancelTaskLineCommand, TaskDto>
 {
@@ -353,6 +356,7 @@ public sealed class CancelTaskLineHandler(
             afterMutate: async (task, actor, now) =>
             {
                 await pickReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken);
+                await exchangeReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken);
                 await packResync.ResyncAsync(task, actor, now, cancellationToken);
             });
     }
