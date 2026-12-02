@@ -1,0 +1,83 @@
+using Modules.Wms.Domain.Inventory;
+
+namespace Modules.Wms.Domain.Outbound;
+
+/// <summary>Una parte de lo recibido que se puede cruzar: la variante, su lote (con su vencimiento) y cuánto.</summary>
+public sealed record CrossDockPart(Guid VariantId, Guid? LotId, DateOnly? ExpirationDate, decimal Quantity);
+
+/// <summary>Una línea corta de un pedido de salida y cuánto le falta.</summary>
+public sealed record CrossDockOrderLine(Guid LineId, int Position, Guid VariantId, decimal QuantityShort);
+
+/// <summary>Un pedido de salida corto, con lo que su orden necesita.</summary>
+public sealed record CrossDockOrder(
+    Guid OutboundOrderId, DateTimeOffset? DueAt, DateTimeOffset ReleasedAt, IReadOnlyList<CrossDockOrderLine> Lines);
+
+/// <summary>Lo que una parte le da a una línea. <c>PartIndex</c> es su posición en las partes de entrada.</summary>
+public sealed record CrossDockSlice(int PartIndex, Guid OutboundOrderId, Guid LineId, Guid VariantId, Guid? LotId, decimal Quantity);
+
+/// <summary><c>Remaining</c> es lo que sobra de cada parte, por posición: eso va a <c>Putaway</c>.</summary>
+public sealed record CrossDockPlan(IReadOnlyList<CrossDockSlice> Slices, IReadOnlyList<decimal> Remaining);
+
+/// <summary>
+/// El reparto de lo recibido entre los pedidos de salida cortos (spec T8 §5.2), puro. Por cada parte, en orden: los pedidos por vencimiento (sin
+/// fecha al final), liberación e id (D-5) y, dentro de cada uno, sus líneas por posición. Sólo se cruza lo que el alocador apartaría (D-9): una
+/// serie nunca; una variante de lotes sólo con lote y una sin lotes sólo sin lote; un lote vencido antes de <c>today</c> (la fecha de la empresa,
+/// no UTC) no.
+/// </summary>
+public static class CrossDockPlanner
+{
+    public static CrossDockPlan Plan(
+        IReadOnlyList<CrossDockPart> parts,
+        IReadOnlyCollection<CrossDockOrder> orders,
+        IReadOnlyDictionary<Guid, TrackingPolicy> tracking,
+        DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(orders);
+        ArgumentNullException.ThrowIfNull(tracking);
+
+        var lines = orders
+            .OrderBy(order => order.DueAt is null)
+            .ThenBy(order => order.DueAt)
+            .ThenBy(order => order.ReleasedAt)
+            .ThenBy(order => order.OutboundOrderId)
+            .SelectMany(order => order.Lines.OrderBy(line => line.Position).Select(line => (order.OutboundOrderId, Line: line)))
+            .ToList();
+        var missing = lines.ToDictionary(entry => entry.Line.LineId, entry => entry.Line.QuantityShort);
+
+        var slices = new List<CrossDockSlice>();
+        var remaining = parts.Select(part => part.Quantity).ToArray();
+        for (var index = 0; index < parts.Count; index++)
+        {
+            var part = parts[index];
+            if (!IsAllocatable(part, tracking[part.VariantId], today))
+            {
+                continue;
+            }
+
+            foreach (var (outboundOrderId, line) in lines.Where(entry => entry.Line.VariantId == part.VariantId))
+            {
+                var quantity = Math.Min(remaining[index], missing[line.LineId]);
+                if (quantity <= 0m)
+                {
+                    continue;
+                }
+
+                slices.Add(new CrossDockSlice(index, outboundOrderId, line.LineId, part.VariantId, part.LotId, quantity));
+                remaining[index] -= quantity;
+                missing[line.LineId] -= quantity;
+            }
+        }
+
+        return new CrossDockPlan(slices, remaining);
+    }
+
+    private static bool IsAllocatable(CrossDockPart part, TrackingPolicy tracking, DateOnly today) =>
+        (part.ExpirationDate is null || part.ExpirationDate >= today)
+        && tracking switch
+        {
+            TrackingPolicy.Serial => false,
+            TrackingPolicy.Lot => part.LotId is not null,
+            _ => part.LotId is null,
+        };
+}
