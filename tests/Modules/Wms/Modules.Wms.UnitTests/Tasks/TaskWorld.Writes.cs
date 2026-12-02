@@ -132,6 +132,11 @@ internal sealed partial class TaskWorld
 
     public TaskDocumentLock DocumentLock() => new(Repository(), new FakeOutbound(this), UnitOfWork());
 
+    /// <summary>T6 §5.9: el que suelta lo no tomado de un <c>Pick</c> cancelado. Las tareas de este mundo no son picking de un pedido de salida,
+    /// así que sale antes de tocar asignaciones o demanda (por eso no tienen doble).</summary>
+    public PickCancellationReleaser PickReleaser() =>
+        new(new FakeOutbound(this), new PickReleases(null!, null!), Repository(), Ledger(), null!);
+
     // Sólo responde por el pedido de Quotations de un pedido de salida: es lo único que el candado del documento le pide.
     private sealed class FakeOutbound(TaskWorld world) : Modules.Wms.Application.IOutboundOrderRepository
     {

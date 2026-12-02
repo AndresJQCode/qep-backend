@@ -313,6 +313,76 @@ public sealed class OutboundPickingApiTests
         Assert.Equal(4m, await f.ReservedAtAsync(f.Packing, lot: lot));
     }
 
+    // --- T6c 3.4: faltante de picking ---
+
+    internal static Task<HttpResponseMessage> ShortRawAsync(HttpClient client, TaskDto task, int line, decimal found, string type = "ShortPick") =>
+        PostKeyedAsync(
+            client,
+            $"{TasksUrl()}/{task.Id}/lines/{task.Lines[line].Id}/short",
+            new { leaseToken = task.LeaseToken, quantityFound = found, incidentType = type, occurredAt = DateTimeOffset.UtcNow, deviceId = Device });
+
+    private static Task<long> CountTasksOfBinAsync(OutboundFixture f, Guid bin) =>
+        ScalarAsync<long>(
+            f.Database,
+            "SELECT count(*) FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id WHERE t.type = 'Count' AND l.from_location_id = @b",
+            ("b", bin));
+
+    [Fact]
+    public async Task AShortPickCreatesAnIncidentAndACountOfTheBin()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+
+        var shorted = await OkAsync(await ShortRawAsync(picker, pick, 0, 2));
+
+        Assert.Equal(("Short", 2m), (shorted.Lines[0].LineStatus, shorted.Lines[0].QuantityInHand));
+        Assert.Equal(2m, await OnHandAsync(f.Database, f.Handling, f.Variant, StockStatus.Available));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            f.Database, "SELECT count(*) FROM wms.incidents WHERE type = 'ShortPick' AND source_task_id = @t", ("t", pick.Id)));
+        Assert.Equal(1L, await CountTasksOfBinAsync(f, f.Bin));
+    }
+
+    [Fact]
+    public async Task AShortPickReallocatesFromAnotherBinIntoTheSamePick()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+        var other = await CreateBinAsync(f.Manager, f.WarehouseId, "A", "A-01-03");
+        await f.StockAsync(other.Id, 5);
+
+        var shorted = await OkAsync(await ShortRawAsync(picker, pick, 0, 2));
+
+        // Lo que no estaba (3) se soltó del bin del faltante y se pidió a otro, en el mismo Pick.
+        Assert.Equal([(f.Bin, 5m, "Short"), (other.Id, 3m, "Open")], shorted.Lines.Select(line => (line.FromLocationId, line.QuantityPlanned, line.LineStatus)));
+        Assert.Equal(pick.Id, Assert.Single(await PicksAsync(f, allocated.Id)).Id);
+        Assert.Equal((0m, 3m, 2m), (await f.ReservedAtAsync(f.Bin), await f.ReservedAtAsync(other.Id), await f.ReservedAtAsync(f.Handling)));
+        var dto = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Picking", 5m, 0m), (dto.Status, dto.QuantityAllocated, dto.QuantityShort));
+        Assert.Equal(5m, await f.TotalReservedAsync());
+        Assert.Equal(2, await CountAuditEntriesAsync(f.Factory, "wms.outbound.allocated", allocated.Id.ToString()));
+        Assert.DoesNotContain("Open", await f.ReservationsAsync(order.Id, located: false), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AShortPickWithoutStockLeavesTheOrderShort()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, pick, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+
+        var shorted = await OkAsync(await ShortRawAsync(picker, pick, 0, 0));
+
+        Assert.Equal("Done", shorted.Status);
+        var dto = await f.GetAsync(allocated.Id);
+        Assert.Equal(("Short", 0m, 5m), (dto.Status, dto.QuantityAllocated, dto.QuantityShort));
+        Assert.Equal(0m, await f.TotalReservedAsync());
+        // Lo soltado vuelve a ser demanda; no nace otro Pick (no hay qué darle).
+        Assert.EndsWith("Open:5", await f.ReservationsAsync(order.Id, located: false), StringComparison.Ordinal);
+        Assert.Single(await PicksAsync(f, allocated.Id));
+    }
+
     // --- T6c 3.2: el planificador ---
 
     [Fact]

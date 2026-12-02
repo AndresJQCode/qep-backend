@@ -1,8 +1,10 @@
 using BuildingBlocks.Application;
 using FluentValidation;
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
@@ -75,7 +77,12 @@ public sealed class ShortTaskLineHandler(
     IInventoryLedger ledger,
     ILotRepository lots,
     IValidator<ShortTaskLineCommand> validator,
-    HandlingLocations handling)
+    HandlingLocations handling,
+    IOutboundOrderRepository outboundOrders,
+    PickReleases pickReleases,
+    OutboundAllocator allocator,
+    IWmsAuditRecorder auditRecorder,
+    IExecutionContext executionContext)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -174,11 +181,58 @@ public sealed class ShortTaskLineHandler(
             context.Now,
             cancellationToken);
 
-        if (command.QuantityFound <= 0)
+        var order = twoStep && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId is { } outboundOrderId
+            ? await outboundOrders.GetAsync(command.TenantId, outboundOrderId, cancellationToken)
+            : null;
+        if (command.QuantityFound > 0)
         {
-            return;
+            await TakeWhatWasFoundAsync(command, occurredAt, context, lot, twoStep, cancellationToken);
         }
 
+        if (order is { Status: not OutboundOrderStatus.Cancelled })
+        {
+            await ReallocateAsync(command, context, order, cancellationToken);
+        }
+    }
+
+    // T6 §5.8 pasos 5 y 6: lo que la línea no tomó se suelta (la fila del resto en el bin) y el alocador lo pide a otra clave en la segunda llamada
+    // al ledger de la transacción, con lo soltado en el mismo lote; el planificador agrega lo nuevo al mismo Pick. Sin otra clave, la línea del
+    // pedido queda Short. La re-asignación se audita como la asignación a mano.
+    private async Task ReallocateAsync(
+        ShortTaskLineCommand command, OperatorLineContext context, OutboundOrder order, CancellationToken cancellationToken)
+    {
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+        var releases = await pickReleases.ReleaseUntakenAsync(order, context.Task, [context.Line.Id], cancellationToken);
+        var allocated = await allocator.AllocateAsync(
+            order, new LedgerActor(context.MemberId, LedgerActorType.Human, command.DeviceId.Trim()), cancellationToken, releases);
+        if (allocated > 0m)
+        {
+            auditRecorder.Record(
+                command.TenantId,
+                executionContext.SubjectId,
+                WmsActorType.Human,
+                WmsAuditActions.OutboundAllocated,
+                WmsAuditActions.Resources.OutboundOrder,
+                order.Id.ToString(),
+                new Dictionary<string, string?>
+                {
+                    ["orderNumber"] = order.OrderNumber,
+                    ["quantityAllocated"] = allocated.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["status"] = order.Status.ToString(),
+                },
+                context.Now);
+        }
+    }
+
+    private async Task TakeWhatWasFoundAsync(
+        ShortTaskLineCommand command,
+        DateTimeOffset occurredAt,
+        OperatorLineContext context,
+        Guid? lot,
+        bool twoStep,
+        CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
         var owner = task.OwnerId.Value;
         var to = twoStep
             ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value

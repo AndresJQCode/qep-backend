@@ -32,6 +32,8 @@ public sealed class SupervisorTaskRunner(
     /// <param name="mutate">Recibe la tarea, la membresía que actúa y la hora.</param>
     /// <param name="fields">Lo propio de la acción para la auditoría; el dueño y el número se agregan acá.</param>
     /// <param name="precondition">Lo que haya que consultar antes de mutar, ya con la tarea bloqueada.</param>
+    /// <param name="afterMutate">T6 (V-16): lo asíncrono que la acción hace después de mutar y antes del cierre (soltar lo no tomado de un
+    /// <c>Pick</c> cancelado), con la tarea, la membresía que actúa y la hora.</param>
     public async Task<TaskDto> RunAsync(
         Guid tenantId,
         Guid taskId,
@@ -40,7 +42,8 @@ public sealed class SupervisorTaskRunner(
         Action<WarehouseTask, Guid, DateTimeOffset> mutate,
         IReadOnlyDictionary<string, string?> fields,
         CancellationToken cancellationToken,
-        Func<WarehouseTask, Task>? precondition = null)
+        Func<WarehouseTask, Task>? precondition = null,
+        Func<WarehouseTask, Guid, DateTimeOffset, Task>? afterMutate = null)
     {
         ArgumentNullException.ThrowIfNull(mutate);
         ArgumentNullException.ThrowIfNull(fields);
@@ -71,6 +74,11 @@ public sealed class SupervisorTaskRunner(
         var now = clock.UtcNow;
         var before = task.Status;
         mutate(task, actor, now);
+        if (afterMutate is not null)
+        {
+            await afterMutate(task, actor, now);
+        }
+
         await closed.NotifyIfClosedAsync(before, new TaskClosed(task, actor, null, now, now), cancellationToken);
 
         var changed = new Dictionary<string, string?>(fields)
@@ -260,7 +268,10 @@ public sealed class CancelTaskValidator : AbstractValidator<CancelTaskCommand>
     public CancelTaskValidator() => RuleFor(command => command.Reason).MustBeARequiredTaskReason();
 }
 
-public sealed class CancelTaskHandler(SupervisorTaskRunner runner, IValidator<CancelTaskCommand> validator)
+/// <summary>Cancelar la tarea. En un <c>Pick</c> de un pedido de salida lo no tomado de cada línea que estaba abierta se suelta, sin re-asignar
+/// (T6 §5.9, D-16).</summary>
+public sealed class CancelTaskHandler(
+    SupervisorTaskRunner runner, PickCancellationReleaser pickReleaser, IValidator<CancelTaskCommand> validator)
     : ICommandHandler<CancelTaskCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(CancelTaskCommand command, CancellationToken cancellationToken)
@@ -268,14 +279,20 @@ public sealed class CancelTaskHandler(SupervisorTaskRunner runner, IValidator<Ca
         ArgumentNullException.ThrowIfNull(command);
         await runner.AuthorizeAsync(command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+        IReadOnlyList<Guid> open = [];
         return await runner.RunAsync(
             command.TenantId,
             command.TaskId,
             command.Version,
             TaskCancelled,
-            (task, actor, now) => task.Cancel(command.Reason, actor, now),
+            (task, actor, now) =>
+            {
+                open = [.. task.Lines.Where(line => line.Status == TaskLineStatus.Open).Select(line => line.Id)];
+                task.Cancel(command.Reason, actor, now);
+            },
             SupervisorTaskRunner.ReasonFields(command.Reason),
-            cancellationToken);
+            cancellationToken,
+            afterMutate: (task, actor, now) => pickReleaser.ReleaseAsync(task, open, actor, now, cancellationToken));
     }
 }
 
@@ -293,7 +310,9 @@ public sealed class CancelTaskLineValidator : AbstractValidator<CancelTaskLineCo
     public CancelTaskLineValidator() => RuleFor(command => command.Reason).MustBeARequiredTaskReason();
 }
 
-public sealed class CancelTaskLineHandler(SupervisorTaskRunner runner, IValidator<CancelTaskLineCommand> validator)
+/// <summary>Cancelar una línea. En un <c>Pick</c> de un pedido de salida lo que la línea no tomó se suelta, sin re-asignar (T6 §5.9, D-16).</summary>
+public sealed class CancelTaskLineHandler(
+    SupervisorTaskRunner runner, PickCancellationReleaser pickReleaser, IValidator<CancelTaskLineCommand> validator)
     : ICommandHandler<CancelTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(CancelTaskLineCommand command, CancellationToken cancellationToken)
@@ -320,6 +339,7 @@ public sealed class CancelTaskLineHandler(SupervisorTaskRunner runner, IValidato
                 task.CancelLine(command.LineId, command.Reason, actor, now);
             },
             fields,
-            cancellationToken);
+            cancellationToken,
+            afterMutate: (task, actor, now) => pickReleaser.ReleaseAsync(task, [command.LineId], actor, now, cancellationToken));
     }
 }
