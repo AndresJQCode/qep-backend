@@ -138,6 +138,40 @@ public sealed class WarehouseTaskRecoveryTests
         Assert.Equal(1, task.QuantityInHand);
     }
 
+    // Revisión final (G2): la toma tardía la dejó NeedsRecovery con su reclamante ocupado en otra; la entrega tardía, también ocupado, le
+    // vacía la mano y quedan líneas abiertas. Una NeedsRecovery sin mercancía no existe (el supervisor no la cancelaría y el tablero no la
+    // mostraría): vuelve al pool o a su asignado, como ExpireLease sin stock, conservando reclamo y token. Después se cancela.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALateDeliverThatEmptiesTheHandWhileBusyLeavesNeedsRecovery(bool assigned)
+    {
+        var world = new TaskWorld();
+        var task = world.AddPick(world.PickLine(), world.PickLine());
+        if (assigned)
+        {
+            task.Assign(TaskWorld.Member, Supervisor, null, TaskWorld.Start);
+        }
+
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        var token = task.LeaseToken!.Value;
+        Assert.True(task.ExpireLease(Expired));
+        task.TakeLine(TaskWorld.Member, token, TaskWorld.Device, task.Lines[0].Id, 1, null, Expired, memberIsBusy: true);
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+
+        task.Deliver(TaskWorld.Member, token, TaskWorld.Device, Expired, memberIsBusy: true);
+
+        Assert.Equal(assigned ? WarehouseTaskStatus.Assigned : WarehouseTaskStatus.Ready, task.Status);
+        Assert.Equal(0, task.QuantityInHand);
+        Assert.Equal((TaskWorld.Member, token, (DateTimeOffset?)null), (task.ClaimedByMemberId!.Value, task.LeaseToken!.Value, task.LeaseExpiresAt));
+        Assert.Equal(TaskEventKind.LeaseExpired, task.Events[^1].Kind);
+
+        task.Cancel("ya no", Supervisor, Expired);
+
+        // DA-35: algo se entregó, así que cierra Done.
+        Assert.Equal(WarehouseTaskStatus.Done, task.Status);
+    }
+
     [Fact]
     public void ALateShortWithSomethingFoundWhileBusyGoesToNeedsRecovery()
     {

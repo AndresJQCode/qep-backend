@@ -1096,7 +1096,25 @@ public sealed class WarehouseTask
         }
 
         CloseIfFinished(memberId, scannedAt, now);
+        LeaveNeedsRecoveryWithAnEmptyHand(now);
         return delivered;
+    }
+
+    /// <summary>Revisión final (G2): <c>NeedsRecovery</c> sólo con mercancía en la mano. Entregar es lo único que vacía la mano (cancelar la
+    /// línea o la tarea con mercancía es 422, y un faltante sin nada encontrado no la toca); si la entrega fue tardía de quien está ocupado
+    /// en otra (DA-32), la tarea seguiría <c>NeedsRecovery</c> sin nada que recuperar: el supervisor no podría cancelarla ni el tablero la
+    /// mostraría. Vuelve al pool o a su asignado como <see cref="ExpireLease"/> sin stock: conserva reclamo y token, con el hecho
+    /// <c>LeaseExpired</c> del sistema.</summary>
+    private void LeaveNeedsRecoveryWithAnEmptyHand(DateTimeOffset now)
+    {
+        if (Status != WarehouseTaskStatus.NeedsRecovery || HasStockInHand)
+        {
+            return;
+        }
+
+        Status = AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
+        LeaseExpiresAt = null;
+        Record(TaskEventKind.LeaseExpired, null, now);
     }
 
     /// <summary>Spec T6 §5.9: deja de tomar (el pedido se canceló). Cada línea abierta cierra con un <c>LineCancelled</c> y el motivo:
