@@ -135,8 +135,9 @@ disponibilidad (§11, D-9).
 ### 3.5 Permisos y forma de las rutas del operario
 - Rutas del operario con la política `wms.document.read` y, en el handler, al menos un permiso de tipo de tarea: `GET /tasks/mine`
   (`src/Modules/Wms/Modules.Wms.Application/Tasks/GetMyTasks.cs:22-29`), `PUT /me/availability` (`Availability/MyAvailability.cs:223-228`).
-- `WmsAuthorization.EnsureAsync` (`Modules.Wms.Application/WmsSupport.cs:17-33`): tenant del contexto, permiso y módulo encendido; si no,
-  `authorization.denied` (403). `WmsWarehouseFilter.EnsureOwnedAsync` (:64-73): bodega ajena o inexistente = 403. `WmsCaller.RequireAsync`
+- `WmsAuthorization.EnsureAsync` (`Modules.Wms.Application/WmsSupport.cs:17-33`): tenant del contexto y permiso; si no,
+  `authorization.denied` (403). Después, módulo encendido (`TenantModuleGuard.EnsureEnabledAsync`); si no, `tenancy.module_not_enabled`
+  (403). `WmsWarehouseFilter.EnsureOwnedAsync` (:64-73): bodega ajena o inexistente = 403. `WmsCaller.RequireAsync`
   (:57-58): sin membresía activa = 403.
 - Permisos de tipo: `TaskTypePermissions.For` (`Tasks/TaskTypePermissions.cs:10-16`): `Move/Putaway/Replenish` → `wms.putaway.perform`,
   `Count` → `wms.count.perform`, `Pick` → `wms.pick.perform`.
@@ -290,8 +291,8 @@ campo, `CLAUDE.md`). 100 cubre de sobra un día; en una semana muy cargada la pa
   esquema `wms`: no lee tablas de otro módulo ni pasa por Bootstrapper.
 
 ### 5.2 Handler, en orden
-1. `WmsAuthorization.EnsureAsync(..., WmsPermissions.DocumentRead, warehouseId)` → 403 si el tenant no es el del contexto, falta el permiso
-   o el módulo está apagado.
+1. `WmsAuthorization.EnsureAsync(..., WmsPermissions.DocumentRead, warehouseId)` → 403 `authorization.denied` si el tenant no es el del
+   contexto o falta el permiso; 403 `tenancy.module_not_enabled` si el módulo está apagado.
 2. `WmsWarehouseFilter.EnsureOwnedAsync` → 403 si la bodega no es del tenant (nunca 404).
 3. Validador de `period` → 422 `validation.failed` con `errors["period"]`.
 4. `TaskTypePermissions.AllowedFor(ctx).Count == 0` → 403 (como `GET /tasks/mine`: quien no ejecuta tareas no tiene «Mi día»).
@@ -405,7 +406,8 @@ public sealed record ProductivityTaskDto(
 
 | Status | Código | Cuándo |
 |---|---|---|
-| 403 | `authorization.denied` | tenant ajeno; sin `wms.document.read`; módulo WMS apagado; bodega de otro tenant o inexistente; sin ningún permiso de tipo de tarea; sin membresía activa |
+| 403 | `authorization.denied` | tenant ajeno; sin `wms.document.read`; bodega de otro tenant o inexistente; sin ningún permiso de tipo de tarea; sin membresía activa |
+| 403 | `tenancy.module_not_enabled` | módulo WMS apagado para el tenant (`TenantModuleGuard.EnsureEnabledAsync`, desde `WmsAuthorization.EnsureAsync`) |
 | 422 | `validation.failed` | `period` distinto de `today`/`week`, con `errors["period"]` = «El período debe ser today o week.» |
 
 Nunca 404 (una bodega ajena respondería «existe en otro tenant»). Un `warehouseId` que no es Guid es 404 de ruta, como en el resto del
