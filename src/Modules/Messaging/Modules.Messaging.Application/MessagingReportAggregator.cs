@@ -129,7 +129,7 @@ public static class MessagingReportAggregator
         _ => start.AddMonths(1),
     };
 
-    private static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo timeZone) =>
+    internal static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo timeZone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, timeZone).DateTime);
 
     private static MessagingReportTotalsDto Totals(ReportData data, ReportWindow window)
@@ -242,10 +242,20 @@ public static class MessagingReportAggregator
         Percentile(now.Seconds, 0.5),
         Percentile(now.Seconds, 0.9),
         Average(now.Seconds),
-        new ResponsePreviousDto(Percentile(before.Seconds, 0.5), Percentile(before.Seconds, 0.9), Average(before.Seconds)),
+        Previous(before.Seconds),
+        Buckets(now.Seconds));
+
+    // Las cuentas que comparte MessagingWaitsAggregator: una sola definición de mediana, promedio, rangos y fecha local.
+    internal static ResponsePreviousDto Previous(List<long> seconds) => new(Percentile(seconds, 0.5), Percentile(seconds, 0.9), Average(seconds));
+
+    internal static List<ResponseBucketDto> Buckets(List<long> seconds) =>
         BucketEdges.Select((edge, index) => new ResponseBucketDto(
             edge.Key,
-            now.Seconds.Count(s => s < edge.UpperExclusive && (index == 0 || s >= BucketEdges[index - 1].UpperExclusive)))).ToList());
+            seconds.Count(s => s < edge.UpperExclusive && (index == 0 || s >= BucketEdges[index - 1].UpperExclusive)))).ToList();
+
+    /// <summary>Qué parte respondió en menos de 15 minutos (0..1); <c>null</c> sin respondidas.</summary>
+    internal static double? Under15mRatio(List<long> seconds) =>
+        seconds.Count == 0 ? null : (double)seconds.Count(s => s < FifteenMinutes) / seconds.Count;
 
     private static List<MessagingReportAdvisorDto> Advisors(Measures measures, IReadOnlyDictionary<Guid, string> names)
     {
@@ -258,7 +268,7 @@ public static class MessagingReportAggregator
                 names.TryGetValue(memberId, out var name) ? name : DeletedMemberName,
                 times.Count,
                 Percentile(times, 0.5),
-                times.Count == 0 ? null : (double)times.Count(t => t < FifteenMinutes) / times.Count,
+                Under15mRatio(times),
                 measures.UnansweredByAssignee.GetValueOrDefault(memberId));
         })
         .OrderByDescending(a => a.SessionsAttended)
@@ -273,7 +283,7 @@ public static class MessagingReportAggregator
         return rows;
     }
 
-    private static long? Percentile(List<long> values, double p)
+    internal static long? Percentile(List<long> values, double p)
     {
         if (values.Count == 0)
         {
@@ -286,7 +296,7 @@ public static class MessagingReportAggregator
     }
 
     /// <summary>Spec 2026-12-02 DP-3: promedio redondeado al segundo, las mitades hacia arriba; <c>null</c> sin datos.</summary>
-    private static long? Average(List<long> values) =>
+    internal static long? Average(List<long> values) =>
         values.Count == 0 ? null : (long)Math.Round(values.Sum(v => (decimal)v) / values.Count, MidpointRounding.AwayFromZero);
 
     private sealed record Times(List<long> Seconds, int Unanswered);

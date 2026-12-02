@@ -150,6 +150,56 @@ public sealed record MessagingReportChatbotDto(Guid? ChatbotId, string DisplayNa
 public sealed record MessagingAttendedContactsDto(string Window, DateOnly From, DateOnly To, int Contacts);
 
 /// <summary>
+/// Un reloj de espera del periodo (spec 2026-12-02 esperas § 4.2). Los tiempos son sólo de las respondidas y <c>null</c> sin ninguna, nunca 0.
+/// <c>ResolvedWithoutReply</c> va aparte de <c>Pending</c> (D-4): lo común es un «gracias» que se cierra sin contestar, y sumarlo a las
+/// pendientes las infla. <c>Buckets</c> viaja completo, con las mismas claves que <see cref="ResponseTimeDto"/>.
+/// </summary>
+public sealed record WaitTimeDto(
+    int Answered,
+    int Pending,
+    int ResolvedWithoutReply,
+    long? MedianSeconds,
+    long? P90Seconds,
+    long? AverageSeconds,
+    ResponsePreviousDto Previous,
+    IReadOnlyList<ResponseBucketDto> Buckets);
+
+/// <summary>
+/// Un bucket de la serie de esperas, por la fecha local en que empieza la espera (no la sesión). Decisión de BFF: las medianas llegan
+/// calculadas porque la de un bucket no sale de las de sus días, y la serie viaja completa, con <c>null</c> donde no hubo respondidas.
+/// </summary>
+public sealed record WaitPointDto(DateOnly Start, int AdvisorAnswered, long? AdvisorMedianSeconds, long? AnyMedianSeconds);
+
+/// <summary>
+/// Las esperas de un asesor, en el reloj de asesor: las respondidas son de quien respondió; <c>Pending</c> y <c>ResolvedWithoutReply</c>, del
+/// asignado de hoy (D-5). <c>MemberId</c> <c>null</c> es «Sin asignar», al final y sólo si tiene algo.
+/// </summary>
+public sealed record WaitAdvisorDto(
+    Guid? MemberId,
+    string DisplayName,
+    int Answered,
+    long? MedianSeconds,
+    double? AnsweredUnder15mRatio,
+    int Pending,
+    int ResolvedWithoutReply);
+
+/// <summary>
+/// Spec 2026-12-02 (esperas): el contrato de <c>GET /messaging/reports/waits/summary</c>. Cuenta cada vez que el cliente esperó, no la primera
+/// respuesta de la conversación, y por eso no cuadra con <see cref="MessagingReportSummaryDto"/> a propósito. Va en su propia ruta (D-8) para que su
+/// costo no frene al reporte. Decisión de BFF: <c>Period</c> y <c>Previous</c> viajan para que la pantalla, que hace dos peticiones, no mezcle
+/// esta respuesta con un <c>summary</c> de otro rango. <c>BusinessHoursApplied</c> sigue la regla de <c>summary</c>: alguna espera del periodo
+/// es de una conexión con horario.
+/// </summary>
+public sealed record MessagingWaitsReportDto(
+    MessagingReportPeriodDto Period,
+    MessagingReportPreviousDto Previous,
+    bool BusinessHoursApplied,
+    WaitTimeDto AnyReply,
+    WaitTimeDto AdvisorReply,
+    IReadOnlyList<WaitPointDto> Series,
+    IReadOnlyList<WaitAdvisorDto> Advisors);
+
+/// <summary>
 /// Spec 2026-10-28: el contrato de <c>GET /messaging/reports/summary</c>. <c>AttendedContacts</c> (spec 2026-12-02) no depende de
 /// <c>from</c>/<c>to</c> ni de <c>groupBy</c>: está anclado en el hoy del tenant; sí respeta <c>channel</c> (DP-10).
 /// </summary>
