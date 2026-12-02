@@ -111,11 +111,21 @@ public sealed record PackFinishState(
     IReadOnlyList<HandlingUnit> ActiveBoxes,
     IReadOnlyList<Incident> OpenOrderChanges,
     IReadOnlyList<Guid> OtherBlockingIncidents,
-    IReadOnlyList<Reservation> PackedRows)
+    IReadOnlyList<Reservation> PackedRows,
+    OutboundOrderStatus OrderStatus = OutboundOrderStatus.Picked)
 {
+    /// <summary>Revisión T7a #2: sólo un pedido <c>Picked</c> se marca <c>Packed</c>. Uno que volvió a <c>Short</c> o <c>Picking</c> (un faltante de
+    /// empaque que espera stock o un repick en curso, D-12) no se termina hasta que llegue lo que falta o el supervisor acepte el faltante.</summary>
+    public bool OrderReady => OrderStatus == OutboundOrderStatus.Picked;
+
     public IReadOnlyList<string> Blockers()
     {
         var blockers = new List<string>();
+        if (!OrderReady)
+        {
+            blockers.Add(WmsErrorCodes.OutboundInvalidTransition);
+        }
+
         if (LooseQuantity > 0m)
         {
             blockers.Add(WmsErrorCodes.PackLooseStockLeft);
@@ -180,7 +190,8 @@ public sealed class PackFinishReader(
             [.. boxes.Where(unit => unit.Status == HandlingUnitStatus.Active)],
             [.. open.Where(incident => incident.Type == IncidentType.OrderChanged)],
             [.. open.Where(incident => incident.Type != IncidentType.OrderChanged && IncidentCatalog.BlocksTheTask(incident.Type)).Select(incident => incident.Id)],
-            [.. rows.Where(row => row.HandlingUnitId is not null)]);
+            [.. rows.Where(row => row.HandlingUnitId is not null)],
+            order.Status);
     }
 
     /// <summary>La última <c>OrderChanged</c> aceptada de la tarea, si la hay (spec T7 §5.5).</summary>
@@ -244,6 +255,11 @@ public sealed class FinishPackHandler(
 
         var order = await PackRules.RequireOrderAsync(outboundOrders, task, cancellationToken);
         var state = await reader.ReadAsync(task, order, cancellationToken);
+        if (!state.OrderReady)
+        {
+            throw new OutboundTransitionException(order.Status.ToString(), "Pack");
+        }
+
         if (state.LooseQuantity > 0m)
         {
             throw new PackLooseStockLeftException(state.LooseQuantity);
