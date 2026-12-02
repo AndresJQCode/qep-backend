@@ -1,4 +1,113 @@
+using BuildingBlocks.Application;
+using FluentValidation;
+using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Tasks;
+
 namespace Modules.Wms.Application;
+
+/// <summary><c>period</c> llega como texto para que un valor malo sea un 422 con su campo y no un error de enlace (spec §6.1).</summary>
+public sealed record GetMyProductivityQuery(Guid TenantId, Guid WarehouseId, string? Period) : IQuery<MyProductivityDto>
+{
+    /// <summary>Ausente o en blanco es <see cref="ProductivityPeriod.Today"/>; el validador ya rechazó cualquier otro texto.</summary>
+    public ProductivityPeriod ResolvedPeriod => TryParse(Period, out var period) ? period : ProductivityPeriod.Today;
+
+    // Por nombre exacto y sin distinguir mayúsculas: Enum.TryParse aceptaría también "0" o "1".
+    internal static bool TryParse(string? text, out ProductivityPeriod period)
+    {
+        var value = text?.Trim();
+        if (string.IsNullOrEmpty(value) || value.Equals("today", StringComparison.OrdinalIgnoreCase))
+        {
+            period = ProductivityPeriod.Today;
+            return true;
+        }
+
+        period = ProductivityPeriod.Week;
+        return value.Equals("week", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>Spec §6.3: <c>errors["period"]</c> si <c>period</c> viene y no es <c>today</c> ni <c>week</c>.</summary>
+public sealed class GetMyProductivityValidator : AbstractValidator<GetMyProductivityQuery>
+{
+    public GetMyProductivityValidator()
+    {
+        RuleFor(query => query.Period)
+            .Must(period => GetMyProductivityQuery.TryParse(period, out _))
+            .OverridePropertyName("period")
+            .WithMessage("El período debe ser today o week.");
+    }
+}
+
+/// <summary>
+/// <c>GET /warehouses/{warehouseId}/me/productivity?period=today|week</c> (spec 2026-12-02 §5.2): «Mi día», la productividad de quien llama en
+/// esa bodega. Doble capa de tenant: la política exige <c>wms.document.read</c> y aquí se revalidan tenant, permiso y módulo; una bodega ajena
+/// o inexistente es 403, nunca 404; quien no tiene ningún permiso de tipo de tarea o no tiene membresía activa, 403. No filtra por los
+/// permisos de tipo actuales: lo que la persona terminó es suyo aunque hoy ya no tenga el permiso de ese tipo. Sólo lectura, sin candados.
+/// </summary>
+public sealed class GetMyProductivityHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    WmsCaller caller,
+    IWarehouseRepository warehouses,
+    IWarehouseShiftScheduleRepository schedules,
+    IOperatorShiftRepository shifts,
+    IProductivityReadQueries reads,
+    ITenantClock tenantClock,
+    IClock clock,
+    IValidator<GetMyProductivityQuery> validator)
+    : IQueryHandler<GetMyProductivityQuery, MyProductivityDto>
+{
+    public async Task<MyProductivityDto> HandleAsync(GetMyProductivityQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await authorization.EnsureAsync(
+            executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
+        await validator.ValidateAndThrowAsync(query, cancellationToken);
+        if (TaskTypePermissions.AllowedFor(executionContext).Count == 0)
+        {
+            throw WmsAuthorization.Denied();
+        }
+
+        var member = await caller.RequireAsync(query.TenantId, cancellationToken);
+
+        // D-8: la zona efectiva de la bodega, la misma con la que se calculó el business_day de los turnos.
+        var schedule = await schedules.FindAsync(query.TenantId, query.WarehouseId, cancellationToken);
+        var zone = await ShiftZones.EffectiveAsync(tenantClock, query.TenantId, schedule, cancellationToken);
+        var now = clock.UtcNow;
+        var latest = await shifts.FindLatestAsync(query.TenantId, member, cancellationToken);
+        var period = query.ResolvedPeriod;
+        var (from, to) = ProductivityPeriods.Resolve(
+            period, latest is null ? null : new ProductivityShift(latest.MemberId, latest.BusinessDay, latest.StartedAt, latest.EndedAt), now, zone);
+
+        // §5.3: el límite de abajo es exacto (un turno que empieza antes de from es de un día anterior); el de arriba cubre los turnos de `to`
+        // que terminan al día siguiente. Un turno de `to` extendido más de 24 h pierde lo terminado después: límite aceptado en el spec.
+        var calendar = new TenantCalendar(now, zone);
+        var tasks = await reads.ListCompletedTasksAsync(
+            query.TenantId, query.WarehouseId, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to).AddDays(1), cancellationToken);
+
+        var signers = tasks
+            .SelectMany(task => task.Events)
+            .Where(value => value.Kind == TaskEventKind.Completed && value.MemberId is not null)
+            .Select(value => value.MemberId!.Value)
+            .Distinct()
+            .ToList();
+        IReadOnlyList<ProductivityShift> shiftsOfSigners = [];
+        IReadOnlyList<ProductivityAvailabilityChange> availability = [];
+        if (signers.Count > 0)
+        {
+            // El turno de from − 1 hace falta para excluir lo que le pertenece (la Noche de ayer que terminó hoy).
+            shiftsOfSigners = await reads.ListShiftsAsync(query.TenantId, signers, from.AddDays(-1), to, cancellationToken);
+            var instants = tasks.SelectMany(task => task.Events).Select(value => value.OccurredAt).ToList();
+            availability = await reads.ListAvailabilityChangesAsync(
+                query.TenantId, signers, instants.Min(), instants.Max(), cancellationToken);
+        }
+
+        var computed = ProductivityCalculator.Compute(member, from, to, zone, now, tasks, shiftsOfSigners, availability);
+        return new MyProductivityDto(
+            period.ToString(), from, to, zone.Id, computed.Mine, computed.WarehouseAverage, computed.Completed, computed.CompletedTruncated);
+    }
+}
 
 /// <summary>
 /// Spec 2026-12-02 §6.2 («Mi día»), respuesta de <c>GET /warehouses/{warehouseId}/me/productivity</c>. Motivos (BFF, la pantalla Android):
