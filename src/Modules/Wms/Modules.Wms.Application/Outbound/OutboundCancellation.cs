@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
@@ -17,7 +18,7 @@ namespace Modules.Wms.Application;
 /// esperaba.</para>
 /// <para>La anulación del pedido en Quotations entra por <see cref="CancelBySourceAsync"/> (D-15), la misma ruta con el sistema de actor.</para>
 /// </summary>
-public sealed class OutboundCancellation(
+public sealed partial class OutboundCancellation(
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     IDemandReservations demandReservations,
@@ -27,11 +28,17 @@ public sealed class OutboundCancellation(
     IWarehouseTaskRepository tasks,
     TaskClosedNotifier closed,
     OutboundReturns returns,
-    IClock clock) : IOutboundCancellation
+    IClock clock,
+    ILogger<OutboundCancellation> logger) : IOutboundCancellation
 {
     private const string CancelledReason = "Pedido de salida cancelado";
 
     private static readonly LedgerActor SystemActor = new(Guid.Empty, LedgerActorType.System, null);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Anulación del pedido {OrderId} (tenant {TenantId}) ignorada: el pedido de salida {OutboundOrderId} ya está despachado")]
+    private static partial void LogCancellationOfShippedIgnored(ILogger logger, Guid orderId, Guid tenantId, Guid outboundOrderId);
 
     public async Task CancelBySourceAsync(Guid tenantId, Guid orderId, string reason, CancellationToken cancellationToken)
     {
@@ -40,6 +47,14 @@ public sealed class OutboundCancellation(
         {
             // La fila decía «liberado» pero no hay pedido de salida vivo: sólo queda la demanda, y no puede seguir contando.
             await demandReservations.CloseAllAsync(tenantId, InventoryDocumentTypes.Order, orderId, cancellationToken);
+            return;
+        }
+
+        // G3 (owner, 2026-12-02): la mercancía ya salió. Cancelar lanzaría invalid_transition y trabaría para siempre los eventos del pedido en
+        // la cola; se ignora con registro y el pedido de salida queda Shipped. La devolución física es otro flujo.
+        if (order.Status == OutboundOrderStatus.Shipped)
+        {
+            LogCancellationOfShippedIgnored(logger, orderId, tenantId, order.Id);
             return;
         }
 

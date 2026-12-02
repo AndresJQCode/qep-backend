@@ -82,6 +82,26 @@ public sealed class OutboundDispatchApiTests
         Assert.Equal("Packed", (await f.GetAsync(allocated.Id)).Status);
     }
 
+    // G3 (owner, 2026-12-02): la mercancía ya salió. Anular en Quotations un pedido despachado no puede trabar los eventos del pedido: se
+    // ignora, queda en el log y el pedido de salida sigue Shipped. La devolución física es otro flujo.
+    [Fact]
+    public async Task ACancelledEventAfterDispatchIsIgnored()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, dispatcher) = await SeedDispatcherAsync(f);
+        using var _d = dispatcher;
+        var (order, outbound, boxes, _) = await StagedAsync(f, 5);
+        var shipped = await ReadOrderAsync(await DispatchRawAsync(f, dispatcher, outbound.Id, outbound.Version, boxes));
+
+        await f.ApplyEventAsync(
+            "quotations.order.cancelled.v1", order.Id, order.Version + 1, new Dictionary<string, object?> { ["source"] = "Shopify" });
+
+        var after = await f.GetAsync(outbound.Id);
+        Assert.Equal(("Shipped", shipped.Version), (after.Status, after.Version));
+        Assert.Equal(0, await CountAuditEntriesAsync(f.Factory, "wms.outbound.cancelled", outbound.Id.ToString()));
+        Assert.Equal(1L, await MovementsAsync(f, "OutboundOrder"));
+    }
+
     [Fact]
     public async Task DispatchIsTheOnlyLedgerExitOfAnOutboundOrder()
     {
