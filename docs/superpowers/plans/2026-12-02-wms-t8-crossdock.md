@@ -146,4 +146,21 @@ llevar la asignación) y su cierre llegan con T8b; un `confirm` en T8a lo frena 
 
 ## Desviaciones internas (V-n)
 
-Se completan durante la implementación.
+Ninguna cambia una ruta, un campo, un código, un permiso ni la arquitectura aprobada.
+
+- **V-1 (T8a). El cruce se parte en tres momentos del poster** (`CrossDockReceiving.PlanAsync`, `CreateAsync`, `FinishAsync`). §5.2 lo pone
+  entero antes de numerar novedades, pero `ShrinkAsync` envía lo pendiente y mandaría a la base un lote recién creado antes de `incident-seq`,
+  al revés del orden de §7. Antes de numerar sólo se toman los candados de los pedidos y se reparte; las escrituras van después de
+  `incident-seq` y `task-seq` y antes del ledger.
+- **V-2 (T8a). Una asignación (y una línea de tarea) por línea del pedido y lote**, aunque la cantidad venga de varias líneas de la orden de
+  compra. El documento de entrada conserva su `sourceLineId` por movimiento.
+- **V-3 (T8a). Más de `WarehouseTask.MaxLines` (100) asignaciones de un pedido en una confirmación siguen en otro `CrossDock`.** D-7 pide uno
+  por pedido; sin esto, la recepción fallaría con `wms.task.line_invalid`.
+- **V-4 (T8a). Una variante sin perfil guardado se trata como sin seguimiento** en el reparto. El alocador crea el perfil por defecto; acá
+  guardarlo adelantaría un envío a las numeraciones. Abrir el documento ya crea el perfil de sus variantes.
+- **V-5 (T8a). `ApplyCrossDock` recibe `OutboundLineReplenishment`**, el registro del `Replenish`, en vez de uno nuevo igual.
+- **V-6 (T8a). Se bloquean todos los candidatos**, no sólo los que el reparto toca: es lo que dice §5.2. Con muchos pedidos cortos de una
+  variante es un candado y una lectura por pedido dentro de la confirmación.
+
+**Barrido de candados de §7 (2026-12-02, `df73bff73`):** `inventory-document:PurchaseOrder` lo toman sólo `ReceivingStockPoster` e
+`InventoryEventApplier` (un documento por mensaje). Ningún camino que tenga `inventory-document:Order` lo pide después: no hay ciclo.
