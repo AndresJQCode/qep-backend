@@ -82,6 +82,20 @@ internal sealed partial class TaskWorld
         return task;
     }
 
+    /// <summary>Una línea de picking (T6) desde <see cref="From"/>, sin destino y sin asignación.</summary>
+    public WarehouseTaskLine PickLine(decimal quantity = 5, LotId? lot = null) =>
+        WarehouseTaskLine.CreatePick(Variant, lot, From, quantity, null);
+
+    /// <summary>Un picking publicado (T6), del sistema, de un pedido de salida cualquiera.</summary>
+    public WarehouseTask AddPick(params WarehouseTaskLine[] lines)
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, $"TSK-20261126-{Tasks.Count + 1:D4}", Warehouse.Id, Owner, lines.Length == 0 ? [PickLine()] : lines,
+            Guid.CreateVersion7(), null, Start);
+        Tasks.Add(task);
+        return task;
+    }
+
     private Location AddLocation(LocationId? parent, string code, LocationKind kind, bool allowsStorage) =>
         Warehouse.AddLocation(
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);

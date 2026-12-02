@@ -58,6 +58,40 @@ public sealed class WmsTaskNoticePlannerClaimLossTests
         Assert.Empty(plan.Bell);
     }
 
+    // T6 V-4 (aprobada por el owner, 2026-12-01): el reclamo vence con mercancía en la mano. Sin LeaseExpired, el reclamante oye
+    // «NeedsRecovery» en vivo (sin campana) y el tablero de la bodega se relee.
+    [Fact]
+    public void NeedsRecoveryNoticesTheClaimantLiveAndTheWarehouse()
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, "TSK-20261201-0002", WarehouseId.New(), OwnerId.New(),
+            [WarehouseTaskLine.CreatePick(Guid.NewGuid(), null, LocationId.New(), 5, null)], Guid.NewGuid(), null, Now);
+        task.Claim(X, Device, Now);
+        task.TakeLine(X, task.LeaseToken!.Value, Device, task.Lines[0].Id, 2, null, Now);
+
+        var plan = Plan(task, () => task.ExpireLease(Now.AddMinutes(16)));
+
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Equal([(X, "NeedsRecovery")], plan.Live.Select(value => (value.MemberId, value.Kind)));
+        Assert.Empty(plan.Bell);
+        Assert.Equal(task.WarehouseId.Value, Assert.Single(plan.Warehouses).WarehouseId);
+    }
+
+    // T6: tomar es avance de una línea, como confirmar: no relee el tablero de la bodega.
+    [Fact]
+    public void ATakeIsLineProgressAndDoesNotTouchTheWarehouseTopic()
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, "TSK-20261201-0003", WarehouseId.New(), OwnerId.New(),
+            [WarehouseTaskLine.CreatePick(Guid.NewGuid(), null, LocationId.New(), 5, null)], Guid.NewGuid(), null, Now);
+        task.Claim(X, Device, Now);
+
+        var plan = Plan(task, () => task.TakeLine(X, task.LeaseToken!.Value, Device, task.Lines[0].Id, 2, null, Now));
+
+        Assert.Empty(plan.Warehouses);
+        Assert.Empty(plan.Live);
+    }
+
     [Fact]
     public void LeaseExpiredStillTouchesTheWarehouseTopic()
     {

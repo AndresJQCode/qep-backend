@@ -115,6 +115,28 @@ public sealed class NextTaskHandler(
         }
 
         var now = clock.UtcNow;
+        // T6 §5.3 (D-6) y V-2 (c): con mercancía en la mano (reclamante de una NeedsRecovery) se retoma esa antes de buscar candidata, desde
+        // esta bodega; en otra, o si su rol ya no hace ese tipo, 409 con su id: no recibe trabajo nuevo con el carro lleno. Orden: operario →
+        // tarea (LockAsync antes de GetAsync).
+        if (await tasks.FindNeedsRecoveryOfMemberAsync(command.TenantId, member, cancellationToken) is { } holding)
+        {
+            if (holding.WarehouseId.Value != command.WarehouseId || !types.Contains(holding.Type))
+            {
+                throw new TaskMemberBusyException(holding.Id);
+            }
+
+            if (await tasks.LockAsync(command.TenantId, holding.Id, cancellationToken)
+                && await tasks.GetAsync(command.TenantId, holding.Id, cancellationToken) is { Status: WarehouseTaskStatus.NeedsRecovery } recovering
+                && recovering.ClaimedByMemberId == member)
+            {
+                recovering.Claim(member, command.DeviceId, now);
+                await claimedNotifier.NotifyAsync(new TaskClaimed(recovering, member, now), cancellationToken);
+                var resumed = await composer.ComposeAsync(recovering, member, withEvents: false, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+                return new NextTaskResultDto(resumed);
+            }
+        }
+
         var split = AssignmentModePolicy.SplitForNext(types, await assignmentModes.FindAsync(command.TenantId, cancellationToken));
         var candidate = await tasks.LockNextCandidateAsync(
             command.TenantId, command.WarehouseId, member, split.Pool, split.AssignedOnly, now, cancellationToken);

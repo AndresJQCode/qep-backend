@@ -445,13 +445,24 @@ public sealed class WarehouseTask
                 : [TaskAction.ChangePriority, TaskAction.Cancel];
         }
 
+        // T6 §5.3: con mercancía en la mano no se retiene, desasigna ni cancela (primero se recupera), y la línea que la tiene no se
+        // cancela. Una NeedsRecovery sólo se reasigna, cambia de prioridad o cancela una línea sin nada en la mano.
+        var inHand = HasStockInHand;
+        var cancellableLine = _lines.Exists(line => line.Status == TaskLineStatus.Open && line.InHand == 0);
+        if (Status == WarehouseTaskStatus.NeedsRecovery)
+        {
+            return cancellableLine
+                ? [TaskAction.Assign, TaskAction.ChangePriority, TaskAction.CancelLine]
+                : [TaskAction.Assign, TaskAction.ChangePriority];
+        }
+
         var actions = new List<TaskAction>(7);
         if (Status == WarehouseTaskStatus.Planned)
         {
             actions.Add(TaskAction.Publish);
         }
 
-        if (Status is WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned)
+        if (Status is WarehouseTaskStatus.Ready or WarehouseTaskStatus.Assigned && !inHand)
         {
             actions.Add(TaskAction.Hold);
         }
@@ -459,14 +470,18 @@ public sealed class WarehouseTask
         actions.Add(TaskAction.Assign);
 
         // Una planeada sin asignado no tiene qué quitar; en curso no se desasigna, se reasigna.
-        if (Status is WarehouseTaskStatus.Planned or WarehouseTaskStatus.Assigned && AssignedMemberId is not null)
+        if (Status is WarehouseTaskStatus.Planned or WarehouseTaskStatus.Assigned && AssignedMemberId is not null && !inHand)
         {
             actions.Add(TaskAction.Unassign);
         }
 
         actions.Add(TaskAction.ChangePriority);
-        actions.Add(TaskAction.Cancel);
-        if (_lines.Exists(line => line.Status == TaskLineStatus.Open))
+        if (!inHand)
+        {
+            actions.Add(TaskAction.Cancel);
+        }
+
+        if (cancellableLine)
         {
             actions.Add(TaskAction.CancelLine);
         }
@@ -509,7 +524,9 @@ public sealed class WarehouseTask
         }
 
         var inProgress = Status == WarehouseTaskStatus.InProgress;
-        var detail = inProgress ? RequiredReason(reason) : OptionalReason(reason);
+        // T6 §5.3: reasignar una NeedsRecovery es la recuperación y pide motivo, como desde InProgress. A la misma persona conserva su
+        // reclamo, y con él el token (DA-34); a otra lo borra.
+        var detail = inProgress || Status == WarehouseTaskStatus.NeedsRecovery ? RequiredReason(reason) : OptionalReason(reason);
         if (inProgress || ClaimedByMemberId != memberId)
         {
             ClearClaim();
@@ -651,6 +668,12 @@ public sealed class WarehouseTask
     public void Cancel(string reason, Guid by, DateTimeOffset now)
     {
         EnsureOpen("cancel");
+        // T6 §5.3: una NeedsRecovery se recupera (se reasigna) antes; no se cancela.
+        if (Status == WarehouseTaskStatus.NeedsRecovery)
+        {
+            throw new TaskTransitionException(Status.ToString(), "cancel");
+        }
+
         EnsureNoStockInHand();
         var detail = RequiredReason(reason);
         var open = _lines.Where(line => line.Status == TaskLineStatus.Open).ToList();
@@ -707,7 +730,13 @@ public sealed class WarehouseTask
             throw new WmsDomainException(WmsErrorCodes.TaskAssignedToOther, "Esta tarea está asignada a otra persona.");
         }
 
-        EnsureStatus("claim", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        EnsureStatus("claim", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned, WarehouseTaskStatus.NeedsRecovery);
+        // T6 §5.3 (D-6): una NeedsRecovery sólo la retoma quien la tenía; a otro se la pasa el supervisor con assign.
+        if (Status == WarehouseTaskStatus.NeedsRecovery && ClaimedByMemberId != memberId)
+        {
+            throw new TaskTransitionException(Status.ToString(), "claim");
+        }
+
         var device = RequiredDevice(deviceId);
         // Sólo un lease vencido deja un reclamo puesto en una tarea que se puede reclamar.
         var resumesOwnClaim = ClaimedByMemberId == memberId && ClaimedDeviceId == device && LeaseToken is not null;
@@ -734,6 +763,8 @@ public sealed class WarehouseTask
             WarehouseTaskStatus.InProgress => LeaseCheck.Valid,
             WarehouseTaskStatus.Ready => LeaseCheck.Resumable,
             WarehouseTaskStatus.Assigned when AssignedMemberId == memberId => LeaseCheck.Resumable,
+            // T6 §5.3: la toma o la entrega tardía con su token reanuda la NeedsRecovery (el reclamo y el token ya coinciden).
+            WarehouseTaskStatus.NeedsRecovery => LeaseCheck.Resumable,
             _ => LeaseCheck.Lost,
         };
     }
@@ -806,7 +837,8 @@ public sealed class WarehouseTask
     }
 
     /// <summary>Devuelve la tarea al pool (o a su asignado) si el lease venció. Conserva quién la reclamó y su token: es lo que deja
-    /// reanudar una confirmación tardía. Devuelve <c>true</c> si cambió algo.</summary>
+    /// reanudar una confirmación tardía. Con mercancía en la mano (T6 §5.3) no vuelve al pool: pasa a <c>NeedsRecovery</c>, también si
+    /// tenía asignado, con el hecho <c>NeedsRecovery</c> y sin <c>LeaseExpired</c>. Devuelve <c>true</c> si cambió algo.</summary>
     public bool ExpireLease(DateTimeOffset now)
     {
         if (Status != WarehouseTaskStatus.InProgress || LeaseExpiresAt is not { } expiresAt || expiresAt >= now)
@@ -814,10 +846,13 @@ public sealed class WarehouseTask
             return false;
         }
 
-        Status = AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
+        var inHand = HasStockInHand;
+        Status = inHand
+            ? WarehouseTaskStatus.NeedsRecovery
+            : AssignedMemberId is null ? WarehouseTaskStatus.Ready : WarehouseTaskStatus.Assigned;
         LeaseExpiresAt = null;
         Version++;
-        Record(TaskEventKind.LeaseExpired, null, now);
+        Record(inHand ? TaskEventKind.NeedsRecovery : TaskEventKind.LeaseExpired, null, now);
         return true;
     }
 
@@ -1366,7 +1401,8 @@ public sealed class WarehouseTask
         }
     }
 
-    /// <summary>Cualquier estado que no sea terminal (una <c>Blocked</c> también está abierta: se cancela y cambia de prioridad).</summary>
+    /// <summary>Cualquier estado que no sea terminal (una <c>Blocked</c> también está abierta: se cancela y cambia de prioridad; una
+    /// <c>NeedsRecovery</c>, T6, se reasigna, cambia de prioridad o cancela una línea).</summary>
     private void EnsureOpen(string action) =>
         EnsureStatus(
             action,
@@ -1374,7 +1410,8 @@ public sealed class WarehouseTask
             WarehouseTaskStatus.Ready,
             WarehouseTaskStatus.Assigned,
             WarehouseTaskStatus.InProgress,
-            WarehouseTaskStatus.Blocked);
+            WarehouseTaskStatus.Blocked,
+            WarehouseTaskStatus.NeedsRecovery);
 
     private static void EnsurePriority(int priority)
     {

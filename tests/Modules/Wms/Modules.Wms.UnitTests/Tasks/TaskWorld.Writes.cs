@@ -448,6 +448,11 @@ internal sealed partial class TaskWorld
         public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, id));
 
+        public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(
+            Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Tasks.Find(task =>
+                task.Status == WarehouseTaskStatus.NeedsRecovery && task.ClaimedByMemberId == memberId));
+
         public Task<WarehouseTask?> FindInProgressOfMemberAsync(
             Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Tasks.Find(task =>

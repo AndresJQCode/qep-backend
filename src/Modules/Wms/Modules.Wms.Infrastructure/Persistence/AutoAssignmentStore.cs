@@ -147,7 +147,8 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
     /// <summary>
     /// Spec §5.2.1, §5.2.2 y §5.3: los operarios disponibles en la bodega, con señal, sin tarea en curso y sin oferta pendiente, con su
     /// carga (tareas <c>Assigned</c> a ellos en la bodega) y desde cuándo están libres (lo más reciente entre su último cambio de estado y
-    /// su último <c>Completed</c>). Con <paramref name="memberId"/> mira sólo a ese: es la revalidación bajo su candado.
+    /// su último <c>Completed</c>). Con <paramref name="memberId"/> mira sólo a ese: es la revalidación bajo su candado. T6 V-2 (a): quien
+    /// tiene mercancía en la mano (reclamante de una <c>NeedsRecovery</c>) tampoco es elegible.
     /// </summary>
     public async Task<IReadOnlyList<AssignmentOperatorCandidate>> ListEligibleOperatorsAsync(
         Guid tenantId, Guid warehouseId, Guid? memberId, CancellationToken cancellationToken) =>
@@ -167,7 +168,8 @@ internal sealed class AutoAssignmentStore(WmsDbContext dbContext)
                   AND ({memberId}::uuid IS NULL OR a.member_id = {memberId})
                   AND a.state = 'Available' AND a.signal_lost_at IS NULL
                   AND NOT EXISTS (SELECT 1 FROM wms.tasks p
-                                   WHERE p.tenant_id = a.tenant_id AND p.status = 'InProgress' AND p.claimed_by_member_id = a.member_id)
+                                   WHERE p.tenant_id = a.tenant_id AND p.status IN ('InProgress', 'NeedsRecovery')
+                                     AND p.claimed_by_member_id = a.member_id)
                   AND NOT EXISTS (SELECT 1 FROM wms.tasks o
                                    WHERE o.tenant_id = a.tenant_id AND o.status = 'Assigned' AND o.assigned_member_id = a.member_id
                                      AND o.offer_expires_at IS NOT NULL)

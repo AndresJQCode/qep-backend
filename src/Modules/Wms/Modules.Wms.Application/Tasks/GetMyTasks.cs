@@ -34,6 +34,15 @@ public sealed class GetMyTasksHandler(
             .Where(task => types.Contains(task.Type))
             .ToList();
 
+        // T6 V-3 (aprobada por el owner, 2026-12-01): la NeedsRecovery que tiene reclamada (mercancía en la mano) también es suya: sale
+        // primero en «asignadas», con su estado, para que la app la retome. Sólo de esta bodega y de un tipo que puede hacer.
+        if (await tasks.FindNeedsRecoveryOfMemberAsync(query.TenantId, member, cancellationToken) is { } holding
+            && holding.WarehouseId.Value == query.WarehouseId
+            && types.Contains(holding.Type))
+        {
+            assigned.Insert(0, holding);
+        }
+
         var shown = current is not null && current.WarehouseId.Value == query.WarehouseId && types.Contains(current.Type)
             ? await composer.ComposeAsync(current, member, withEvents: false, cancellationToken)
             : null;

@@ -44,10 +44,23 @@ public sealed class WarehouseTaskAllowedActionsTests
         { "InProgress", [TaskAction.Assign, TaskAction.ChangePriority, TaskAction.Cancel, TaskAction.CancelLine] },
         { "Done", [] },
         { "Cancelled", [] },
+        // T6 §5.3: sólo se reasigna, cambia de prioridad o cancela una línea sin nada en la mano.
+        { "NeedsRecovery", [TaskAction.Assign, TaskAction.ChangePriority, TaskAction.CancelLine] },
     };
+
+    /// <summary>Un picking de dos líneas, con 2 tomadas de la segunda y el reclamo vencido: la primera línea no tiene nada en la mano.</summary>
+    private static WarehouseTask NeedsRecovery(TaskWorld world)
+    {
+        var task = world.AddPick(world.PickLine(), world.PickLine());
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        task.TakeLine(TaskWorld.Member, task.LeaseToken!.Value, TaskWorld.Device, task.Lines[1].Id, 2, null, TaskWorld.Start);
+        task.ExpireLease(TaskWorld.Start.AddMinutes(16));
+        return task;
+    }
 
     private static WarehouseTask Build(string state, TaskWorld world) => state switch
     {
+        "NeedsRecovery" => NeedsRecovery(world),
         "Planned" => world.AddTask(publish: false),
         "PlannedAssigned" => world.AddTask(publish: false, assignTo: TaskWorld.Member),
         "Ready" => world.AddTask(),

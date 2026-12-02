@@ -400,6 +400,15 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .FirstOrDefaultAsync(
                 task => task.ClaimedByMemberId == memberId && task.Status == WarehouseTaskStatus.InProgress, cancellationToken);
 
+    // Con líneas: una tarea con un estado de línea que este build no conoce no se puede leer (ver KnownTaskValues).
+    public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        WithLines(OfTenantKnown(tenantId))
+            .Where(task => task.ClaimedByMemberId == memberId
+                && task.Status == WarehouseTaskStatus.NeedsRecovery
+                && !task.Lines.Any(line => !KnownTaskValues.LineStatuses.Contains(line.Status)))
+            .OrderBy(task => task.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         await OfTenant(tenantId)
             .Where(task => task.Status == WarehouseTaskStatus.Assigned && task.AssignedMemberId == memberId && task.OfferExpiresAt != null)

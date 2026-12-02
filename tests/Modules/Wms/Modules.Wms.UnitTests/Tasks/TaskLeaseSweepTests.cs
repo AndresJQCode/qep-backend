@@ -93,6 +93,23 @@ public sealed class TaskLeaseSweepTests
     }
 
     [Fact]
+    public async Task TheSweepSendsANotAliveClaimantsPickWithStockToNeedsRecovery()
+    {
+        var world = new AvailabilityWorld();
+        var task = world.Tasks.AddPick();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        task.TakeLine(TaskWorld.Member, task.LeaseToken!.Value, TaskWorld.Device, task.Lines[0].Id, 2, null, TaskWorld.Start);
+
+        var batch = await Sweep(world).SweepBatchAsync(TaskWorld.Start.AddMinutes(16), null, Ct);
+
+        // T6 §5.3 y V-1: el barrido vence igual al reclamante no vivo; con mercancía en la mano la tarea no vuelve al pool.
+        Assert.Equal(1, batch.Expired);
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Equal(TaskWorld.Member, task.ClaimedByMemberId);
+        Assert.Contains("save", world.Tasks.Log);
+    }
+
+    [Fact]
     public async Task APausedConnectedClaimerIsNotRenewed()
     {
         var world = new AvailabilityWorld();

@@ -154,6 +154,11 @@ public interface IWarehouseTaskRepository
     /// <see cref="GetAsync"/>.</summary>
     Task<WarehouseTask?> FindInProgressOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T6 §5.3 (V-2): la <c>NeedsRecovery</c> que la membresía tiene reclamada (tiene mercancía en la mano), en cualquier
+    /// bodega, sin rastreo y sólo de los valores que este build conoce (<c>KnownTaskValues</c>); la más antigua si hubiera más de una.
+    /// Para retomarla se bloquea y se carga con <see cref="GetAsync"/>.</summary>
+    Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
     /// <summary>Si la membresía reclamó alguna vez esa tarea (un hecho <c>Claimed</c> suyo en la historia), sin cargarla. Decide si una
     /// acción con el lease perdido deja novedad.</summary>
     Task<bool> HasMemberClaimedAsync(Guid tenantId, Guid taskId, Guid memberId, CancellationToken cancellationToken);
