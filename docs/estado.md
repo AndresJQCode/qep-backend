@@ -545,8 +545,6 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 - Messaging `*SharedAcrossTwoHosts` (límite compartido entre dos hosts) dan 200 en vez de 429 a ratos, previas al pool.
   `RegistrationApiTests` es-ES (pedido de más de 100 s) fallaba con la máquina cargada; el tope de hosts propios de Tenancy
   (`OwnHostSlots`) y `ForwardedHeadersApiTests` sobre `/api/v1/version` lo atacan: **por confirmar** con el proyecto completo.
-- Purchases tiene una roja: `PurchaseOrderPdfApiTests.PdfReturnsApplicationPdfWithTheNumberAsFileName` (el PDF imprime el
-  código `TAX_ID` del proveedor). Espera la decisión del owner sobre el rótulo, tarjeta `waUlhkg2`.
 - Los proyectos de integración sin pool con hosts por prueba (Wms, 908 pruebas) llegaron a 21,8 GB de RAM. Causa (2026-12-01,
   volcado con `gcroot`): cada `QepApiFactory` dejaba dos `FileSystemWatcher` de configuración (`reloadOnChange`) que nadie
   dispone y que retienen el host entero. Corregido para todos los `*.IntegrationTests` con `tests/Shared/NoConfigReload.cs`
