@@ -150,7 +150,8 @@ public sealed class OutboundOrder
     public IReadOnlyList<OutboundAction> AllowedActions => Status switch
     {
         OutboundOrderStatus.Pending or OutboundOrderStatus.Short => [OutboundAction.Allocate, OutboundAction.Cancel],
-        OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked => [OutboundAction.Cancel],
+        OutboundOrderStatus.Allocated or OutboundOrderStatus.Picking or OutboundOrderStatus.Picked or OutboundOrderStatus.Packed =>
+            [OutboundAction.Cancel],
         _ => [],
     };
 
@@ -208,7 +209,8 @@ public sealed class OutboundOrder
 
     private void Recompute(bool anyTaken)
     {
-        if (Status == OutboundOrderStatus.Cancelled)
+        // T7 (plan V-3): Packed es un estado guardado; las líneas no lo explican (las placas no se ven desde acá).
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed)
         {
             return;
         }
@@ -274,6 +276,62 @@ public sealed class OutboundOrder
         }
 
         Recompute();
+        Version++;
+    }
+
+    /// <summary>T7 §5.4 (plan V-4): lo que faltó en la estación de empaque (un <c>PackShort</c>) ya contaba como entregado. Baja lo entregado y lo
+    /// asignado de cada línea, la deja <c>Short</c> (vuelve a ser demanda) y recalcula: el pedido pasa por <c>Short</c>, que admite asignar otra
+    /// vez. Soltar más de lo entregado es un defecto del llamador. Un pedido cancelado o empacado no se toca.</summary>
+    public void ReleaseFromPacking(IReadOnlyList<OutboundLineRelease> releases)
+    {
+        ArgumentNullException.ThrowIfNull(releases);
+        if (Status is OutboundOrderStatus.Cancelled or OutboundOrderStatus.Packed || releases.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var release in releases)
+        {
+            _lines.Single(candidate => candidate.Id == release.LineId).ReleaseFromPacking(release.Quantity);
+        }
+
+        Recompute();
+        Version++;
+    }
+
+    /// <summary>T7 §5.4 «Cierre del <c>Pack</c>»: el empaque terminó. Sólo desde <c>Picked</c>; <paramref name="packed"/> es lo que cada línea tiene en
+    /// placas.</summary>
+    public void MarkPacked(IReadOnlyDictionary<Guid, decimal> packed, Guid by, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(packed);
+        if (Status != OutboundOrderStatus.Picked)
+        {
+            throw new OutboundTransitionException(Status.ToString(), "Pack");
+        }
+
+        foreach (var line in _lines.Where(line => line.LineStatus != OutboundLineStatus.Cancelled))
+        {
+            line.MarkPacked(packed.GetValueOrDefault(line.Id));
+        }
+
+        Status = OutboundOrderStatus.Packed;
+        PackedAt = now;
+        PackedBy = by;
+        Version++;
+    }
+
+    /// <summary>T7 §5.5: el supervisor aceptó el pedido cambiado en Quotations (<c>Accept</c> de <c>OrderChanged</c>). La foto se queda; la versión
+    /// vista queda como trazabilidad y el aviso temprano se apaga.</summary>
+    public void AcceptSourceVersion(long sourceVersion, DateTimeOffset now)
+    {
+        _ = now;
+        if (Status == OutboundOrderStatus.Cancelled)
+        {
+            return;
+        }
+
+        SourceVersion = Math.Max(SourceVersion, sourceVersion);
+        SourceChangedAt = null;
         Version++;
     }
 
@@ -409,6 +467,36 @@ public sealed class OutboundOrderLine
         LineStatus = QuantityAllocated >= QuantityRequested
             ? OutboundLineStatus.Allocated
             : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+    }
+
+    internal void ReleaseFromPacking(decimal quantity)
+    {
+        if (LineStatus == OutboundLineStatus.Cancelled)
+        {
+            return;
+        }
+
+        if (quantity <= 0m || quantity > QuantityPicked || quantity > QuantityAllocated)
+        {
+            throw new InvalidOperationException(
+                $"Outbound line {Id} cannot release {quantity} from packing: it has {QuantityPicked} picked and {QuantityAllocated} allocated.");
+        }
+
+        QuantityPicked -= quantity;
+        QuantityAllocated -= quantity;
+        LineStatus = QuantityAllocated >= QuantityRequested
+            ? OutboundLineStatus.Allocated
+            : QuantityAllocated + QuantityAwaiting >= QuantityRequested ? OutboundLineStatus.Awaiting : OutboundLineStatus.Short;
+    }
+
+    internal void MarkPacked(decimal quantity)
+    {
+        if (quantity < 0m || quantity > QuantityRequested)
+        {
+            throw new InvalidOperationException($"Outbound line {Id} cannot have {quantity} packed of {QuantityRequested}.");
+        }
+
+        QuantityPacked = quantity;
     }
 
     internal void Cancel()

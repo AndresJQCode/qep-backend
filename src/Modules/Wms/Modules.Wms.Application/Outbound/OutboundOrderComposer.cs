@@ -11,7 +11,8 @@ public sealed class OutboundOrderComposer(
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
     ILotRepository lots,
-    IOutboundReservations reservations)
+    IOutboundReservations reservations,
+    IWmsMemberDirectory members)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -72,9 +73,13 @@ public sealed class OutboundOrderComposer(
                     allocations,
                     inHand + PickedOf(order, line),
                     inHand,
-                    PickedOf(order, line));
+                    PickedOf(order, line),
+                    line.QuantityPacked);
             })
             .ToList();
+        var packedByName = order.PackedBy is { } packer
+            ? (await members.FindNamesAsync(order.TenantId, [packer], cancellationToken)).GetValueOrDefault(packer)
+            : null;
 
         var (requested, allocated, awaiting, missing) = Totals(order);
         return new OutboundOrderDto(
@@ -99,7 +104,10 @@ public sealed class OutboundOrderComposer(
             order.Version,
             order.CancelReason,
             WmsActionNames.Of(order.AllowedActions),
-            lines);
+            lines,
+            order.PackedAt,
+            order.PackedBy,
+            packedByName);
     }
 
     public async Task<IReadOnlyList<OutboundOrderSummaryDto>> ComposeSummariesAsync(
@@ -142,7 +150,9 @@ public sealed class OutboundOrderComposer(
                     order.SourceChanged,
                     order.Version,
                     order.Lines.Sum(line => PickedOf(order, line)),
-                    order.Lines.Sum(line => InHandOf(order, line, rows, places)));
+                    order.Lines.Sum(line => InHandOf(order, line, rows, places)),
+                    order.Lines.Sum(line => line.QuantityPacked),
+                    order.PackedAt);
             }),
         ];
     }
@@ -161,6 +171,7 @@ public sealed class OutboundOrderComposer(
 
     private static string KindOf(Reservation reservation, Places places, IReadOnlySet<Guid> waiting) =>
         places.Handling.Contains(reservation.LocationId!.Value) ? "InHand"
+        : places.Packing.Contains(reservation.LocationId!.Value) && reservation.HandlingUnitId is not null ? "Packed"
         : places.Packing.Contains(reservation.LocationId!.Value) ? "Picked"
         : waiting.Contains(reservation.Id) ? "Reserve"
         : "Pickable";

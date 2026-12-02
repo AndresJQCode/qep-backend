@@ -22,6 +22,9 @@ public enum OutboundOrderStatus
 
     /// <summary>Todas las líneas activas están entregadas en empaque (<c>picked = requested</c>): listo para T7.</summary>
     Picked,
+
+    /// <summary>T7 §5.4: el empaque terminó (<c>finish</c>) y todo el pedido está en placas. Estado guardado: ningún recálculo lo baja.</summary>
+    Packed,
 }
 
 public enum OutboundLineStatus
