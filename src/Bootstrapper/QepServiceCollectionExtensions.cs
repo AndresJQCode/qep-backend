@@ -1278,6 +1278,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.SetPrincipalWarehouseCommand, Modules.Wms.Application.WarehouseDto>,
             Modules.Wms.Application.SetPrincipalWarehouseHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.SetWarehouseCrossDockCommand, Modules.Wms.Application.WarehouseDto>,
+            Modules.Wms.Application.SetWarehouseCrossDockHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListLocationsQuery, Modules.Wms.Application.LocationsDto>,
             Modules.Wms.Application.ListLocationsHandler>();
         services.AddScoped<

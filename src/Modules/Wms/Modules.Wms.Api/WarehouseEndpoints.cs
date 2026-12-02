@@ -43,6 +43,16 @@ internal static class WarehouseEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Spec T8 §5.8: el cross-docking de la bodega y su umbral de espera.
+        group.MapPut("/warehouses/{warehouseId:guid}/cross-dock", SetCrossDockAsync)
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Accepts<SetWarehouseCrossDockRequest>("application/json")
+            .Produces<WarehouseDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> ListAsync(
@@ -67,4 +77,8 @@ internal static class WarehouseEndpoints
     private static async Task<IResult> SetPrincipalAsync(
         Guid tenantId, Guid warehouseId, SetPrincipalWarehouseRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(SetPrincipalWarehouseCommand.From(tenantId, warehouseId, request), cancellationToken));
+
+    private static async Task<IResult> SetCrossDockAsync(
+        Guid tenantId, Guid warehouseId, SetWarehouseCrossDockRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(SetWarehouseCrossDockCommand.From(tenantId, warehouseId, request), cancellationToken));
 }

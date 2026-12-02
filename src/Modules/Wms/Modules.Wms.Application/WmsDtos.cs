@@ -35,6 +35,9 @@ public sealed record UpdateWarehouseRequest(string Name, Guid? CityId, bool IsAc
 /// <summary>Cuerpo de <c>PUT /warehouses/{id}/principal</c>: sólo la versión que la pantalla leyó, como el resto de la API de Wms.</summary>
 public sealed record SetPrincipalWarehouseRequest(long Version);
 
+/// <summary>Cuerpo de <c>PUT /warehouses/{id}/cross-dock</c> (spec T8 §6.1), con la versión de la bodega.</summary>
+public sealed record SetWarehouseCrossDockRequest(bool Enabled, int MaxWaitHours, long Version);
+
 /// <summary>Cuerpo de <c>POST /warehouses/{id}/locations</c>. <c>Kind</c> y <c>Role</c> viajan por nombre; el código lo normaliza el
 /// dominio (P-4).</summary>
 public sealed record LocationRequest(
