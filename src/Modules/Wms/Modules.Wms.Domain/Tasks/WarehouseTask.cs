@@ -451,6 +451,35 @@ public sealed class WarehouseTask
         return task;
     }
 
+    /// <summary>El cruce de una recepción hacia un pedido de salida corto (spec T8 §5.4): nace publicado, del sistema y con el vencimiento del
+    /// pedido. Cada línea sale del muelle, <c>Available</c> y con la asignación que viaja con la mercancía, sin destino: la estación de empaque se
+    /// escoge al confirmar. <paramref name="outboundOrderId"/> es el pedido de salida: así toma el candado del documento.</summary>
+    public static WarehouseTask CreateCrossDock(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IReadOnlyList<WarehouseTaskLine> lines,
+        Guid outboundOrderId,
+        DateTimeOffset? dueAt,
+        DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        EnsureLineCount(lines);
+        if (lines.Any(line => line.ToLocationId is not null || line.StockStatus != StockStatus.Available || line.ReservationId is null))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "Cada línea de un cruce sale del muelle, disponible, con su asignación y sin destino.");
+        }
+
+        var task = NewTask(
+            WarehouseTaskType.CrossDock, tenantId, number, warehouse, owner, null, dueAt, null, lines, null, Guid.Empty,
+            TaskSourceType.OutboundOrder, outboundOrderId, now);
+        task.Release(Guid.Empty, now);
+        return task;
+    }
+
     private static void EnsurePackLines(IReadOnlyList<WarehouseTaskLine> lines)
     {
         if (lines.Any(line => line.ToLocationId != line.FromLocationId || line.StockStatus != StockStatus.Available || line.ReservationId is null))

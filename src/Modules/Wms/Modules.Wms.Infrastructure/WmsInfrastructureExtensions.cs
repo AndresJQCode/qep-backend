@@ -147,6 +147,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ReceiptComposer>();
         services.AddScoped<ReceivingIncidents>();
         services.AddScoped<PutawayTaskGenerator>();
+        // T8 §5.2: el cruce de lo recibido contra los pedidos de salida cortos.
+        services.AddScoped<CrossDockReceiving>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
         services.AddScoped<ReceivingIncidentResolver>();

@@ -19,6 +19,9 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// <para>Lo que el reparto deja <c>Received</c> en el muelle genera sus tareas <c>Putaway</c> (spec T4 §5.2): una por <c>(variante,
 /// lote)</c>, en esta misma transacción. Se numeran (<c>task-seq</c>) después de las novedades y <b>antes</b> de la llamada al ledger:
 /// <c>documento → inventory-document → incident-seq → task-seq → saldos</c>.</para>
+/// <para>Con el cross-docking de la bodega encendido (spec T8 §5.2), lo <c>Received</c> que un pedido de salida corto espera no se almacena: entra
+/// <c>Available</c> y apartado en el mismo lote, con su <c>CrossDock</c> (<see cref="CrossDockReceiving"/>). Los candados de esos pedidos van entre
+/// <c>inventory-document:PurchaseOrder</c> e <c>incident-seq</c>. Si el cruce falla, falla todo (D-10).</para>
 /// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
 /// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
 /// lo serializa con confirmar y cerrar es el candado del documento.</para>
@@ -32,7 +35,8 @@ public sealed class ReceivingStockPoster(
     IInventoryLedger ledger,
     TaskIncidentRecorder evidenceRecorder,
     ReceivingIncidents incidents,
-    PutawayTaskGenerator putaway)
+    PutawayTaskGenerator putaway,
+    CrossDockReceiving crossDocking)
 {
     public async Task<ReceivingPosting> PostAsync(
         InboundDocument document,
@@ -67,6 +71,14 @@ public sealed class ReceivingStockPoster(
 
         var lotIds = await FindOrCreateLotsAsync(document, allocations, now, cancellationToken);
 
+        // T8 §7: los candados de los pedidos de salida van entre el de la orden de compra y las numeraciones. Todavía no se envía nada.
+        var crossDock = await crossDocking.PlanAsync(
+            document,
+            allocations,
+            allocation => allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var lot) ? lot : null,
+            now,
+            cancellationToken);
+
         // La numeración va antes que los lotes y los saldos (orden de bloqueos): las novedades se arman y numeran primero.
         var reported = new List<Incident>();
         foreach (var allocation in allocations.Where(allocation => allocation.Kind != ReceiptAllocationKind.Received))
@@ -74,10 +86,20 @@ public sealed class ReceivingStockPoster(
             reported.Add(await ReportAsync(document, receiptId, allocation, lotIds, actingMember, now, cancellationToken));
         }
 
+        // T8 §5.3: lo cruzado se aparta en el muelle y lleva su CrossDock, numerado como los Putaway (antes del ledger).
+        IReadOnlyList<ReservationShift> crossDockShifts = [];
+        if (crossDock.Orders.Count > 0)
+        {
+            var crossDockFrom = await incidents.DockOfAsync(document, cancellationToken)
+                ?? throw new WmsDomainException(
+                    WmsErrorCodes.InboundWarehouseWithoutDock, "La bodega no tiene un muelle de recepción: configúralo antes de recibir.");
+            crossDockShifts = await crossDocking.CreateAsync(document, receiptId, crossDock, crossDockFrom, now, cancellationToken);
+        }
+
         // Las tareas de almacenamiento dirigido de lo que queda Received: se numeran aquí, antes de la llamada al ledger que bloquea los
-        // saldos (orden de bloqueos). Cada una se envía antes de numerar la siguiente.
+        // saldos (orden de bloqueos). Cada una se envía antes de numerar la siguiente. Lo cruzado ya no se almacena (T8): se descuenta.
         var putawayLines = PutawayLines.FromAllocations(
-            allocations,
+            [.. allocations.Select((allocation, index) => allocation with { Quantity = allocation.Quantity - crossDock.CrossedOf(index) })],
             allocation => allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var lot) ? lot.Id : null);
         if (putawayLines.Count > 0)
         {
@@ -91,11 +113,17 @@ public sealed class ReceivingStockPoster(
         await unitOfWork.FlushAsync(cancellationToken);
 
         Guid? batchId = null;
-        var stockAllocations = allocations.Where(allocation => allocation.Kind != ReceiptAllocationKind.LotMissing).ToList();
+        var stockAllocations = allocations
+            .Select((allocation, index) => (Allocation: allocation, Crossed: crossDock.CrossedOf(index)))
+            .Where(entry => entry.Allocation.Kind != ReceiptAllocationKind.LotMissing)
+            .ToList();
         if (stockAllocations.Count > 0)
         {
-            batchId = await PostLedgerAsync(document, receiptId, stockAllocations, lotIds, actor, idempotencyKey, now, cancellationToken);
+            batchId = await PostLedgerAsync(
+                document, receiptId, stockAllocations, crossDockShifts, lotIds, actor, idempotencyKey, now, cancellationToken);
         }
+
+        await crossDocking.FinishAsync(crossDock, now, cancellationToken);
 
         foreach (var allocation in allocations)
         {
@@ -251,7 +279,8 @@ public sealed class ReceivingStockPoster(
     private async Task<Guid> PostLedgerAsync(
         InboundDocument document,
         Guid receiptId,
-        List<ReceiptAllocation> stockAllocations,
+        List<(ReceiptAllocation Allocation, decimal Crossed)> stockAllocations,
+        IReadOnlyList<ReservationShift> crossDockShifts,
         Dictionary<(Guid VariantId, string Code), Lot> lotIds,
         LedgerActor actor,
         string idempotencyKey,
@@ -266,25 +295,37 @@ public sealed class ReceivingStockPoster(
             ?? throw new InvalidOperationException("The warehouse has no SUPPLIER location.");
 
         var entries = new List<LedgerEntry>(stockAllocations.Count);
-        foreach (var allocation in stockAllocations)
+        foreach (var (allocation, crossed) in stockAllocations)
         {
             var lot = allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var found)
                 ? found.Id.Value
                 : (Guid?)null;
-            var status = ReceiptAllocator.StatusOf(allocation.Kind)!.Value;
+
+            // T8 D-2: lo cruzado entra Available (su asignación sólo viaja así) y apartado en este mismo lote; el resto, como siempre.
+            AddEntry(allocation, lot, StockStatus.Available, crossed);
+            AddEntry(allocation, lot, ReceiptAllocator.StatusOf(allocation.Kind)!.Value, allocation.Quantity - crossed);
+        }
+
+        var posting = await ledger.PostAsync(
+            new LedgerBatch(document.TenantId, Guid.CreateVersion7(), idempotencyKey, actor, entries, crossDockShifts), cancellationToken);
+        return posting.BatchId;
+
+        void AddEntry(ReceiptAllocation allocation, Guid? lot, StockStatus status, decimal quantity)
+        {
+            if (quantity <= 0m)
+            {
+                return;
+            }
+
             entries.Add(new LedgerEntry(
                 new StockKey(document.OwnerId, supplier.Id.Value, allocation.VariantId, lot, status),
                 new StockKey(document.OwnerId, dock.Value, allocation.VariantId, lot, status),
-                allocation.Quantity,
+                quantity,
                 null,
                 MovementReason.Receipt,
                 new LedgerDocument(InventoryDocumentTypes.InboundDocument, receiptId, allocation.SourceLineId),
                 now));
         }
-
-        var posting = await ledger.PostAsync(
-            new LedgerBatch(document.TenantId, Guid.CreateVersion7(), idempotencyKey, actor, entries), cancellationToken);
-        return posting.BatchId;
     }
 
     // El documento cambia sólo con lo que entró al stock y tiene línea: lo que no venía en la orden no suma a ninguna.

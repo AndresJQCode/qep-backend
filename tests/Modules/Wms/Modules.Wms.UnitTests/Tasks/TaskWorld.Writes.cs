@@ -168,6 +168,10 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+            Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     public IExecutionContext Context() => new FakeContext(this);

@@ -35,7 +35,15 @@ public interface IOutboundOrderRepository
         int page,
         int pageSize,
         CancellationToken cancellationToken);
+
+    /// <summary>Spec T8 §5.2: los pedidos de salida <c>Short</c> de esa bodega y ese dueño con alguna línea <c>Short</c> de esas variantes, sin rastreo
+    /// ni bloqueo. Quien los va a cambiar toma el candado de cada documento y los relee.</summary>
+    Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
+
+/// <summary>Un pedido de salida que podría recibir lo cruzado: su id y el del pedido de Quotations, que es la clave de su candado.</summary>
+public sealed record CrossDockCandidate(Guid OutboundOrderId, Guid OrderId);
 
 public interface IOutboundRuleRepository
 {

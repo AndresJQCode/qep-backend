@@ -92,6 +92,21 @@ internal sealed class OutboundOrderRepository(WmsDbContext dbContext) : IOutboun
             .ToListAsync(cancellationToken);
         return (items, total);
     }
+
+    public async Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+        Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        var ids = variantIds.ToArray();
+        return await dbContext.Set<OutboundOrder>()
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId
+                && order.WarehouseId == warehouseId
+                && order.OwnerId == ownerId
+                && order.Status == OutboundOrderStatus.Short
+                && order.Lines.Any(line => line.LineStatus == OutboundLineStatus.Short && ids.Contains(line.VariantId)))
+            .Select(order => new CrossDockCandidate(order.Id, order.OrderId))
+            .ToListAsync(cancellationToken);
+    }
 }
 
 internal sealed class OutboundRuleRepository(WmsDbContext dbContext) : IOutboundRuleRepository
