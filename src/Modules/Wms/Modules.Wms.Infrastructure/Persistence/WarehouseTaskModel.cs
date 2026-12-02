@@ -29,7 +29,7 @@ internal static class WarehouseTaskModel
         var task = modelBuilder.Entity<WarehouseTask>();
         task.ToTable("tasks", Schema, table =>
         {
-            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick')");
+            table.HasCheckConstraint("CK_tasks_type", "type IN ('Move','Count','Putaway','Replenish','Pick','Pack')");
             table.HasCheckConstraint(
                 "CK_tasks_status",
                 "status IN ('Planned','Ready','Assigned','InProgress','Done','Cancelled','Blocked','NeedsRecovery')");
@@ -97,6 +97,10 @@ internal static class WarehouseTaskModel
         task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenPickIndex)
             .IsUnique()
             .HasFilter("type = 'Pick' AND status NOT IN ('Done','Cancelled')");
+        // T7 §5.4 (D-7): un solo Pack abierto por pedido de salida, detrás de OutboundPackPlanner; chocar acá también es un defecto.
+        task.HasIndex(value => new { value.TenantId, value.SourceId }, WmsDbContext.TaskOpenPackIndex)
+            .IsUnique()
+            .HasFilter("type = 'Pack' AND status NOT IN ('Done','Cancelled')");
         // Los conteos del tablero (por estado y abiertas por tipo) salen sólo del índice; ListAssignedOpenAsync lo usa para acotar
         // por bodega y estado, pero sí lee la tabla para traer el asignado (revisión T1, M4).
         task.HasIndex(value => new { value.TenantId, value.WarehouseId, value.Status, value.Type }, "IX_tasks_board");

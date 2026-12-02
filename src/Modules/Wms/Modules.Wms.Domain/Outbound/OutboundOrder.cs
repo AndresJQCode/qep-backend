@@ -78,6 +78,12 @@ public sealed class OutboundOrder
 
     public string? CancelReason { get; private set; }
 
+    /// <summary>T7 §5.4: cuándo terminó el empaque (<c>finish</c>).</summary>
+    public DateTimeOffset? PackedAt { get; private set; }
+
+    /// <summary>T7 §5.4: la membresía que terminó el empaque.</summary>
+    public Guid? PackedBy { get; private set; }
+
     public long Version { get; private set; }
 
     public IReadOnlyList<OutboundOrderLine> Lines => _lines;
@@ -333,6 +339,9 @@ public sealed class OutboundOrderLine
     /// <summary>Lo entregado en una estación de empaque (T6 §5.11, D-11). Sigue contando en <see cref="QuantityAllocated"/>: la asignación viajó
     /// con la mercancía hasta empaque.</summary>
     public decimal QuantityPicked { get; private set; }
+
+    /// <summary>T7 §5.4: lo que la línea tiene en placas al terminar el empaque (<c>finish</c>); cero antes.</summary>
+    public decimal QuantityPacked { get; private set; }
 
     /// <summary>Nada derivable se guarda: lo que ni está apartado ni viene en camino.</summary>
     public decimal QuantityShort => Math.Max(0m, QuantityRequested - QuantityAllocated - QuantityAwaiting);

@@ -50,6 +50,10 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string TaskNumberIndex = "IX_tasks_tenant_number";
     public const string TaskMemberInProgressIndex = "IX_tasks_member_in_progress";
     public const string TaskOpenPickIndex = "IX_tasks_open_pick";
+    public const string TaskOpenPackIndex = "IX_tasks_open_pack";
+
+    // Placas (spec T7 §5.3).
+    public const string HandlingUnitCodeIndex = "IX_handling_units_tenant_code";
 
     // Novedades (spec 2026-11-26 §8.1).
     public const string IncidentNumberIndex = "IX_incidents_tenant_number";
@@ -126,6 +130,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         OperatorAvailabilityModel.Configure(modelBuilder);
         AssignmentWakeupModel.Configure(modelBuilder);
         ShiftModel.Configure(modelBuilder);
+        HandlingUnitModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
