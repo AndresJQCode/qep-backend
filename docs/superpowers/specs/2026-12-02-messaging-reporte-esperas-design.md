@@ -104,6 +104,8 @@ Se recorre cada conversación por `(created_at, direction DESC, id)` (H-3) con t
 - **Instantes**: `created_at`, nunca `occurred_at` (D-3 del 2026-10-28). Límite heredado: un entrante que Meta reentrega tarde, después
   de la respuesta, abre una espera.
 - **Conversación** = contacto en una conexión: WhatsApp e Instagram son hilos distintos, cada uno con sus esperas.
+- **Límite aceptado (D-9):** un fallido que se reenvía con éxito conserva su `created_at`; si el cliente escribió entre el intento y el reenvío, queda una pendiente falsa.
+- **Límite aceptado:** si el contacto cambia de número y se abre una conversación nueva, la espera del hilo viejo queda pendiente aunque se le responda en el nuevo.
 
 ### 3.2 Atribución
 

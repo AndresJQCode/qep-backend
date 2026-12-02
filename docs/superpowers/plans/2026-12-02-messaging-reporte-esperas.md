@@ -77,6 +77,14 @@ tarea: contrato, prueba en `CopilotDirectoryToolsTests`, `EvalSetValidator` y RE
   explícitas. Quedan aquí la distribución y los números.
 - **V-5** El toque de la encuesta (D-6) se reconoce con un escalar (`COALESCE((SELECT true … LIMIT 1), false)`) y no con `EXISTS`: en la primera
   medición el plan del barrido convertía el `EXISTS` en una tabla hash que leería `messages` entera, de todos los tenants. Mismo resultado.
+- **V-6** `businessHoursApplied` sigue la regla de `summary`: alguna espera del periodo actual es de una conexión con horario, aunque esté pendiente y
+  no tenga tiempo que medir. El spec dice «usó un horario de atención»; con otra regla, las dos pantallas dirían cosas distintas del mismo tenant.
+- **V-7** Las reglas del filtro se comparten con un record base (`MessagingReportFilter`) y un validador genérico
+  (`MessagingReportFilterValidator<T>`); una interfaz con un miembro `To` la rechaza el analizador (CA1716). Los periodos y el horario por
+  conexión pasan del handler de `summary` a `MessagingReportSetup`, sin cambiar su lógica.
+- **V-8** El aviso de 250 000 filas cuenta lo que devuelve `WaitsAsync`: los dos relojes y los dos periodos juntos.
+- **V-9** Pruebas de más sobre las del spec, pedidas tras la revisión del bloque 1: los bordes de la ventana, `Reopened` como único cierre, el agente
+  de IA y la encuesta de otra conexión o tenant, en `MessagingReportWaitsTests`.
 
 ## Resultado de la medición (Tarea 2, 2026-12-02)
 

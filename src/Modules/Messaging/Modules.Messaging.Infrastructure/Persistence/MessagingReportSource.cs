@@ -28,6 +28,8 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// <item>Una resolución es un evento <c>Resolved</c> (<c>direction = 3, kind = 13</c>), no una conversación: la que el bot resuelve, se reabre y
 /// resuelve un asesor cuenta dos. <c>details-&gt;&gt;'chatbotId'</c> dice qué chatbot la cerró (sin él, un miembro). El barrido entra por
 /// <c>IX_messages_events_reopened</c>, que pese al nombre filtra todos los eventos. Sólo periodo actual: no hay comparación con el anterior.</item>
+/// <item>Una espera (spec 2026-12-02 esperas) no es una sesión: es cada vez que el cliente se quedó esperando, también dentro de una
+/// conversación que sigue abierta. La sirve <see cref="WaitsAsync"/> para su propia ruta; las sesiones no la usan.</item>
 /// </list>
 /// Las consultas leen <c>imported</c> y <c>started_by_echo</c> por nombre: renombrarlas compila y deja el reporte en 500; lo amarra
 /// <c>CoexistenceReportTests</c>, que corre contra el esquema migrado. La clave <c>chatbotId</c> del evento también va por nombre, pero

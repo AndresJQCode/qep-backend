@@ -74,6 +74,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   que poner `imported = true`, o infla el reporte del día en que llega. Lo amarra `CoexistenceReportTests`. El `fromHistory` del
   resumen sale de `imported` y `last_inbound_at`, no de `history_managed`: tomarla, transferirla o marcarla leída apaga esa bandera
   sin abrir la ventana, y el aviso del compositor tiene que seguir mientras responder exija plantilla.
+- **Quien recorra un hilo por `created_at` desempata con `direction DESC`, no con `id`** (spec 2026-12-02, esperas H-3). La ingesta escribe el
+  entrante y su `Reopened` con el mismo `created_at` y el mensaje **antes** que el evento, así que `(created_at, id)` pone al entrante antes de su
+  propia reapertura y la espera se cierra sola, sin error. El orden es `(created_at, direction DESC, id)`: evento, saliente, entrante
+  (`MessagingReportSource.WaitsOf`; al revés, en el `LATERAL` que mira antes de la ventana). Un tipo de evento nuevo que cierre una conversación
+  va en `WaitBoundary`, que lee `details->>'type'` por nombre: renombrar `Resolved` o `Reopened` deja las esperas sin cierre y sin error. Lo
+  amarra `MessagingReportWaitsTests`. Las esperas viven en `/reports/waits/summary` y no en `/reports/summary` porque cuestan segundos (D-8).
 - **El webhook de Meta (`/api/webhooks/whatsapp`) no se prueba con el stub de auth.** En modo stub el
   middleware de CSRF ni se registra, así que la exención por ruta sólo se ve con
   `Authentication__UseDevelopmentStub=false`. Y su limitador `webhook` no es el `Public`: es concurrencia
