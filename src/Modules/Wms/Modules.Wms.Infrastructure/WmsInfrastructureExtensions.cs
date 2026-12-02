@@ -193,6 +193,7 @@ public static class WmsInfrastructureExtensions
 
         // El gateway hacia qcode-pdf lo registra el composition root: la clave es de Quotations y este módulo no la ve.
         services.AddScoped<IWmsLabelRenderer, LocationLabelRenderer>();
+        services.AddScoped<IHandlingUnitLabelRenderer, HandlingUnitLabelRenderer>();
 
         return services;
     }

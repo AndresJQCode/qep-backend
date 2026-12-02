@@ -23,6 +23,7 @@
   <ItemGroup>
     <!-- La plantilla de etiquetas es parte del contrato con `qcode-pdf`, no configuración: viaja adentro del ensamblado. -->
     <EmbeddedResource Include="Pdf\location-label.typ" />
+    <EmbeddedResource Include="Pdf\handling-unit-label.typ" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Modules.Wms.UnitTests" />

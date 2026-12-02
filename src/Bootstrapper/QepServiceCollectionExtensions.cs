@@ -1490,6 +1490,16 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.FinishPackHandler>();
+        // Spec T7 §6.1: leer una placa y su etiqueta.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetHandlingUnitQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.FindHandlingUnitByCodeQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RenderHandlingUnitLabelsCommand, Modules.Wms.Application.HandlingUnitLabelsPdf>,
+            Modules.Wms.Application.RenderHandlingUnitLabelsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.LocationFullTaskLineHandler>();

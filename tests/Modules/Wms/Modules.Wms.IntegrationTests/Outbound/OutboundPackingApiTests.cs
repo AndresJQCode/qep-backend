@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPickingApiTests;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -530,6 +532,87 @@ public sealed class OutboundPackingApiTests
             order.Version + 1,
             await ScalarAsync<long>(f.Database, "SELECT source_version FROM wms.outbound_orders WHERE id = @o", ("o", allocated.Id)));
     }
+
+    // --- T7a 1.12: leer y etiquetar placas ---
+
+    private sealed class FakeHandlingUnitLabels : IHandlingUnitLabelRenderer
+    {
+        public IReadOnlyList<HandlingUnitLabel>? Received { get; private set; }
+
+        public Task<byte[]> RenderAsync(IReadOnlyList<HandlingUnitLabel> labels, CancellationToken ct)
+        {
+            Received = labels;
+            return Task.FromResult("%PDF-1.7"u8.ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task ByCodeFindsTheUnitAnd404sAnother()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated, _, packer, box) = await PackedAsync(f, 2);
+        using var _p = packer;
+        var code = await ScalarAsync<string>(f.Database, "SELECT code FROM wms.handling_units WHERE id = @u", ("u", box));
+
+        var found = await packer.GetAsync(
+            $"{WmsUrl()}/handling-units/by-code?code={Uri.EscapeDataString(code)}", TestContext.Current.CancellationToken);
+        var byId = await packer.GetAsync($"{WmsUrl()}/handling-units/{box}", TestContext.Current.CancellationToken);
+        var missing = await packer.GetAsync(
+            $"{WmsUrl()}/handling-units/by-code?code={Uri.EscapeDataString("HU:000000000000")}", TestContext.Current.CancellationToken);
+
+        var unit = await ReadAsync<HandlingUnitDto>(found);
+        Assert.Equal(
+            (box, "Active", f.Packing, allocated.Id, order.Number, 2m),
+            (unit.Id, unit.Status, unit.LocationId, unit.OutboundOrderId, unit.OrderNumber, unit.Contents.Sum(content => content.Quantity)));
+        Assert.Equal(box, (await ReadAsync<HandlingUnitDto>(byId)).Id);
+        Assert.Equal((System.Net.HttpStatusCode.NotFound, "wms.handling_unit.not_found"), (missing.StatusCode, await CodeOfAsync(missing)));
+    }
+
+    [Fact]
+    public async Task GetUnitOfAnotherTenantIs403()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (_, _, _, packer, box) = await PackedAsync(f, 1);
+        using var _p = packer;
+        // Quien es de otro tenant y pide la placa por la ruta del tenant dueño recibe 403, nunca 404 (no confirma que exista).
+        using var stranger = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, AllPermissions);
+
+        var byId = await stranger.GetAsync($"{WmsUrl()}/handling-units/{box}", TestContext.Current.CancellationToken);
+        var labels = await stranger.PostAsJsonAsync(
+            $"{WmsUrl()}/handling-units/labels", new { handlingUnitIds = new[] { box } }, TestContext.Current.CancellationToken);
+
+        Assert.Equal((System.Net.HttpStatusCode.Forbidden, System.Net.HttpStatusCode.Forbidden), (byId.StatusCode, labels.StatusCode));
+    }
+
+    [Fact]
+    public async Task LabelsNeedThePackPermission()
+    {
+        var renderer = new FakeHandlingUnitLabels();
+        await using var f = await OutboundFixture.CreateAsync(services =>
+        {
+            services.RemoveAll<IHandlingUnitLabelRenderer>();
+            services.AddSingleton<IHandlingUnitLabelRenderer>(renderer);
+        });
+        var (order, _, _, packer, box) = await PackedAsync(f, 1);
+        using var _p = packer;
+        var (_, picker) = await SeedPickerAsync(f, SecondOperatorSubject);
+        using var _k = picker;
+        var url = $"{WmsUrl()}/handling-units/labels";
+
+        var denied = await picker.PostAsJsonAsync(url, new { handlingUnitIds = new[] { box } }, TestContext.Current.CancellationToken);
+        var printed = await packer.PostAsJsonAsync(url, new { handlingUnitIds = new[] { box } }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.True(printed.IsSuccessStatusCode, await BodyAsync(printed));
+        Assert.Equal("application/pdf", printed.Content.Headers.ContentType!.MediaType);
+        var label = Assert.Single(renderer.Received!);
+        Assert.Equal((HandlingUnitCodeOf(box), order.Number), (label.Code, label.OrderNumber));
+        Assert.Equal(
+            "wms.handling_unit.invalid",
+            await CodeOfAsync(await packer.PostAsJsonAsync(url, new { handlingUnitIds = new[] { Guid.NewGuid() } }, TestContext.Current.CancellationToken)));
+    }
+
+    private static string HandlingUnitCodeOf(Guid id) => Modules.Wms.Domain.Inventory.HandlingUnit.CodeOf(id);
 
     // --- T7a 1.11: cancelar con placas ---
 

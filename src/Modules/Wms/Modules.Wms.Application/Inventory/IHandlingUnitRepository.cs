@@ -18,6 +18,9 @@ public interface IHandlingUnitRepository
     /// <summary>Rastreada, para cambiarla.</summary>
     Task<HandlingUnit?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>Sin rastreo, por su id.</summary>
+    Task<HandlingUnit?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     /// <summary>Sin rastreo, por su código (D-9).</summary>
     Task<HandlingUnit?> FindByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken);
 

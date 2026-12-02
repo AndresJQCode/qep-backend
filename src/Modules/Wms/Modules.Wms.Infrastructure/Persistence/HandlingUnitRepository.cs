@@ -20,6 +20,9 @@ internal sealed class HandlingUnitRepository(WmsDbContext dbContext) : IHandling
     public Task<HandlingUnit?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Set<HandlingUnit>().SingleOrDefaultAsync(unit => unit.TenantId == tenantId && unit.Id == id, cancellationToken);
 
+    public Task<HandlingUnit?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        dbContext.Set<HandlingUnit>().AsNoTracking().SingleOrDefaultAsync(unit => unit.TenantId == tenantId && unit.Id == id, cancellationToken);
+
     public Task<HandlingUnit?> FindByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
         dbContext.Set<HandlingUnit>().AsNoTracking()
             .SingleOrDefaultAsync(unit => unit.TenantId == tenantId && unit.Code == code, cancellationToken);

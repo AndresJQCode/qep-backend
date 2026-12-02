@@ -21,6 +21,9 @@ internal sealed partial class TaskWorld
         public Task<HandlingUnit?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(world.HandlingUnits.Find(unit => unit.TenantId == tenantId && unit.Id == id));
 
+        public Task<HandlingUnit?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(world.HandlingUnits.Find(unit => unit.TenantId == tenantId && unit.Id == id));
+
         public Task<HandlingUnit?> FindByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
             Task.FromResult(world.HandlingUnits.Find(unit => unit.TenantId == tenantId && unit.Code == code));
 
