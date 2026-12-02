@@ -37,6 +37,13 @@ internal static class InboundModel
             table.HasCheckConstraint(
                 "CK_settings_inactivity_minutes",
                 $"inactivity_minutes BETWEEN {WmsSettings.MinInactivityMinutes} AND {WmsSettings.MaxInactivityMinutes}");
+            // Spec 2026-12-01 §4.4: tolerancia y duración máxima del turno (WmsSettings.Min*/Max*).
+            table.HasCheckConstraint(
+                "CK_settings_shift_grace_minutes",
+                $"shift_grace_minutes BETWEEN {WmsSettings.MinShiftGraceMinutes} AND {WmsSettings.MaxShiftGraceMinutes}");
+            table.HasCheckConstraint(
+                "CK_settings_max_shift_minutes",
+                $"max_shift_minutes BETWEEN {WmsSettings.MinMaxShiftMinutes} AND {WmsSettings.MaxMaxShiftMinutes}");
         });
         settings.HasKey(value => value.TenantId).HasName(WmsDbContext.SettingsPrimaryKey);
         settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
@@ -49,6 +56,13 @@ internal static class InboundModel
             .HasDefaultValue(WmsSettings.DefaultSignalLostMinutes);
         settings.Property(value => value.InactivityMinutes).HasColumnName("inactivity_minutes").HasColumnType("smallint")
             .HasDefaultValue(WmsSettings.DefaultInactivityMinutes);
+        // Spec 2026-12-01 §4.4: con default en la base, como los umbrales; el barrido de cierre lee la tolerancia por nombre de columna.
+        // El 0 está en el rango (sin tolerancia) y es el default del tipo: sin un sentinel fuera del rango, EF omitiría el 0 en el INSERT
+        // y la base pondría el 30. Las demás columnas con default tienen mínimo mayor que 0 y no lo necesitan.
+        settings.Property(value => value.ShiftGraceMinutes).HasColumnName("shift_grace_minutes").HasColumnType("smallint")
+            .HasDefaultValue(WmsSettings.DefaultShiftGraceMinutes).HasSentinel((short)-1);
+        settings.Property(value => value.MaxShiftMinutes).HasColumnName("max_shift_minutes").HasColumnType("smallint")
+            .HasDefaultValue(WmsSettings.DefaultMaxShiftMinutes);
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
 

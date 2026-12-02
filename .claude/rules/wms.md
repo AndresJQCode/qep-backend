@@ -178,8 +178,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Source = System`); las transiciones de señal (R3) **no** van ahí. La tarjeta de turnos cierra turnos llamando `Change` con
   `AvailabilitySource.System`, nunca con un `UPDATE`. Pausar o salir **no suelta** la tarea en curso: no agregues ahí un `Unclaim`. Sí
   corre su plazo desde el cambio (`ExtendLeaseTo`, spec 2026-12-01 §4.7): con la app conectada en la pausa, el barrido la renovaría para
-  siempre. **Un cierre de turno del sistema que no pase por `ChangeMyAvailabilityHandler` tiene que llamar `ExtendLeaseTo` igual**, bajo
-  el orden operario → fila → tarea.
+  siempre. Eso vive en `OperatorStopsWorking`, que también llama el cierre automático del turno (`ShiftCloser`): **un cierre del sistema no
+  reimplementa ese paso**, lo llama, bajo el orden operario → fila → turno → tarea.
   El historial retiene al usuario: `WmsUserReferenceProbe` mira `operator_availability_events.member_id` (una membresía). **Toda columna
   nueva con id de membresía o de usuario en el esquema `wms` entra en esa sonda**, o el worker de huérfanos purga al usuario y deja
   historia sin dueño.
@@ -293,4 +293,57 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   mandaría a otros a un 204. Mismo evento y llave, sin campana, nunca el actor; con el ajuste en `Off`, nadie. El consumidor de
   Notifications no distingue a unos de otros (lee el `memberId` de cada mensaje): no le enseñes roles. Reanudar una tarea que el barrido devolvió
   a `Ready` con su token (DA-34) no pasa por el modo: sigue siendo suya aunque el tipo esté en `Manual`; no es una fuga del pool.
+- **La zona horaria de los turnos vive en el horario de la bodega, no en `wms.warehouses`** (spec 2026-12-01 §4.2, S1):
+  `warehouse_shift_schedules.time_zone` nula = la del tenant (`ITenantClock`), y la efectiva sale calculada en el DTO. No la pases a
+  `UpdateWarehouseRequest`: es posicional y obligatorio, y una consola vieja que no la mande la borraría en cada edición de la bodega. Se
+  valida como `Tenant.ValidateTimeZone` (IANA, `ShiftTimeZones`, repetido porque el dominio de Wms no ve el de Tenancy).
+- **Las horas de los turnos son puras y no leen el reloj** (`ShiftScheduleCalculator`): reciben el instante y la zona. Local → UTC con las
+  reglas de `TenantCalendar` (hueco → primer instante válido; ambigua → la primera). Los días de un turno son los días en que **empieza**
+  (máscara `1 << DayOfWeek`), el turno pertenece al día en que empieza y la ventana de inicio anticipado es la tolerancia (D-3). Los solapes
+  se comparan en minutos de pared sobre una semana circular (la noche del domingo choca con la mañana del lunes). Las pruebas usan zonas
+  reales y buscan la fecha del cambio de hora en la base de zonas, nunca una fecha escrita a mano.
+- **El índice único de nombres de turno es por `lower(name)` y lo escribe la migración a mano**, igual que
+  `FK_warehouse_shift_schedules_warehouse`: el snapshot no conoce ninguno. Como EF no lo ve, no sabe ordenar un intercambio de nombres ni un
+  borrado seguido de un alta con el mismo nombre: `PUT /warehouses/{id}/shifts` toma `shift-schedule:{id}` en una transacción, compara la
+  `version` y, si hace falta, suelta antes los nombres (`WarehouseShiftSchedule.ReleaseNames`: borra lo que no viene y deja con nombre
+  provisional `~{id}` lo que se renombra a un nombre ocupado) y manda ese paso con `FlushAsync` antes del reemplazo. No quites ese paso
+  «porque no hace falta»: sin él un intercambio responde 500 por `IX_warehouse_shifts_name`. Un horario nuevo sin cambios no escribe fila.
+- **La tolerancia y la duración máxima son columnas de `wms.settings` con default en la base** (`shift_grace_minutes` 30 en 0–120,
+  `max_shift_minutes` 600 en 60–960), cambiadas por `PUT /settings/shifts` con la misma `version` de la fila (`MarkChanged` una vez). La
+  tolerancia se lee al barrer (mueve el cierre de los turnos abiertos) y la duración máxima al abrir el turno (rige desde el siguiente).
+- **El turno del operario es `wms.operator_shifts`, a lo sumo uno abierto por membresía, y su fin se fija al abrir** (spec 2026-12-01 §4.6,
+  S2): lo abre `OperatorShiftLifecycle.OpenAsync` en el `PUT /me/availability` que pasa de fuera de turno a `Available` (después de `Change`,
+  misma transacción) y lo cierra con `Operator` el que pasa a `OffShift`; pausar, volver o cambiar de bodega no lo tocan (no se «renueva»
+  cambiando de bodega). Orden de candados: `task-member` → fila de disponibilidad → turno (`LockOpenAsync`, `FOR UPDATE`). El índice único
+  parcial `IX_operator_shifts_open` no le dice a EF en qué orden escribir: si queda un abierto de antes, se cierra y se manda con `FlushAsync`
+  antes del alta. `operator_shifts.member_id` está en `WmsUserReferenceProbe` y las lecturas filtran por `KnownShiftValues`.
+- **El motivo «Fin de turno» vive en `operator_shifts.end_reason` (`ShiftEnd` o `MaxDuration`), no en `PauseReason`** (§4.7):
+  `CK_operator_availability_pause` prohíbe un motivo fuera de `Paused`. El historial de disponibilidad sólo ve un `OffShift` con
+  `source = System` y dispositivo nulo.
+- **El cierre automático es el segundo paso de `OperatorSignalSweeper` y está apagado por defecto** (`Wms:Shifts:AutoCloseEnabled`,
+  `WmsShiftOptions`, D-7): con la app vieja un cierre la dejaría mostrando «Disponible». `ShiftCloseSweep` lista sin candados los vencidos
+  (tolerancia leída de `wms.settings.shift_grace_minutes` **por nombre de columna**, como el umbral de señal; `ends_at <= now` usa
+  `IX_operator_shifts_due`) y `ShiftCloser` cierra cada uno en su transacción bajo `task-member` → fila → turno, **revalidando** (mismo id,
+  abierto, vencido con la tolerancia de ahora). No tomes la fila con `SKIP LOCKED` antes del candado del operario: invierte el orden de bloqueos
+  y se cruza con su `PUT`. El cierre no exige `Valkey:Areas:Presence`.
+- **Lo que pase al «dejar de estar disponible» va en `OperatorStopsWorking`** (antes `OperatorOfferRelease`), que comparten el
+  `PUT /me/availability` y `ShiftCloser`: un efecto nuevo agregado sólo al handler deja al cierre automático sin él, sin error. Hoy suelta la
+  oferta automática y corre el plazo del reclamo de la tarea en curso desde el cambio (`ExtendLeaseTo`); la tarea sigue siendo suya en los
+  dos caminos (`AutoCloseStartsTheClaimLeaseLikeAManualClose`).
+- **La migración `AddOperatorShifts` abre un turno `MaxDuration` a quien está en turno al desplegar**, desde `shift_started_at` y con
+  `max_shift_minutes` de su fila de ajustes. El `business_day` de esos turnos sale de la zona del horario de la bodega o, sin horario, de UTC:
+  una migración de Wms no lee `tenancy.tenants`. Si ya pasó el máximo, el primer barrido con el interruptor prendido los cierra.
+- **«Seguir trabajando» (`POST /me/shift/extensions`, S3) mira el `endsAt` viejo antes que la ventana** (`OperatorShift.Extend`): tras la
+  primera extensión el aviso se mueve una hora y el segundo toque (otro celular, doble toque) caería antes de él y respondería
+  `wms.shift.extension_not_due` en vez del 200 sin cambios del spec. Orden de las reglas: cerrado o `now >= closesAt` → `wms.shift.not_open`;
+  `endsAt` distinto (menos de 1 ms, la base guarda microsegundos) → `null`, nada se escribe; `now < warnAt` → `extension_not_due`. Toma
+  `task-member` → fila → turno, el mismo orden del cierre, así que el que gana el candado decide y el otro revalida. Sin auditoría aparte: la
+  fila de `operator_shift_extensions` es la traza (su `member_id` está en `WmsUserReferenceProbe`; FK en cascada al turno y sin navegación).
+- **Extender sólo sube la `version` de la disponibilidad** (`OperatorAvailability.TouchShift`, sin evento de historial ni `ChangedAt`): es lo
+  que hace que `WmsUnitOfWork` mande `wmsAvailabilityChanged` a los otros dispositivos y `wmsOperatorsChanged` al tablero. La instantánea de
+  `WmsTaskNoticeBuffer` ya compara la versión: no le agregues un caso para el turno. Si un día extender deja de subir la versión, la app no
+  reprograma la alarma de `warnAt` y nada falla.
+- **La lista del supervisor (`GET /warehouses/{id}/operator-shifts`) corta por `business_day` de la bodega donde se inició el turno**, no por
+  `started_at`: la Noche que empieza el martes es del martes aunque termine el miércoles. Sin `day`, el hoy de la zona efectiva (la del
+  horario o la del tenant). El tablero suma `extensions` (cuántas) además de `extendedMinutes`.
 - **La asignación nunca aparta un lote vencido** (owner, 2026-11-29): `PickAllocationStrategy.Plan` recibe `today` —la fecha del huso de la empresa, que `OutboundAllocator` saca de `WmsNumberingDay`, no de `DateTime.UtcNow`— y descarta el candidato con `ExpirationDate < today` (el que vence hoy sí se aparta; sin vencimiento siempre sirve), vigile o no la variante el vencimiento. Si sólo queda stock vencido la línea queda `Short`. El filtro vive **sólo en la estrategia**, no en el SQL de `PickCandidateReader`: el lector no conoce el huso. No hay margen de días mínimos de vida útil.

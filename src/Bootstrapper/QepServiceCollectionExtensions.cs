@@ -1316,6 +1316,28 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateAssignmentSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
             Modules.Wms.Application.UpdateAssignmentSettingsHandler>();
+        // Spec 2026-12-01 §7.2: tolerancia y duración máxima del turno.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateShiftSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateShiftSettingsHandler>();
+        // Spec 2026-12-01 §7.1 y §7.3: el horario de turnos de una bodega y el turno que abriría ahora.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseShiftsQuery, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.GetWarehouseShiftsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReplaceWarehouseShiftsCommand, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.ReplaceWarehouseShiftsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetCurrentShiftQuery, Modules.Wms.Application.CurrentShiftDto>,
+            Modules.Wms.Application.GetCurrentShiftHandler>();
+        // Spec 2026-12-01 §7.4 (S3): «Seguir trabajando».
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExtendMyShiftCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ExtendMyShiftHandler>();
+        // Spec 2026-12-01 §7.5 (S3): los turnos del día de una bodega, para el supervisor.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOperatorShiftsQuery, Modules.Wms.Application.OperatorShiftsOfDayDto>,
+            Modules.Wms.Application.ListOperatorShiftsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();

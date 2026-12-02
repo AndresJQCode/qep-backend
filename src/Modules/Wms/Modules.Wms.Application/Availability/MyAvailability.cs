@@ -2,12 +2,36 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Availability;
+using Modules.Wms.Domain.Inbound;
+using Modules.Wms.Domain.Shifts;
 using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
 
-/// <summary>Spec 2026-11-30 §7.1 (D-7): el último turno, abierto o recién cerrado, para la pantalla «Terminaste tu turno».</summary>
-public sealed record ShiftSummaryDto(DateTimeOffset StartedAt, DateTimeOffset? EndedAt, int TasksCompleted, long WorkedSeconds, long PausedSeconds);
+/// <summary>
+/// Spec 2026-11-30 §7.1 (D-7): el último turno, abierto o recién cerrado, para la pantalla «Terminaste tu turno». Spec 2026-12-01 §7.4 (S2)
+/// suma, aditivo, el registro del turno: <see cref="Name"/> (nulo fuera de horario), <see cref="BusinessDay"/>, la marca
+/// <see cref="OutOfSchedule"/>, cómo se fijó el fin (<see cref="EndKind"/>), <see cref="EndsAt"/>, y <see cref="ClosesAt"/> y
+/// <see cref="WarnAt"/> calculados con la tolerancia del tenant: la app programa la alarma del aviso a <c>warnAt</c> sin conocer la tolerancia
+/// ni la regla del cierre. <see cref="EndReason"/> dice por qué terminó (nulo con el turno abierto). Con un turno de antes de esta tarjeta, que
+/// no tiene registro, los campos nuevos van nulos y <see cref="ExtendedMinutes"/> en 0.
+/// </summary>
+public sealed record ShiftSummaryDto(
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    int TasksCompleted,
+    long WorkedSeconds,
+    long PausedSeconds,
+    Guid? Id = null,
+    string? Name = null,
+    DateOnly? BusinessDay = null,
+    bool? OutOfSchedule = null,
+    string? EndKind = null,
+    DateTimeOffset? EndsAt = null,
+    DateTimeOffset? ClosesAt = null,
+    DateTimeOffset? WarnAt = null,
+    int ExtendedMinutes = 0,
+    string? EndReason = null);
 
 /// <summary>
 /// Spec 2026-11-30 §7.1: el estado del operario como lo dibuja la app. <see cref="State"/> es lo guardado y <see cref="Status"/> lo que se
@@ -28,15 +52,24 @@ public sealed record MyAvailabilityDto(
     /// <summary>Sin fila: fuera de turno, versión 0, sin turno.</summary>
     public static MyAvailabilityDto WithoutRow { get; } =
         new(nameof(OperatorAvailabilityState.OffShift), nameof(OperatorAvailabilityStatus.OffShift), null, null, null, null, 0, null);
+}
 
-    /// <summary>El DTO con el resumen del último turno, que sale del historial y de las tareas cerradas por el miembro en esa ventana.</summary>
-    public static async Task<MyAvailabilityDto> ComposeAsync(
-        IOperatorAvailabilityRepository repository, OperatorAvailability? row, DateTimeOffset now, CancellationToken cancellationToken)
+/// <summary>
+/// Arma el <see cref="MyAvailabilityDto"/>: el resumen del último turno sale del historial y de las tareas cerradas por el miembro en esa
+/// ventana, y el registro del turno (spec 2026-12-01 §7.4) del último <see cref="OperatorShift"/> del miembro, sólo si es el mismo turno que
+/// marca la fila (mismo inicio): un turno abierto por un pod viejo durante el despliegue no tiene registro, y mostrar el anterior lo
+/// confundiría con el actual.
+/// </summary>
+public sealed class MyAvailabilityComposer(
+    IOperatorAvailabilityRepository availability,
+    IOperatorShiftRepository shifts,
+    IWmsSettingsRepository settings)
+{
+    public async Task<MyAvailabilityDto> ComposeAsync(OperatorAvailability? row, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(repository);
         if (row is null)
         {
-            return WithoutRow;
+            return MyAvailabilityDto.WithoutRow;
         }
 
         ShiftSummaryDto? shift = null;
@@ -44,10 +77,29 @@ public sealed record MyAvailabilityDto(
         {
             DateTimeOffset? endedAt = row.State == OperatorAvailabilityState.OffShift ? row.ChangedAt : null;
             var until = endedAt ?? now;
-            var changes = await repository.ListChangesAsync(row.TenantId, row.MemberId, startedAt, until, cancellationToken);
-            var completed = await repository.CountCompletedTasksAsync(row.TenantId, row.MemberId, startedAt, until, cancellationToken);
+            var changes = await availability.ListChangesAsync(row.TenantId, row.MemberId, startedAt, until, cancellationToken);
+            var completed = await availability.CountCompletedTasksAsync(row.TenantId, row.MemberId, startedAt, until, cancellationToken);
             var summary = ShiftSummary.Compute(startedAt, endedAt, now, changes, completed);
             shift = new ShiftSummaryDto(summary.StartedAt, summary.EndedAt, summary.TasksCompleted, summary.WorkedSeconds, summary.PausedSeconds);
+
+            var record = await shifts.FindLatestAsync(row.TenantId, row.MemberId, cancellationToken);
+            if (record is not null && SameInstant(record.StartedAt, startedAt))
+            {
+                var grace = (await settings.FindAsync(row.TenantId, cancellationToken))?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
+                shift = shift with
+                {
+                    Id = record.Id,
+                    Name = record.ShiftName,
+                    BusinessDay = record.BusinessDay,
+                    OutOfSchedule = record.OutOfSchedule,
+                    EndKind = record.EndKind.ToString(),
+                    EndsAt = record.EndsAt,
+                    ClosesAt = record.ClosesAt(grace),
+                    WarnAt = record.WarnAt(grace),
+                    ExtendedMinutes = record.ExtendedMinutes,
+                    EndReason = record.EndReason?.ToString(),
+                };
+            }
         }
 
         return new MyAvailabilityDto(
@@ -60,6 +112,9 @@ public sealed record MyAvailabilityDto(
             row.Version,
             shift);
     }
+
+    // La base guarda microsegundos y la memoria ticks de 100 ns: el instante recién escrito y el releído difieren por debajo del milisegundo.
+    private static bool SameInstant(DateTimeOffset a, DateTimeOffset b) => (a - b).Duration() < TimeSpan.FromMilliseconds(1);
 }
 
 public sealed record GetMyAvailabilityQuery(Guid TenantId) : IQuery<MyAvailabilityDto>;
@@ -70,6 +125,7 @@ public sealed class GetMyAvailabilityHandler(
     WmsAuthorization authorization,
     WmsCaller caller,
     IOperatorAvailabilityRepository availability,
+    MyAvailabilityComposer composer,
     IClock clock)
     : IQueryHandler<GetMyAvailabilityQuery, MyAvailabilityDto>
 {
@@ -80,7 +136,7 @@ public sealed class GetMyAvailabilityHandler(
         var member = await caller.RequireAsync(query.TenantId, cancellationToken);
 
         var row = await availability.FindAsync(query.TenantId, member, cancellationToken);
-        return await MyAvailabilityDto.ComposeAsync(availability, row, clock.UtcNow, cancellationToken);
+        return await composer.ComposeAsync(row, clock.UtcNow, cancellationToken);
     }
 }
 
@@ -143,7 +199,8 @@ public sealed class ChangeMyAvailabilityValidator : AbstractValidator<ChangeMyAv
 /// tarea (si no, 403). La bodega se comprueba sólo si el estado la usa (con <c>OffShift</c> se ignora): ajena o inexistente es 403, nunca
 /// 404. Toma el candado del operario (<c>task-member:{id}</c>, el mismo de las tareas: el motor de R4 lo revalida bajo él) antes de leer la
 /// fila, así que dos cambios de la misma persona se serializan y la fila no se crea dos veces. Repetir el mismo estado es 200 sin escribir.
-/// Pausar o salir con una tarea en curso no la suelta, pero desde ese momento corre su plazo (spec 2026-12-01 §4.7). Lo en vivo (<c>wmsAvailabilityChanged</c>, <c>wmsOperatorsChanged</c>) lo publica
+/// Pausar o salir con una tarea en curso no la suelta, pero desde ese momento corre su plazo (spec 2026-12-01 §4.7); eso y soltar la oferta
+/// pendiente viven en <see cref="OperatorStopsWorking"/>, que comparte con el cierre automático del turno. Lo en vivo (<c>wmsAvailabilityChanged</c>, <c>wmsOperatorsChanged</c>) lo publica
 /// <c>WmsUnitOfWork</c> tras el commit.
 /// </summary>
 public sealed class ChangeMyAvailabilityHandler(
@@ -153,7 +210,9 @@ public sealed class ChangeMyAvailabilityHandler(
     WmsCaller caller,
     IWmsUnitOfWork unitOfWork,
     IOperatorAvailabilityRepository availability,
-    IWarehouseTaskRepository tasks,
+    OperatorShiftLifecycle shifts,
+    OperatorStopsWorking stopsWorking,
+    MyAvailabilityComposer composer,
     IClock clock,
     IValidator<ChangeMyAvailabilityCommand> validator)
     : ICommandHandler<ChangeMyAvailabilityCommand, MyAvailabilityDto>
@@ -193,6 +252,7 @@ public sealed class ChangeMyAvailabilityHandler(
 
         var created = row is null;
         row ??= OperatorAvailability.Create(command.TenantId, member, now);
+        var wasOffShift = row.State == OperatorAvailabilityState.OffShift;
         var entry = row.Change(state, reason, warehouseId, command.DeviceId, AvailabilitySource.Operator, now);
         if (entry is not null)
         {
@@ -202,51 +262,23 @@ public sealed class ChangeMyAvailabilityHandler(
             }
 
             availability.AddEvent(entry);
-            await StartTheLeaseAsync(command.TenantId, member, row, now, cancellationToken);
-            await ReleaseOffersAsync(command.TenantId, member, row, now, cancellationToken);
+
+            // Spec 2026-12-01 §4.6: iniciar turno lo abre con el horario de la bodega pedida; salir lo cierra como Operator. Pausar, volver
+            // de la pausa o cambiar de bodega en turno no lo tocan (no se «renueva» el turno cambiando de bodega).
+            if (wasOffShift && state == OperatorAvailabilityState.Available)
+            {
+                await shifts.OpenAsync(command.TenantId, member, warehouseId!.Value, row.ShiftStartedAt ?? now, cancellationToken);
+            }
+            else if (state == OperatorAvailabilityState.OffShift)
+            {
+                await shifts.CloseAsync(command.TenantId, member, ShiftEndReason.Operator, now, cancellationToken);
+            }
+
+            await stopsWorking.ApplyAsync(command.TenantId, member, row, now, cancellationToken);
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        return await MyAvailabilityDto.ComposeAsync(availability, row, now, cancellationToken);
-    }
-
-    // Spec 2026-12-01 §4.7: con la app conectada en la pausa, el barrido renovaría el reclamo para siempre. Quien queda Paused u OffShift
-    // conserva su tarea en curso (no es un Unclaim: wms.md prohíbe soltarla), pero el plazo cuenta desde el cambio; el barrido no la renueva
-    // mientras siga así. Volver a Available no la toca: la renueva el barrido en su siguiente pasada. Orden de wms.md: operario → fila → tarea.
-    private async Task StartTheLeaseAsync(
-        Guid tenantId, Guid member, OperatorAvailability row, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (row.State == OperatorAvailabilityState.Available
-            || await tasks.FindInProgressOfMemberAsync(tenantId, member, cancellationToken) is not { } current)
-        {
-            return;
-        }
-
-        if (await tasks.LockAsync(tenantId, current.Id, cancellationToken)
-            && await tasks.GetAsync(tenantId, current.Id, cancellationToken) is { } task
-            && task.ClaimedByMemberId == member)
-        {
-            task.ExtendLeaseTo(now);
-        }
-    }
-
-    // Spec 2026-11-30 §5.4 (R4): quien deja de estar disponible suelta en el acto su oferta automática (OfferReleased, sin enfriamiento). Va
-    // aquí y no sólo en el motor para que el operario la vea irse con su propio PUT; el candado del operario ya está tomado, así que el orden
-    // es el de wms.md (operario → tarea). También la de otra bodega si cambió de bodega. La asignación de un supervisor no lleva plazo y no se toca.
-    private async Task ReleaseOffersAsync(
-        Guid tenantId, Guid member, OperatorAvailability row, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var offers = await tasks.ListOffersToMemberAsync(tenantId, member, cancellationToken);
-        foreach (var taskId in offers)
-        {
-            if (await tasks.LockAsync(tenantId, taskId, cancellationToken)
-                && await tasks.GetAsync(tenantId, taskId, cancellationToken) is { } task
-                && task.AssignedMemberId == member
-                && (row.State != OperatorAvailabilityState.Available || row.WarehouseId != task.WarehouseId.Value))
-            {
-                task.WithdrawOffer(now, AutoAssignmentPolicy.OfferReleased);
-            }
-        }
+        return await composer.ComposeAsync(row, now, cancellationToken);
     }
 }

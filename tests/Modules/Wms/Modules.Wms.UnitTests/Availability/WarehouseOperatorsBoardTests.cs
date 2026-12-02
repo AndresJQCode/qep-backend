@@ -14,8 +14,7 @@ public sealed class WarehouseOperatorsBoardTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static ListWarehouseOperatorsHandler Board(AvailabilityWorld world) =>
-        new(world.Tasks.Context(), world.Tasks.Authorization, world.Tasks.Warehouses(), world.Tasks.Members(), world.Repository());
+    private static ListWarehouseOperatorsHandler Board(AvailabilityWorld world) => world.BoardHandler();
 
     private static OperatorAvailability Row(AvailabilityWorld world, Guid member, OperatorAvailabilityState state, PauseReason? reason = null)
     {

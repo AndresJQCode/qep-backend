@@ -63,6 +63,15 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOperatorAvailabilityRepository, OperatorAvailabilityRepository>();
         // Modos de asignación por tipo de tarea (spec 2026-11-30 §4.4, R2).
         services.AddScoped<ITaskAssignmentModeRepository, TaskAssignmentModeRepository>();
+        // Horario de turnos por bodega (spec 2026-12-01 §4.3).
+        services.AddScoped<IWarehouseShiftScheduleRepository, WarehouseShiftScheduleRepository>();
+        // El turno del operario (spec 2026-12-01 §4.6, S2).
+        services.AddScoped<IOperatorShiftRepository, OperatorShiftRepository>();
+        services.AddScoped<OperatorShiftLifecycle>();
+        services.AddScoped<MyAvailabilityComposer>();
+        // Lo que pasa al dejar de estar disponible (soltar la oferta, correr el plazo del reclamo): lo comparten el PUT /me/availability y
+        // el cierre automático del turno.
+        services.AddScoped<OperatorStopsWorking>();
         // La señal del operario (spec 2026-11-30 §6.1, R3): el hub global avisa al conectar y al cerrar la última conexión del pod.
         services.AddScoped<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver, WmsConnectionObserver>();
         // El reclamo de la tarea en curso (spec 2026-12-01 §4.2): su plazo cuenta desde que el hub ve conectar o irse al miembro.
@@ -146,6 +155,12 @@ public static class WmsInfrastructureExtensions
         services.AddHostedService(provider => provider.GetRequiredService<TaskLeaseSweeper>());
         // «Sin señal» (spec 2026-11-30 §6.3, R3): la pasada es scoped (repositorio, unidad de trabajo, alcanzabilidad); el hosted, singleton.
         services.AddScoped<OperatorSignalSweep>();
+        // El cierre automático del turno (spec 2026-12-01 §5, S2) es el segundo paso del mismo barrido: lista y cierre, scoped.
+        services.AddScoped<ShiftCloseSweep>();
+        services.AddScoped<ShiftCloser>();
+        // Wms:Shifts:AutoCloseEnabled (D-7), apagado hasta desplegar Android 5/5. Como WmsAvailabilityOptions, se registra el objeto.
+        services.AddOptions<WmsShiftOptions>().Bind(configuration.GetSection(WmsShiftOptions.SectionName));
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<WmsShiftOptions>>().Value);
         services.AddSingleton<OperatorSignalSweeper>();
         services.AddHostedService(provider => provider.GetRequiredService<OperatorSignalSweeper>());
         // D-8 (R5): «Siguiente tarea» exige Available sólo con Wms:Availability:NextRequiresAvailable (apagado hasta desplegar Android 1/5). El

@@ -20,6 +20,9 @@ namespace Modules.Wms.Application;
 /// tengan fila (valen <c>Free</c>): es una colección de tamaño fijo y la app pinta «Otros procesos» desde ella, nunca desde una lista
 /// propia. <see cref="SignalLostMinutes"/> e <see cref="InactivityMinutes"/> son los umbrales del tenant (el segundo lo cuenta el
 /// celular). La <c>version</c> sigue siendo la de la fila entera: cambiar modos o umbrales también la sube.</para>
+/// <para>Spec 2026-12-01 §7.2: <see cref="ShiftGraceMinutes"/> y <see cref="MaxShiftMinutes"/> son la tolerancia tras el fin del turno y
+/// la duración máxima de un turno fuera de horario; sin fila, los del owner (30 y 600). Los usa la consola; la app no los necesita (lee
+/// <c>closesAt</c> y <c>warnAt</c> ya calculados).</para>
 /// </summary>
 public sealed record WmsSettingsDto(
     bool ReceivingEnabled,
@@ -27,6 +30,8 @@ public sealed record WmsSettingsDto(
     IReadOnlyList<AssignmentModeDto> AssignmentModes,
     short SignalLostMinutes,
     short InactivityMinutes,
+    short ShiftGraceMinutes,
+    short MaxShiftMinutes,
     long Version)
 {
     public static WmsSettingsDto Defaults { get; } = new(
@@ -35,6 +40,8 @@ public sealed record WmsSettingsDto(
         ModesOf(new Dictionary<WarehouseTaskType, TaskAssignmentMode>()),
         WmsSettings.DefaultSignalLostMinutes,
         WmsSettings.DefaultInactivityMinutes,
+        WmsSettings.DefaultShiftGraceMinutes,
+        WmsSettings.DefaultMaxShiftMinutes,
         0);
 
     /// <summary>La fila y los modos configurados del tenant. Sin fila de ajustes no puede haber modos (cuelgan de ella con su FK), así
@@ -51,6 +58,8 @@ public sealed record WmsSettingsDto(
                 ModesOf(modes),
                 settings.SignalLostMinutes,
                 settings.InactivityMinutes,
+                settings.ShiftGraceMinutes,
+                settings.MaxShiftMinutes,
                 settings.Version);
     }
 

@@ -93,6 +93,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `NOT imported`) desde el corte, y el canal sale de `conversations.channel`, no de la conexión. Renombrar una de esas columnas compila y deja
   `GET …/operator/usage` en 500 (`42703`); lo amarra `PlatformUsageApiTests`, que corre contra el esquema migrado. Si agregas un tipo de mensaje
   que no deba contar como actividad del cliente, tiene que quedar fuera de `direction = 1` o llevar `imported`, o infla el reporte sin error.
+- **La migración `AddOperatorShifts` de Wms lee `tenancy.tenants.time_zone` por nombre** (spec WMS turnos §4.5, mismo precedente que
+  `AddOrderDate` de Quotations): el `business_day` de los turnos que abre al desplegar sale del horario de la bodega o, sin horario, de la
+  zona del tenant, dentro de un `DO` con guarda `to_regclass`, y lo que quede va con UTC. Ya aplicada no vuelve a correr; renombrar la
+  columna sólo rompe una base nueva que la aplique después. La amarra `TheMigrationTakesTheBusinessDayInTheTenantZoneWithoutSchedule`.
 - **`SupportThreadFeed` lee `messaging.messages` por nombre** (Soporte fase 2, plan 2026-11-15). Es SQL
   crudo en Bootstrapper sobre la conexión de `SupportDbContext`, igual que los demás lectores cruzados: renombrar `occurred_at`,
   `direction`, `imported` o `conversation_id` compila y deja el seguimiento del hilo sin vincular nada (el worker sólo loguea). Lo

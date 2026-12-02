@@ -1081,11 +1081,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasDefaultValue((short)30)
                         .HasColumnName("inactivity_minutes");
 
+                    b.Property<short>("MaxShiftMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)600)
+                        .HasColumnName("max_shift_minutes");
+
                     b.Property<bool>("ReceivingEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("receiving_enabled");
+
+                    b.Property<short>("ShiftGraceMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)30)
+                        .HasColumnName("shift_grace_minutes");
 
                     b.Property<short>("SignalLostMinutes")
                         .ValueGeneratedOnAdd()
@@ -1116,6 +1128,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.ToTable("settings", "wms", t =>
                         {
                             t.HasCheckConstraint("CK_settings_inactivity_minutes", "inactivity_minutes BETWEEN 5 AND 240");
+
+                            t.HasCheckConstraint("CK_settings_max_shift_minutes", "max_shift_minutes BETWEEN 60 AND 960");
+
+                            t.HasCheckConstraint("CK_settings_shift_grace_minutes", "shift_grace_minutes BETWEEN 0 AND 120");
 
                             t.HasCheckConstraint("CK_settings_signal_lost_minutes", "signal_lost_minutes BETWEEN 2 AND 60");
 
@@ -1959,6 +1975,219 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_outbound_rules_source", "source IN ('Manual','Shopify','Store','Quotation','Wholesale')");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("BusinessDay")
+                        .HasColumnType("date")
+                        .HasColumnName("business_day");
+
+                    b.Property<string>("EndKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_kind");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("end_reason");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<int>("ExtendedMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("extended_minutes");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<bool>("OutOfSchedule")
+                        .HasColumnType("boolean")
+                        .HasColumnName("out_of_schedule");
+
+                    b.Property<Guid?>("ScheduleShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("schedule_shift_id");
+
+                    b.Property<DateTimeOffset>("ScheduledEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_ends_at");
+
+                    b.Property<string>("ShiftName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("shift_name");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "BusinessDay" }, "IX_operator_shifts_day");
+
+                    b.HasIndex(new[] { "EndsAt" }, "IX_operator_shifts_due")
+                        .HasFilter("ended_at IS NULL");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId" }, "IX_operator_shifts_open")
+                        .IsUnique()
+                        .HasFilter("ended_at IS NULL");
+
+                    b.ToTable("operator_shifts", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_shifts_end", "(ended_at IS NULL) = (end_reason IS NULL) AND (end_reason IS NULL OR end_reason IN ('Operator','ShiftEnd','MaxDuration'))");
+
+                            t.HasCheckConstraint("CK_operator_shifts_end_kind", "end_kind IN ('Schedule','MaxDuration')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShiftExtension", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<short>("Minutes")
+                        .HasColumnType("smallint")
+                        .HasColumnName("minutes");
+
+                    b.Property<DateTimeOffset>("NewEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_ends_at");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid>("OperatorShiftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operator_shift_id");
+
+                    b.Property<DateTimeOffset>("PreviousEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("previous_ends_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "OperatorShiftId", "OccurredAt" }, "IX_operator_shift_extensions_shift");
+
+                    b.ToTable("operator_shift_extensions", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operator_shift_extensions_minutes", "minutes > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShift", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<short>("Days")
+                        .HasColumnType("smallint")
+                        .HasColumnName("days");
+
+                    b.Property<TimeOnly>("EndsAt")
+                        .HasColumnType("time")
+                        .HasColumnName("ends_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<short>("Position")
+                        .HasColumnType("smallint")
+                        .HasColumnName("position");
+
+                    b.Property<TimeOnly>("StartsAt")
+                        .HasColumnType("time")
+                        .HasColumnName("starts_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "WarehouseId");
+
+                    b.ToTable("warehouse_shifts", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_warehouse_shifts_days", "days BETWEEN 1 AND 127");
+
+                            t.HasCheckConstraint("CK_warehouse_shifts_hours", "starts_at <> ends_at AND extract(second FROM starts_at) = 0 AND extract(second FROM ends_at) = 0");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShiftSchedule", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<string>("TimeZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId", "WarehouseId")
+                        .HasName("PK_warehouse_shift_schedules");
+
+                    b.ToTable("warehouse_shift_schedules", "wms");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskAssignmentModeSetting", b =>
@@ -3061,6 +3290,26 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_outbound_order_lines_order");
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.OperatorShiftExtension", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Shifts.OperatorShift", null)
+                        .WithMany()
+                        .HasForeignKey("OperatorShiftId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_operator_shift_extensions_shift");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShift", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Shifts.WarehouseShiftSchedule", null)
+                        .WithMany("Shifts")
+                        .HasForeignKey("TenantId", "WarehouseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_warehouse_shifts_schedule");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.TaskAssignmentModeSetting", b =>
                 {
                     b.HasOne("Modules.Wms.Domain.Inbound.WmsSettings", null)
@@ -3196,6 +3445,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Wms.Domain.Outbound.OutboundOrder", b =>
                 {
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Shifts.WarehouseShiftSchedule", b =>
+                {
+                    b.Navigation("Shifts");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Tasks.WarehouseTask", b =>

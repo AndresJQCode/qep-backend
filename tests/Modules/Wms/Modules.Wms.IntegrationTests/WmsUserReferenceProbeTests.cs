@@ -191,4 +191,54 @@ public sealed class WmsUserReferenceProbeTests
 
         Assert.True(await HasReferencesAsync(factory, user));
     }
+
+    // Spec 2026-12-01 §4.8 (S2): el turno del operario también es historia y retiene al usuario, aunque se quite su historial de disponibilidad.
+    [Fact]
+    public async Task AMemberWithOnlyAnOperatorShiftRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability_events");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts"));
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
+    // Spec 2026-12-01 §4.8 (S3): la extensión del turno nombra a quien la pidió y también lo retiene. El turno se reasigna a otra membresía
+    // (no se puede borrar: la FK en cascada se llevaría la extensión) para que sólo quede la extensión.
+    [Fact]
+    public async Task AMemberWithOnlyAShiftExtensionRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.operator_shift_extensions
+                (id, tenant_id, member_id, operator_shift_id, occurred_at, minutes, previous_ends_at, new_ends_at, device_id)
+            SELECT gen_random_uuid(), tenant_id, member_id, id, now(), 60, ends_at, ends_at + interval '60 minutes', 'zebra-01'
+            FROM wms.operator_shifts
+            """);
+        await ExecuteAsync(database, "UPDATE wms.operator_shifts SET member_id = gen_random_uuid()");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability_events");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shift_extensions"));
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
 }

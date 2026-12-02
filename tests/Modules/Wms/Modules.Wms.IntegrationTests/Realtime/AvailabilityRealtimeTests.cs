@@ -4,7 +4,9 @@ using BuildingBlocks.Application.Realtime;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Modules.Wms.Application;
+using Modules.Wms.Infrastructure.Workers;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Realtime.WmsRealtimeHarness;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
@@ -141,6 +143,67 @@ public sealed class AvailabilityRealtimeTests
 
         await Task.Delay(1000, Ct);
         Assert.Equal([1L], heard.Versions());
+    }
+
+    // Spec 2026-12-01 §5.3 paso 5 y §7.6 (S2): el cierre automático del turno guarda por la unidad de trabajo, así que el operario recibe
+    // wmsAvailabilityChanged con la versión nueva y el tablero de su bodega wmsOperatorsChanged, sin evento nuevo. Turno MaxDuration (bodega sin
+    // horario): el barrido corre con la hora de su cierre.
+    [Fact]
+    public async Task CloseReachesTheMemberAndTheBoard()
+    {
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.AddSingleton(new WmsShiftOptions { AutoCloseEnabled = true }));
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (member, client) = await SeedOperatorAsync(factory);
+        var (phone, heard) = await ConnectAsync(factory, OperatorSubject);
+        await using var _p = phone;
+        await WaitUntilDeliveredToMemberAsync(factory, TenantGuid, member, Listen(phone));
+        await PutAsync(client, "Available", warehouse.Id);
+        await heard.WaitAsync(value => value.Versions().Count == 1, "the wmsAvailabilityChanged of the start");
+        var (console, board) = await SubscribeBoardAsync(factory, warehouse.Id);
+        await using var _c = console;
+
+        var sweeper = factory.Services.GetServices<IHostedService>().OfType<OperatorSignalSweeper>().Single();
+        await sweeper.RunOnceAsync(DateTimeOffset.UtcNow.AddHours(10).AddMinutes(1), Ct);
+
+        await heard.WaitAsync(value => value.Versions().Count == 2, "the wmsAvailabilityChanged of the close");
+        Assert.Equal([1L, 2L], heard.Versions());
+        await board.WaitAsync(value => value.Boards().Contains(warehouse.Id), "wmsOperatorsChanged after the close");
+    }
+
+    // Spec 2026-12-01 §4.6 y §7.6 (S3): extender el turno sube la versión de la disponibilidad (TouchShift), así que los dispositivos del
+    // operario reciben wmsAvailabilityChanged y el tablero wmsOperatorsChanged sin evento nuevo: la instantánea de WmsTaskNoticeBuffer ya mira
+    // la versión. Turno MaxDuration (bodega sin horario) desde la hora fija: avisa a las 9 h 45.
+    [Fact]
+    public async Task ExtensionReachesTheMemberAndTheBoard()
+    {
+        var clock = new Shifts.ShiftExtensionApiTests.MovableClock(Shifts.OperatorShiftApiTests.Now);
+        var (database, factory) = await OpenAsync(configureServices: services => services.AddSingleton<BuildingBlocks.Application.IClock>(clock));
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (member, client) = await SeedOperatorAsync(factory);
+        var (phone, heard) = await ConnectAsync(factory, OperatorSubject);
+        await using var _p = phone;
+        await WaitUntilDeliveredToMemberAsync(factory, TenantGuid, member, Listen(phone));
+        var started = await ReadAsync<MyAvailabilityDto>(await PutRawAsync(client, "Available", warehouse.Id));
+        await heard.WaitAsync(value => value.Versions().Count == 1, "the wmsAvailabilityChanged of the start");
+        var (console, board) = await SubscribeBoardAsync(factory, warehouse.Id);
+        await using var _c = console;
+        clock.UtcNow = started.Shift!.WarnAt!.Value.AddMinutes(1);
+
+        var response = await Shifts.ShiftExtensionApiTests.ExtendAsync(client, started.Shift.EndsAt);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await heard.WaitAsync(value => value.Versions().Count == 2, "the wmsAvailabilityChanged of the extension");
+        Assert.Equal([1L, 2L], heard.Versions());
+        await board.WaitAsync(value => value.Boards().Contains(warehouse.Id), "wmsOperatorsChanged after the extension");
     }
 
     [Fact]

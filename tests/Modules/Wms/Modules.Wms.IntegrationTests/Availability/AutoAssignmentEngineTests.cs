@@ -90,6 +90,35 @@ public sealed class AutoAssignmentEngineTests
             ("d", detail));
 
     [Fact]
+    public async Task CloseReleasesThePendingOffer()
+    {
+        // Spec 2026-12-01 §5.3 paso 4 (S2): el cierre automático del turno suelta la oferta en el acto, como el PUT de salida (OfferReleased,
+        // sin enfriamiento). Turno MaxDuration (bodega sin horario): el barrido corre con la hora de su cierre.
+        var world = new EngineWorld();
+        var (database, factory) = await OpenAsync(configureServices: services =>
+        {
+            world.Register(services);
+            services.AddSingleton(new WmsShiftOptions { AutoCloseEnabled = true });
+        });
+        await using var _ = database;
+        using var __ = factory;
+        var a = await ArrangeAutomaticAsync(database, factory, world);
+        var (x, _) = await OnShiftAsync(a, factory, OperatorSubject);
+        var task = await NewMoveAsync(a);
+        await EngineOf(factory).RunOnceAsync(Ct);
+        Assert.Equal(("Assigned", (Guid?)x), ((await RowAsync(database, task.Id)).Status, (await RowAsync(database, task.Id)).Assigned));
+
+        await SweeperOf(factory).RunOnceAsync(DateTimeOffset.UtcNow.AddHours(10).AddMinutes(1), Ct);
+
+        var row = await RowAsync(database, task.Id);
+        Assert.Equal(("Ready", (Guid?)null, (DateTime?)null), (row.Status, row.Assigned, row.OfferExpiresAt));
+        Assert.Equal(1L, await UnassignedAsync(database, task.Id, x, AutoAssignmentPolicy.OfferReleased));
+        Assert.Equal(
+            "OffShift",
+            await ScalarAsync<string>(database, "SELECT state FROM wms.operator_availability WHERE member_id = @m", ("m", x)));
+    }
+
+    [Fact]
     public async Task ReadyAutomaticTaskIsOfferedToTheBestEligible()
     {
         var (database, factory, world) = await OpenEngineAsync();

@@ -123,6 +123,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         OutboundModel.Configure(modelBuilder);
         OperatorAvailabilityModel.Configure(modelBuilder);
         AssignmentWakeupModel.Configure(modelBuilder);
+        ShiftModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
