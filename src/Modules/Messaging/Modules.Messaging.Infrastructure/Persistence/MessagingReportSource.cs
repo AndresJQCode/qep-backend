@@ -77,7 +77,99 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     /// La única definición de «respuesta humana» (spec 2026-12-02 § A): una respuesta con un miembro de autor. Fuera chatbot, IA y el eco de
     /// la app del teléfono, que no tiene autor (DP-11). La usan el tiempo de asesor y los usuarios atendidos.
     /// </summary>
-    private static string HumanReply(string m) => $"({Reply(m)} AND {m}.sent_by_kind = 1 AND {m}.sent_by_member_id IS NOT NULL)";
+    private static string HumanReply(string m) => $"({Reply(m)} AND {HumanAuthor(m)})";
+
+    /// <summary>La mitad de autor de <see cref="HumanReply"/>: las esperas evalúan <see cref="Reply"/> una sola vez para los dos relojes.</summary>
+    private static string HumanAuthor(string m) => $"({m}.sent_by_kind = 1 AND {m}.sent_by_member_id IS NOT NULL)";
+
+    /// <summary>
+    /// Un entrante que deja al cliente esperando (spec 2026-12-02 esperas § 3.1): en vivo, que no es una reacción ni el toque de un botón de
+    /// la encuesta de Soporte (D-6). El toque se reconoce como en <c>InboundIngestion.IsSupportSurveyTapAsync</c>: un <c>Interactive</c> que
+    /// cita un saliente de la misma conexión mandado con la plantilla <c>SupportSurvey</c>. El comentario libre que sigue sí espera.
+    /// </summary>
+    private static string WaitInbound(string m) => $"""
+        ({m}.direction = 1 AND NOT {m}.imported AND {m}.kind <> {(int)MessageKind.Reaction}
+         AND NOT ({m}.kind = {(int)MessageKind.Interactive} AND {m}.reply_to_wamid IS NOT NULL AND EXISTS (
+             SELECT 1 FROM messaging.messages quoted
+             JOIN messaging.message_templates survey
+               ON survey.tenant_id = quoted.tenant_id AND survey.connection_id = quoted.connection_id
+              AND survey.name = quoted.details -> 'template' ->> 'name' AND survey.language = quoted.details -> 'template' ->> 'language'
+             WHERE quoted.connection_id = {m}.connection_id AND quoted.tenant_id = {m}.tenant_id AND quoted.wamid = {m}.reply_to_wamid
+               AND quoted.direction = 2 AND survey.kind = '{MessageTemplateKind.SupportSurvey}')))
+        """;
+
+    /// <summary>
+    /// Lo que cierra una espera sin responderla (D-4): <c>Resolved</c>, y <c>Reopened</c> de respaldo para la conversación que quedó resuelta
+    /// sin evento. Tomar, transferir, liberar y los demás eventos no cierran nada.
+    /// </summary>
+    private static string WaitBoundary(string m) =>
+        $"({m}.direction = 3 AND {m}.kind = {(int)MessageKind.Event} AND NOT {m}.imported AND {m}.details->>'type' IN ('Resolved', 'Reopened'))";
+
+    /// <summary>
+    /// Las esperas de un reloj a partir del barrido <c>w</c> (spec 2026-12-02 esperas § 5). De las filas que le importan al reloj sólo quedan
+    /// los cambios de estado: el entrante que no encuentra otro pendiente, y la respuesta o el cierre que lo siguen.
+    /// <para>
+    /// El orden es <c>(created_at, direction DESC, id)</c> y no <c>(created_at, id)</c>: la ingesta escribe el entrante y su <c>Reopened</c> con
+    /// el mismo <c>created_at</c> y el mensaje primero (id menor), así que por id la reapertura cerraría la espera que acaba de abrir.
+    /// </para>
+    /// <para>
+    /// Los dos <c>LATERAL</c> miran fuera de la ventana sólo en los bordes: si la conversación ya venía esperando, la espera es de antes; y si
+    /// nada la cerró dentro, se busca lo primero que vino después. La condición va dentro del <c>WHERE</c>, para que no corran de más.
+    /// </para>
+    /// </summary>
+    private static string WaitsOf(ReportWaitClock clock)
+    {
+        var human = clock is ReportWaitClock.AdvisorReply;
+        var reply = human ? "(w.is_reply AND w.by_human)" : "w.is_reply";
+        string ReplyOf(string m) => human ? HumanReply(m) : Reply(m);
+
+        return $$"""
+            SELECT {{(int)clock}} AS "Clock", t.connection_id AS "ConnectionId", t.assigned_member_id AS "AssignedMemberId",
+                   t.created_at AS "StartedAt", COALESCE(t.end_at, after.created_at) AS "EndedAt",
+                   COALESCE(t.end_direction, after.direction) AS "EndDirection",
+                   CASE WHEN t.end_at IS NULL THEN after.sent_by_member_id ELSE t.end_member END AS "EndMemberId"
+            FROM (
+                SELECT h.*, lead(h.created_at) OVER o AS end_at, lead(h.direction) OVER o AS end_direction,
+                       lead(h.sent_by_member_id) OVER o AS end_member
+                FROM (
+                    SELECT w.*, lag(w.is_in) OVER (PARTITION BY w.conversation_id ORDER BY w.created_at, w.direction DESC, w.id) AS prev_in
+                    FROM w WHERE w.is_in OR w.is_close OR {{reply}}
+                ) h
+                WHERE h.is_in IS DISTINCT FROM h.prev_in
+                WINDOW o AS (PARTITION BY h.conversation_id ORDER BY h.created_at, h.direction DESC, h.id)
+            ) t
+            LEFT JOIN LATERAL (
+                SELECT {{WaitInbound("p")}} AS is_in FROM messaging.messages p
+                WHERE t.is_in AND t.prev_in IS NULL AND p.conversation_id = t.conversation_id AND p.tenant_id = {0} AND p.created_at < {1}
+                  AND ({{WaitInbound("p")}} OR {{WaitBoundary("p")}} OR {{ReplyOf("p")}})
+                ORDER BY p.created_at DESC, p.direction, p.id DESC LIMIT 1
+            ) before ON true
+            LEFT JOIN LATERAL (
+                SELECT n.created_at, n.direction, n.sent_by_member_id FROM messaging.messages n
+                WHERE t.is_in AND t.end_at IS NULL AND n.conversation_id = t.conversation_id AND n.tenant_id = {0} AND n.created_at >= {2}
+                  AND ({{WaitBoundary("n")}} OR {{ReplyOf("n")}})
+                ORDER BY n.created_at, n.direction DESC, n.id LIMIT 1
+            ) after ON true
+            WHERE t.is_in AND before.is_in IS NOT TRUE
+            """;
+    }
+
+    /// <summary>
+    /// <c>{0}</c> = tenant, <c>{1}</c> = inicio, <c>{2}</c> = fin exclusivo, <c>{3}</c> = canal o <c>null</c>. Un solo barrido del tenant para
+    /// los dos relojes: <c>MATERIALIZED</c> evalúa <see cref="AutomaticOutbound"/> una vez por saliente. Internal para medir este mismo texto.
+    /// </summary>
+    internal static string WaitsSql => $$"""
+        WITH w AS MATERIALIZED (
+            SELECT m.conversation_id, m.id, m.created_at, m.direction, m.sent_by_member_id, c.connection_id, c.assigned_member_id,
+                   {{WaitInbound("m")}} AS is_in, {{WaitBoundary("m")}} AS is_close, {{Reply("m")}} AS is_reply, {{HumanAuthor("m")}} AS by_human
+            FROM messaging.messages m
+            JOIN messaging.conversations c ON c.id = m.conversation_id
+            WHERE m.tenant_id = {0} AND m.created_at >= {1} AND m.created_at < {2} AND ({3}::text IS NULL OR c.channel = {3}::text)
+        )
+        {{WaitsOf(ReportWaitClock.AnyReply)}}
+        UNION ALL
+        {{WaitsOf(ReportWaitClock.AdvisorReply)}}
+        """;
 
     /// <summary>
     /// Spec 2026-12-02 DP-12: la conversación la abrió un envío automático (campaña o plantilla automática) y no una persona: su primer
@@ -280,7 +372,39 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         return new AttendedContactCounts(row.Today, row.Last7Days, row.Last30Days, row.ThisMonth);
     }
 
+    public async Task<IReadOnlyList<ReportWaitRow>> WaitsAsync(
+        Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, ConversationChannel? channel, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Database.SqlQuery<WaitSql>(FormattableStringFactory.Create(
+            WaitsSql, tenantId, startUtc, endExclusiveUtc, channel?.ToString())).ToListAsync(cancellationToken);
+
+        return [.. rows.Select(row =>
+        {
+            // Lo que termina una espera es un saliente (2) o un evento de cierre (3); sin ninguno sigue pendiente.
+            var outcome = row.EndDirection switch
+            {
+                null => ReportWaitOutcome.Pending,
+                2 => ReportWaitOutcome.Answered,
+                _ => ReportWaitOutcome.ResolvedWithoutReply,
+            };
+            return new ReportWaitRow(
+                (ReportWaitClock)row.Clock, row.ConnectionId, row.AssignedMemberId, row.StartedAt, row.EndedAt, outcome,
+                outcome is ReportWaitOutcome.Answered ? row.EndMemberId : null);
+        })];
+    }
+
     // EF materializa estos tipos por nombre de columna (alias entre comillas).
+    private sealed class WaitSql
+    {
+        public int Clock { get; set; }
+        public Guid ConnectionId { get; set; }
+        public Guid? AssignedMemberId { get; set; }
+        public DateTimeOffset StartedAt { get; set; }
+        public DateTimeOffset? EndedAt { get; set; }
+        public short? EndDirection { get; set; }
+        public Guid? EndMemberId { get; set; }
+    }
+
     private sealed class AttendedSql
     {
         public int Today { get; set; }

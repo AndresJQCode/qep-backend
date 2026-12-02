@@ -39,6 +39,39 @@ public sealed record ReportData(IReadOnlyList<ReportSessionRow> Sessions, IReadO
 /// <summary>Cuántos eventos <c>Resolved</c> hubo en el periodo por canal y autor. <c>ChatbotId</c> <c>null</c> = los resolvió un miembro.</summary>
 public sealed record ReportResolutionRow(ConversationChannel Channel, Guid? ChatbotId, int Resolved);
 
+/// <summary>
+/// Los dos relojes de espera (spec 2026-12-02 esperas D-3). Son independientes: una respuesta de chatbot, IA o eco cierra
+/// <c>AnyReply</c> y deja corriendo <c>AdvisorReply</c>.
+/// </summary>
+public enum ReportWaitClock
+{
+    AnyReply,
+    AdvisorReply,
+}
+
+/// <summary>Cómo va una espera hoy, no al cierre del periodo. <c>ResolvedWithoutReply</c> va aparte de <c>Pending</c> (D-4).</summary>
+public enum ReportWaitOutcome
+{
+    Pending,
+    Answered,
+    ResolvedWithoutReply,
+}
+
+/// <summary>
+/// Una espera del cliente en uno de los relojes (spec 2026-12-02 esperas § 3): empieza en el primer entrante que nadie ha contestado y
+/// termina en la respuesta o en el cierre. <c>StartedAt</c> y <c>EndedAt</c> son <c>created_at</c>; <c>EndedAt</c> es <c>null</c> si sigue
+/// pendiente y puede caer después del periodo. <c>AssignedMemberId</c> es el asignado de hoy; <c>AnsweredByMemberId</c>, el autor de la
+/// respuesta (<c>null</c> si contestó un chatbot, una IA o un eco, o si nadie contestó).
+/// </summary>
+public sealed record ReportWaitRow(
+    ReportWaitClock Clock,
+    Guid ConnectionId,
+    Guid? AssignedMemberId,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    ReportWaitOutcome Outcome,
+    Guid? AnsweredByMemberId);
+
 public sealed record MessagingReportPeriodDto(DateOnly From, DateOnly To, string GroupBy, string TimeZone);
 
 public sealed record MessagingReportPreviousDto(DateOnly From, DateOnly To);

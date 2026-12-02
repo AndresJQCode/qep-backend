@@ -82,6 +82,12 @@ public interface IMessagingReportSource
     /// de asesor) con <c>created_at</c> en ella. Una sola consulta para las cuatro ventanas.
     /// </summary>
     Task<AttendedContactCounts> AttendedContactsAsync(Guid tenantId, AttendedContactsWindows windows, ConversationChannel? channel, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-02 (esperas) § 5: cada espera que <b>empieza</b> entre <paramref name="startUtc"/> y <paramref name="endExclusiveUtc"/>, en
+    /// los dos relojes y sin orden. Se pide una vez para el periodo anterior y el actual, que son contiguos; se separan por <c>StartedAt</c>.
+    /// </summary>
+    Task<IReadOnlyList<ReportWaitRow>> WaitsAsync(Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, ConversationChannel? channel, CancellationToken cancellationToken);
 }
 
 public sealed class GetMessagingReportSummaryHandler(
