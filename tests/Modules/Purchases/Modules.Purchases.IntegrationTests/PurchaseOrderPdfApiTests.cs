@@ -32,7 +32,8 @@ public sealed class PurchaseOrderPdfApiTests(SharedPurchasesHost host) : IClassF
         Assert.Equal(
             ("Purchases API Tests", "OC-0001", "Borrador", "Textiles Andinos", "$ 238"),
             (document.TenantName, document.Number, document.StatusLabel, document.SupplierName, document.Total));
-        Assert.StartsWith("NIT ", document.SupplierIdentification);
+        // El proveedor de PurchasesApiHarness es TAX_ID (68a3cf7e6).
+        Assert.StartsWith("Identificación tributaria ", document.SupplierIdentification);
     }
 
     [Theory]
