@@ -90,21 +90,18 @@ internal sealed class ProductivityReadQueries(WmsDbContext dbContext) : IProduct
             .Select(entry => new ProductivityAvailabilityChange(entry.MemberId, entry.OccurredAt, entry.State))
             .ToListAsync(cancellationToken);
 
-        // El estado al empezar la ventana es el del último cambio anterior. Una consulta por persona sobre
-        // IX_operator_availability_events_member: la población es la de una bodega.
-        foreach (var memberId in ids)
-        {
-            var before = await Known(tenantId)
-                .Where(entry => entry.MemberId == memberId && entry.OccurredAt < since)
+        // El estado al empezar la ventana es el del último cambio anterior de cada persona (occurred_at y luego id, descendentes), en una
+        // sola consulta para todas: EF la traduce con ROW_NUMBER() OVER (PARTITION BY member_id ...), el equivalente de DISTINCT ON.
+        var before = await Known(tenantId)
+            .Where(entry => ids.Contains(entry.MemberId) && entry.OccurredAt < since)
+            .GroupBy(entry => entry.MemberId)
+            .Select(group => group
                 .OrderByDescending(entry => entry.OccurredAt)
                 .ThenByDescending(entry => entry.Id)
-                .Select(entry => new ProductivityAvailabilityChange(entry.MemberId, entry.OccurredAt, entry.State))
-                .FirstOrDefaultAsync(cancellationToken);
-            if (before is not null)
-            {
-                changes.Add(before);
-            }
-        }
+                .Select(entry => new { entry.MemberId, entry.OccurredAt, entry.State })
+                .First())
+            .ToListAsync(cancellationToken);
+        changes.AddRange(before.Select(entry => new ProductivityAvailabilityChange(entry.MemberId, entry.OccurredAt, entry.State)));
 
         return changes;
     }

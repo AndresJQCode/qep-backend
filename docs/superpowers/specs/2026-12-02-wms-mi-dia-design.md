@@ -494,6 +494,7 @@ tareas reales por la API (reclamar, confirmar, faltante, entregar, contar) y dis
 | `WithoutATaskTypePermissionIsForbidden` | sólo `wms.document.read` → 403 |
 | `AnUnknownPeriodIs422` | `period=month` → 422 `validation.failed` con `errors["period"]`; sin `period` → `Today` |
 | `TheCompletedIndexExists` | `IX_tasks_completed` en el esquema migrado, con su filtro |
+| `TheInheritedAvailabilityIsOneQueryForEveryone` | el último cambio anterior a la ventana de todas las personas sale en una sola consulta (no una por persona) y es el último de cada una |
 
 ## 10. Para el cliente (Android)
 
