@@ -133,6 +133,12 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         return fixture;
     }
 
+    /// <summary>T8: las ayudas de recepción sobre una base y una bodega que ya armó otra fixture (la de pedidos de salida), que es quien las
+    /// dispone: esta no se dispone.</summary>
+    public static ReceivingFixture Over(
+        PostgreSqlContainer database, QepApiFactory factory, FakePurchaseOrderReader orders, HttpClient manager, Guid warehouseId) =>
+        new(database, factory, orders, manager, Guid.Empty, warehouseId);
+
     public async Task SetReceivingAsync(bool enabled) =>
         await ExecuteAsync(
             _database,
