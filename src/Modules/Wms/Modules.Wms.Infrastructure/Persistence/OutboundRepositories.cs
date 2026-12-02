@@ -193,7 +193,8 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
 
 /// <summary>Los saldos que la estrategia puede apartar (spec T5 §5.4), sin bloquear. SQL crudo: filtra en la base lo que la estrategia no debe
 /// ver (otro dueño, otro estado, ubicación virtual, bloqueada o en conteo, sin picking) y deja a la estrategia el orden. El muelle de recepción
-/// nunca es candidato (spec T8 D-3) aunque admita almacenamiento: lo suelto ahí tiene su <c>Putaway</c>. Lee <c>role</c> por nombre.</summary>
+/// nunca es candidato (spec T8 D-3) aunque admita almacenamiento: lo suelto ahí tiene su <c>Putaway</c>. El rol se puede
+/// editar y la recepción usa la ubicación, así que se excluye por las dos. Lee <c>role</c> y <c>receiving_dock_id</c> por nombre.</summary>
 internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandidateReader
 {
     public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>>> ReadAsync(
@@ -218,6 +219,7 @@ internal sealed class PickCandidateReader(WmsDbContext dbContext) : IPickCandida
               AND b.variant_id = ANY({ids}) AND b.status = 'Available' AND b.handling_unit_id IS NULL
               AND NOT l.is_virtual AND l.status = 'Active' AND (l.allows_picking OR l.allows_storage)
               AND l.role <> 'Receiving'
+              AND NOT EXISTS (SELECT 1 FROM wms.warehouses w WHERE w.id = b.warehouse_id AND w.receiving_dock_id = l.id)
               AND b.on_hand - b.reserved > 0
             """).ToListAsync(cancellationToken);
 

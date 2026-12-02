@@ -13,10 +13,14 @@ public sealed class ReceivingCrossDockTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // D-3: el muelle por defecto admite almacenamiento, así que un saldo Available ahí era candidato de reserva.
-    [Fact]
-    public async Task TheDockIsNeverAnAllocationCandidate()
+    // Revisión T8a #3: el rol del muelle se puede editar y la recepción sigue usando la ubicación, así que también se excluye por identidad.
+    [Theory]
+    [InlineData("Receiving")]
+    [InlineData("Storage")]
+    public async Task TheDockIsNeverAnAllocationCandidate(string role)
     {
         await using var f = await CrossDockFixture.CreateAsync(enabled: false);
+        await ExecuteAsync(f.Outbound.Database, "UPDATE wms.locations SET role = @r WHERE id = @id", ("r", role), ("id", f.Outbound.Setup.Receiving));
         await f.Outbound.StockAsync(f.Outbound.Setup.Receiving, 5m);
 
         // ShortOrderAsync exige que la asignación deje el pedido Short aunque haya 5 en el muelle.
