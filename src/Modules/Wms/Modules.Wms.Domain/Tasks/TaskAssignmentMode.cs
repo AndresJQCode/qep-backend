@@ -41,7 +41,7 @@ public static class AssignmentModePolicy
     {
         WarehouseTaskType.Move or WarehouseTaskType.Count or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish
             or WarehouseTaskType.Pick or WarehouseTaskType.Pack or WarehouseTaskType.Stage
-            or WarehouseTaskType.Exchange => TaskAssignmentMode.Free,
+            or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock => TaskAssignmentMode.Free,
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

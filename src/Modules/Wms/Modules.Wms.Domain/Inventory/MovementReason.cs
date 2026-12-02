@@ -25,4 +25,7 @@ public enum MovementReason
 
     /// <summary>Llevar una placa entera de la estación a un carril de despacho (spec T7 §5.7). Se guarda por nombre, sin <c>CHECK</c>.</summary>
     Stage,
+
+    /// <summary>Llevar lo cruzado del muelle a una estación de empaque (spec T8 §5.4). Se guarda por nombre, sin <c>CHECK</c>.</summary>
+    CrossDock,
 }

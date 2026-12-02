@@ -96,7 +96,8 @@ public static class IncidentCatalog
         return taskType switch
         {
             // T7 §6.2: una Exchange declara como un movimiento.
-            "Move" or "Replenish" or "Exchange" => OnAMove,
+            // T8 §5.4: un CrossDock lleva una asignación desde el muelle, como un Replenish.
+            "Move" or "Replenish" or "Exchange" or "CrossDock" => OnAMove,
             "Putaway" => OnAPutaway,
             "Pick" => OnAPick,
             "Pack" => OnAPack,

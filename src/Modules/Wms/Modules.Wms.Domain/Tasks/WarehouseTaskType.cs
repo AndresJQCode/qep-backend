@@ -31,4 +31,8 @@ public enum WarehouseTaskType
     /// <summary>Corregir un producto equivocado que llegó del picking (spec T7 §5.10, D-19): devolver lo equivocado (al bin del pick o a cuarentena)
     /// y traer lo correcto a la estación, un paso por línea, cada una con su destino. La línea «traer» lleva la asignación con la mercancía.</summary>
     Exchange,
+
+    /// <summary>Llevar lo que una recepción apartó para un pedido de salida corto del muelle a una estación de empaque (spec T8 §5.4), un paso por
+    /// línea, sin destino planeado (se escoge al confirmar entre estaciones). Cada línea lleva la asignación con la mercancía.</summary>
+    CrossDock,
 }

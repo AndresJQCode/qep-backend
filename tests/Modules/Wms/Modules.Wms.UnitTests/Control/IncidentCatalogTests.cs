@@ -204,6 +204,13 @@ public sealed class IncidentCatalogTests
         Assert.Equal([IncidentType.ShortMove, IncidentType.LocationMismatch], IncidentCatalog.DeclarableOnShort("Exchange").Order());
     }
 
+    // Spec T8 §5.4: un CrossDock lleva una asignación desde el muelle, como un Replenish: declara como un movimiento.
+    [Fact]
+    public void ACrossDockDeclaresLikeAMove() =>
+        Assert.Equal(
+            [IncidentType.ShortMove, IncidentType.LocationMismatch],
+            IncidentCatalog.DeclarableOnShort(nameof(Modules.Wms.Domain.Tasks.WarehouseTaskType.CrossDock)).Order());
+
     [Fact]
     public void ThereAreEighteenTypes() => Assert.Equal(18, Enum.GetValues<IncidentType>().Length);
 

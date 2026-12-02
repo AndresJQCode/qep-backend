@@ -9,7 +9,8 @@ public static class TaskTypePermissions
     // Un movimiento interno usa el del operario que ya mueve mercancía entre bins; un conteo, el de contar. Un tipo nuevo entra aquí.
     public static string For(WarehouseTaskType type) => type switch
     {
-        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish => WmsPermissions.PutawayPerform,
+        // T8 §6.5 (D-15): el CrossDock lo hace el operario del muelle.
+        WarehouseTaskType.Move or WarehouseTaskType.Putaway or WarehouseTaskType.Replenish or WarehouseTaskType.CrossDock => WmsPermissions.PutawayPerform,
         WarehouseTaskType.Count => WmsPermissions.CountPerform,
         // T7 §5.10 (D-19): la Exchange corrige un pick.
         WarehouseTaskType.Pick or WarehouseTaskType.Exchange => WmsPermissions.PickPerform,
