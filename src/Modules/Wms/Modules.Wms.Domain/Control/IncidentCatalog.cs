@@ -26,11 +26,14 @@ public static class IncidentCatalog
     // Un picking declara el faltante del bin o que la ubicación no era la que decía la línea (spec T6 §5.5.2).
     private static readonly HashSet<IncidentType> OnAPick = [IncidentType.ShortPick, IncidentType.LocationMismatch];
 
+    // Un empaque declara lo que falta de la línea (spec T7 §5.4 paso 5).
+    private static readonly HashSet<IncidentType> OnAPack = [IncidentType.PackShort];
+
     private static readonly HashSet<IncidentType> NoType = [];
 
     /// <summary>Los tipos que se pueden reportar sueltos, sin una línea de tarea (DA-49).</summary>
     public static IReadOnlySet<IncidentType> DeclarableStandalone { get; } =
-        new HashSet<IncidentType> { IncidentType.UnreadableLabel, IncidentType.LocationMismatch };
+        new HashSet<IncidentType> { IncidentType.UnreadableLabel, IncidentType.LocationMismatch, IncidentType.PackOver };
 
     /// <summary>Las resoluciones que un supervisor puede dar. <c>CountVariance</c> no tiene: la cierra su ajuste.</summary>
     public static IReadOnlySet<IncidentResolution> ResolutionsOf(IncidentType type) => type switch
@@ -44,6 +47,8 @@ public static class IncidentCatalog
         IncidentType.ShortReceipt => AcceptOnly,
         IncidentType.LotMissing => LotCompletion,
         IncidentType.LateCount => IntoStockOnly,
+        // T7a: el cambio del pedido sólo se acepta; Adjust llega con T7c (D-5).
+        IncidentType.PackShort or IncidentType.PackOver or IncidentType.OrderChanged => AcceptOnly,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
@@ -54,7 +59,8 @@ public static class IncidentCatalog
         IncidentType.SyncConflict or IncidentType.LotMissing or IncidentType.LateCount => true,
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.UnreadableLabel or IncidentType.CountVariance
             or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt or IncidentType.ShortReceipt
-            or IncidentType.LocationFull or IncidentType.QtyMismatch or IncidentType.ShortPick => false,
+            or IncidentType.LocationFull or IncidentType.QtyMismatch or IncidentType.ShortPick
+            or IncidentType.PackShort or IncidentType.PackOver or IncidentType.OrderChanged => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
@@ -62,10 +68,10 @@ public static class IncidentCatalog
     public static bool RequestsVerification(IncidentType type) => type switch
     {
         IncidentType.ShortMove or IncidentType.LocationMismatch or IncidentType.LocationFull or IncidentType.QtyMismatch
-            or IncidentType.ShortPick => true,
+            or IncidentType.ShortPick or IncidentType.PackShort or IncidentType.PackOver => true,
         IncidentType.UnreadableLabel or IncidentType.CountVariance or IncidentType.SyncConflict
             or IncidentType.OverReceipt or IncidentType.UnexpectedItem or IncidentType.DamagedOnReceipt
-            or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount => false,
+            or IncidentType.ShortReceipt or IncidentType.LotMissing or IncidentType.LateCount or IncidentType.OrderChanged => false,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "The incident type has no catalog entry."),
     };
 
@@ -85,7 +91,12 @@ public static class IncidentCatalog
             "Move" or "Replenish" => OnAMove,
             "Putaway" => OnAPutaway,
             "Pick" => OnAPick,
+            "Pack" => OnAPack,
             _ => NoType,
         };
     }
+
+    /// <summary>Spec T7 §5.4 «Cierre del <c>Pack</c>»: la novedad abierta que impide terminar la tarea de la que nació. Un faltante ya dejó
+    /// su línea <c>Short</c> y lo verifica su <c>Count</c>: no bloquea.</summary>
+    public static bool BlocksTheTask(IncidentType type) => type is IncidentType.OrderChanged;
 }

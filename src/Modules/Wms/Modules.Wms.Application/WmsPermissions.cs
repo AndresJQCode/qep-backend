@@ -70,4 +70,7 @@ public static class WmsPermissions
 
     /// <summary>Recoger pedidos de salida (spec T6 §6.5, D-10): tomar del bin y entregar en una estación de empaque.</summary>
     public const string PickPerform = "wms.pick.perform";
+
+    /// <summary>Empacar y alistar pedidos de salida (spec T7 §6.5): abrir, llenar y cerrar placas en la estación y terminar el empaque.</summary>
+    public const string PackPerform = "wms.pack.perform";
 }

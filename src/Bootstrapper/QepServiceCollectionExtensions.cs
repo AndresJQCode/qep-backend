@@ -3574,7 +3574,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.TaskManage,
                 WmsPermissions.InventoryEventsManage,
                 WmsPermissions.OutboundManage,
-                WmsPermissions.PickPerform
+                WmsPermissions.PickPerform,
+                WmsPermissions.PackPerform
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3770,7 +3771,9 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.CountPerform,
                 // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida. Sólo llega a tenants nuevos:
                 // a los que ya prendieron `wms` se les agrega a mano en la consola de roles, como `wms.receipt.perform` en T4.
-                WmsPermissions.PickPerform
+                WmsPermissions.PickPerform,
+                // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca. Sólo llega a tenants nuevos, como el de picking.
+                WmsPermissions.PackPerform
             ],
             ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
@@ -5138,6 +5141,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.pick", "Picking de pedidos", "perform"),
         });
+        // T7 §6.5: copia de `wms.pick.perform`, riesgo incluido.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.PackPerform,
+            "Empacar y alistar pedidos",
+            "Permite verificar y empacar en placas los pedidos de salida y llevarlas al carril de despacho.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.pack", "Empaque de pedidos", "perform"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.DiscrepancyResolve,
             "Resolver discrepancias de recepción",
@@ -5810,6 +5824,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.PickPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PickPerform))
+            .AddPolicy(
+                WmsPermissions.PackPerform,
+                policy => AddPermissionRequirement(policy, WmsPermissions.PackPerform))
             .AddPolicy(
                 WmsPermissions.DiscrepancyResolve,
                 policy => AddPermissionRequirement(policy, WmsPermissions.DiscrepancyResolve))

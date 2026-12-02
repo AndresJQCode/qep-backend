@@ -11,6 +11,27 @@ public sealed class IncidentCatalogTests
     public void TheFloorTypesAreResolvedByAccepting(IncidentType type) =>
         Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(type));
 
+    // Spec T7 §5.4 pasos 5-6 y §5.5: el faltante y el sobrante del empaque piden un conteo; el cambio del pedido no, y sólo se acepta en
+    // T7a (Adjust llega con T7c). El faltante se declara en un Pack; el sobrante, suelto.
+    [Fact]
+    public void IncidentCatalogHasThePackEntries()
+    {
+        foreach (var type in new[] { IncidentType.PackShort, IncidentType.PackOver, IncidentType.OrderChanged })
+        {
+            Assert.Equal([IncidentResolution.Accept], IncidentCatalog.ResolutionsOf(type));
+            Assert.False(IncidentCatalog.CanBeRejected(type));
+            Assert.False(IncidentCatalog.IsReceiving(type));
+        }
+
+        Assert.True(IncidentCatalog.RequestsVerification(IncidentType.PackShort));
+        Assert.True(IncidentCatalog.RequestsVerification(IncidentType.PackOver));
+        Assert.False(IncidentCatalog.RequestsVerification(IncidentType.OrderChanged));
+        Assert.Equal([IncidentType.PackShort], IncidentCatalog.DeclarableOnShort("Pack"));
+        Assert.Contains(IncidentType.PackOver, IncidentCatalog.DeclarableStandalone);
+        Assert.True(IncidentCatalog.BlocksTheTask(IncidentType.OrderChanged));
+        Assert.False(IncidentCatalog.BlocksTheTask(IncidentType.PackShort));
+    }
+
     [Fact]
     public void ASyncConflictIsResolvedByAcceptingItIntoStock() =>
         Assert.Equal([IncidentResolution.AcceptIntoStock], IncidentCatalog.ResolutionsOf(IncidentType.SyncConflict));
@@ -133,9 +154,9 @@ public sealed class IncidentCatalogTests
         Assert.Empty(IncidentCatalog.DeclarableOnShort(taskType));
 
     [Fact]
-    public void AnUnreadableLabelAndALocationMismatchCanBeReportedAlone() =>
+    public void AnUnreadableLabelALocationMismatchAndAPackOverCanBeReportedAlone() =>
         Assert.Equal(
-            [IncidentType.LocationMismatch, IncidentType.UnreadableLabel],
+            [IncidentType.LocationMismatch, IncidentType.UnreadableLabel, IncidentType.PackOver],
             IncidentCatalog.DeclarableStandalone.Order());
 
     [Theory]
@@ -164,7 +185,7 @@ public sealed class IncidentCatalogTests
     }
 
     [Fact]
-    public void ThereAreFourteenTypes() => Assert.Equal(14, Enum.GetValues<IncidentType>().Length);
+    public void ThereAreSeventeenTypes() => Assert.Equal(17, Enum.GetValues<IncidentType>().Length);
 
     // Un tipo nuevo sin fila en el catálogo se pone en rojo aquí, no en producción.
     [Fact]

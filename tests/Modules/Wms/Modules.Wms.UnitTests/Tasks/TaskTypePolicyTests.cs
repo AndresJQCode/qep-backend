@@ -50,6 +50,23 @@ public sealed class TaskTypePolicyTests
         }
     }
 
+    // Spec T7 §5.4: el Pack verifica y empaca en placas, un paso, sin destino distinto del planeado y sin dependientes.
+    [Fact]
+    public void PackPolicyCoversEveryMethod()
+    {
+        Assert.Equal(5, TaskTypePolicy.DefaultPriority(WarehouseTaskType.Pack));
+        Assert.Equal(TimeSpan.FromMinutes(30), TaskTypePolicy.LeaseDuration(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.AllowsDestinationOverride(WarehouseTaskType.Pack));
+        Assert.Equal(MovementReason.Pack, TaskTypePolicy.MovementReasonOf(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.ConfirmsByCount(WarehouseTaskType.Pack));
+        Assert.Equal(StockStatus.Available, TaskTypePolicy.DestinationStatus(WarehouseTaskType.Pack, StockStatus.Available));
+        Assert.False(TaskTypePolicy.CanHaveDependents(WarehouseTaskType.Pack));
+        Assert.False(TaskTypePolicy.IsTwoStep(WarehouseTaskType.Pack));
+        Assert.Equal(WmsPermissions.PackPerform, TaskTypePermissions.For(WarehouseTaskType.Pack));
+        Assert.Equal(TaskAssignmentMode.Free, AssignmentModePolicy.Default(WarehouseTaskType.Pack));
+        Assert.Same(AssignmentRules.For(WarehouseTaskType.Move), AssignmentRules.For(WarehouseTaskType.Pack));
+    }
+
     [Fact]
     public void PutawayDefaultsAreSpecified()
     {

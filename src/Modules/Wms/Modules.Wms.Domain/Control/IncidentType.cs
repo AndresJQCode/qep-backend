@@ -39,4 +39,14 @@ public enum IncidentType
     /// <summary>En un picking, el bin no tenía todo lo asignado (spec T6 §5.5.2 y §5.8). Como <c>ShortMove</c>: lo encontrado se toma, la
     /// línea queda <c>Short</c> y un <c>Count</c> ciego verifica el bin.</summary>
     ShortPick,
+
+    /// <summary>En el empaque faltó parte de una línea (spec T7 §5.4 paso 5): lo que falta se suelta en la estación, un <c>Count</c> ciego la
+    /// verifica y el pedido se re-asigna.</summary>
+    PackShort,
+
+    /// <summary>En el empaque sobró mercancía (spec T7 §5.4 paso 6): sólo la novedad y un <c>Count</c> ciego de la estación.</summary>
+    PackOver,
+
+    /// <summary>Al terminar el empaque, el pedido de Quotations ya no es el que se liberó (spec T7 §5.5): bloquea la tarea hasta resolverla.</summary>
+    OrderChanged,
 }

@@ -30,4 +30,14 @@ public enum TaskEventKind
 
     /// <summary>El reclamo venció con mercancía en la mano y la tarea pasó a <c>NeedsRecovery</c> (spec T6 §5.3), sin <c>LeaseExpired</c>.</summary>
     NeedsRecovery,
+
+    /// <summary>El empacador abrió una placa en la estación (spec T7 §5.4); <c>detail</c> es su id.</summary>
+    HandlingUnitOpened,
+
+    /// <summary>El empacador cerró una placa (<c>Active</c> con saldo, <c>Closed</c> vacía); <c>detail</c> es su id.</summary>
+    HandlingUnitClosed,
+
+    /// <summary>Se sacó de una placa <c>Building</c> lo que una línea había metido (el error de dedo, spec T7 §5.4 paso 3); <c>detail</c> es
+    /// la placa.</summary>
+    LineUnpacked,
 }

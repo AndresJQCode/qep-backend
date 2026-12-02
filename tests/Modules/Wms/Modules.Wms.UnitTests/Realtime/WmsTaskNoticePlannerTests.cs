@@ -178,6 +178,9 @@ public sealed class WmsTaskNoticePlannerTests
     [InlineData(TaskEventKind.LineConfirmed)]
     [InlineData(TaskEventKind.LineShort)]
     [InlineData(TaskEventKind.LeaseResumed)]
+    [InlineData(TaskEventKind.HandlingUnitOpened)]
+    [InlineData(TaskEventKind.HandlingUnitClosed)]
+    [InlineData(TaskEventKind.LineUnpacked)]
     public void ProgressEventsDoNotNoticeTheWarehouse(TaskEventKind kind)
     {
         var state = Snapshot(WarehouseTaskStatus.InProgress, assigned: X, claimed: X);

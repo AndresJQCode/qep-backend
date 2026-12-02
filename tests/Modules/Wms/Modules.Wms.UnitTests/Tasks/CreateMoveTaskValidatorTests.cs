@@ -63,7 +63,7 @@ public sealed class CreateMoveTaskValidatorTests
 
     [Theory]
     [InlineData("Banana", null, "Status")]
-    [InlineData(null, "Pack", "Type")]
+    [InlineData(null, "Teleport", "Type")]
     public void AListFilterOutsideItsEnumIsInvalid(string? status, string? type, string property)
     {
         var result = new ListTasksValidator().Validate(new ListTasksQuery(Guid.NewGuid(), null, status, type, null, 1, 50));

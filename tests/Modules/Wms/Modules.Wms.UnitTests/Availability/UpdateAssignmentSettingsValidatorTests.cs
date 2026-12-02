@@ -24,7 +24,7 @@ public sealed class UpdateAssignmentSettingsValidatorTests
     public void EverythingIsOptional() => Assert.Empty(ErrorsOf(null, null));
 
     [Theory]
-    [InlineData("Pack")]
+    [InlineData("Teleport")]
     [InlineData("move")]
     [InlineData("")]
     [InlineData(null)]

@@ -429,7 +429,8 @@ public sealed class CompositionRootTests
         // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
         // + el de pedidos de salida (wms.outbound.manage, spec WMS T5 2026-11-28 D-8, autorizado por el owner).
         // + el de recoger pedidos (wms.pick.perform, spec WMS T6 2026-11-29 D-10, autorizado por el owner).
-        Assert.Equal(135, PermissionConstants().Length);
+        // + el de empacar (wms.pack.perform, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
+        Assert.Equal(136, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1031,6 +1032,8 @@ public sealed class CompositionRootTests
             (WmsPermissions.OutboundManage, "wms.outbound", "Pedidos de salida", "manage"),
             // T6 D-10 (aprobado por el owner, 2026-11-29): recoger pedidos de salida.
             (WmsPermissions.PickPerform, "wms.pick", "Picking de pedidos", "perform"),
+            // T7 §6.5 (aprobado por el owner, 2026-12-02): empacar y alistar pedidos.
+            (WmsPermissions.PackPerform, "wms.pack", "Empaque de pedidos", "perform"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1060,6 +1063,7 @@ public sealed class CompositionRootTests
             WmsPermissions.PutawayPerform,
             WmsPermissions.CountPerform,
             WmsPermissions.PickPerform,
+            WmsPermissions.PackPerform,
         ];
         var wmsPermissions = expected.Select(row => row.Permission).ToHashSet(StringComparer.Ordinal);
         // Una plantilla que no es de bodega no lleva ningún permiso del WMS.
@@ -1107,6 +1111,8 @@ public sealed class CompositionRootTests
                     WmsPermissions.CountPerform,
                     // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida.
                     WmsPermissions.PickPerform,
+                    // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca.
+                    WmsPermissions.PackPerform,
                 }.Order(StringComparer.Ordinal),
             operatorTemplate.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);

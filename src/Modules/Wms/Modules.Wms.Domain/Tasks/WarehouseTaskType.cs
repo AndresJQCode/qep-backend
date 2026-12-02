@@ -19,4 +19,8 @@ public enum WarehouseTaskType
     /// <summary>Recoger un pedido de salida en dos pasos (spec T6 §5.3): tomar del bin a <c>HANDLING</c> y entregar en una estación de
     /// empaque. La asignación viaja con la mercancía en los dos pasos.</summary>
     Pick,
+
+    /// <summary>Verificar y empacar en placas lo que un pedido de salida tiene en la estación (spec T7 §5.4): un paso, sin <c>HANDLING</c>; la
+    /// asignación entra a la placa. No cierra al empacar la última unidad: cierra con <c>finish</c>.</summary>
+    Pack,
 }
