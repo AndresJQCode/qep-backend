@@ -37,12 +37,15 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
 {
     /// <summary>
     /// Spec 2026-12-02 DP-2: las plantillas que salen solas aunque lleven un miembro de autor (cobro, aviso de Mayorista, factura de Siigo,
-    /// recordatorio de cita, aviso de tarea, cumpleaños). La cotización, el pedido y las plantillas libres o externas las manda una persona.
+    /// recordatorio de cita, aviso de tarea, cumpleaños). La encuesta de Soporte también: la manda un worker con el creador o el asignado
+    /// del ticket de autor (decisión del owner, 2026-12-02). La cotización, el pedido, las respuestas de Soporte y las plantillas libres o
+    /// externas las manda una persona.
     /// </summary>
     internal static readonly MessageTemplateKind[] AutomaticTemplateKinds =
     [
         MessageTemplateKind.BillingReminder, MessageTemplateKind.BillingOverdue, MessageTemplateKind.WholesaleInvitationNotice,
         MessageTemplateKind.Invoice, MessageTemplateKind.AppointmentReminder, MessageTemplateKind.TaskNotice, MessageTemplateKind.HrBirthdayNotice,
+        MessageTemplateKind.SupportSurvey,
     ];
 
     private static readonly string AutomaticKindList = string.Join(", ", AutomaticTemplateKinds.Select(kind => $"'{kind}'"));
