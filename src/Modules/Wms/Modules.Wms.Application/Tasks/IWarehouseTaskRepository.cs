@@ -14,8 +14,13 @@ public sealed record TaskTypeCount(WarehouseTaskType Type, int Count);
 public sealed record RenewableTaskLease(Guid TenantId, Guid TaskId, Guid ClaimedByMemberId, DateTimeOffset LeaseExpiresAt);
 
 /// <summary>Lo que <c>AcceptIntoStock</c> necesita de la línea de origen de una novedad: su destino (nulo si no tiene) y lo que todavía
-/// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea).</summary>
-public sealed record TaskLineFacts(Guid? ToLocationId, decimal Remaining, WarehouseTaskType TaskType = WarehouseTaskType.Move);
+/// le falta por confirmar, más el tipo de su tarea (el estado de destino de un <c>Putaway</c> no es el de la línea) y su estado (T6, V-11: un
+/// <c>Replenish</c> abierto todavía puede llevar la asignación de esa línea).</summary>
+public sealed record TaskLineFacts(
+    Guid? ToLocationId,
+    decimal Remaining,
+    WarehouseTaskType TaskType = WarehouseTaskType.Move,
+    WarehouseTaskStatus TaskStatus = WarehouseTaskStatus.Done);
 
 /// <summary>De dónde viene una tarea, sin cargarla: lo que quien la va a cerrar necesita saber antes de bloquearla (spec T5 §6.6: si
 /// nació de un pedido de salida, el candado del documento va antes que la fila de la tarea).</summary>

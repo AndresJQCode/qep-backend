@@ -8,11 +8,14 @@ using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
-/// <summary>Spec T6 §6.3: los valores de <c>TaskDto.DeliveryKind</c>, por nombre. <c>Storage</c> (el pedido se canceló y se entrega a un bin)
-/// llega con el Bloque 3.</summary>
+/// <summary>Spec T6 §6.3: los valores de <c>TaskDto.DeliveryKind</c>, por nombre.</summary>
 public static class PickDeliveryKind
 {
+    /// <summary>A una estación de empaque de la bodega, con la asignación del pedido.</summary>
     public const string Packing = "Packing";
+
+    /// <summary>T6 §5.9 (D-8): el pedido de salida se canceló; lo que está en la mano vuelve a un bin de almacenamiento, sin asignación.</summary>
+    public const string Storage = "Storage";
 }
 
 public sealed record DeliverTaskCommand(
@@ -88,20 +91,32 @@ public sealed class DeliverTaskHandler(
 
         var warehouse = await warehouses.GetAsync(command.TenantId, task.WarehouseId, cancellationToken)
             ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
+        var order = task.SourceType == TaskSourceType.OutboundOrder && task.SourceId is { } outboundOrderId
+            ? await outboundOrders.GetAsync(command.TenantId, outboundOrderId, cancellationToken)
+            : null;
+        // T6 §5.9 (D-8): con el pedido cancelado, su cancelación ya soltó las filas de la mano; lo tomado vuelve a almacenamiento sin
+        // asignación y no cuenta como entregado.
+        var toStorage = order?.Status == OutboundOrderStatus.Cancelled;
         var destination = warehouse.FindLocation(new LocationId(command.ToLocationId));
-        if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing)
+        if (toStorage)
+        {
+            if (destination is null || destination.IsVirtual || destination.Status != LocationStatus.Active || !destination.AllowsStorage
+                || destination.Id == warehouse.HandlingLocationId)
+            {
+                throw new WmsDomainException(
+                    WmsErrorCodes.TaskLocationInvalid, "El pedido se canceló: devuelve lo que tienes en la mano a un bin de almacenamiento de la bodega.");
+            }
+        }
+        else if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: entrega en una estación de empaque de la bodega.");
         }
 
         var from = await handling.RequireAsync(warehouse, cancellationToken);
-        var order = task.SourceType == TaskSourceType.OutboundOrder && task.SourceId is { } outboundOrderId
-            ? await outboundOrders.GetAsync(command.TenantId, outboundOrderId, cancellationToken)
-            : null;
         var delivered = task.Deliver(member, command.LeaseToken, command.DeviceId, clock.UtcNow, occurredAt, context.MemberIsBusy);
 
-        if (order is not null)
+        if (order is not null && !toStorage)
         {
             var picked = await DeliverRowsAsync(command, occurredAt, context, order, from, destination.Id, delivered, cancellationToken);
             foreach (var (orderLineId, quantity) in picked)
@@ -127,7 +142,7 @@ public sealed class DeliverTaskHandler(
                     TaskTypePolicy.MovementReasonOf(task.Type),
                     new LedgerDocument("Task", task.Id, line.Id),
                     occurredAt,
-                    carriesReservation: line.ReservationId);
+                    carriesReservation: toStorage ? null : line.ReservationId);
             })
             .ToList();
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);

@@ -163,6 +163,14 @@ public sealed class ResolveIncidentHandler(
             ? await IncidentDtoComposer.ReadFactsAsync(tasks, profiles, incident, id, cancellationToken)
             : AcceptIntoStockFacts.None;
 
+        // T6 §5.10 (V-11): el motivo propio, para que el supervisor sepa qué hacer antes de volver a resolver.
+        if (facts.LineTaskStillCarriesAllocation)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.IncidentResolutionNotAllowed,
+                "La tarea sigue abierta: cancela la línea o espera a que cierre, y vuelve a resolver.");
+        }
+
         if (!IncidentResolutionRules.CanAcceptIntoStock(incident, facts))
         {
             throw new WmsDomainException(

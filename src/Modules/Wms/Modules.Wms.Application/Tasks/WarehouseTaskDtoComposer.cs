@@ -17,7 +17,8 @@ public sealed class WarehouseTaskDtoComposer(
     IVariantProfileRepository profiles,
     IWmsMemberDirectory members,
     IClock clock,
-    IPutawayCandidateReader putawayCandidates)
+    IPutawayCandidateReader putawayCandidates,
+    IOutboundOrderRepository outboundOrders)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -117,13 +118,25 @@ public sealed class WarehouseTaskDtoComposer(
             summary.BlockedReason,
             task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null,
             summary.QuantityInHand,
-            DeliveryKindOf(task));
+            await DeliveryKindOfAsync(task, cancellationToken));
     }
 
-    /// <summary>T6 §6.3: a qué clase de ubicación se entrega un tipo de dos pasos. Un <c>Pick</c> entrega en empaque (<c>Storage</c>, el
-    /// pedido cancelado, llega con el Bloque 3); fuera de un <c>Pick</c>, nada.</summary>
-    private static string? DeliveryKindOf(WarehouseTask task) =>
-        task.Type == WarehouseTaskType.Pick ? PickDeliveryKind.Packing : null;
+    /// <summary>T6 §6.3 y §5.9: a qué clase de ubicación se entrega un tipo de dos pasos. Un <c>Pick</c> entrega en empaque, salvo que su
+    /// pedido de salida se haya cancelado: entonces lo que tenga en la mano vuelve a un bin de almacenamiento (<c>Storage</c>). Fuera de un
+    /// <c>Pick</c>, nada. BFF: la pantalla no sabe qué pedido hay detrás de la tarea ni en qué estado está.</summary>
+    private async Task<string?> DeliveryKindOfAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pick)
+        {
+            return null;
+        }
+
+        return task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } outboundOrderId
+            && await outboundOrders.FindStatusAsync(task.TenantId, outboundOrderId, cancellationToken) == Domain.Outbound.OutboundOrderStatus.Cancelled
+                ? PickDeliveryKind.Storage
+                : PickDeliveryKind.Packing;
+    }
 
     // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se
     // sugirieron (el motivo no se guarda: sale de la ocupación y de la clase de ahora); si una ya no es candidata (la bloquearon), se

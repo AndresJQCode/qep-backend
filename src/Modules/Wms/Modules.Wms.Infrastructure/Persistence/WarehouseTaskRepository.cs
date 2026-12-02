@@ -277,7 +277,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         var rows = await dbContext.Set<WarehouseTask>()
             .AsNoTracking()
             .Where(task => task.TenantId == tenantId)
-            .SelectMany(task => task.Lines, (task, line) => new { task.Type, Line = line })
+            .SelectMany(task => task.Lines, (task, line) => new { task.Type, task.Status, Line = line })
             .Where(row => ids.Contains(row.Line.Id))
             .Select(row => new
             {
@@ -286,6 +286,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 row.Line.QuantityPlanned,
                 row.Line.QuantityConfirmed,
                 row.Type,
+                row.Status,
             })
             .ToListAsync(cancellationToken);
 
@@ -308,7 +309,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             row => new TaskLineFacts(
                 row.ToLocationId?.Value,
                 row.QuantityPlanned - row.QuantityConfirmed - acceptedByLine.GetValueOrDefault(row.Id),
-                row.Type));
+                row.Type,
+                row.Status));
     }
 
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindClaimedAtAsync(

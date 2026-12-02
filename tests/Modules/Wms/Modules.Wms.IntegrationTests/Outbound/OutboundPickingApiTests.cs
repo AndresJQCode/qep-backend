@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
@@ -91,12 +90,6 @@ public sealed class OutboundPickingApiTests
     {
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
         return await ReadAsync<TaskDto>(response);
-    }
-
-    internal static async Task<string> CodeOfAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await BodyAsync(response));
-        return document.RootElement.GetProperty("code").GetString()!;
     }
 
     internal static async Task<TaskDto> ConfirmReplenishAsync(HttpClient client, TaskDto task, decimal quantity)

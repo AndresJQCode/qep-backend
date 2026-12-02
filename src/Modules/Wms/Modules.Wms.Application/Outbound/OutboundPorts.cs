@@ -17,6 +17,10 @@ public interface IOutboundOrderRepository
     /// antes de cargar el pedido de salida.</summary>
     Task<Guid?> FindSourceOrderIdAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>T6 §6.3: sólo el estado de un pedido de salida (el rastreado si esta transacción lo cargó), sin líneas. Lo usa la ficha de un
+    /// <c>Pick</c> para decir a qué se entrega. <c>null</c> si no existe en el tenant.</summary>
+    Task<OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
     /// <summary>El pedido de salida no cancelado de un pedido de Quotations, rastreado y con líneas.</summary>
     Task<OutboundOrder?> FindActiveByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 

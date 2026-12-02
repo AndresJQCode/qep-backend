@@ -145,6 +145,10 @@ internal sealed partial class TaskWorld
 
         public void Add(Modules.Wms.Domain.Outbound.OutboundOrder order) => throw new NotSupportedException();
 
+        // Ningún pedido de salida existe en este mundo: la ficha de un Pick entrega en empaque.
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<Modules.Wms.Domain.Outbound.OutboundOrderStatus?>(null);
+
         public Task<Modules.Wms.Domain.Outbound.OutboundOrder?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
