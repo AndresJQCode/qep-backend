@@ -11,10 +11,16 @@ internal sealed record AbsenceBase(decimal Ibc, int Days, VacationIbcSource Sour
     /// <summary>
     /// La base por día nunca pasa de 25 SMMLV ÷ 30, en las tres fuentes (R-3 y A-3): nadie cotiza por encima. La tecleada y la del
     /// salario van con 30 días, así que el tope es el mensual; la de QEP, con los días cotizados del mes parcial, porque su IBC salió
-    /// con el tope mensual sin prorratear.
+    /// con el tope mensual sin prorratear. El tope se redondea a centavos, como la base tecleada (18,2): un SMMLV cuyo tope no divide
+    /// por 30 daría 28 dígitos en la traza.
     /// </summary>
     public AbsenceBase CappedBy(LegalValueSet legal) =>
-        this with { Ibc = Math.Min(Ibc, legal.IbcCapSmmlv.Value * legal.Smmlv.Value * Days / FullMonthDays) };
+        this with
+        {
+            Ibc = Math.Min(
+                Ibc,
+                Math.Round(legal.IbcCapSmmlv.Value * legal.Smmlv.Value * Days / FullMonthDays, 2, MidpointRounding.AwayFromZero)),
+        };
 }
 
 /// <summary>

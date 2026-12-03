@@ -164,6 +164,19 @@ public sealed class AbsenceInputBuilderTests
         Assert.Equal((2_300_000m, 23), (input.PreviousMonthIbc, input.PreviousMonthDays));
     }
 
+    // The capped base is money with cents, like the typed one (18,2): with an SMMLV whose cap does not divide by 30 it is rounded,
+    // not carried with 28 digits into the trace. 1,300,000 × 25 × 23 ÷ 30 = 24,916,666.666… → 24,916,666.67.
+    [Fact]
+    public void TheCappedBaseIsRoundedToCents()
+    {
+        var legal = EngineTestData.ForDate(D("2026-11-01"));
+        legal = legal with { Smmlv = legal.Smmlv with { Value = 1_300_000m } };
+
+        var capped = new AbsenceBase(40_000_000m, 23, VacationIbcSource.Qep).CappedBy(legal);
+
+        Assert.Equal(24_916_666.67m, capped.Ibc);
+    }
+
     // Two absences of the same month share the month before: it is read once.
     [Fact]
     public async Task ThePreviousMonthIsReadOncePerMonth()
