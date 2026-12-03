@@ -94,7 +94,8 @@ public sealed class PeriodComposer(
         return new PayrollEmployeeDetailDto(
             header,
             row,
-            new EmployeeInputsDto(Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction)),
+            new EmployeeInputsDto(
+                Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction), period.NoteOf(employeeId)),
             await recurring.ListAsync(period.TenantId, period.CompanyId, employeeId, cancellationToken),
             saved is null ? null : PayrollResultMapper.ToDto(saved, PayrollResultMapper.ParseLegal(period.LegalValuesJson)),
             await vacationComposer.TouchingAsync(period, employeeId, cancellationToken));

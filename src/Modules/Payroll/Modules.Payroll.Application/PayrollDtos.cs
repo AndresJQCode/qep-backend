@@ -176,10 +176,18 @@ public sealed record InputLineDto(
     bool Occasional,
     bool AlreadyPaid);
 
+/// <param name="Notes">
+/// La observación guardada del empleado en la quincena; nulo si no hay. Texto libre que puede traer datos de salud: sólo viaja en el
+/// detalle del empleado (quien tiene <c>payroll.period.read</c>), nunca en la lista de empleados ni de períodos. Un excluido llega
+/// con <c>Empty</c> (nulo) aunque la nota siga guardada, igual que sus capturas.
+/// </param>
 public sealed record EmployeeInputsDto(
-    IReadOnlyList<InputLineDto> Overtime, IReadOnlyList<InputLineDto> Incomes, IReadOnlyList<InputLineDto> Deductions)
+    IReadOnlyList<InputLineDto> Overtime,
+    IReadOnlyList<InputLineDto> Incomes,
+    IReadOnlyList<InputLineDto> Deductions,
+    string? Notes)
 {
-    public static EmployeeInputsDto Empty { get; } = new([], [], []);
+    public static EmployeeInputsDto Empty { get; } = new([], [], [], null);
 }
 
 public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
@@ -187,6 +195,7 @@ public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
 /// <param name="SalaryConstitutive">Nulo en una deducción.</param>
 /// <param name="Accumulated">Lo aplicado en las últimas fotos de los períodos anteriores que no son Borrador (R-12).</param>
 /// <param name="Remaining">Lo que queda del tope; nulo sin tope.</param>
+/// <param name="Frequency">Nunca nulo: el nombre del <c>RecurringFrequency</c>, para que la pantalla lo reenvíe tal cual al editar.</param>
 public sealed record RecurringConceptDto(
     Guid Id,
     Guid EmployeeId,
@@ -198,7 +207,8 @@ public sealed record RecurringConceptDto(
     decimal Accumulated,
     decimal? Remaining,
     string Status,
-    long Version);
+    long Version,
+    string Frequency);
 
 /// <param name="Value">Un número o un texto, tal como lo leyó la regla.</param>
 public sealed record TraceInputDto(string Name, object Value);

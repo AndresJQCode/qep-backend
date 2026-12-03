@@ -377,6 +377,60 @@ public sealed class MessagingReportApiTests
     }
 
     [Fact]
+    public async Task AnAutomaticSupportTextIsNotAReply()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        // Tarjeta as2US1vM: el cliente escribe a las 10:50 y nadie contesta; a las 11:01 sale un texto automático de Soporte con Laura de autor.
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        // A: el mensaje que pide el comentario de la encuesta. B: el texto de apertura del ticket con el PIN.
+        var survey = await ConversationAsync(f, "573000000121", Bog(10, 28, 10, 50));
+        await InboundAsync(f, survey, Bog(10, 28, 10, 50));
+        await MessageAsync(f, survey, Bog(10, 28, 11, 1), 2, member: laura, details: """{"automatic":"SupportSurveyPrompt"}""");
+        var opening = await ConversationAsync(f, "573000000122", Bog(10, 28, 10, 50));
+        await InboundAsync(f, opening, Bog(10, 28, 10, 50));
+        await MessageAsync(f, opening, Bog(10, 28, 11, 1), 2, member: laura, details: """{"automatic":"SupportOpening"}""");
+
+        var onlyAutomatic = await GetOkAsync(f, "from=2026-10-28&to=2026-10-28&groupBy=day");
+
+        Assert.Equal(2, onlyAutomatic.GetProperty("totals").GetProperty("current").GetProperty("conversations").GetInt32());
+        Assert.Equal(0, onlyAutomatic.GetProperty("firstResponse").GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, onlyAutomatic.GetProperty("firstResponse").GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(0, onlyAutomatic.GetProperty("advisorResponse").GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, onlyAutomatic.GetProperty("advisorResponse").GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=0", "Last7Days:2026-10-22..2026-10-28=0",
+                "Last30Days:2026-09-29..2026-10-28=0", "ThisMonth:2026-10-01..2026-10-28=0",
+            ],
+            Attended(onlyAutomatic));
+
+        // Control: el mismo texto sin marca, en otra conversación, sí es respuesta de Laura (lo que cambia es la marca).
+        var control = await ConversationAsync(f, "573000000123", Bog(10, 28, 10, 50));
+        await InboundAsync(f, control, Bog(10, 28, 10, 50));
+        await MessageAsync(f, control, Bog(10, 28, 11, 1), 2, member: laura);
+
+        var report = await GetOkAsync(f, "from=2026-10-28&to=2026-10-28&groupBy=day");
+
+        var first = report.GetProperty("firstResponse");
+        Assert.Equal(1, first.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, first.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(660, first.GetProperty("medianSeconds").GetInt64());
+        var advisor = report.GetProperty("advisorResponse");
+        Assert.Equal(1, advisor.GetProperty("answeredSessions").GetInt32());
+        Assert.Equal(2, advisor.GetProperty("unansweredSessions").GetInt32());
+        Assert.Equal(660, advisor.GetProperty("medianSeconds").GetInt64());
+        Assert.Equal(
+            [
+                "Today:2026-10-28..2026-10-28=1", "Last7Days:2026-10-22..2026-10-28=1",
+                "Last30Days:2026-09-29..2026-10-28=1", "ThisMonth:2026-10-01..2026-10-28=1",
+            ],
+            Attended(report));
+    }
+
+    [Fact]
     public async Task ACampaignOrNoticeConversationCountsFromTheContactsFirstInbound()
     {
         // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.

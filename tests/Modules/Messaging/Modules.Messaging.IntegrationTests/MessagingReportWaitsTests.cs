@@ -159,6 +159,32 @@ public sealed class MessagingReportWaitsTests
     }
 
     [Fact]
+    public async Task AnAutomaticSupportTextDoesNotCloseAWait()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeAsync(database);
+        var (laura, _) = await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Laura Gómez", "advisor");
+
+        // Tarjeta as2US1vM: entrante a las 10:50, texto automático de Soporte (autor Laura) a las 11:01: la espera sigue.
+        var pending = await ConversationAsync(f, "573000000131", Bog(10, 6, 10, 50));
+        await InboundAsync(f, pending, Bog(10, 6, 10, 50));
+        await MessageAsync(f, pending, Bog(10, 6, 11, 1), 2, member: laura, details: """{"automatic":"SupportSurveyPrompt"}""");
+
+        // La misma, y Laura responde de verdad a las 11:30: la espera se cierra a los 40 min, no a los 11.
+        var answered = await ConversationAsync(f, "573000000132", Bog(10, 7, 10, 50));
+        await InboundAsync(f, answered, Bog(10, 7, 10, 50));
+        await MessageAsync(f, answered, Bog(10, 7, 11, 1), 2, member: laura, details: """{"automatic":"SupportOpening"}""");
+        await MessageAsync(f, answered, Bog(10, 7, 11, 30), 2, member: laura);
+
+        var rows = await WaitsAsync(f);
+
+        string[] expected = ["06 10:50:00 = pendiente @ nadie", "07 10:50:00 = 2400s Laura @ nadie"];
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AdvisorReply, (laura, "Laura")));
+        Assert.Equal(expected, Lines(rows, ReportWaitClock.AnyReply, (laura, "Laura")));
+    }
+
+    [Fact]
     public async Task AReactionOrASurveyTapDoesNotStartAWait()
     {
         // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock).

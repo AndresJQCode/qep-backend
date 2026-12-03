@@ -164,6 +164,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ingresa y se cita como siempre, pero no entra a `automation_inbox`. El mensaje no guarda el tipo de plantilla: si cambias la forma del
   `details` de un envío de plantilla (`TemplateDetailsJson`), el filtro deja de casar sin error y el bot vuelve a contestar los toques. El
   comentario libre no se filtra, a propósito. Lo amarra `AutomationInboxTests.ATapOnTheSurveyTemplateIsNotEnqueuedButATapOnAnotherTemplateIs`.
+- **Los textos automáticos de Soporte se reconocen por `details.automatic`, y un `UPDATE` de `details` los borra sin error** (spec
+  2026-12-03, tarjeta as2US1vM). La apertura con PIN y el pedido del comentario de la encuesta salen como `Text` con un miembro de autor:
+  sólo los distingue `{"automatic": "SupportOpening" | "SupportSurveyPrompt"}` (`OutboundAutomaticJson`), que escribe
+  `SupportReplyOutbound.SendThreadAsync` y lee `MessagingReportSource.AutomaticOutbound` por nombre para no contarlos como respuesta. Una
+  sentencia que reescriba el `details` de un saliente de texto (hoy sólo el reintento de un `Failed`, con el mismo borrador) pierde la
+  marca y el reporte vuelve a contarlos como respuesta humana. Lo amarran `SupportReplyOutboundTests.AnAutomaticThreadTextIsMarkedButKeepsItsAuthor`
+  y `MessagingReportApiTests.AnAutomaticSupportTextIsNotAReply`.
 - **Una plantilla del sistema se envía desde su fila, no desde una definición** (spec 2026-10-31). `QuotationTemplateDefinition.BaseBody` y
   `BillingTemplateDefinition.BaseBody` son sólo el texto inicial: cada tenant lo cambia. Un dato nuevo disponible para el texto entra en
   `SystemTemplateVariables` y en los valores de `QuotationTemplateOutbound` o `ServiceContractsMetaWhatsAppSender`, con su etiqueta; si falta en
