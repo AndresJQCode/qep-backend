@@ -28,4 +28,6 @@ owner el 2026-12-02 («Aprobado»; D-1 a D-5 como se recomiendan). Tarjeta: <htt
 
 ## Decisiones pendientes (V-n)
 
-Se completan al terminar, si el spec no cubre algo.
+Ninguna: el spec cubrió todo lo construido. Dos precisiones de ejecución: T1 y T2 van en un solo commit (una prueba que no compila
+no se commitea sola), y la plantilla de Excel (T4) se resolvió con `ConceptCatalogSnapshot.ImportableNames()`, que se prueba sin
+levantar contenedores.
