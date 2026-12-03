@@ -43,6 +43,9 @@ public interface IPosProductLookup
 /// <param name="IsActive">Vendible: el producto **y** la variante están activos.</param>
 /// <param name="ImageUrl">La foto de la variante, o la principal del producto si no eligió
 /// ninguna; sólo del tenant y disponible.</param>
+/// <param name="ThumbnailUrl">La miniatura (320 px, WebP) del **mismo** archivo que <paramref name="ImageUrl"/>; null si ese archivo no
+/// tiene miniatura (spec 2026-12-03 miniaturas-pos-mayorista). Una foto propia sin miniatura no cae a la de la portada: pintaría
+/// otra foto.</param>
 public sealed record PosProductRef(
     Guid VariantId,
     Guid ProductId,
@@ -52,17 +55,20 @@ public sealed record PosProductRef(
     bool IsActive,
     IReadOnlyDictionary<string, decimal> Prices,
     int TaxPercentage,
-    string? ImageUrl);
+    string? ImageUrl,
+    string? ThumbnailUrl = null);
 
 /// <summary>Un producto de la cuadrícula del POS con sus variantes vendibles.</summary>
 /// <param name="Name">El nombre del producto, sin opciones.</param>
 /// <param name="HasOptions">Si el producto tiene opciones: con opciones, tocarlo abre el selector;
 /// sin ellas, su única variante va directo al carrito (spec §5).</param>
 /// <param name="ImageUrl">La foto principal del producto.</param>
+/// <param name="ThumbnailUrl">La miniatura de esa foto principal; null si no tiene (spec 2026-12-03 miniaturas-pos-mayorista).</param>
 /// <param name="Variants">Las variantes activas, en el orden del producto.</param>
 public sealed record PosCatalogProductRef(
     Guid ProductId,
     string Name,
     bool HasOptions,
     string? ImageUrl,
+    string? ThumbnailUrl,
     IReadOnlyList<PosProductRef> Variants);
