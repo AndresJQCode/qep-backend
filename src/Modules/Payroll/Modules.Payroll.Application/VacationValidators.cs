@@ -13,6 +13,24 @@ public sealed class VacationRequestValidator : PayrollValidator<VacationRequest>
     public VacationRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
         {
+            // Null or absent is Enjoyed: a screen that does not know the kind keeps working as before.
+            if (!KindOf(request, out var kind))
+            {
+                context.AddFailure("Kind", "Elige un tipo válido (Enjoyed o Compensated).");
+                return;
+            }
+
+            if (kind == VacationKind.Compensated)
+            {
+                ValidateCompensated(context, request);
+                return;
+            }
+
+            if (request.CompensatedDays is not null)
+            {
+                context.AddFailure("CompensatedDays", "Sólo las vacaciones compensadas llevan días compensados.");
+            }
+
             var known = EnumNames.TryParse<VacationOrigin>(request.Origin, out var origin);
             if (!known)
             {
@@ -40,6 +58,55 @@ public sealed class VacationRequestValidator : PayrollValidator<VacationRequest>
                 ValidateQep(context, request);
             }
         });
+
+    /// <summary>The kind of the request: null or absent is <c>Enjoyed</c>. False only when a text came and it is not a kind.</summary>
+    internal static bool KindOf(VacationRequest request, out VacationKind kind)
+    {
+        kind = VacationKind.Enjoyed;
+        return request.Kind is null || EnumNames.TryParse(request.Kind, out kind);
+    }
+
+    // A compensated vacation is a payment (CST art. 189): the date it is paid and the days, nothing else. Only a QEP quincena pays it.
+    private static void ValidateCompensated(FluentValidation.ValidationContext<VacationRequest> context, VacationRequest request)
+    {
+        if (request.Origin != nameof(VacationOrigin.Qep))
+        {
+            context.AddFailure("Origin", "Las vacaciones compensadas sólo se pagan en una quincena de QEP (origen Qep).");
+        }
+
+        if (request.StartDate is null)
+        {
+            context.AddFailure("StartDate", "Escribe la fecha de pago.");
+        }
+
+        if (request.EndDate is not null)
+        {
+            context.AddFailure("EndDate", "Las vacaciones compensadas no llevan último día: sólo la fecha de pago.");
+        }
+
+        if (request.CompensatedDays is not { } days
+            || days <= 0m
+            || days > Vacation.MaxCompensatedDays
+            || !InputLimits.HasAtMostTwoDecimals(days))
+        {
+            context.AddFailure("CompensatedDays", "Los días compensados deben ser mayores que 0, hasta 360 y con máximo 2 decimales.");
+        }
+
+        if (request.PreviousMonthIbc is not null)
+        {
+            context.AddFailure("PreviousMonthIbc", "Las vacaciones compensadas no llevan IBC del mes anterior.");
+        }
+
+        if (request.BusinessDays is not null)
+        {
+            context.AddFailure("BusinessDays", "Las vacaciones compensadas no llevan días hábiles.");
+        }
+
+        if (request.ExternalMonths is { Count: > 0 })
+        {
+            context.AddFailure("ExternalMonths", "Sólo las vacaciones externas llevan montos por mes.");
+        }
+    }
 
     private static void ValidateQep(FluentValidation.ValidationContext<VacationRequest> context, VacationRequest request)
     {

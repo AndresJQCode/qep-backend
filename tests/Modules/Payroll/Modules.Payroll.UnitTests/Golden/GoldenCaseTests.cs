@@ -72,12 +72,12 @@ public sealed class GoldenCaseTests
     }
 
     [Fact]
-    public void ThereAreFortySyntheticFilesWithUniqueNames()
+    public void ThereAreFortyFourSyntheticFilesWithUniqueNames()
     {
         var cases = GoldenCaseLoader.All();
 
-        // 29 from the first project and 11 of enjoyed vacations.
-        Assert.Equal(40, cases.Count(golden => golden.Source == "synthetic"));
+        // 29 from the first project, 11 of enjoyed vacations and 4 of compensated vacations and benefit payments.
+        Assert.Equal(44, cases.Count(golden => golden.Source == "synthetic"));
         Assert.Equal(cases.Count, cases.Select(golden => golden.Name).Distinct().Count());
     }
 }

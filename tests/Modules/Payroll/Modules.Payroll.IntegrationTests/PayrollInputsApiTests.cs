@@ -308,6 +308,29 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03: a social benefit is never salary nor occasional (CST art. 128).
+    [Fact]
+    public async Task SeverancePaymentSalaryConstitutiveIs422()
+    {
+        var scene = await NewSceneAsync(_fixture);
+
+        var response = await PutInputsAsync(
+            scene,
+            InputsBody(incomes:
+            [
+                new { conceptId = Modules.Payroll.Domain.SystemConcepts.SeverancePaymentId, amount = 1_200_000m, salaryConstitutive = (bool?)true },
+                new { conceptId = Modules.Payroll.Domain.SystemConcepts.SeveranceInterestPaymentId, amount = 144_000m, salaryConstitutive = (bool?)false, occasional = true },
+            ]),
+            $"\"{await VersionOfAsync(scene)}\"");
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "incomes[0].salaryConstitutive"));
+        Assert.True(HasError(problem, "incomes[1].occasional"));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task CapturingIsAudited()
     {

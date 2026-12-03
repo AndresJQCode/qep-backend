@@ -130,6 +130,8 @@ ya calculado la usó.**
   uso si existe un periodo con `legal_values_date` no nula tal que `E <= legal_values_date < N`. Sirve igual para escalares y
   para el conjunto de tramos, porque la foto se resolvió siempre con esa fecha. *Mi decisión:* no parsear `legal_values`; una
   consulta por fecha sobre `payroll.periods` basta.
+- **Excepción (A-1, owner 2026-12-03, spec `2026-12-03-payroll-ausencias-design.md` «R3»):** una clave que no tenía ninguna
+  fila antes del lote no está en uso, porque ninguna nómina pudo leerla; vale en el formulario, el Excel y su vista previa.
 - **Qué se rechaza con `in_use` — decidido por el owner (2026-11-22).** Crear, editar o borrar la fila `(key, E)` responde
   `hr.legal_parameter.in_use` (409) si **algún periodo ya calculado cae en el rango que la operación tocaría**: `[E, N)`, con
   `N` la siguiente vigencia existente de esa clave después de `E` (o sin fin). Al crear, la fila nueva cuenta como si ya

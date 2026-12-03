@@ -15,6 +15,11 @@ public sealed record ListSupplierCatalogQuery(
 /// <remarks>BFF (spec 2026-11-19): con la lista oculta del mayorista, <c>BasePrice</c>, <c>DiscountPercent</c>, <c>ListPrice</c> y
 /// <c>UnitCost</c> (y el descuento de la lista) viajan <c>null</c> y la página trae <c>ShowPrices = false</c>; ausente = backend
 /// viejo = se muestran. Se enmascara acá y no en Wholesale porque la orden necesita el costo para guardarse.</remarks>
+/// <param name="ThumbnailUrl">BFF (spec 2026-12-03 miniaturas-pos-mayorista): la miniatura (320 px, WebP) del **mismo** archivo que
+/// <c>ImageUrl</c> (la foto de la variante o, sin ella, la del producto del mayorista). Las tarjetas del catálogo y el carrito
+/// son chicas y la foto original pesa hasta 8 MB, así que la pantalla usa ésta y cae a <c>ImageUrl</c> si falta; la hoja de
+/// detalle sigue con <c>ImageUrl</c>. null si el archivo no tiene miniatura (nunca se sustituye por el original ni por la de
+/// otra foto). Viaja aun con la lista oculta: no es un monto.</param>
 public sealed record SupplierCatalogItemDto(
     Guid VariantId,
     string Code,
@@ -25,7 +30,8 @@ public sealed record SupplierCatalogItemDto(
     decimal TaxRatePercent,
     decimal? UnitCost,
     string ProductName = "",
-    string? ImageUrl = null)
+    string? ImageUrl = null,
+    string? ThumbnailUrl = null)
 {
     // Propiedad y no parámetro del constructor, como UpdateTaxRateRequest.MinimumBase: con `Guid ProductId = default` el esquema de
     // OpenAPI (JsonSchemaExporter) intenta escribir ese valor por defecto y /openapi/v1.json entero responde 500.
@@ -93,7 +99,8 @@ public sealed class ListSupplierCatalogHandler(
                     item.TaxRatePercent,
                     show ? PurchaseOrderMath.NetOfVat(item.ListPrice, item.TaxRatePercent) : null,
                     item.ProductName,
-                    item.ImageUrl)
+                    item.ImageUrl,
+                    item.ThumbnailUrl)
                 {
                     ProductId = item.ProductId,
                 })

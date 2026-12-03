@@ -11,6 +11,9 @@ namespace Modules.Ai.Infrastructure.Persistence;
 /// </summary>
 internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivityReader
 {
+    /// <summary>Spec 2026-12-03: el nombre de una sesión cuyo agente ya no existe; sigue el precedente de «Chatbot» en los eventos del hilo.</summary>
+    private const string DeletedAgentName = "Agente eliminado";
+
     /// <summary>El resultado de una reserva nueva, no de una repetida (spec 2026-11-23 §9.5).</summary>
     private const string BookedForReal = """{"alreadyBooked":false}""";
 
@@ -41,6 +44,10 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
 
         var sessions = await dbContext.Sessions.AsNoTracking()
             .Where(session => session.TenantId == tenantId && session.StartedAt >= window.DayStart && session.StartedAt < window.DayEnd)
+            // Spec 2026-12-03 D-4: la falla de una conversación devuelta que el agente no pudo retomar (Failed sin siquiera el turno del cliente)
+            // no es una conversación que el agente «empezó a atender». Una sesión de conexión real siempre trae el turno del cliente y una de
+            // bloque no termina Failed.
+            .Where(session => !(session.Status == AgentSessionStatus.Failed && session.NextSeq == 1))
             .GroupBy(session => session.AgentId)
             .Select(group => new
             {
@@ -131,12 +138,18 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
                 ValueTuple.Create(session.StartedAt, session.Id), ValueTuple.Create(cursor.StartedAt, cursor.Id)));
         }
 
+        // Spec 2026-12-03 D-5: LEFT JOIN a versión y agente (la falla de un agente borrado no tiene ninguno de los dos), y el tenant se compara
+        // también en el join: un id ajeno nunca trae un nombre.
         var rows = await (
                 from session in sessions
-                join version in dbContext.AgentVersions.AsNoTracking() on session.AgentVersionId equals version.Id
-                join owner in dbContext.Agents.AsNoTracking() on session.AgentId equals owner.Id
+                join version in dbContext.AgentVersions.AsNoTracking()
+                    on new { Id = session.AgentVersionId, session.TenantId } equals new { version.Id, version.TenantId } into versions
+                from version in versions.DefaultIfEmpty()
+                join owner in dbContext.Agents.AsNoTracking()
+                    on new { Id = session.AgentId, session.TenantId } equals new { owner.Id, owner.TenantId } into owners
+                from owner in owners.DefaultIfEmpty()
                 orderby session.StartedAt descending, session.Id descending
-                select new { Session = session, version.Number, version.Provider, version.Model, owner.Name })
+                select new { Session = session, Number = (int?)version.Number, version.Provider, version.Model, owner.Name })
             .Take(take)
             .ToListAsync(cancellationToken);
         if (rows.Count == 0)
@@ -170,11 +183,11 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
             .. rows.Select(row => new AgentSessionDto(
                 row.Session.Id,
                 row.Session.AgentId,
-                row.Name,
+                row.Name ?? DeletedAgentName,
                 row.Session.ConversationId,
-                row.Number,
-                row.Provider,
-                row.Model,
+                row.Number ?? 0,
+                row.Provider ?? string.Empty,
+                row.Model ?? string.Empty,
                 row.Session.Status.ToString(),
                 row.Session.EndReason,
                 row.Session.FailureCode,
@@ -185,20 +198,26 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
                 row.Session.Origin.ToString(),
                 // Spec 2026-11-17 §7: el nombre lo pone el handler (Ai no ve Automations).
                 row.Session.ChatbotId is { } chatbot ? new AgentSessionChatbotDto(chatbot, null) : null,
-                row.Session.Status == AgentSessionStatus.Returned ? row.Session.EndReason : null)),
+                row.Session.Status == AgentSessionStatus.Returned ? row.Session.EndReason : null,
+                row.Name is null)),
         ];
     }
 
     public async Task<IReadOnlyList<AgentConversationSession>> LoadConversationAsync(
         Guid tenantId, Guid conversationId, CancellationToken cancellationToken)
     {
+        // Spec 2026-12-03 D-5: LEFT JOIN, igual que el historial.
         var rows = await (
                 from session in dbContext.Sessions.AsNoTracking()
-                join version in dbContext.AgentVersions.AsNoTracking() on session.AgentVersionId equals version.Id
-                join owner in dbContext.Agents.AsNoTracking() on session.AgentId equals owner.Id
+                join version in dbContext.AgentVersions.AsNoTracking()
+                    on new { Id = session.AgentVersionId, session.TenantId } equals new { version.Id, version.TenantId } into versions
+                from version in versions.DefaultIfEmpty()
+                join owner in dbContext.Agents.AsNoTracking()
+                    on new { Id = session.AgentId, session.TenantId } equals new { owner.Id, owner.TenantId } into owners
+                from owner in owners.DefaultIfEmpty()
                 where session.TenantId == tenantId && session.ConversationId == conversationId
                 orderby session.StartedAt, session.Id
-                select new { Session = session, version.Number, version.Provider, version.Model, version.ConfigJson, owner.Name })
+                select new { Session = session, Number = (int?)version.Number, version.Provider, version.Model, version.ConfigJson, owner.Name })
             .ToListAsync(cancellationToken);
         if (rows.Count == 0)
         {
@@ -246,10 +265,10 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
             .. rows.Select(row => new AgentConversationSession(
                 row.Session.Id,
                 row.Session.AgentId,
-                row.Name,
-                row.Number,
-                row.Provider,
-                row.Model,
+                row.Name ?? DeletedAgentName,
+                row.Number ?? 0,
+                row.Provider ?? string.Empty,
+                row.Model ?? string.Empty,
                 row.ConfigJson,
                 row.Session.Status.ToString(),
                 row.Session.EndReason,
@@ -289,7 +308,8 @@ internal sealed class AgentActivityReader(AiDbContext dbContext) : IAgentActivit
                 row.Session.Origin.ToString(),
                 row.Session.ChatbotId,
                 // La misma regla que el historial: la salida es el motivo de fin de una sesión que volvió al flujo.
-                row.Session.Status == AgentSessionStatus.Returned ? row.Session.EndReason : null)),
+                row.Session.Status == AgentSessionStatus.Returned ? row.Session.EndReason : null,
+                row.Name is null)),
         ];
     }
 

@@ -167,7 +167,12 @@ public sealed record ProductListItemDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<ProductSellableVariantDto>? Variants = null);
+    IReadOnlyList<ProductSellableVariantDto>? Variants = null,
+    // Miniatura (320 px, WebP) de la misma foto que ImageUrl; null si ese archivo no la tiene (publicación anterior a las
+    // miniaturas), no está publicado, no está disponible o es de otro tenant. BFF: la tabla pinta la foto a 40-64 px y no debe
+    // bajar la original; el backend no rellena el null con la original, el cliente cae a ella (spec 2026-12-03 miniaturas-producto).
+    // Al final y con default, como el resto de campos agregados después.
+    string? ThumbnailUrl = null);
 
 public sealed record PriceRangeResponse(decimal Min, decimal Max);
 
@@ -191,6 +196,11 @@ public sealed record PriceRangeResponse(decimal Min, decimal Max);
 /// <see cref="ProductVariantResponse.Costs"/>: <c>null</c> = quien llama no puede verlo, <c>{}</c> = no tiene costo
 /// (spec 2026-11-19 catalogo-lista-costos-de-variantes). BFF: el catálogo de la orden de compra lo pinta en la tarjeta y
 /// prellena el costo de la línea sin pedir el detalle de cada producto. El selector de cotizaciones lo ignora.</param>
+/// <param name="ThumbnailUrl">La miniatura (320 px, WebP) del **mismo** archivo que <c>ImageUrl</c>: la de la foto propia o, si la
+/// variante no eligió ninguna, la de la principal. Una foto propia sin miniatura da null y **no** cae a la miniatura de la
+/// principal: pintaría otro producto. Null también si el archivo no está publicado o no es del tenant. BFF: el selector y el
+/// catálogo de compra pintan 40-64 px y no deben bajar la original; el cliente cae a <c>ImageUrl</c> cuando es null (spec
+/// 2026-12-03 miniaturas-producto).</param>
 public sealed record ProductSellableVariantDto(
     Guid Id,
     string Name,
@@ -200,7 +210,8 @@ public sealed record ProductSellableVariantDto(
     IReadOnlyCollection<PriceScaleResponse> PriceScales,
     IReadOnlyList<int> PackagingUnits,
     string? ImageUrl,
-    IReadOnlyDictionary<string, decimal>? Costs = null);
+    IReadOnlyDictionary<string, decimal>? Costs = null,
+    string? ThumbnailUrl = null);
 
 /// <summary>
 /// Precio y escalas de un producto (CAT-09), tal como los manda el cliente.

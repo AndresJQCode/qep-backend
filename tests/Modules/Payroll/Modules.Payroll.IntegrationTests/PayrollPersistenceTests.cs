@@ -451,6 +451,85 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         await AddAsync(NewVacation(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2027, 1, 5)));
     }
 
+    private Vacation NewCompensated(Guid tenantId, Guid employeeId, DateOnly paymentDate, decimal days) =>
+        Vacation.Create(
+            VacationId.New(), tenantId, _world.CompanyId, employeeId, VacationOrigin.Qep, paymentDate, paymentDate, 0, paymentDate, null, [],
+            Now, VacationKind.Compensated, days);
+
+    // Exactly the columns the previous version names: the row is an enjoyed vacation without compensated days (spec «Migración»).
+    [Fact]
+    public async Task AddVacationKindKeepsRowsAsEnjoyed()
+    {
+        var tenant = Guid.NewGuid();
+        var id = Guid.CreateVersion7();
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.vacations
+                    (id, tenant_id, company_id, employee_id, origin, start_date, end_date, business_days, return_date, version, created_at, updated_at)
+                VALUES ({id}, {tenant}, {_world.CompanyId}, {Guid.NewGuid()}, 'Qep', {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)},
+                    5, {new DateOnly(2026, 12, 21)}, 1, now(), now())
+                """,
+                Ct);
+        });
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IVacationRepository>().FindAsync(tenant, new VacationId(id), Ct));
+
+        Assert.Equal(VacationKind.Enjoyed, found!.Kind);
+        Assert.Null(found.CompensatedDays);
+    }
+
+    [Fact]
+    public async Task ExclusionIgnoresCompensated()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2027, 1, 5)));
+
+        // Inside the enjoyed range and twice on the same day: the exclusion only looks at the enjoyed ones.
+        var compensated = NewCompensated(tenant, employee, new DateOnly(2026, 12, 15), 7.5m);
+        await AddAsync(compensated);
+        await AddAsync(NewCompensated(tenant, employee, new DateOnly(2026, 12, 15), 2m));
+
+        var read = await InScopeAsync(provider => provider.GetRequiredService<IVacationRepository>().FindAsync(tenant, compensated.Id, Ct));
+        Assert.Equal((VacationKind.Compensated, 7.5m), (read!.Kind, read.CompensatedDays));
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewVacation(tenant, employee, new DateOnly(2027, 1, 5), new DateOnly(2027, 1, 10))));
+        Assert.Equal(PayrollErrorCodes.VacationOverlap, exception.Code);
+    }
+
+    [Fact]
+    public async Task TheDatabaseKeepsACompensatedVacationAPayment()
+    {
+        async Task<string?> ViolationOf(string kind, string origin, DateOnly end, decimal? days)
+        {
+            var exception = await Record.ExceptionAsync(() => InScopeAsync(async provider =>
+            {
+                var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+                await context.Database.ExecuteSqlAsync(
+                    $"""
+                    INSERT INTO payroll.vacations
+                        (id, tenant_id, company_id, employee_id, origin, start_date, end_date, business_days, return_date, version,
+                         created_at, updated_at, kind, compensated_days, previous_month_ibc)
+                    VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {origin},
+                        {new DateOnly(2026, 12, 14)}, {end}, 0, {new DateOnly(2026, 12, 14)}, 1, now(), now(), {kind}, {days},
+                        {(origin == "External" ? 1m : (decimal?)null)})
+                    """,
+                    Ct);
+            }));
+            return (exception as PostgresException)?.ConstraintName;
+        }
+
+        var day = new DateOnly(2026, 12, 14);
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "Qep", day, null));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "External", day, 3m));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "Qep", day.AddDays(1), 3m));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Enjoyed", "Qep", day, 3m));
+        Assert.Null(await ViolationOf("Compensated", "Qep", day, 3m));
+    }
+
     [Fact]
     public async Task AVacationOfAnUnknownCompanyViolatesTheForeignKey()
     {

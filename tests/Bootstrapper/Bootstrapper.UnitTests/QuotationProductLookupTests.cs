@@ -77,6 +77,41 @@ public sealed class QuotationProductLookupTests
         Assert.Null(found[world.Medium.Id.Value].ImageUrl);
     }
 
+    // Spec 2026-12-03 miniaturas-producto: la miniatura es del mismo archivo que la imagen (propia o, sin ella, la principal).
+    [Fact]
+    public async Task QuotationLookupReturnsTheThumbnailOfTheSameFileAsTheImage()
+    {
+        var world = VariantWorld.Create(TenantId, Now);
+        var images = new FakeProductImageLookup(
+            Available(world.MainFileId, "https://cdn.example.co/main.png", "https://cdn.example.co/main-t.webp"),
+            Available(world.MediumFileId, "https://cdn.example.co/m.png", "https://cdn.example.co/m-t.webp"));
+        var lookup = new QuotationProductLookup(
+            new FakeProductRepository(world.Product), new FakeOptionDefinitionRepository(world.Size), images);
+
+        var found = await lookup.FindManyAsync(TenantId, [world.Medium.Id.Value, world.Large.Id.Value], Ct);
+
+        Assert.Equal("https://cdn.example.co/m-t.webp", found[world.Medium.Id.Value].ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/main-t.webp", found[world.Large.Id.Value].ThumbnailUrl);
+        Assert.Equal(1, images.Calls);
+    }
+
+    // D-4: una foto propia sin miniatura no cae a la miniatura de la principal: pintaría otra foto.
+    [Fact]
+    public async Task AnOwnPhotoWithoutThumbnailDoesNotFallBackToTheMainThumbnail()
+    {
+        var world = VariantWorld.Create(TenantId, Now);
+        var images = new FakeProductImageLookup(
+            Available(world.MainFileId, "https://cdn.example.co/main.png", "https://cdn.example.co/main-t.webp"),
+            Available(world.MediumFileId, "https://cdn.example.co/m.png", thumbnailUrl: null));
+        var lookup = new QuotationProductLookup(
+            new FakeProductRepository(world.Product), new FakeOptionDefinitionRepository(world.Size), images);
+
+        var found = await lookup.FindManyAsync(TenantId, [world.Medium.Id.Value], Ct);
+
+        Assert.Equal("https://cdn.example.co/m.png", found[world.Medium.Id.Value].ImageUrl);
+        Assert.Null(found[world.Medium.Id.Value].ThumbnailUrl);
+    }
+
     // Una línea vieja sigue necesitando el nombre de lo que vendió aunque el producto se haya dado de baja después.
     [Fact]
     public async Task QuotationLookupIncludesInactiveProducts()
@@ -240,7 +275,8 @@ public sealed class QuotationProductLookupTests
         Assert.Equal((ProductKind.Physical, SalesUnit.Unit), (found[physical.Id.Value].Kind, found[physical.Id.Value].SalesUnit));
     }
 
-    private static ProductImageRef Available(Guid fileId, string url) => new(fileId, TenantId, "image/png", true, url);
+    private static ProductImageRef Available(Guid fileId, string url, string? thumbnailUrl = null) =>
+        new(fileId, TenantId, "image/png", true, url, thumbnailUrl);
 
     private static Product SimpleProduct(string code, ProductDetails? details = null) =>
         Product.Create(

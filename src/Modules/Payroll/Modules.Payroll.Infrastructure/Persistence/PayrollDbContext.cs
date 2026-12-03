@@ -319,7 +319,15 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     {
         var vacation = modelBuilder.Entity<Vacation>();
         vacation.ToTable("vacations", Schema, table =>
-            table.HasCheckConstraint("CK_vacations_origin", In<VacationOrigin>("origin")));
+        {
+            table.HasCheckConstraint("CK_vacations_origin", In<VacationOrigin>("origin"));
+            table.HasCheckConstraint("CK_vacations_kind", In<VacationKind>("kind"));
+            // A compensated vacation is a payment (spec 2026-12-03): one day, QEP, with its days; an enjoyed one has no days.
+            table.HasCheckConstraint(
+                "CK_vacations_compensated",
+                "(kind = 'Compensated' AND compensated_days IS NOT NULL AND start_date = end_date AND origin = 'Qep')"
+                + " OR (kind = 'Enjoyed' AND compensated_days IS NULL)");
+        });
         vacation.HasKey(value => value.Id);
         vacation.Property(value => value.Id).HasColumnName("id").HasConversion(VacationIdConverter).ValueGeneratedNever();
         vacation.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -334,13 +342,17 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         vacation.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
         vacation.Property(value => value.ExternalMonths).HasColumnName("external_months").HasColumnType("jsonb")
             .HasConversion(ExternalMonthsConverter, ExternalMonthsComparer).HasDefaultValueSql("'[]'::jsonb");
+        // Additive (expand/contract): a pod from the previous version does not name these columns and inserts an enjoyed vacation.
+        vacation.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(VacationKind.Enjoyed);
+        vacation.Property(value => value.CompensatedDays).HasColumnName("compensated_days").HasPrecision(5, 2);
         vacation.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         vacation.Property(value => value.CreatedAt).HasColumnName("created_at");
         vacation.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         vacation.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId, value.StartDate })
             .HasDatabaseName("IX_vacations_tenant_company_employee_start");
-        // The EXCLUDE constraint EX_vacations_no_overlap (no two vacations of an employee share a day) is added by hand in the
-        // migration: EF does not model it.
+        // The EXCLUDE constraint EX_vacations_no_overlap (no two enjoyed vacations of an employee share a day) is added by hand in
+        // the migrations: EF does not model it. Since AddVacationKind it only looks at kind = 'Enjoyed'.
     }
 
     private static void ConfigureAbsence(ModelBuilder modelBuilder)

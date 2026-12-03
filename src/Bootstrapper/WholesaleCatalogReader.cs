@@ -250,6 +250,7 @@ internal sealed class WholesaleCatalogReader(
         var items = new List<WholesaleSellableVariant>(sellable.Count);
         foreach (var (product, variant, price) in sellable)
         {
+            var fileId = CatalogVariantReads.ImageFileIdOf(product, variant);
             var taxRate = product.TaxRateId is { } rateId && percentages.TryGetValue(rateId, out var percentage)
                 ? percentage
                 : 0m;
@@ -262,7 +263,9 @@ internal sealed class WholesaleCatalogReader(
                 PathOf(product.CategoryId?.Value, parents),
                 product.Id.Value,
                 product.Name,
-                CatalogVariantReads.ImageUrlOf(CatalogVariantReads.ImageFileIdOf(product, variant), files, tenantId)));
+                CatalogVariantReads.ImageUrlOf(fileId, files, tenantId),
+                // La miniatura del mismo archivo, con el tenant del mayorista; sin ella, null (spec 2026-12-03 miniaturas-pos-mayorista).
+                CatalogVariantReads.ThumbnailUrlOf(fileId, files, tenantId)));
         }
 
         return items;

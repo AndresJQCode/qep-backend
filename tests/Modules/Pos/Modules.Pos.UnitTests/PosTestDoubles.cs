@@ -343,12 +343,13 @@ internal sealed class FakeProductLookup : IPosProductLookup
     public PosProductRef Add(
         string code, string name, decimal? price, int tax, bool active = true, Guid? id = null, Guid? tenantId = null,
         decimal? priceUsd = null, IReadOnlyDictionary<string, decimal>? prices = null,
-        Guid? productId = null, string? productName = null, string? barcode = null, bool hasOptions = false)
+        Guid? productId = null, string? productName = null, string? barcode = null, bool hasOptions = false,
+        string? imageUrl = null, string? thumbnailUrl = null)
     {
         var variantId = id ?? Guid.CreateVersion7();
         var owner = productId ?? variantId;
         var product = new PosProductRef(
-            variantId, owner, code, barcode, name, active, prices ?? PricesOf(price, priceUsd), tax, null);
+            variantId, owner, code, barcode, name, active, prices ?? PricesOf(price, priceUsd), tax, imageUrl, thumbnailUrl);
         _productNames.TryAdd(owner, productName ?? name);
         _hasOptions[owner] = _hasOptions.GetValueOrDefault(owner) || hasOptions;
         Products.Add((tenantId ?? PosFixtures.TenantId, product));
@@ -387,7 +388,8 @@ internal sealed class FakeProductLookup : IPosProductLookup
                 || group.Any(variant => variant.Code.Contains(search, StringComparison.OrdinalIgnoreCase)
                     || (variant.Barcode?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false)))
             .Select(group => new PosCatalogProductRef(
-                group.Key, _productNames[group.Key], _hasOptions[group.Key], group.First().ImageUrl, group.ToArray()))
+                group.Key, _productNames[group.Key], _hasOptions[group.Key], group.First().ImageUrl, group.First().ThumbnailUrl,
+                group.ToArray()))
             .ToList();
         return Task.FromResult<(IReadOnlyList<PosCatalogProductRef>, int)>(
             (matches.Skip((page - 1) * pageSize).Take(pageSize).ToList(), matches.Count));

@@ -133,8 +133,12 @@ public static class AgentBlockReturn
             // §6.4: con la ventana cerrada no hay a quién mandarle nada; vuelve sin salida.
             HandoffCauseKind.WindowClosed => new AgentBlockResult(null, AgentBlockReasons.WindowClosed),
             HandoffCauseKind.ModuleDisabled => AgentBlockResult.Error(AgentBlockReasons.ModuleDisabled),
-            // Fallos del agente o de la cuenta: su código. Sin código, el agente ya no existe (borrado con la sesión viva).
-            _ => AgentBlockResult.Error(cause.Code ?? AgentBlockReasons.AgentUnavailable),
+            // Fallos del agente o de la cuenta: su código. El `reason` lo leen los flujos de los tenants (spec 2026-12-03): un agente borrado o
+            // sin versión publicada sigue siendo agent_unavailable, no los códigos del hilo.
+            _ => AgentBlockResult.Error(
+                cause.Code is null or AgentHandoffCodes.AgentDeleted or AgentHandoffCodes.AgentNotPublished
+                    ? AgentBlockReasons.AgentUnavailable
+                    : cause.Code),
         };
     }
 

@@ -1192,7 +1192,12 @@ public sealed record QuotationItemResponse(
     bool? FromPurchaseOrder = null,
     /// <summary>Regalo (spec 2026-11-21): la pantalla lo dibuja aparte y no puede deducirlo de un descuento del 100 %, que también
     /// puede escribirse a mano. Sólo los pedidos lo traen en true.</summary>
-    bool IsGift = false);
+    bool IsGift = false,
+    /// <summary>Miniatura (320 px, WebP) de la foto de la línea: la misma del <c>ProductImageUrl</c>, o null si ese archivo no la
+    /// tiene, si no hay foto o si la variante ya no existe (el cliente cae a la original). BFF: las listas pintan la foto a 40-64 px
+    /// y no deben bajar la original; el backend no rellena el null con la original para que el cliente sepa qué fotos no la tienen
+    /// (spec 2026-12-03 miniaturas-producto). Último y con default por la misma razón que los anteriores.</summary>
+    string? ProductThumbnailUrl = null);
 
 /// <summary>
 /// El 202 de las exportaciones por correo (spec 2026-09-12, D5), de cotizaciones y de pedidos. No
