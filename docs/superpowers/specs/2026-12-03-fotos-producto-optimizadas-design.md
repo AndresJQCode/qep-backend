@@ -123,8 +123,9 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
   lo comparten Soporte y Quotations.
 - Cada uso pide un **perfil**: lado máximo, regla de formato, calidad y si aplana la transparencia. Agregar un lugar nuevo que
   sube imágenes es elegir o declarar un perfil, no escribir otro optimizador.
-- **Regla de formato «foto»** (P3, decidida): sale en WebP con pérdida; un PNG con transparencia real (algún píxel con alfa menor a
-  255) sale en PNG sin pérdida, reducido y con compresión máxima. Un PNG con canal alfa pero todo opaco cuenta como foto.
+- **Salida en WebP** (P3, decidida por el owner): toda imagen que se guarda en QEP sale en WebP, incluido un PNG transparente,
+  porque WebP guarda transparencia. La única excepción es lo que va a Meta (WhatsApp y encabezados de plantilla), que sale en el
+  formato que Meta acepta.
 - **Calidad 85, no 80.** Medido con las 64 fotos de Origen Botánico a 1600 px (Pillow, `method=6`; SSIM por bloques de 8×8 sobre la
   luminancia):
 
@@ -143,18 +144,18 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 
   | Perfil | Quién lo usa | Lado máx. | Formato | Calidad |
   |---|---|---|---|---|
-  | Foto de catálogo | `Product` (consola, Shopify, mayorista) | 1600 | regla «foto» | 85 |
-  | Banner | `Store` | 2400 | regla «foto» | 85 |
-  | Logo | `Tenant` | 1024 | conserva el formato, sin pérdida | — |
+  | Foto de catálogo | `Product` (consola, Shopify, mayorista) | 1600 | WebP con pérdida | 85 |
+  | Banner | `Store` | 2400 | WebP con pérdida | 85 |
+  | Logo | `Tenant` | 1024 | WebP sin pérdida | — |
   | Comprobante | `PaymentProof` | 2000 | WebP con pérdida | 80 (como hoy) |
   | WhatsApp | asesor, campañas, programados, `ChatbotMedia` | 1600 | JPEG (Meta) | 85 |
-  | Encabezado de plantilla | `MessageTemplate` | 1600 | JPEG; PNG si tiene transparencia (Meta no acepta WebP) | 85 |
+  | Encabezado de plantilla | `MessageTemplate` | 1600 | JPEG; PNG si tiene transparencia (Meta no acepta WebP en plantillas) | 85 |
   | Miniatura | variante `thumbnail` de toda imagen | 320 | WebP con pérdida | 80 |
 
   Sin perfil quedan, a propósito: `SupportTicket` y `WmsEvidence`, que son evidencia y conviene guardar tal cual, y `User`/`Entity`,
   la biblioteca genérica, cuyo uso no se conoce. Igual se les genera la miniatura.
-- El logo conserva su formato porque se imprime en el PDF de la cotización y en los membretes, donde un borde nítido pesa más que
-  unos KB.
+- El logo va en WebP **sin pérdida**: se imprime en el PDF de la cotización y en los membretes, donde un borde nítido importa más
+  que unos KB. Typst lee WebP desde la 0.15.1, desplegada en `qcode-pdf` el 2026-09-20 (`.claude/rules/quotations-pos-catalog.md`).
 - Una sola `Configuration` restringida, un solo tope de píxeles, un solo filtro de excepciones, `TargetSize` siempre que haga falta
   reducir, `SkipMetadata` al leer PNG (GHSA-44ch-5xxf-8g8f) y un tope de optimizaciones simultáneas por proceso (falla 4).
 - Storage y Mensajería dejan de referenciar ImageSharp: `ImageSharpVariantGenerator`, `ImageSharpPaymentProofImageProcessor` e
@@ -176,7 +177,7 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 - Una imagen ilegible o de más de 40 MP queda en cuarentena con los códigos de hoy (`storage.image.invalid`,
   `storage.image.dimensions_too_large`).
 - **Lo que cambia hacia afuera:** `mimeType`, nombre, `sizeBytes` y extensión de la URL pública pasan a ser los del archivo
-  optimizado (una foto JPEG queda `image/webp` y `original.webp`; un PNG transparente sigue en `.png`). No hay campos, rutas ni
+  optimizado (un JPEG o un PNG quedan `image/webp` y `original.webp`). No hay campos, rutas ni
   códigos nuevos. El tope de subida sigue en 25 MB.
 - **Mensajería** deja `ImageSharpMessagingImageCompressor` y pide el perfil «WhatsApp» al motor; `ChatbotMediaProcessing` también.
   El contrato de Mensajería con Meta no cambia: sigue saliendo JPEG.
@@ -220,8 +221,9 @@ lee esos mismos DTO.
   ahora; las listas ya se alivian con la miniatura. Las 64 de Origen Botánico se vuelven a subir con el script después del
   despliegue. Reemplazarlas purga los archivos actuales de producción; los originales están en el PC del owner. Un proceso para
   todos los tenants borraría originales sin copia y necesitaría su propio spec.
-- **P3. ¿Cómo sale un PNG?** **Decidido (owner, 2026-12-03: «Lo recomendado»):** PNG sólo si tiene transparencia real; si no,
-  WebP. Se descartaron PNG sin pérdida siempre (40,4 MB las 13) y PNG con paleta de 256 colores (5,1 MB, puede verse en degradados).
+- **P3. Formato de salida.** **Decidido (owner, 2026-12-03, literal):** «Lo recomendable sería que la salida fuera en webp, excepto
+  para el tema de envío de mensajes de WhatsApp que nos debemos adaptar a sus requerimientos». Reemplaza la decisión anterior del
+  mismo día (PNG si tiene transparencia): WebP también guarda transparencia, así que el PNG no aporta nada en QEP.
 - **P4. Licencia de ImageSharp.** Subir a 3.2.1 o 4.1.4 cierra GHSA-44ch-5xxf-8g8f y los seis suprimidos, pero puede exigir licencia
   comercial. Recomendado: aplicar ya la mitigación de R0 (`SkipMetadata` en PNG) y que el owner decida la licencia aparte. Con R0,
   la subida toca un solo proyecto.
@@ -246,7 +248,7 @@ por el navegador.
 ## Pruebas (TDD)
 
 - Unitarias del optimizador: JPEG y PNG grandes bajan a 1600 px; una chica no crece; la transparencia se conserva; sin EXIF; cada
-  perfil da su formato (PNG según P3, WebP con pérdida, JPEG para Mensajería); el comprobante sigue en 2000 px; un PNG con un bloque
+  perfil da su formato (WebP con pérdida, WebP sin pérdida para el logo, JPEG para Mensajería); un PNG transparente sale en WebP con la transparencia intacta; el comprobante sigue en 2000 px; un PNG con un bloque
   de texto con perfil heredado no se decodifica como metadato (`SkipMetadata`); el tope de concurrencia limita las optimizaciones
   simultáneas.
 - Arquitectura: sólo `BuildingBlocks.Infrastructure` referencia `SixLabors.ImageSharp`.
@@ -255,8 +257,8 @@ por el navegador.
 - Aceptación de calidad: la de R1 (SSIM promedio de al menos 0,98 y más de 80 % menos de peso sobre el fixture).
 - Dominio: `ReplaceContentWithProcessedImage` acepta los dueños con perfil y sigue rechazando `SupportTicket`, `WmsEvidence`,
   `User` y `Entity`.
-- Integración: subir un JPEG `Product` deja `image/webp`, nombre `.webp`, miniatura y URL pública `.webp`; un PNG transparente sigue
-  en PNG; un dueño sin perfil queda intacto; la subida de sistema (Shopify, mayorista) también optimiza; una imagen ilegible queda en
+- Integración: subir un JPEG `Product` deja `image/webp`, nombre `.webp`, miniatura y URL pública `.webp`; un PNG transparente
+  queda en WebP con transparencia; un dueño sin perfil queda intacto; la subida de sistema (Shopify, mayorista) también optimiza; una imagen ilegible queda en
   cuarentena; Mensajería sigue mandando JPEG.
 - POS y Compras: `thumbnailUrl` con miniatura publicada, `null` sin ella y `null` con un archivo de otro tenant.
 
