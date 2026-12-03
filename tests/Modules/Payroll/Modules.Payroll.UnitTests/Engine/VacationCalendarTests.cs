@@ -60,4 +60,42 @@ public sealed class VacationCalendarTests
 
         Assert.Equal(["2026-11", "2026-12"], months);
     }
+
+    [Fact]
+    public void AContractStartingInFebruaryCountsOnlyItsRealDays()
+    {
+        var days = VacationCalendar.PayrollDays(
+            new DateOnly(2027, 2, 20), new DateOnly(2027, 2, 28), new AbsenceContract(new DateOnly(2027, 2, 20), null));
+
+        Assert.Equal([new VacationQuincenaDays(new DateOnly(2027, 2, 16), new DateOnly(2027, 2, 28), 9)], days);
+    }
+
+    [Fact]
+    public void AContractStartingOnTheSeventeenthOfAThirtyOneDayMonthCountsFifteen()
+    {
+        var days = VacationCalendar.PayrollDays(
+            new DateOnly(2026, 12, 17), new DateOnly(2026, 12, 31), new AbsenceContract(new DateOnly(2026, 12, 17), null));
+
+        Assert.Equal([new VacationQuincenaDays(new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 31), 15)], days);
+    }
+
+    [Fact]
+    public void AVacationAfterTheContractStartCountsTheRestOfTheCoveredDays()
+    {
+        var days = VacationCalendar.PayrollDays(
+            new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 31), new AbsenceContract(new DateOnly(2026, 12, 17), null));
+
+        Assert.Equal([new VacationQuincenaDays(new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 31), 12)], days);
+    }
+
+    [Fact]
+    public void ACoveringContractChangesNothing()
+    {
+        var contract = new AbsenceContract(new DateOnly(2025, 1, 1), null);
+        var start = new DateOnly(2027, 2, 17);
+        var end = new DateOnly(2027, 3, 5);
+
+        Assert.Equal(VacationCalendar.PayrollDays(start, end), VacationCalendar.PayrollDays(start, end, contract));
+        Assert.Equal(VacationCalendar.PayrollDays(start, end), VacationCalendar.PayrollDays(start, end, null));
+    }
 }

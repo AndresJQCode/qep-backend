@@ -93,6 +93,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// <summary>Spec 2026-10-30 §4.4: un <c>clientId</c> de clave de API sale una sola vez por tenant, en cualquier conversación.</summary>
     public const string ApiClientIndex = "IX_messages_tenant_api_client";
 
+    /// <summary>Spec 2026-12-03 D-1: el hilo por hora de llegada, para el reporte de mensajería.</summary>
+    public const string ConversationCreatedIndex = "IX_messages_conversation_created";
+
     /// <summary>§7.3: calificada con esquema para no depender del search_path de quien inserte.</summary>
     public const string SearchVectorSql = "to_tsvector('messaging.es_unaccent', coalesce(text, '') || ' ' || coalesce(caption, ''))";
 
@@ -464,6 +467,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         message.HasIndex(value => new { value.TenantId, value.CreatedAt }, "IX_messages_tenant_created").IncludeProperties(value => new { value.ConversationId, value.Direction });
         message.HasIndex(value => new { value.TenantId, value.CreatedAt }, "IX_messages_events_reopened")
             .HasFilter("direction = 3 AND kind = 13");
+        // Spec 2026-12-03 D-1: el reporte recorre cada hilo por created_at (fin de sesión, entrante de arranque, respuestas, primer mensaje);
+        // IX_messages_thread ordena por occurred_at y obliga a leer el hilo entero. La migración lo crea CONCURRENTLY, con SQL a mano (D-2).
+        message.HasIndex(value => new { value.ConversationId, value.CreatedAt }, ConversationCreatedIndex);
         message.HasIndex(value => new { value.ConnectionId, value.Wamid }).IsUnique()
             .HasDatabaseName("IX_messages_connection_wamid").HasFilter("wamid IS NOT NULL");
         message.HasIndex(value => new { value.ConversationId, value.ClientId }).IsUnique()

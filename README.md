@@ -3272,7 +3272,10 @@ pedidos sin cuenta: no se corre después de emitir uno.
 
 **El candado de arranque.** Las 26 inicializaciones (migraciones de cada módulo y siembras) y `RunQepSeedAsync` corren
 dentro de `RunUnderStartupLockAsync` (`src/Api/Program.cs`, `src/Bootstrapper/Startup/StartupLock.cs`): una
-transacción sobre una conexión propia, directa a Postgres y sin pool, que toma `pg_advisory_xact_lock(20261113, 1)`.
+transacción sobre una conexión propia, directa a Postgres y sin pool, que toma el advisory lock `(20261113, 1)`
+sondeando cada 500 ms con `pg_try_advisory_xact_lock`, una transacción por intento. No espera dentro de Postgres: una sesión detenida en
+`pg_advisory_xact_lock` retiene su instantánea y traba sin remedio el `CREATE INDEX CONCURRENTLY` del pod que migra
+(spec 2026-12-03, E-1).
 Así dos pods nunca migran ni siembran a la vez; el segundo espera al primero, y cuando le toca, las migraciones ya
 están aplicadas y no hace nada. El candado es un semáforo, no una unidad de trabajo: las migraciones siguen en sus
 propias conexiones del pool. La conexión se resuelve como la del listener de Mensajería —`QepDatabaseListener` si está,

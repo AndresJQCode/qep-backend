@@ -98,6 +98,9 @@ public static class PayrollLabels
         [BlockerReason.MissingWorkplace] = "No tiene centro de trabajo en la quincena",
         [BlockerReason.MissingRiskClass] = "Su centro de trabajo no tiene clase de riesgo",
         [BlockerReason.VacationOutsideContract] = "Tiene vacaciones fuera de su contrato: corrígelas",
+        [BlockerReason.AbsenceNotSupported] = "Tiene una ausencia que la nómina no liquida todavía",
+        [BlockerReason.AbsenceOutsideContract] = "Tiene una ausencia fuera de su contrato: corrígela",
+        [BlockerReason.AbsenceOverlapsVacation] = "Tiene una ausencia que se cruza con unas vacaciones: corrígelas",
     };
 
     public static IReadOnlyDictionary<PeriodAction, string> PeriodActions { get; } = new Dictionary<PeriodAction, string>

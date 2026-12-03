@@ -1716,6 +1716,8 @@ namespace Modules.Messaging.Infrastructure.Persistence.Migrations
                         .IsDescending(false, true, true)
                         .HasDatabaseName("IX_messages_thread");
 
+                    b.HasIndex(new[] { "ConversationId", "CreatedAt" }, "IX_messages_conversation_created");
+
                     b.HasIndex(new[] { "TenantId", "CreatedAt" }, "IX_messages_events_reopened")
                         .HasFilter("direction = 3 AND kind = 13");
 

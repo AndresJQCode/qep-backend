@@ -1,0 +1,528 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Payroll.Application;
+using Modules.Payroll.Domain;
+using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
+using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
+
+namespace Modules.Payroll.IntegrationTests;
+
+/// <summary>
+/// Lo que una ausencia le hace a los períodos (R1 del spec 2026-12-03, «Períodos»): el freno (nadie con una ausencia que toque el mes se
+/// liquida ni se aprueba pagado completo), desactualizar Liquidadas y Reabiertas, rechazar en Aprobadas y Cerradas lo que la quincena
+/// lee, y las ausencias en los dos detalles. El CRUD está en <see cref="PayrollAbsencesApiTests"/>. Datos inventados.
+/// </summary>
+public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFixture>
+{
+    private static readonly DateTimeOffset SecondOfDecember = new(2026, 12, 2, 15, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset TwentiethOfDecember = new(2026, 12, 20, 15, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly PayrollApiFixture _fixture;
+
+    public PayrollAbsencesPeriodsApiTests(PayrollApiFixture fixture) => _fixture = fixture;
+
+    private sealed record Scene(PayrollTenant Tenant, SeededSetup Setup, Guid EmployeeId, Guid PeriodId, Guid ContractId)
+    {
+        public string PeriodUrl => $"{Tenant.Url}/periods/{PeriodId}";
+    }
+
+    private async Task<Scene> NewSceneAsync(string salaryType = "Monthly", decimal amount = 3_000_000m)
+    {
+        var tenant = await NewTenantAsync(_fixture);
+        var company = await SeedCompanyAsync(tenant, "Comercializadora QEP S.A.S.", "Principal", "Bodega", riskClass: "I");
+        var area = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/areas", new { name = "Operaciones" });
+        var position = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/positions", new { name = "Analista" });
+        var setup = new SeededSetup(
+            company.Company, company.SiteId, company.WorkplaceId, area.GetProperty("id").GetGuid(), position.GetProperty("id").GetGuid());
+        var employee = await HireAsync(
+            tenant, HireBody(setup, startDate: "2025-01-01", salaryType: salaryType, amount: amount, restDays: ["Saturday", "Sunday"]));
+
+        _fixture.Clock.UtcNow = SecondOfDecember;
+        var ensured = await tenant.Payroll.PostAsync($"{tenant.Url}/companies/{setup.Company.Id}/periods/ensure-current", null, Ct);
+        Assert.True(ensured.StatusCode == HttpStatusCode.OK, await BodyAsync(ensured));
+        var periodId = (await JsonOfAsync(ensured)).GetProperty("items")[0].GetProperty("id").GetGuid();
+        return new Scene(tenant, setup, EmployeeIdOf(employee), periodId, employee.GetProperty("contract").GetProperty("id").GetGuid());
+    }
+
+    private static string AbsencesUrl(Scene scene) =>
+        $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/absences";
+
+    private static object Body(string start, string end, string type = "GeneralIllness", Guid? extensionOf = null, string? notes = null) =>
+        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = (decimal?)null, notes };
+
+    private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        return await JsonOfAsync(response);
+    }
+
+    private static async Task<JsonElement> CreateAsync(Scene scene, object body)
+    {
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(AbsencesUrl(scene), body, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        return await JsonOfAsync(response);
+    }
+
+    private static Task<HttpResponseMessage> UpdateAsync(Scene scene, JsonElement absence, object body) =>
+        PutAsync(scene.Tenant.Payroll, $"{AbsencesUrl(scene)}/{absence.GetProperty("id").GetGuid()}", body, Etag(absence));
+
+    private static async Task<HttpResponseMessage> DeleteAsync(Scene scene, JsonElement absence)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"{AbsencesUrl(scene)}/{absence.GetProperty("id").GetGuid()}");
+        request.Headers.TryAddWithoutValidation("If-Match", Etag(absence));
+        return await scene.Tenant.Payroll.SendAsync(request, Ct);
+    }
+
+    private static string Etag(JsonElement absence) => $"\"{absence.GetProperty("version").GetInt64()}\"";
+
+    private static async Task<JsonElement> ListAsync(Scene scene) => await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct));
+
+    private static JsonElement Single(JsonElement list) => Assert.Single(list.EnumerateArray());
+
+    private static async Task<JsonElement> PeriodAsync(Scene scene, Guid? periodId = null) =>
+        (await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{periodId ?? scene.PeriodId}", Ct))).GetProperty("period");
+
+    private static async Task<HttpResponseMessage> ActionAsync(Scene scene, string action, object? body = null, Guid? periodId = null)
+    {
+        var version = (await PeriodAsync(scene, periodId)).GetProperty("version").GetInt64();
+        return await PostAsync(scene.Tenant.Payroll, $"{scene.Tenant.Url}/periods/{periodId ?? scene.PeriodId}/{action}", $"\"{version}\"", body);
+    }
+
+    private static Task<HttpResponseMessage> TryLiquidateAsync(Scene scene, Guid? periodId = null) =>
+        ActionAsync(scene, "liquidate", new { confirmNoAbsences = true }, periodId);
+
+    private static async Task LiquidatedAsync(Scene scene, Guid? periodId = null) => await OkAsync(await TryLiquidateAsync(scene, periodId));
+
+    private static async Task ApprovedAsync(Scene scene) => await OkAsync(await ActionAsync(scene, "approve"));
+
+    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.True(response.StatusCode == status, await BodyAsync(response));
+        var problem = await JsonOfAsync(response);
+        Assert.Equal(code, CodeOf(problem));
+        return problem;
+    }
+
+    // A row written straight through the repository: the way to have an absence the handler would not accept (over an approved quincena,
+    // over a vacation).
+    private async Task<AbsenceId> SaveRowAsync(Scene scene, string start, string end, AbsenceType type = AbsenceType.GeneralIllness, AbsenceId? extensionOf = null)
+    {
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var id = AbsenceId.New();
+        scope.ServiceProvider.GetRequiredService<IAbsenceRepository>().Add(Absence.Create(
+            id, scene.Tenant.Id, scene.Setup.Company.Id, scene.EmployeeId, type, DateOnly.Parse(start, CultureInfo.InvariantCulture), DateOnly.Parse(end, CultureInfo.InvariantCulture), extensionOf, null, null,
+            PayrollApiFixture.DefaultNow));
+        await scope.ServiceProvider.GetRequiredService<IPayrollUnitOfWork>().SaveChangesAsync(Ct);
+        return id;
+    }
+
+    private static IEnumerable<string> BlockedReasons(JsonElement detail) =>
+        detail.GetProperty("blocked").EnumerateArray().SelectMany(item => item.GetProperty("reasons").EnumerateArray().Select(reason => reason.GetString()!));
+
+    // --- The brake ---
+
+    [Fact]
+    public async Task LiquidatingWithAnAbsenceThatTouchesTheMonthIsBlocked()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-02", "2026-12-04"));
+
+        var response = await TryLiquidateAsync(scene);
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+        Assert.Equal(["AbsenceNotSupported"], BlockedReasons(detail));
+        Assert.Equal("Draft", detail.GetProperty("period").GetProperty("status").GetString());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAbsenceThatStartsAfterTheQuincenaDoesNotBlockIt()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-20", "2026-12-22"));
+
+        // The first quincena only reads up to the 15th: an absence that starts later does not block it.
+        var response = await TryLiquidateAsync(scene);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task WithoutAnAbsenceTheLiquidationIsUnchanged()
+    {
+        var scene = await NewSceneAsync();
+
+        var response = await TryLiquidateAsync(scene);
+
+        var liquidated = await OkAsync(response);
+        Assert.Equal("Liquidated", liquidated.GetProperty("period").GetProperty("status").GetString());
+        Assert.Empty(BlockedReasons(liquidated));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task DeletingTheAbsenceFreesTheLiquidation()
+    {
+        var scene = await NewSceneAsync();
+        var created = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+        await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+
+        await OkAsync(await DeleteAsync(scene, created));
+
+        Assert.Equal(HttpStatusCode.OK, (await TryLiquidateAsync(scene)).StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAbsenceThatLeavesTheContractAfterTerminationAddsOutsideContract()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-10", "2026-12-20"));
+
+        // Hr ends the contract in the middle of the absence: the absence no longer fits it.
+        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date = "2026-12-15", notes = (string?)null },
+            Ct);
+        Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+        Assert.Equal(["AbsenceNotSupported", "AbsenceOutsideContract"], BlockedReasons(detail).Order());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAbsenceAfterTheNewEndOfTheContractBlocksWithOutsideContract()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-20", "2026-12-25"));
+        _fixture.Clock.UtcNow = TwentiethOfDecember;
+        var ensured = await OkAsync(await scene.Tenant.Payroll.PostAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/periods/ensure-current", null, Ct));
+        var second = ensured.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("startDate").GetString() == "2026-12-16").GetProperty("id").GetGuid();
+
+        // Hr ends the contract on the 17th: the absence of the 20th to the 25th lies entirely after it.
+        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date = "2026-12-17", notes = (string?)null },
+            Ct);
+        Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{second}", Ct));
+        Assert.Equal(["AbsenceOutsideContract"], BlockedReasons(detail));
+        // The first quincena (up to the 15th) is not touched by that absence.
+        Assert.Empty(BlockedReasons(await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct))));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAbsenceSharingADayWithAVacationAddsOverlapsVacation()
+    {
+        var scene = await NewSceneAsync();
+        var vacation = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/vacations",
+            new { origin = "Qep", startDate = "2026-12-09", endDate = "2026-12-10" },
+            Ct);
+        Assert.Equal(HttpStatusCode.Created, vacation.StatusCode);
+
+        // Written behind the handler (the EXCLUDE does not cover two tables): the quincena reads both and blocks.
+        await SaveRowAsync(scene, "2026-12-09", "2026-12-12");
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+        Assert.Equal(["AbsenceNotSupported", "AbsenceOverlapsVacation"], BlockedReasons(detail).Order());
+        await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        scene.Tenant.Dispose();
+    }
+
+    // --- Outdating ---
+
+    [Fact]
+    public async Task ALiquidatedQuincenaThatGainsAnAbsenceGetsOutdatedAndSourceChanged()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        var before = (await PeriodAsync(scene)).GetProperty("version").GetInt64();
+
+        await CreateAsync(scene, Body("2026-12-02", "2026-12-04"));
+
+        var period = await PeriodAsync(scene);
+        Assert.True(period.GetProperty("outdated").GetBoolean());
+        Assert.True(period.GetProperty("sourceChanged").GetBoolean());
+        Assert.Equal(before + 1, period.GetProperty("version").GetInt64());
+        Assert.Equal("Liquidated", period.GetProperty("status").GetString());
+        // A liquidated quincena that is outdated cannot be liquidated again with the absence inside.
+        await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AReopenedQuincenaThatGainsAnAbsenceGetsOutdated()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        await ApprovedAsync(scene);
+        await OkAsync(await ActionAsync(scene, "reopen", new { reason = "Corregir" }));
+
+        await CreateAsync(scene, Body("2026-12-02", "2026-12-04"));
+
+        var period = await PeriodAsync(scene);
+        Assert.Equal("Reopened", period.GetProperty("status").GetString());
+        Assert.True(period.GetProperty("outdated").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ADraftQuincenaIsLeftAlone()
+    {
+        var scene = await NewSceneAsync();
+        var before = (await PeriodAsync(scene)).GetProperty("version").GetInt64();
+
+        await CreateAsync(scene, Body("2026-12-02", "2026-12-04"));
+
+        var period = await PeriodAsync(scene);
+        Assert.False(period.GetProperty("outdated").GetBoolean());
+        Assert.Equal(before, period.GetProperty("version").GetInt64());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task OnlyTheNotesChangeNothingInALiquidatedQuincena()
+    {
+        var scene = await NewSceneAsync();
+        // Liquidated first and the absence written behind the handler afterwards: the order the brake would otherwise forbid.
+        await LiquidatedAsync(scene);
+        await SaveRowAsync(scene, "2026-12-02", "2026-12-04");
+        var before = await PeriodAsync(scene);
+
+        await OkAsync(await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-02", "2026-12-04", notes: "Otro")));
+
+        var after = await PeriodAsync(scene);
+        Assert.Equal(before.GetProperty("version").GetInt64(), after.GetProperty("version").GetInt64());
+        Assert.False(after.GetProperty("outdated").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task EditingAnOldLinkOutdatesTheQuincenasItsExtensionReaches()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        _fixture.Clock.UtcNow = TwentiethOfDecember;
+        var ensured = await OkAsync(await scene.Tenant.Payroll.PostAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/periods/ensure-current", null, Ct));
+        var second = ensured.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("startDate").GetString() == "2026-12-16").GetProperty("id").GetGuid();
+        await LiquidatedAsync(scene, second);
+        var first = await SaveRowAsync(scene, "2026-12-02", "2026-12-04");
+        await SaveRowAsync(scene, "2026-12-20", "2026-12-22", extensionOf: first);
+
+        var list = await ListAsync(scene);
+        var link = list.EnumerateArray().Single(item => item.GetProperty("startDate").GetString() == "2026-12-02");
+        await OkAsync(await UpdateAsync(scene, link, Body("2026-12-02", "2026-12-05")));
+
+        Assert.True((await PeriodAsync(scene, second)).GetProperty("outdated").GetBoolean());
+        Assert.True((await PeriodAsync(scene)).GetProperty("outdated").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    // --- Approved and Closed ---
+
+    private async Task<Scene> ApprovedSceneAsync()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        await ApprovedAsync(scene);
+        return scene;
+    }
+
+    [Fact]
+    public async Task CreatingInsideAnApprovedQuincenaIsNotEditable()
+    {
+        var scene = await ApprovedSceneAsync();
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(AbsencesUrl(scene), Body("2026-12-02", "2026-12-04"), Ct);
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        Assert.Equal(0, (await ListAsync(scene)).GetArrayLength());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AClosedQuincenaAlsoRejectsWhatItReads()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+        await OkAsync(await ActionAsync(scene, "close"));
+        Assert.Equal("Closed", (await PeriodAsync(scene)).GetProperty("status").GetString());
+
+        var create = await scene.Tenant.Payroll.PostAsJsonAsync(AbsencesUrl(scene), Body("2026-12-02", "2026-12-04"), Ct);
+        var moved = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-11", "2026-12-15"));
+        var deleted = await DeleteAsync(scene, Single(await ListAsync(scene)));
+        var notes = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-10", "2026-12-15", notes: "Solo texto"));
+
+        await ProblemAsync(create, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(moved, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(deleted, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        Assert.Equal(HttpStatusCode.OK, notes.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task OnlyTheNotesOfAnAbsenceInAnApprovedQuincenaCanChange()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+        var absence = Single(await ListAsync(scene));
+
+        var notes = await UpdateAsync(scene, absence, Body("2026-12-10", "2026-12-15", notes: "Solo texto"));
+        var moved = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-11", "2026-12-15"));
+        var retyped = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-10", "2026-12-15", type: "PaidLeave"));
+        var deleted = await DeleteAsync(scene, Single(await ListAsync(scene)));
+
+        Assert.Equal(HttpStatusCode.OK, notes.StatusCode);
+        await ProblemAsync(moved, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(retyped, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(deleted, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ExtendingPastTheEndOfAnApprovedQuincenaPasses()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+
+        // The quincena reads the absence only up to the 15th: a longer end past it changes nothing it read.
+        var response = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-10", "2026-12-20"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ALaterExtensionOfAnAbsenceInAnApprovedQuincenaPasses()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+        var previous = Single(await ListAsync(scene)).GetProperty("id").GetGuid();
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            AbsencesUrl(scene), Body("2026-12-20", "2026-12-22", extensionOf: previous), Ct);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task CanIsFalseWhenAnApprovedQuincenaIsReached()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+
+        var absence = Single(await ListAsync(scene));
+
+        Assert.False(absence.GetProperty("can").GetProperty("update").GetBoolean());
+        Assert.False(absence.GetProperty("can").GetProperty("delete").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ReopeningTheQuincenaGivesTheEditBack()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+        await OkAsync(await ActionAsync(scene, "reopen", new { reason = "Corregir" }));
+
+        var response = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-11", "2026-12-15"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(Single(await ListAsync(scene)).GetProperty("can").GetProperty("update").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    // --- The absences in the details ---
+
+    [Fact]
+    public async Task ThePeriodDetailListsTheAbsencesWithoutTheNotes()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-10", "2026-12-20", notes: "Texto reservado"));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+
+        var absence = Single(detail.GetProperty("absences"));
+        Assert.Equal(scene.EmployeeId, absence.GetProperty("employeeId").GetGuid());
+        Assert.Equal("Ana Pérez", absence.GetProperty("fullName").GetString());
+        Assert.Equal(("GeneralIllness", "2026-12-10", "2026-12-20", 6), (
+            absence.GetProperty("type").GetString(), absence.GetProperty("startDate").GetString(),
+            absence.GetProperty("endDate").GetString(), absence.GetProperty("days").GetInt32()));
+        Assert.False(absence.TryGetProperty("notes", out _));
+        Assert.DoesNotContain("Texto reservado", detail.GetRawText(), StringComparison.Ordinal);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ThePeriodDetailWithoutAbsencesHasAnEmptyList()
+    {
+        var scene = await NewSceneAsync();
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+
+        Assert.Equal(0, detail.GetProperty("absences").GetArrayLength());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task TheEmployeeDetailCarriesTheAbsencesThatTouchTheQuincena()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-10", "2026-12-20", notes: "Para el detalle"));
+        await CreateAsync(scene, Body("2027-03-01", "2027-03-05"));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.PeriodUrl}/employees/{scene.EmployeeId}", Ct));
+
+        var absence = Single(detail.GetProperty("absences"));
+        Assert.Equal(("2026-12-10", "2026-12-20", "Para el detalle"), (
+            absence.GetProperty("startDate").GetString(), absence.GetProperty("endDate").GetString(), absence.GetProperty("notes").GetString()));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnExcludedEmployeeStillShowsItsAbsences()
+    {
+        var scene = await NewSceneAsync(salaryType: "Integral", amount: 25_000_000m);
+        await SaveRowAsync(scene, "2026-12-02", "2026-12-04");
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+        var employee = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.PeriodUrl}/employees/{scene.EmployeeId}", Ct));
+
+        Assert.Equal(1, detail.GetProperty("excluded").GetArrayLength());
+        Assert.Equal(("Ana Pérez", 3), (
+            Single(detail.GetProperty("absences")).GetProperty("fullName").GetString(),
+            Single(detail.GetProperty("absences")).GetProperty("days").GetInt32()));
+        Assert.Equal(1, employee.GetProperty("absences").GetArrayLength());
+        // An excluded employee is not blocked by the absence: the exclusion is what the quincena says.
+        Assert.Empty(BlockedReasons(detail));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnApprovedPeriodStillShowsItsAbsences()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+
+        Assert.Equal(6, Single(detail.GetProperty("absences")).GetProperty("days").GetInt32());
+        scene.Tenant.Dispose();
+    }
+}

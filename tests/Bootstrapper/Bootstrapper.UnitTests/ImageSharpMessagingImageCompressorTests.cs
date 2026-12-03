@@ -69,11 +69,14 @@ public sealed class ImageSharpMessagingImageCompressorTests
         Assert.True(pixel.R > 245 && pixel.G > 245 && pixel.B > 245, $"esperaba blanco y salió {pixel}");
     }
 
-    [Fact]
-    public async Task CorruptBytesWithAJpegSignatureGiveNull()
+    // Semillas fijas: con Random.Shared la prueba era intermitente. La 232 hace que ImageSharp 3.1.12 lance
+    // NullReferenceException en JpegDecoderCore.ParseStream (96 de 20 000 semillas en un barrido).
+    [Theory]
+    [InlineData(232)]
+    public async Task CorruptBytesWithAJpegSignatureGiveNull(int seed)
     {
         var bytes = new byte[2048];
-        Random.Shared.NextBytes(bytes);
+        new Random(seed).NextBytes(bytes);
         bytes[0] = 0xFF;
         bytes[1] = 0xD8;
         bytes[2] = 0xFF;

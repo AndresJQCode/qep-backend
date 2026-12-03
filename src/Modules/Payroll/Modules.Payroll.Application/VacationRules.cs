@@ -84,7 +84,7 @@ public sealed class VacationRules(
             contract,
             VacationBusinessDays.Count(start, end, inRange.RestDays, holidaysInRange),
             VacationBusinessDays.ReturnDate(end, inRange.RestDays, holidaysInRange),
-            VacationCalendar.PayrollDays(start, end),
+            VacationCalendar.PayrollDays(start, end, new AbsenceContract(contract.StartDate, contract.EndedOn)),
             VacationCalendar.Months(start, end));
     }
 
