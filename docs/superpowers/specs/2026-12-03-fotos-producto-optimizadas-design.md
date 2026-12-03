@@ -215,7 +215,7 @@ lee esos mismos DTO.
 
 ## Decisiones del owner
 
-- **P1. ¿Se reemplaza el original?** Recomendado: **sí**, igual que en comprobantes y chatbots. QEP no podrá devolver la imagen a
+- **P1. ¿Se reemplaza el original?** **Decidido (owner, 2026-12-03): sí**, igual que en comprobantes y chatbots. QEP no podrá devolver la imagen a
   más resolución que el lado máximo de su perfil.
 - **P2. ¿Qué se hace con las fotos ya subidas?** R1 sólo actúa sobre subidas nuevas. Recomendado: no hacer un proceso masivo
   ahora; las listas ya se alivian con la miniatura. Las 64 de Origen Botánico se vuelven a subir con el script después del
