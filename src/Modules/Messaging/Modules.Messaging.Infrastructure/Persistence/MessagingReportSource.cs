@@ -1,7 +1,10 @@
 using System.Runtime.CompilerServices;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
+using Npgsql;
 
 namespace Modules.Messaging.Infrastructure.Persistence;
 
@@ -38,15 +41,24 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMessagingReportSource
 {
     /// <summary>
-    /// Spec 2026-12-03 D-5: el tiempo de espera de las consultas del reporte, explícito y por debajo de los 240 s del ingress; sin él regía el
-    /// de la cadena de conexión (30 s de Npgsql). Si vence sigue saliendo 500 <c>server.unexpected</c>: no hay código propio (D-5 b).
-    /// Ojo: Npgsql lo aplica a cada lectura del socket, no al total, así que una consulta que va mandando filas puede durar más.
+    /// Spec 2026-12-03 D-5: el tiempo de espera del cliente, explícito y por debajo de los 240 s del ingress; sin él regía el de la cadena de
+    /// conexión (30 s de Npgsql). Npgsql lo aplica a cada lectura del socket, no al total: el tope real de cada sentencia es
+    /// <see cref="StatementTimeoutSeconds"/>, que vence antes. Éste queda por si Postgres no contesta, y ahí sí sale 500 <c>server.unexpected</c>.
     /// </summary>
     internal const int CommandTimeoutSeconds = 120;
 
+    /// <summary>Spec 2026-12-03 E-3: el tope de cada sentencia en el servidor. Por sentencia, no por reporte: una petición manda varias.</summary>
+    private const int StatementTimeoutSeconds = 45;
+
+    private static readonly string SessionSettingsSql =
+        $"SET TRANSACTION READ ONLY; SET LOCAL jit = off; SET LOCAL statement_timeout = '{StatementTimeoutSeconds}s'";
+
+    private const string TimeoutMessage ="El reporte tardó demasiado. Elige un rango de fechas más corto e intenta de nuevo.";
+
     /// <summary>
-    /// Spec 2026-12-03 D-4: corre <paramref name="query"/> en una transacción de solo lectura con <c>SET LOCAL jit = off</c> y con
-    /// <see cref="CommandTimeoutSeconds"/>. El costo estimado de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada
+    /// Spec 2026-12-03 D-4 y E-3: corre <paramref name="query"/> en una transacción de solo lectura con <c>SET LOCAL jit = off</c>,
+    /// <see cref="StatementTimeoutSeconds"/> y <see cref="CommandTimeoutSeconds"/>. El <c>57014</c> es 422 en <c>from</c>, como en
+    /// <see cref="MessageSearch"/> (F-2); si el que canceló fue el cliente, sale <see cref="OperationCanceledException"/>. El costo estimado de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada
     /// una (3,7 s en la de sesiones, medido); <c>SET LOCAL</c> lo apaga sólo aquí, sin tocar el resto del backend. El tiempo de espera del
     /// <c>DbContext</c> vuelve a como estaba al salir. Internal para que la prueba mire la sesión por este mismo camino.
     /// </summary>
@@ -59,10 +71,15 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         try
         {
             await using var transaction = await database.BeginTransactionAsync(cancellationToken);
-            await database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY; SET LOCAL jit = off", cancellationToken);
+            await database.ExecuteSqlRawAsync(SessionSettingsSql, cancellationToken);
             var result = await query(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return result;
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.QueryCanceled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ValidationException([new ValidationFailure("from", TimeoutMessage)]);
         }
         finally
         {

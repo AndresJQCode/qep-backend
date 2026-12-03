@@ -1,4 +1,5 @@
 using System.Globalization;
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Application;
@@ -151,5 +152,51 @@ public sealed class MessagingReportSessionRowsTests
         Assert.Equal(("off", "on", (int?)MessagingReportSource.CommandTimeoutSeconds), inside);
         Assert.Equal(before, database.GetCommandTimeout());
         Assert.Equal("on", await database.SqlQuery<string>($"SELECT current_setting('jit') AS \"Value\"").SingleAsync(Ct));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-03 E-3 y F-2: cada sentencia del reporte tiene 45 s en el servidor; al vencer es 422 en <c>from</c>, como la búsqueda de
+    /// mensajes, y no 500. El tope no sale de la transacción del reporte.
+    /// </summary>
+    [Fact]
+    public async Task AReportQueryThatHitsTheStatementTimeoutIsAValidationErrorOnFrom()
+    {
+        await using var lease = await RentAsync();
+        var factory = FactoryFor(lease.Database.GetConnectionString());
+        using var scope = factory.Services.CreateScope();
+        var source = (MessagingReportSource)scope.ServiceProvider.GetRequiredService<IMessagingReportSource>();
+        var database = scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
+        Task<string> TimeoutAsync(CancellationToken token) =>
+            database.SqlQuery<string>($"SELECT current_setting('statement_timeout') AS \"Value\"").SingleAsync(token);
+        var outside = await TimeoutAsync(Ct);
+
+        // El mismo camino con el tope bajado dentro de la transacción, para no esperar 45 s.
+        var exception = await Assert.ThrowsAsync<ValidationException>(() => source.ReadAsync(async token =>
+        {
+            await database.ExecuteSqlRawAsync("SET LOCAL statement_timeout = '50ms'", token);
+            return await database.ExecuteSqlRawAsync("SELECT pg_sleep(10)", token);
+        }, Ct));
+
+        var failure = Assert.Single(exception.Errors);
+        Assert.Equal("from", failure.PropertyName);
+        Assert.Equal("El reporte tardó demasiado. Elige un rango de fechas más corto e intenta de nuevo.", failure.ErrorMessage);
+        Assert.Equal(outside, await TimeoutAsync(Ct));
+        Assert.Equal("45s", await source.ReadAsync(TimeoutAsync, Ct));
+    }
+
+    /// <summary>Que el cliente cierre la petición también cancela la consulta en Postgres (<c>57014</c>), pero no es un rango muy amplio.</summary>
+    [Fact]
+    public async Task ACancelledReportRequestIsNotAValidationError()
+    {
+        await using var lease = await RentAsync();
+        var factory = FactoryFor(lease.Database.GetConnectionString());
+        using var scope = factory.Services.CreateScope();
+        var source = (MessagingReportSource)scope.ServiceProvider.GetRequiredService<IMessagingReportSource>();
+        var database = scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cancellation.CancelAfter(TimeSpan.FromMilliseconds(500));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ReadAsync(
+            token => database.ExecuteSqlRawAsync("SELECT pg_sleep(10)", token), cancellation.Token));
     }
 }
