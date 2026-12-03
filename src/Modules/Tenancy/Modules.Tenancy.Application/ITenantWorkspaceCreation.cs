@@ -7,8 +7,8 @@ namespace Modules.Tenancy.Application;
 public sealed record WorkspaceCreationState(TenantStatus Status, bool Allowed);
 
 /// <summary>
-/// Lo que la creación de workspaces lee de la tabla de tenants (spec 2026-12-02). Siempre de la base y sin caché: apagar el
-/// interruptor corta en el siguiente request, en todas las réplicas.
+/// Lo que la creación de workspaces lee y escribe de la tabla de tenants (spec 2026-12-02). Siempre de la base y sin caché: apagar
+/// el interruptor corta en el siguiente request, en todas las réplicas.
 /// </summary>
 public interface ITenantWorkspaceCreation
 {
@@ -22,4 +22,11 @@ public interface ITenantWorkspaceCreation
     /// </summary>
     Task<IReadOnlyList<DateTimeOffset>> ListOwnedCreationsSinceAsync(
         Guid userId, DateTimeOffset since, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Mueve el interruptor con un <c>UPDATE</c> de esa sola columna, dentro de la transacción abierta y sin esperar a
+    /// <c>SaveChanges</c>. No pasa por el agregado a propósito: no sube <see cref="Tenant.Version"/> ni la compara, así que un
+    /// guardado simultáneo de <c>/settings</c> no lo pisa y ninguno de los dos recibe un 412 por el otro.
+    /// </summary>
+    Task SetAllowedAsync(TenantId tenantId, bool allowed, CancellationToken cancellationToken);
 }

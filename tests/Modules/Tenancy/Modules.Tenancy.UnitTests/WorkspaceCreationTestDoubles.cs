@@ -22,6 +22,15 @@ internal sealed class FakeWorkspaceCreation(List<string> steps) : ITenantWorkspa
         Guid userId, DateTimeOffset since, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<DateTimeOffset>>(
             Creations.Where(createdAt => createdAt > since).OrderDescending().ToList());
+
+    public List<(TenantId TenantId, bool Allowed)> Written { get; } = [];
+
+    public Task SetAllowedAsync(TenantId tenantId, bool allowed, CancellationToken cancellationToken)
+    {
+        steps.Add("write-switch");
+        Written.Add((tenantId, allowed));
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class RecordingProvisioningLog : INewTenantProvisioningLog

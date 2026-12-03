@@ -355,8 +355,8 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
                     b.Property<string>("ModuleKey")
@@ -402,7 +402,7 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("tenant_changes", "tenancy", t =>
                         {
-                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider')");
+                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspace_creation')");
 
                             t.HasCheckConstraint("CK_tenant_changes_module_key", "(kind = 'module') = (module_key IS NOT NULL)");
 

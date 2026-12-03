@@ -25,4 +25,10 @@ internal sealed class TenantWorkspaceCreation(TenancyDbContext dbContext) : ITen
             orderby tenant.CreatedAt descending
             select tenant.CreatedAt)
             .ToListAsync(cancellationToken);
+
+    public Task SetAllowedAsync(TenantId tenantId, bool allowed, CancellationToken cancellationToken) =>
+        dbContext.Tenants
+            .Where(tenant => tenant.Id == tenantId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(tenant => tenant.AllowMemberWorkspaceCreation, allowed), cancellationToken);
 }

@@ -238,7 +238,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         var change = modelBuilder.Entity<TenantChange>();
         change.ToTable("tenant_changes", "tenancy", table =>
         {
-            table.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider')");
+            table.HasCheckConstraint(
+                "CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspace_creation')");
             // Plan 2026-10-21: cada clave va en su tipo de fila y sólo ahí. La forma de antes nombraba
             // tenant_status y rechazaba toda fila de proveedor.
             table.HasCheckConstraint("CK_tenant_changes_module_key", "(kind = 'module') = (module_key IS NOT NULL)");
@@ -257,7 +258,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         change.Property(value => value.BatchId).HasColumnName("batch_id");
         change.Property(value => value.Kind)
             .HasColumnName("kind")
-            .HasMaxLength(16)
+            // Era 16: workspace_creation mide 18 (spec 2026-12-02).
+            .HasMaxLength(32)
             .HasConversion(kind => TenantChangeVocabulary.ToText(kind), text => TenantChangeVocabulary.ParseKind(text));
         // EF no le pasa null a un conversor: las filas de estado del tenant quedan con NULL.
         change.Property(value => value.ModuleKey)

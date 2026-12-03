@@ -25,10 +25,18 @@ public sealed record OperatorTenantSummaryDto(int Total, int WithoutModules, int
 /// si faltara una, la SPA tendría que conocer la lista del backend para dibujarla.</param>
 /// <param name="Providers">Siempre todos, en el orden de <c>TenantProviderKeys.All</c>, aunque no tengan fila
 /// (plan 2026-10-21): mismo motivo que <paramref name="Modules"/>; un tenant nuevo no tiene ninguna.</param>
+/// <param name="WorkspaceCreation">Si los miembros del tenant pueden crear workspaces (spec 2026-12-02). Al final, para no mover
+/// el orden posicional del resto.</param>
 public sealed record OperatorTenantDetailDto(
     Guid TenantId, string Slug, string DisplayName, DateTimeOffset CreatedAt, string Status,
     DateTimeOffset? StatusChangedAt, string? StatusReason, long Version, bool IsOperator,
-    IReadOnlyList<OperatorTenantModuleDto> Modules, IReadOnlyList<OperatorTenantProviderDto> Providers);
+    IReadOnlyList<OperatorTenantModuleDto> Modules, IReadOnlyList<OperatorTenantProviderDto> Providers,
+    OperatorWorkspaceCreationDto WorkspaceCreation);
+
+/// <param name="Status"><c>active</c> o <c>inactive</c>, nunca <c>none</c>: es una columna del tenant y siempre tiene valor.</param>
+/// <param name="Since">Del último cambio en el historial; null si la consola nunca lo tocó.</param>
+/// <param name="LastReason">Del mismo cambio que <paramref name="Since"/>.</param>
+public sealed record OperatorWorkspaceCreationDto(string Status, DateTimeOffset? Since, string? LastReason);
 
 /// <param name="Status"><c>active</c>, <c>inactive</c> o <c>none</c> (sin fila): «nunca se activó» y «se
 /// desactivó» se dibujan distinto.</param>
@@ -56,13 +64,14 @@ public sealed record OperatorTenantProviderDto(string Key, string Status, DateTi
 /// una operación se dibuja junta. El historial es inmutable: no hay endpoint para editarlo ni borrarlo.</summary>
 public sealed record OperatorHistoryPageDto(IReadOnlyList<OperatorHistoryBatchDto> Items, int Total, int Page, int PageSize);
 
-/// <param name="Kind"><c>module</c>, <c>tenant_status</c> o <c>provider</c>, el mismo texto que la columna.</param>
+/// <param name="Kind"><c>module</c>, <c>tenant_status</c>, <c>provider</c> o <c>workspace_creation</c>, el mismo texto que la
+/// columna.</param>
 /// <param name="ActorEmail">Resuelto por Identity; null si el usuario ya no existe y la UI muestra el id corto.</param>
 public sealed record OperatorHistoryBatchDto(
     Guid BatchId, string Kind, DateTimeOffset OccurredAt, Guid ActorUserId, string? ActorEmail, string Reason,
     string? Note, IReadOnlyList<OperatorHistoryChangeDto> Changes);
 
-/// <param name="ModuleKey">null en un cambio de estado del tenant o de proveedor.</param>
+/// <param name="ModuleKey">Sólo en un cambio de módulo.</param>
 /// <param name="FromStatus">null = la fila del módulo o del proveedor no existía.</param>
 /// <param name="ProviderKey">Sólo en un cambio de proveedor. Al final, para no mover el orden posicional del
 /// resto.</param>
