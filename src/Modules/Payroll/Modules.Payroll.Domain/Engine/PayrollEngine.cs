@@ -8,7 +8,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.12.1";
+    public const string Version = "2026.12.2";
 
     public static EmployeeLiquidation Liquidate(EngineInput input)
     {

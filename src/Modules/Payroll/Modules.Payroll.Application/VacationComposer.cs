@@ -7,7 +7,7 @@ namespace Modules.Payroll.Application;
 /// Arma el <see cref="VacationDto"/> de lo guardado: los días de nómina por quincena, la quincena que paga con su estado de hoy y lo
 /// que se puede hacer. Todo se deriva al leer (no hay columna de estado), con una sola lectura de las quincenas de la empresa.
 /// </summary>
-public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeriodRepository periods)
+public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeriodRepository periods, IPayrollHrDirectory hr)
 {
     private static readonly PayrollPeriodStatus[] FrozenStatuses = [PayrollPeriodStatus.Approved, PayrollPeriodStatus.Closed];
 
@@ -16,8 +16,14 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
         Guid tenantId, Guid companyId, Guid employeeId, CancellationToken cancellationToken)
     {
         var all = await vacations.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken);
+        if (all.Count == 0)
+        {
+            return [];
+        }
+
         var byStart = await PeriodsByStartAsync(tenantId, companyId, cancellationToken);
-        return all.Select(vacation => ToDto(vacation, byStart)).ToList();
+        var employees = await ContractsAsync(tenantId, companyId, all, cancellationToken);
+        return all.Select(vacation => ToDto(vacation, byStart, ContractOf(employees, vacation))).ToList();
     }
 
     /// <summary>Those that touch the period: pay in it or have days in it.</summary>
@@ -37,14 +43,35 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
         }
 
         var byStart = await PeriodsByStartAsync(period.TenantId, period.CompanyId, cancellationToken);
-        return touching.Select(vacation => ToDto(vacation, byStart)).ToList();
+        var employees = await ContractsAsync(period.TenantId, period.CompanyId, touching, cancellationToken);
+        return touching.Select(vacation => ToDto(vacation, byStart, ContractOf(employees, vacation))).ToList();
+    }
+
+    /// <summary>
+    /// The employees as Hr has them over the range the vacations span, to find the contract of each: the one in force on its first
+    /// day, which is what its days are counted over (<see cref="VacationCalendar.PayrollDays(DateOnly, DateOnly, AbsenceContract?)"/>).
+    /// </summary>
+    internal async Task<IReadOnlyList<HrEmployeeSource>> ContractsAsync(
+        Guid tenantId, Guid companyId, IReadOnlyList<Vacation> list, CancellationToken cancellationToken) =>
+        await hr.ListEmployeesAsync(tenantId, companyId, list.Min(vacation => vacation.StartDate), list.Max(vacation => vacation.EndDate), cancellationToken);
+
+    /// <summary>The contract in force on the first day of the vacation; nobody's when Hr has none (the days are then the plain count).</summary>
+    internal static AbsenceContract? ContractOf(IReadOnlyList<HrEmployeeSource> employees, Vacation vacation)
+    {
+        var contract = employees
+            .FirstOrDefault(employee => employee.EmployeeId == vacation.EmployeeId)?
+            .Contracts
+            .FirstOrDefault(candidate =>
+                candidate.StartDate <= vacation.StartDate && (candidate.EndedOn is null || candidate.EndedOn >= vacation.StartDate));
+        return contract is null ? null : new AbsenceContract(contract.StartDate, contract.EndedOn);
     }
 
     private async Task<IReadOnlyDictionary<DateOnly, PayrollPeriod>> PeriodsByStartAsync(
         Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
         (await periods.ListAsync(tenantId, companyId, cancellationToken)).ToDictionary(period => period.StartDate);
 
-    internal static VacationDto ToDto(Vacation vacation, IReadOnlyDictionary<DateOnly, PayrollPeriod> periodsByStart)
+    internal static VacationDto ToDto(
+        Vacation vacation, IReadOnlyDictionary<DateOnly, PayrollPeriod> periodsByStart, AbsenceContract? contract)
     {
         var paying = VacationReach.PayingQuincena(vacation);
         VacationPaidInDto? paidIn = null;
@@ -67,7 +94,7 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
             vacation.BusinessDays,
             vacation.ReturnDate,
             vacation.PreviousMonthIbc,
-            VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate)
+            VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, contract)
                 .Select(days => new VacationQuincenaDto(days.Start, days.End, days.Days))
                 .ToList(),
             paidIn,

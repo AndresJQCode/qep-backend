@@ -115,6 +115,21 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
+    public async Task PreviewCountsTheQuincenaDaysOverWhatTheContractCovers()
+    {
+        // Hired on the 17th of a 31-day month: the second half covers 15 days and the vacation to the 31st takes all of them (not 14).
+        var scene = await NewSceneAsync(startDate: "2026-12-17");
+
+        var preview = await PreviewAsync(scene, "External", "2026-12-17", "2026-12-31");
+
+        Assert.Equal(
+            [("2026-12-16", "2026-12-31", 15)],
+            preview.GetProperty("quincenas").EnumerateArray().Select(item => (
+                item.GetProperty("startDate").GetString()!, item.GetProperty("endDate").GetString()!, item.GetProperty("days").GetInt32())));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task PreviewRejectsARestDayStart()
     {
         var scene = await NewSceneAsync();

@@ -204,14 +204,24 @@ public sealed class PeriodComposer(
             names[row.EmployeeId] = row.FullName;
         }
 
-        return (await vacations.ListOverlappingAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken))
+        var overlapping = (await vacations.ListOverlappingAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken))
             .Where(vacation => names.ContainsKey(vacation.EmployeeId))
+            .ToList();
+
+        // The days are counted over what the vacation's contract covers, like the worked days. Only a vacation that starts in this
+        // quincena can have a contract that starts inside it (the one in force on the first day covers the whole range, so it touches
+        // the quincena and Hr lists it); any other has the plain count and Hr is not asked.
+        IReadOnlyList<HrEmployeeSource> employees = overlapping.Any(vacation => vacation.StartDate >= period.StartDate)
+            ? await hr.ListEmployeesAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken)
+            : [];
+        return overlapping
             .Select(vacation => new PeriodVacationDto(
                 vacation.EmployeeId,
                 names[vacation.EmployeeId],
                 vacation.StartDate,
                 vacation.EndDate,
-                VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate).Single(days => days.Start == period.StartDate).Days))
+                VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationComposer.ContractOf(employees, vacation))
+                    .Single(days => days.Start == period.StartDate).Days))
             .OrderBy(item => item.FullName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.StartDate)
             .ThenBy(item => item.EmployeeId)

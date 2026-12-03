@@ -35,7 +35,6 @@ public sealed record AbsenceQuincena(
 /// </summary>
 public static class AbsenceCalendar
 {
-    private const int FullHalfDays = 15;
     private const int EmployerDays = 2;
     private const int PensionFundFrom = 181;
 
@@ -92,17 +91,14 @@ public static class AbsenceCalendar
         ArgumentNullException.ThrowIfNull(vacations);
         var quincena = QuincenaCalendar.Containing(quincenaStart);
 
-        var coveredStart = contract is null || contract.StartDate < quincena.Start ? quincena.Start : contract.StartDate;
-        var coveredEnd = contract?.EndedOn is { } ended && ended < quincena.End ? ended : quincena.End;
-        var contractDays = coveredStart > coveredEnd
-            ? 0
-            : coveredStart == quincena.Start && coveredEnd == quincena.End
-                ? FullHalfDays
-                : Math.Min(FullHalfDays, coveredEnd.DayNumber - coveredStart.DayNumber + 1);
+        var covered = ContractCoverage.Of(quincena.Start, quincena.End, contract?.StartDate, contract?.EndedOn);
+        var coveredStart = covered.Start;
+        var coveredEnd = covered.End;
+        var contractDays = covered.Days;
 
         var vacationDays = vacations
             .Where(range => range.Start <= quincena.End && range.End >= quincena.Start)
-            .Sum(range => VacationCalendar.PayrollDays(range.Start, range.End).Where(item => item.Start == quincena.Start).Sum(item => item.Days));
+            .Sum(range => VacationCalendar.PayrollDays(range.Start, range.End, contract).Where(item => item.Start == quincena.Start).Sum(item => item.Days));
 
         // One entry per calendar day the contract covers that is an absence day and not a vacation day, in date order.
         var ordered = absences.OrderBy(absence => absence.Start).ThenBy(absence => absence.Id.Value).ToList();
