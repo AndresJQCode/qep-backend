@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **totales y conteo de cajas en la ficha del pedido de salida** del WMS; la lista cambia `handlingUnitCount` y muestra 0 en lo cancelado; sin migración (rama `feature/wms-totales-salida`, tarjeta `mw2zI6OQ`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **columnas y orden de la tabla de pedidos por usuario y tenant** (`/auth/preferences/tables/orders`), con la migración aditiva `AddUserTablePreferences`; backend antes que frontend (rama `feature/identity-preferencias-tabla`, tarjeta `oWS2TsrE`).
 - 2026-12-02 — Mergeado a `develop`, sin push: el **Valkey de prueba espera con `ping`** y no con el log, que salía vacío con el reloj de Docker atrasado y colgaba la corrida (rama `fix/pruebas-valkey-espera`, tarjeta `hI2V4alr`).
 - 2026-12-02 — Mergeado a `develop`, sin push: una **conversación nueva hereda el asesor sólo de conversaciones sin resolver**, en WhatsApp e Instagram, por decisión del owner (rama `fix/messaging-heredar-asesor`, tarjeta `HgHMgr0m`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **hotfix, el entrante que reabre una conversación resuelta suelta al asesor** y vuelve a despertar al bot; la rama `hotfix/messaging-reapertura-libera-asesor` (`f6a5b73af`, sobre `main`) queda para que el owner la lleve a `main` (tarjeta `SUGppPdj`).

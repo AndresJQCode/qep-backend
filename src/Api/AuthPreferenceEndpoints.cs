@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Bootstrapper.Authentication;
 using BuildingBlocks.Domain.Localization;
+using Microsoft.AspNetCore.Mvc;
 using Modules.Identity.Application;
+using Modules.Identity.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -44,7 +46,86 @@ public static class AuthPreferenceEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-02 (preferencias de tabla). Misma resolución de tenant que las rutas de arriba: del claim, nunca de la ruta
+        // ni del cuerpo, así que no hay id ajeno que pedir. El orden de las revisiones es tenant, tabla y columnas.
+        group.MapGet("/tables/{table}", GetTableAsync)
+            .Produces<UserTablePreferenceResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut("/tables/{table}", SaveTableAsync)
+            .Accepts<UserTablePreferenceRequest>("application/json")
+            .WithMetadata(new RequestSizeLimitAttribute(TableRequestMaxBytes))
+            .Produces<UserTablePreferenceResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapDelete("/tables/{table}", DeleteTableAsync)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
+    }
+
+    /// <summary>50 columnas con ids de 32 caracteres son unos 3 KB de JSON. Lo aplica Kestrel: el TestServer no lo ejerce.</summary>
+    private const int TableRequestMaxBytes = 16_384;
+
+    private static async Task<IResult> GetTableAsync(
+        string table,
+        HttpContext httpContext,
+        IUserTablePreferenceService tablePreferences,
+        CancellationToken cancellationToken)
+    {
+        if (!TryResolveScope(httpContext, out var userId, out var tenantId))
+        {
+            return ForbidTenant();
+        }
+
+        var columns = await tablePreferences.GetAsync(userId, tenantId, table, cancellationToken);
+        return Results.Ok(UserTablePreferenceResponse.From(columns));
+    }
+
+    private static async Task<IResult> SaveTableAsync(
+        string table,
+        UserTablePreferenceRequest? request,
+        HttpContext httpContext,
+        IUserTablePreferenceService tablePreferences,
+        CancellationToken cancellationToken)
+    {
+        if (!TryResolveScope(httpContext, out var userId, out var tenantId))
+        {
+            return ForbidTenant();
+        }
+
+        // El cuerpo es anulable a propósito: un cuerpo vacío o `null` llega como null y sale 422 con el código de dominio, en vez
+        // de un 400 del binder. Los 422 son IdentityDomainException y el mapeo central les da su código, sin mapa `errors`.
+        var saved = await tablePreferences.SaveAsync(
+            userId,
+            tenantId,
+            table,
+            request?.Columns?.Select(column => column is null ? null : new TableColumnDraft(column.Id, column.Visible)).ToList(),
+            cancellationToken);
+
+        return Results.Ok(UserTablePreferenceResponse.From(saved));
+    }
+
+    private static async Task<IResult> DeleteTableAsync(
+        string table,
+        HttpContext httpContext,
+        IUserTablePreferenceService tablePreferences,
+        CancellationToken cancellationToken)
+    {
+        if (!TryResolveScope(httpContext, out var userId, out var tenantId))
+        {
+            return ForbidTenant();
+        }
+
+        await tablePreferences.DeleteAsync(userId, tenantId, table, cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> GetAsync(
@@ -139,6 +220,29 @@ public static class AuthPreferenceEndpoints
 /// <summary><c>Language</c>: ausente o <c>null</c> conserva lo guardado; <c>""</c> vuelve al idioma del
 /// tenant; <c>es-419</c> o <c>es-ES</c> lo fijan (spec 2026-11-22, i18n).</summary>
 public sealed record UserPreferenceRequest(string? ColorScheme, string? Mode, bool? MessageSound, string? Language = null);
+
+/// <summary>Una columna del cuerpo. <c>Id</c> y <c>Visible</c> anulables a propósito: sin eso, un <c>visible</c> ausente se
+/// guardaría como <c>false</c>. El dominio rechaza lo que falte.</summary>
+public sealed record TableColumnRequest(string? Id, bool? Visible);
+
+/// <summary><c>Columns</c> reemplaza la lista entera y conserva el orden recibido. <c>null</c> o ausente es 422, no un borrado:
+/// para restablecer existe <c>DELETE</c>.</summary>
+public sealed record UserTablePreferenceRequest(IReadOnlyList<TableColumnRequest?>? Columns);
+
+/// <summary>Una columna guardada, tal como la pantalla la dibuja.</summary>
+public sealed record TableColumnResponse(string Id, bool Visible);
+
+/// <summary>
+/// <c>Columns</c> es <c>null</c> cuando no hay nada guardado (nunca eligió, o restableció). Es un <c>200</c> con el campo en
+/// <c>null</c> y no un <c>404</c>, y el campo viaja siempre (regla BFF): así el cliente distingue «no hay nada guardado» de «el
+/// backend es viejo», que es lo único que significa un 404 en esta ruta durante un rollout. Cuando hay lista viaja entera y en
+/// el orden en que la pantalla la repinta, también con todas las columnas ocultas.
+/// </summary>
+public sealed record UserTablePreferenceResponse(IReadOnlyList<TableColumnResponse>? Columns)
+{
+    public static UserTablePreferenceResponse From(IReadOnlyList<TableColumn>? columns) =>
+        new(columns?.Select(column => new TableColumnResponse(column.Id, column.Visible)).ToList());
+}
 
 /// <summary>
 /// <c>Language</c> es lo guardado (<c>null</c> = «el de la organización»), que es lo que edita el

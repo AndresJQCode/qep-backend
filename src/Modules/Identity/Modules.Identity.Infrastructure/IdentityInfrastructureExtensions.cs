@@ -55,6 +55,7 @@ public static class IdentityInfrastructureExtensions
         services.AddScoped<IProviderIdentityResolver, ProviderIdentityResolver>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
+        services.AddScoped<IUserTablePreferenceService, UserTablePreferenceService>();
 
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IIdentityAuditRecorder, IdentityAuditRecorder>();
