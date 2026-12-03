@@ -56,7 +56,7 @@ public static class StorageInfrastructureExtensions
         // Spec 2026-12-03, R0: los dos piden su perfil al motor compartido (IImageOptimizer), que registra Bootstrapper; Storage ya no
         // conoce ImageSharp. Sin estado propio, una instancia por proceso alcanza.
         services.AddSingleton<IImageVariantGenerator, ThumbnailVariantGenerator>();
-        services.AddSingleton<IPaymentProofImageProcessor, PaymentProofImageProcessor>();
+        services.AddSingleton<IUploadedImageProcessor, UploadedImageProcessor>();
         services.AddSingleton<IFileScanner>(serviceProvider =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<StorageOptions>>();

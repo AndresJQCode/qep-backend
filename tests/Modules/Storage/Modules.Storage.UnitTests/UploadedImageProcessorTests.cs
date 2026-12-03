@@ -9,13 +9,13 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace Modules.Storage.UnitTests;
 
 /// <summary>
-/// La imagen de un comprobante de pago (spec 2026-09-16, D7): lado mayor de hasta 2000 px, sin
-/// agrandar, WebP con pérdida y calidad 80, y sin EXIF, ICC ni XMP; una imagen corrupta se rechaza
-/// con el mismo código que usa la miniatura.
+/// La imagen de un dueño con perfil al completar la subida (spec 2026-12-03, R1). Las primeras pruebas son las del comprobante de
+/// pago (spec 2026-09-16, D7): lado mayor de hasta 2000 px, sin agrandar, WebP con pérdida y calidad 80, y sin EXIF, ICC ni XMP; una
+/// imagen corrupta se rechaza con el mismo código que usa la miniatura. Las demás, el perfil de cada dueño.
 /// </summary>
-public sealed class PaymentProofImageProcessorTests
+public sealed class UploadedImageProcessorTests
 {
-    private readonly PaymentProofImageProcessor _processor = new(new ImageSharpImageOptimizer());
+    private readonly UploadedImageProcessor _processor = new(new ImageSharpImageOptimizer());
 
     [Theory]
     [InlineData(3000, 1500, 2000, 1000)]
@@ -23,7 +23,7 @@ public sealed class PaymentProofImageProcessorTests
     public async Task ALargeImageIsReducedToALongSideOf2000(
         int width, int height, int expectedWidth, int expectedHeight)
     {
-        var processed = await _processor.ProcessAsync(
+        var processed = await _processor.ProcessAsync(FileOwnerType.PaymentProof,
             await PngAsync(width, height), TestContext.Current.CancellationToken);
 
         var info = Image.Identify(processed.Content);
@@ -37,7 +37,7 @@ public sealed class PaymentProofImageProcessorTests
     [Fact]
     public async Task ASmallImageIsNotEnlarged()
     {
-        var processed = await _processor.ProcessAsync(
+        var processed = await _processor.ProcessAsync(FileOwnerType.PaymentProof,
             await PngAsync(800, 600), TestContext.Current.CancellationToken);
 
         var info = Image.Identify(processed.Content);
@@ -52,7 +52,7 @@ public sealed class PaymentProofImageProcessorTests
     {
         var source = await PngAsync(640, 480, noisy: true);
 
-        var processed = await _processor.ProcessAsync(source, TestContext.Current.CancellationToken);
+        var processed = await _processor.ProcessAsync(FileOwnerType.PaymentProof, source, TestContext.Current.CancellationToken);
 
         Assert.Equal("image/webp", processed.MimeType);
         Assert.Equal(".webp", processed.Extension);
@@ -72,7 +72,7 @@ public sealed class PaymentProofImageProcessorTests
         // Sin esto la prueba pasaría en falso si el JPEG no guardara el EXIF.
         Assert.NotNull(Image.Identify(source).Metadata.ExifProfile);
 
-        var processed = await _processor.ProcessAsync(source, TestContext.Current.CancellationToken);
+        var processed = await _processor.ProcessAsync(FileOwnerType.PaymentProof, source, TestContext.Current.CancellationToken);
 
         var metadata = Image.Identify(processed.Content).Metadata;
         Assert.Null(metadata.ExifProfile);
@@ -90,7 +90,7 @@ public sealed class PaymentProofImageProcessorTests
             : "not an image at all"u8.ToArray();
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _processor.ProcessAsync(corrupt, TestContext.Current.CancellationToken));
+            _processor.ProcessAsync(FileOwnerType.PaymentProof, corrupt, TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.invalid", error.Code);
     }
@@ -105,7 +105,7 @@ public sealed class PaymentProofImageProcessorTests
         await image.SaveAsTiffAsync(tiff, TestContext.Current.CancellationToken);
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _processor.ProcessAsync(tiff.ToArray(), TestContext.Current.CancellationToken));
+            _processor.ProcessAsync(FileOwnerType.PaymentProof, tiff.ToArray(), TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.invalid", error.Code);
     }
@@ -123,7 +123,7 @@ public sealed class PaymentProofImageProcessorTests
         bytes[2] = 0xFF;
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _processor.ProcessAsync(bytes, TestContext.Current.CancellationToken));
+            _processor.ProcessAsync(FileOwnerType.PaymentProof, bytes, TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.invalid", error.Code);
     }
@@ -134,9 +134,115 @@ public sealed class PaymentProofImageProcessorTests
     [InlineData("IMAGE/PNG", true)]
     [InlineData("image/webp", true)]
     [InlineData("application/pdf", false)]
+    [InlineData("image/svg+xml", false)]
     public void SupportsOnlyTheProofImageTypes(string mimeType, bool expected)
     {
-        Assert.Equal(expected, _processor.Supports(mimeType));
+        Assert.Equal(expected, _processor.Supports(FileOwnerType.PaymentProof, mimeType));
+    }
+
+    // Spec 2026-12-03, R1: los dueños con perfil en la tabla de R0. ChatbotMedia también tiene perfil, pero lo comprime Mensajería
+    // por su propio puerto (el tope de 5 MB de Meta), así que este procesador no lo toma.
+    [Theory]
+    [InlineData(FileOwnerType.PaymentProof, true)]
+    [InlineData(FileOwnerType.Product, true)]
+    [InlineData(FileOwnerType.Store, true)]
+    [InlineData(FileOwnerType.Tenant, true)]
+    [InlineData(FileOwnerType.MessageTemplate, true)]
+    [InlineData(FileOwnerType.ChatbotMedia, false)]
+    [InlineData(FileOwnerType.SupportTicket, false)]
+    [InlineData(FileOwnerType.WmsEvidence, false)]
+    [InlineData(FileOwnerType.User, false)]
+    [InlineData(FileOwnerType.Entity, false)]
+    [InlineData(FileOwnerType.HrDocument, false)]
+    public void SupportsOnlyTheOwnersWithAProfile(FileOwnerType ownerType, bool expected)
+    {
+        Assert.Equal(expected, _processor.Supports(ownerType, "image/jpeg"));
+    }
+
+    // Todo dueño que este procesador toma tiene que poder quedar en el recurso: si no, el reemplazo lanzaría invalid_state.
+    [Fact]
+    public void EveryOwnerItProcessesCanTakeItsProcessedImage()
+    {
+        foreach (var ownerType in Enum.GetValues<FileOwnerType>().Where(owner => _processor.Supports(owner, "image/png")))
+        {
+            Assert.True(ProcessedImageOwners.Includes(ownerType), $"{ownerType} no puede reemplazar su contenido");
+        }
+    }
+
+    // Cada dueño pide su perfil: catálogo a 1600 px, banner a 2400 y comprobante a 2000, los tres en WebP con pérdida.
+    [Theory]
+    [InlineData(FileOwnerType.Product, 1600)]
+    [InlineData(FileOwnerType.Store, 2400)]
+    [InlineData(FileOwnerType.PaymentProof, 2000)]
+    public async Task EachOwnerShrinksToTheLongSideOfItsProfile(FileOwnerType ownerType, int longSide)
+    {
+        var processed = await _processor.ProcessAsync(
+            ownerType, await PngAsync(3000, 1500), TestContext.Current.CancellationToken);
+
+        Assert.Equal((longSide, longSide / 2), (processed.Width, processed.Height));
+        Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
+        Assert.Equal("VP8 "u8.ToArray(), FirstImageChunk(processed.Content));
+    }
+
+    // El logo se imprime en el PDF de la cotización: WebP sin pérdida (VP8L) y hasta 1024 px.
+    [Fact]
+    public async Task ALogoIsLosslessWebpUpTo1024()
+    {
+        var processed = await _processor.ProcessAsync(
+            FileOwnerType.Tenant, await PngAsync(2048, 1024), TestContext.Current.CancellationToken);
+
+        Assert.Equal((1024, 512), (processed.Width, processed.Height));
+        Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
+        Assert.Equal("VP8L"u8.ToArray(), FirstImageChunk(processed.Content));
+    }
+
+    // Meta no acepta WebP en el encabezado de una plantilla: un JPEG sale JPEG y un PNG con transparencia sale PNG.
+    [Theory]
+    [InlineData(false, "image/jpeg", ".jpg")]
+    [InlineData(true, "image/png", ".png")]
+    public async Task ATemplateHeaderStaysInAFormatMetaAccepts(bool transparent, string mimeType, string extension)
+    {
+        using var image = new Image<Rgba32>(2000, 1000, new Rgba32(30, 120, 200, transparent ? (byte)0 : (byte)255));
+        await using var output = new MemoryStream();
+        await image.SaveAsPngAsync(output, TestContext.Current.CancellationToken);
+
+        var processed = await _processor.ProcessAsync(
+            FileOwnerType.MessageTemplate, output.ToArray(), TestContext.Current.CancellationToken);
+
+        Assert.Equal((mimeType, extension), (processed.MimeType, processed.Extension));
+        Assert.Equal((1600, 800), (processed.Width, processed.Height));
+    }
+
+    [Fact]
+    public async Task AnOwnerWithoutProfileIsRefused()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _processor.ProcessAsync(
+            FileOwnerType.SupportTicket, "x"u8.ToArray(), TestContext.Current.CancellationToken));
+    }
+
+    private static byte[] FirstImageChunk(byte[] webp)
+    {
+        var fourCc = webp[12..16];
+        // VP8X es el encabezado extendido: el primer bloque de imagen viene después (ALPH, si lo hay, y luego VP8).
+        if (!fourCc.AsSpan().SequenceEqual("VP8X"u8))
+        {
+            return fourCc;
+        }
+
+        var offset = 12;
+        while (offset + 8 <= webp.Length)
+        {
+            var chunk = webp[offset..(offset + 4)];
+            var size = BitConverter.ToInt32(webp, offset + 4);
+            if (chunk.AsSpan().SequenceEqual("VP8 "u8) || chunk.AsSpan().SequenceEqual("VP8L"u8))
+            {
+                return chunk;
+            }
+
+            offset += 8 + size + (size & 1);
+        }
+
+        return fourCc;
     }
 
     private static async Task<byte[]> PngAsync(int width, int height, bool noisy = false)

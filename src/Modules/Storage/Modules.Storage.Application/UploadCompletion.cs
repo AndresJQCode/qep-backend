@@ -6,15 +6,15 @@ namespace Modules.Storage.Application;
 /// <summary>
 /// El núcleo de completar una subida, común al handler de la consola (<see cref="CompleteUploadHandler"/>) y a la subida sin miembro
 /// (<see cref="StorageSystemUploads"/>, plan F31 de Soporte fase 3). Quien llama ya autorizó, cargó el recurso de su tenant y pasó el
-/// guard de módulo; acá van, en este orden, el stat del objeto, el tamaño, los magic bytes, el antivirus, las variantes o el
-/// comprobante, la promoción, la auditoría y el guardado. No conoce al llamador: con <c>actorId</c> la auditoría sale a nombre de esa
+/// guard de módulo; acá van, en este orden, el stat del objeto, el tamaño, los magic bytes, el antivirus, la imagen optimizada
+/// según el perfil del dueño, las variantes o el comprobante, la promoción, la auditoría y el guardado. No conoce al llamador: con <c>actorId</c> la auditoría sale a nombre de esa
 /// persona y sin él, de sistema. Lanza las mismas excepciones que lanzaba el handler, que es el contrato de la consola.
 /// </summary>
 internal sealed class UploadCompletion(
     IObjectStorage objectStorage,
     IFileContentInspector contentInspector,
     IImageVariantGenerator imageVariantGenerator,
-    IPaymentProofImageProcessor paymentProofImageProcessor,
+    IUploadedImageProcessor uploadedImageProcessor,
     IChatbotMediaProcessing chatbotMediaProcessing,
     IFileScanner scanner,
     IStorageUnitOfWork unitOfWork,
@@ -66,6 +66,14 @@ internal sealed class UploadCompletion(
             if (NeedsShrinking(resource, content))
             {
                 (content, promotedChecksum) = await ShrinkChatbotImageAsync(resource, actorId, content, now, cancellationToken);
+            }
+            else if (uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
+            {
+                // Spec 2026-12-03, R1: la imagen de un dueño con perfil se optimiza antes de la miniatura, que sale de lo optimizado.
+                var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
+                promotedChecksum = await ReplaceInStagingAsync(
+                    resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+                content = processed.Content;
             }
 
             var stagingKey = resource.StorageKey;
@@ -151,15 +159,9 @@ internal sealed class UploadCompletion(
                 "The uploaded image could not be decoded.");
         }
 
-        await objectStorage.UploadAsync(resource.StorageKey, processed.Content, processed.MimeType, cancellationToken);
-        // El checksum es el que calcula el almacenamiento sobre lo que quedó guardado (ver KeepPaymentProofInStagingAsync).
-        var replaced = await objectStorage.StatAsync(resource.StorageKey, cancellationToken)
-            ?? throw new PreconditionRequiredException(
-                "storage.object.missing",
-                "The object has not been uploaded to storage yet.");
-        resource.ReplaceContentWithProcessedImage(
-            processed.MimeType, processed.Extension, replaced.Checksum, replaced.SizeBytes, now);
-        return (processed.Content, replaced.Checksum);
+        var checksum = await ReplaceInStagingAsync(
+            resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+        return (processed.Content, checksum);
     }
 
     // Spec 2026-09-16, D4 y D8: un comprobante no se promueve a files/ ni lleva miniatura; espera en
@@ -172,32 +174,53 @@ internal sealed class UploadCompletion(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        if (paymentProofImageProcessor.Supports(resource.MimeType))
+        if (uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
         {
-            ProcessedPaymentProofImage processed;
-            try
-            {
-                processed = await paymentProofImageProcessor.ProcessAsync(content, cancellationToken);
-            }
-            catch (StorageDomainException)
-            {
-                await QuarantineUnprocessableImageAsync(resource, actorId, now, cancellationToken);
-                throw;
-            }
-
-            await objectStorage.UploadAsync(
-                resource.StorageKey, processed.Content, processed.MimeType, cancellationToken);
-            // El checksum es el que calcula el almacenamiento sobre lo que quedó guardado, igual que
-            // al completar cualquier subida: se vuelve a leer en vez de calcularlo acá.
-            var replaced = await objectStorage.StatAsync(resource.StorageKey, cancellationToken)
-                ?? throw new PreconditionRequiredException(
-                    "storage.object.missing",
-                    "The object has not been uploaded to storage yet.");
-            resource.ReplaceContentWithProcessedImage(
-                processed.MimeType, processed.Extension, replaced.Checksum, replaced.SizeBytes, now);
+            var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
+            await ReplaceInStagingAsync(
+                resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
         }
 
         resource.MarkClean(now);
+    }
+
+    // Una imagen que el motor no puede leer (o de más de 40 MP) deja el recurso en cuarentena y sale con el código del motor.
+    private async Task<ProcessedImage> ProcessImageAsync(
+        FileResource resource,
+        Guid? actorId,
+        byte[] content,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await uploadedImageProcessor.ProcessAsync(resource.OwnerType, content, cancellationToken);
+        }
+        catch (StorageDomainException)
+        {
+            await QuarantineUnprocessableImageAsync(resource, actorId, now, cancellationToken);
+            throw;
+        }
+    }
+
+    // La imagen procesada reemplaza a la original en la misma clave de staging (D7), sea comprobante, chatbot o dueño con perfil. El
+    // checksum es el que calcula el almacenamiento sobre lo que quedó guardado, igual que al completar cualquier subida: se vuelve a
+    // leer en vez de calcularlo acá.
+    private async Task<string> ReplaceInStagingAsync(
+        FileResource resource,
+        byte[] content,
+        string mimeType,
+        string extension,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await objectStorage.UploadAsync(resource.StorageKey, content, mimeType, cancellationToken);
+        var replaced = await objectStorage.StatAsync(resource.StorageKey, cancellationToken)
+            ?? throw new PreconditionRequiredException(
+                "storage.object.missing",
+                "The object has not been uploaded to storage yet.");
+        resource.ReplaceContentWithProcessedImage(mimeType, extension, replaced.Checksum, replaced.SizeBytes, now);
+        return replaced.Checksum;
     }
 
     private async Task QuarantineUnprocessableImageAsync(

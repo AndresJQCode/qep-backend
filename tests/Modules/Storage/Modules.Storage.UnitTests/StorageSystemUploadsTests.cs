@@ -249,6 +249,86 @@ public sealed class StorageSystemUploadsTests
         Assert.Equal(("storage.file.uploaded", "success", true), (audit.Action, audit.Outcome, audit.System));
     }
 
+    // Spec 2026-12-03, R1: la imagen de un producto que sube el servidor (Shopify, mayorista) se optimiza igual que la de la consola,
+    // después del antivirus y antes de promover: lo que queda en files/ es lo optimizado, con su tipo, su nombre y su tamaño.
+    [Fact]
+    public async Task StoringAProductImageReplacesItWithItsOptimizedVersion()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+
+        var stored = await fixture.Uploads.StoreAsync(
+            TenantId, FileOwnerType.Product, Guid.CreateVersion7(), "foto.jpg", "image/jpeg", original, 10 * 1024 * 1024, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, stored.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        var processed = fixture.Images.Processed.Content;
+        Assert.Equal(("foto.webp", "image/webp", (long)processed.Length),
+            (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(processed)), resource.Checksum);
+        Assert.StartsWith("files/", resource.StorageKey, StringComparison.Ordinal);
+        Assert.Equal(processed, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        var call = Assert.Single(fixture.Images.Calls);
+        Assert.Equal((FileOwnerType.Product, original), (call.OwnerType, call.Content));
+    }
+
+    // Una imagen que el motor no puede leer (o de más de 40 MP) queda en cuarentena con el código de hoy, como un comprobante.
+    [Theory]
+    [InlineData("storage.image.invalid")]
+    [InlineData("storage.image.dimensions_too_large")]
+    public async Task AnUnprocessableProductImageIsRejected(string code)
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        fixture.Images.Failure = new StorageDomainException(code, "The uploaded image could not be processed.");
+
+        var stored = await fixture.Uploads.StoreAsync(
+            TenantId, FileOwnerType.Product, Guid.CreateVersion7(), "foto.jpg", "image/jpeg", Bytes(64, 0x10), 10 * 1024 * 1024, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Rejected, stored.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal((FileResourceStatus.Quarantined, "foto.jpg"), (resource.Status, resource.Name));
+        var audit = Assert.Single(fixture.Audit.Entries);
+        Assert.Equal(("storage.file.rejected", "image_processing_failed", true), (audit.Action, audit.Outcome, audit.System));
+    }
+
+    // Un dueño sin perfil (acá un adjunto de Soporte) se guarda tal cual: el procesador dice que no y no se le pasa el contenido.
+    [Fact]
+    public async Task AnImageOfAnOwnerWithoutProfileIsLeftIntact()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var ownerId = Guid.NewGuid();
+        var original = Bytes(512, fill: 0x44);
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.SupportTicket, ownerId, "captura.png", "image/png", original.Length, 1024 * 1024, Ct);
+        fixture.Storage.Put(Assert.Single(fixture.Repository.Items).StorageKey, original);
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.SupportTicket, ownerId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal(("captura.png", "image/png", (long)original.Length), (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(original, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        Assert.Empty(fixture.Images.Calls);
+    }
+
+    // ChatbotMedia sigue en su camino (el compresor de Mensajería y el tope de 5 MB de Meta): el procesador de Storage no lo toca.
+    [Fact]
+    public async Task AChatbotImageIsNotSentToTheStorageImageProcessor()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.ChatbotMedia);
+        var session = await fixture.OpenChatbotMediaAsync("catalogo.png", "image/png", Bytes(2048, fill: 0x10));
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.ChatbotMedia, TenantId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        Assert.Equal(1, fixture.Media.ShrinkCalls);
+        Assert.Empty(fixture.Images.Calls);
+    }
+
     [Fact]
     public async Task StoringAMismatchedContentIsRejected()
     {
@@ -434,11 +514,13 @@ public sealed class StorageSystemUploadsTests
             Inspector = new FixedContentInspector(contentMatches);
             Scanner = new FixedScanner(verdict);
             Uploads = new StorageSystemUploads(
-                Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), new NoProofProcessing(), Media,
+                Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), Images, Media,
                 Scanner, UnitOfWork, Audit, new FixedClock(Now));
         }
 
         public FakeChatbotMediaProcessing Media { get; } = new();
+
+        public FakeUploadedImageProcessor Images { get; } = new();
 
         public ListFileResourceRepository Repository { get; } = new();
 
@@ -484,7 +566,7 @@ public sealed class StorageSystemUploadsTests
         }
 
         public CompleteUploadHandler MemberHandler(IExecutionContext context) =>
-            new(Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), new NoProofProcessing(), Media,
+            new(Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), Images, Media,
                 Scanner, UnitOfWork, Audit, context, new FixedClock(Now));
     }
 
@@ -642,11 +724,25 @@ public sealed class StorageSystemUploadsTests
         }
     }
 
-    private sealed class NoProofProcessing : IPaymentProofImageProcessor
+    /// <summary>El puerto que optimiza la imagen de un dueño con perfil: sólo procesa los dueños de <see cref="Supported"/> y devuelve
+    /// lo configurado, o lanza el error configurado (imagen ilegible o demasiado grande).</summary>
+    internal sealed class FakeUploadedImageProcessor : IUploadedImageProcessor
     {
-        public bool Supports(string mimeType) => false;
+        public HashSet<FileOwnerType> Supported { get; } = [];
 
-        public Task<ProcessedPaymentProofImage> ProcessAsync(byte[] content, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public ProcessedImage Processed { get; set; } = new([0x52, 0x49, 0x46, 0x46, 0x01], "image/webp", ".webp", 1600, 1200);
+
+        public StorageDomainException? Failure { get; set; }
+
+        public List<(FileOwnerType OwnerType, byte[] Content)> Calls { get; } = [];
+
+        public bool Supports(FileOwnerType ownerType, string mimeType) =>
+            Supported.Contains(ownerType) && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+
+        public Task<ProcessedImage> ProcessAsync(FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken)
+        {
+            Calls.Add((ownerType, content));
+            return Failure is { } failure ? Task.FromException<ProcessedImage>(failure) : Task.FromResult(Processed);
+        }
     }
 }
