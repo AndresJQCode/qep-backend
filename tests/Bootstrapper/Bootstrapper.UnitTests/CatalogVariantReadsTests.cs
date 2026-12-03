@@ -1,3 +1,4 @@
+using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 
 namespace Bootstrapper.UnitTests;
@@ -36,6 +37,29 @@ public sealed class CatalogVariantReadsTests
         var percentages = await CatalogVariantReads.LoadTaxPercentagesAsync(repository, TenantId, products, CancellationToken.None);
 
         Assert.Empty(percentages);
+    }
+
+    // Spec 2026-12-03 miniaturas-producto: la miniatura sigue la misma regla de tenant y disponibilidad que ImageUrlOf.
+    [Fact]
+    public void ThumbnailUrlOfHidesAFileThatIsNotAvailableOrIsFromAnotherTenant()
+    {
+        var available = Guid.CreateVersion7();
+        var quarantined = Guid.CreateVersion7();
+        var foreign = Guid.CreateVersion7();
+        var withoutThumbnail = Guid.CreateVersion7();
+        var images = new Dictionary<Guid, ProductImageRef>
+        {
+            [available] = new(available, TenantId, "image/png", true, "https://cdn.example.co/a.png", "https://cdn.example.co/a-t.webp"),
+            [quarantined] = new(quarantined, TenantId, "image/png", false, "https://cdn.example.co/q.png", "https://cdn.example.co/q-t.webp"),
+            [foreign] = new(foreign, Guid.CreateVersion7(), "image/png", true, "https://cdn.example.co/f.png", "https://cdn.example.co/f-t.webp"),
+            [withoutThumbnail] = new(withoutThumbnail, TenantId, "image/png", true, "https://cdn.example.co/w.png"),
+        };
+
+        Assert.Equal("https://cdn.example.co/a-t.webp", CatalogVariantReads.ThumbnailUrlOf(available, images, TenantId));
+        Assert.Null(CatalogVariantReads.ThumbnailUrlOf(quarantined, images, TenantId));
+        Assert.Null(CatalogVariantReads.ThumbnailUrlOf(foreign, images, TenantId));
+        Assert.Null(CatalogVariantReads.ThumbnailUrlOf(withoutThumbnail, images, TenantId));
+        Assert.Null(CatalogVariantReads.ThumbnailUrlOf(null, images, TenantId));
     }
 
     private static TaxRate Rate(int vat) =>

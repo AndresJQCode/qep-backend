@@ -57,6 +57,8 @@ internal sealed class QuotationProductLookup(
                     CatalogVariantReads.ImageFileIdOf(pair.Product, pair.Variant), images, tenantId),
                 pair.Variant.ToQuotationRefs(),
                 pair.Product.Kind,
-                pair.Product.SalesUnit));
+                pair.Product.SalesUnit,
+                CatalogVariantReads.ThumbnailUrlOf(
+                    CatalogVariantReads.ImageFileIdOf(pair.Product, pair.Variant), images, tenantId)));
     }
 }

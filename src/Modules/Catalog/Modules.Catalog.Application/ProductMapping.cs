@@ -41,6 +41,16 @@ internal sealed record ProductReadLookups(
             && image.IsAvailable
             ? image.PublicUrl
             : null;
+
+    // La miniatura del mismo archivo, con la misma regla de tenant y disponibilidad que UrlOf (y que
+    // CatalogVariantReads.ThumbnailUrlOf, en Bootstrapper). Null si el archivo no tiene miniatura: no se inventa.
+    public string? ThumbnailUrlOf(Guid? fileId) =>
+        fileId is { } id
+            && Images.TryGetValue(id, out var image)
+            && image.TenantId == TenantId
+            && image.IsAvailable
+            ? image.ThumbnailPublicUrl
+            : null;
 }
 
 internal static class ProductMapping
@@ -303,7 +313,8 @@ internal static class ProductMapping
         string productName,
         IReadOnlyDictionary<Guid, string> valueNames,
         string? mainImageUrl,
-        ProductReadLookups lookups)
+        ProductReadLookups lookups,
+        string? mainThumbnailUrl = null)
     {
         var prices = InCatalogueOrder(variant.Prices);
 
@@ -325,6 +336,10 @@ internal static class ProductMapping
             // happened to load them; a reader with a variant without costs gets {}.
             Costs: lookups.IncludeCosts
                 ? InCatalogueOrder(variant.Costs ?? new Dictionary<string, decimal>())
-                : null);
+                : null,
+            // Del mismo archivo que la imagen (spec 2026-12-03, D-4): la foto propia sin miniatura da null, no la de la principal.
+            ThumbnailUrl: variant.GalleryFileId is { } thumbnailFileId
+                ? lookups.ThumbnailUrlOf(thumbnailFileId)
+                : mainThumbnailUrl);
     }
 }

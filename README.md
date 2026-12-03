@@ -2266,7 +2266,7 @@ Todas las rutas cuelgan de `/api/v1/tenants/{tenantId}/catalog`, con `catalog.pr
 | `POST /options`                    | Crea una opción activa con sus valores                                                                                                                                                                                                                                                                                                          |
 | `PUT /options/{optionId}`          | Reemplaza nombre, estado y la lista de valores en orden; un valor guardado que no viene se borra si ninguna variante lo usa (si alguna lo usa, `409 catalog.option.in_use`)                                                                                                                                                                     |
 | `DELETE /options/{optionId}`       | Borra una opción sin uso; en uso responde `409 catalog.option.in_use` y no cambia nada (se desactiva por el `PUT`)                                                                                                                                                                                                                              |
-| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras |
+| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras. Cada ítem y cada variante traen `thumbnailUrl` (miniatura de 320 px de la misma foto que `imageUrl`; `null` si no la tiene, y una foto propia sin miniatura no cae a la de la principal) |
 | `GET /products/{productId}`        | El detalle: `options[]`, **todas** las `variants[]` en orden (con nombre visible, `canDelete` e `imageUrl` ya resueltos), `gallery[]` y `version`                                                                                                                                                                                               |
 | `POST /products`                   | Crea producto, opciones, variantes y galería de una vez                                                                                                                                                                                                                                                                                         |
 | `PUT /products/{productId}`        | Reemplaza el recurso entero con `expectedVersion` (`412 concurrency.conflict` si cambió). Las variantes se emparejan por `id`; una guardada que no viene responde `422 catalog.variant.missing_in_request`: **omitir no borra**. Borrar es mandar su id en `deletedVariantIds`, y se borra si ninguna línea la usa o se desactiva si alguna sí  |
@@ -2372,7 +2372,9 @@ variante por defecto), y siguen otra regla (owner, 2026-09-26):
 La regla vive en `QuotationItemProductLabel` (cotización y PDF) y en su espejo del pedido,
 `OrderItemProductLabel` (respuesta de pedido y `Cod. Producto` del Excel de pedidos). La forma
 de la respuesta no cambió: `items[].productCode` y `items[].productName` siguen ahí; lo que cambia
-es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy.
+es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy. Cada línea de cotización y de pedido trae además
+`items[].productThumbnailUrl`: la miniatura (320 px, WebP) de la misma foto que `productImageUrl`, o `null` si ese archivo no la
+tiene, si no hay foto o si la variante ya no existe. El backend no rellena el `null` con la original: el cliente decide.
 
 ### Transportadoras, envío y contraentrega
 
@@ -3541,6 +3543,12 @@ WebP (calidad 80, máximo 320×320, sin metadatos EXIF). La variante se guarda
 bajo `variants/thumbnail.webp`, se registra en `storage.file_variants` y se
 obtiene con `POST /files/{fileId}/download-url?variant=thumbnail`. Las imágenes
 de más de 40 megapíxeles se rechazan para limitar el costo de decodificación.
+
+La URL pública de la miniatura de un archivo publicado la calcula Storage (`FilePublicUrls.VariantUrlOf`), no quien la
+consume: `…/tenants/<tenant>/media/<archivo>/variants/thumbnail.webp`, o `null` si el archivo no está publicado, no hay
+bucket público o no tiene esa variante (una publicación anterior a las miniaturas). Catalog la expone como `thumbnailUrl` en
+`GET /products` (producto y `variants[]`) y Quotations como `productThumbnailUrl` en las líneas; siempre es del mismo archivo
+que `imageUrl`, y si trae valor, `imageUrl` también.
 
 El bucket privado debe permitir el preflight CORS del navegador. Se incluye
 [`ops/r2-cors.example.json`](ops/r2-cors.example.json); antes de aplicarlo,
