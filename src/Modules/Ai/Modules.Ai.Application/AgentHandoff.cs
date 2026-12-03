@@ -66,6 +66,14 @@ public static class AgentHandoffCodes
     /// <summary>El tenant pausó el agente con la sesión viva (owner, 2026-11-18): deja de contestar y la conversación pasa a una persona.</summary>
     public const string AgentPaused = "agent_paused";
 
+    /// <summary>Spec 2026-12-03 D-1: el agente al que pertenece la conversación se borró. Remedio: resolver la conversación, para que la tome el
+    /// agente que hoy ocupa la conexión. Con <see cref="HandoffCauseKind.AgentFailed"/>.</summary>
+    public const string AgentDeleted = "agent_deleted";
+
+    /// <summary>Spec 2026-12-03 D-1: el agente existe pero no tiene una versión publicada que pueda atender (borrador, o proveedor ilegible).
+    /// Remedio: publicarlo de nuevo. Con <see cref="HandoffCauseKind.AgentFailed"/>.</summary>
+    public const string AgentNotPublished = "agent_not_published";
+
     /// <summary>Spec 2026-11-23 D-3: cancelar o cambiar la hora fuera de las reglas (plazo, cita cerrada, servicio sin reserva por chat).</summary>
     public const string AppointmentChangeBlocked = "appointment_change_blocked";
 
@@ -76,7 +84,7 @@ public static class AgentHandoffCodes
     public static IReadOnlyList<string> All { get; } =
     [
         InvalidResponse, ModelCallsExceeded, ToolCallsExceeded, JobTimedOut, MaxRepliesWithoutHuman, SendFailed, QuotationDraftCreated, AgentPaused,
-        QuotationCustomerNotReady, AppointmentChangeBlocked, AppointmentCustomerUnavailable,
+        QuotationCustomerNotReady, AppointmentChangeBlocked, AppointmentCustomerUnavailable, AgentDeleted, AgentNotPublished,
         AiModelErrorCodes.ProviderUnavailable, AiModelErrorCodes.RateLimited, AiModelErrorCodes.QuotaExhausted,
         AiModelErrorCodes.CredentialsRejected, AiModelErrorCodes.PermissionDenied, AiModelErrorCodes.ModelUnavailable,
         AiModelErrorCodes.RequestInvalid, AiModelErrorCodes.Refused, AiErrorCodes.ProviderNotConfigured,

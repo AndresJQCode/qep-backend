@@ -85,7 +85,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Una conversación `Active` de un agente sin sesión viva es del agente, y si no la puede retomar se traspasa** (revisión final,
   hallazgo 4). Pasa cuando una persona se la devuelve: el siguiente entrante abre otra sesión sólo si el agente está `Active`, tiene versión
   legible y la cuenta de su proveedor; si no (pausado, borrado, sin cuenta, módulo apagado) `AiInboxProcessor` la traspasa. Devolver
-  `null` sin traspaso la dejaba asignada a un agente que nunca contesta. Un trabajo cuyo agente se borró con la sesión viva (la carrera
+  `null` sin traspaso la dejaba asignada a un agente que nunca contesta. El traspaso siempre lleva código (`agent_deleted`,
+  `agent_paused`, `agent_not_published` o `ai.provider.not_configured`) y deja una sesión `Failed` sin turnos para el historial, con
+  `Guid.Empty` si no hay versión (spec 2026-12-03). **El traspaso se confirma antes que esa fila:** al revés, un corte en el medio daría
+  `duplicate` y nadie recibiría la conversación. «Hoy» no cuenta esas sesiones (`Failed` con `next_seq = 1`), y un bloque de chatbot sigue
+  recibiendo `agent_unavailable` (`AgentBlockReturn.For`). Un trabajo cuyo agente se borró con la sesión viva (la carrera
   con `DeleteAgentHandler`, que mira las sesiones sin el candado de la conversación) también termina en traspaso. Pausar un agente
   corta sus sesiones vivas (owner, 2026-11-18; revierte D-A6): `AgentSessionJobProcessor` no llama al modelo y traspasa con
   `agent_paused`. Lo amarra `AJobOfAPausedAgentIsNotAnsweredAndTheConversationIsHandedOff`.
