@@ -329,7 +329,9 @@ F-1: el owner autoriza `DROP INDEX` **sólo** para `messaging."IX_messages_conve
 2. suelta un `_invalid` sobrante de una corrida que murió;
 3. si el índice está `INVALID`, lo renombra a `_invalid`;
 4. `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: con uno válido no hace nada;
-5. suelta el renombrado.
+5. suelta el renombrado;
+6. si el índice no existe o no es válido, falla con `55006` y no queda en el historial: otra construcción pudo aparecer después del
+   paso 1 y fallar mientras el paso 4 esperaba. El siguiente arranque lo reconstruye.
 
 `Down` suelta el índice. Es aditiva: el código viejo no nota el índice.
 
@@ -348,6 +350,9 @@ mano no pasa: la migración no espera a ninguna instantánea
 (`TheMigrationKeepsAValidHandMadeIndexWithoutWaitingForOtherSnapshots`).
 
 ### SQL manual, antes del despliegue
+
+**Recomendación firme: crea el índice a mano antes de desplegar.** Así la migración no construye nada, el arranque no se alarga y
+desaparecen los dos riesgos de arriba (el pod viejo que traba el índice y el bucle del `55006`). La migración queda como red.
 
 Lo corre el owner en producción, por conexión directa y no por PgBouncer, **fuera de una transacción** y una sentencia a la vez. No
 bloquea la ingesta. Se despliega sólo después de que termine y la verificación dé `true`.
@@ -385,8 +390,47 @@ rango de fechas más corto e intenta de nuevo.», como `MessageSearch` con `q`. 
 `/reports/waits/summary`. No hay código nuevo, pero la ruta pasa de 500 a 422 en ese caso. Si cancela el cliente, sigue saliendo
 `OperationCanceledException`. Un `pg_cancel_backend` a mano también da 422: trae el mismo `57014`.
 
-El tope es por sentencia: una petición manda varias, así que el total puede pasar de 45 s. El `CommandTimeout` de 120 s del cliente
-queda por si Postgres no contesta, y ahí sí sale 500.
+El `CommandTimeout` de 120 s del cliente queda por si Postgres no contesta, y ahí sí sale 500.
+
+Tres límites que tienes que conocer:
+
+- **El tope es por sentencia, no por petición.** `/summary` corre 7 (sesiones y contactos nuevos de los dos periodos, canales con datos,
+  resoluciones y contactos atendidos). El peor caso, 7 × 45 s = 315 s, pasa los 240 s del ingress: ahí el cliente ve el corte del
+  ingress y no el 422.
+- **Si vence `AttendedContactsAsync`, acortar el rango no ayuda.** Sus ventanas son fijas (hoy, 7 días, 30 días, este mes) y no dependen
+  de `from` ni `to`, pero el mensaje pide igual un rango más corto.
+- **El copiloto recibe el vencimiento como `InvalidArguments`.** `CopilotToolExecutor` traduce toda `ValidationException` así, y
+  `get_messaging_summary` no distingue «tardó demasiado» de un argumento malo. Antes le llegaba como un error sin manejar.
+
+### Lo implementado difiere de § 4.1
+
+No es el barrido único por conversación. Sólo salieron del `LATERAL` por sesión dos cosas: el **fin de la sesión** (los `Reopened` del
+tenant se leen una vez y se numeran) y el **primer entrante** de la conversación (una vez por conversación). El entrante de arranque
+(`si`), la primera respuesta (`fo`) y la primera respuesta humana (`fm`) siguen siendo un `LATERAL` por sesión: con el índice leen sólo
+su tramo.
+
+Última medida (2026-12-03, arnés a escala 1, datos sintéticos en el PC de desarrollo, **con** el índice y sin JIT en las dos consultas;
+A: 2 408 992 mensajes y 264 984 `Reopened`; B: 897 017 mensajes). Una corrida; en cada ronda la nueva va primero, así que la caché
+favorece a la referencia. «Referencia» es la consulta de cinco `LATERAL` por sesión:
+
+| Caso | Sesiones | Nueva | Referencia | `LoadAsync` (con contactos nuevos) |
+| --- | --- | --- | --- | --- |
+| A, 92 días | 32 893 | 2,6 s | 9,8 s | 4,7 s |
+| B, 92 días | 12 516 | 1,0 s | 2,2 s | 1,1 s |
+| A, 24 meses | 170 851 | 12,8 s | 139,4 s | 33,7 s |
+| A, 1 día de hace 18 meses (tres rondas) | 218 | 321, 286 y 293 ms | 258, 262 y 224 ms | 0,8 s |
+
+Las filas salieron iguales una a una en los cuatro casos.
+
+**El rango corto y antiguo es el caso malo de la nueva:** lee los `Reopened` del tenant desde el inicio del rango hasta hoy, aunque el
+rango sea de un día. Cuesta entre 24 y 69 ms más que la referencia, con 2,4 millones de mensajes. No es relevante para quien mira el
+reporte, y la consulta se queda como está.
+
+### D-6. Volumen real, medido
+
+En `dev_qep`, la copia local de producción, `messaging.messages` tiene **119 832 filas y 100 MB**, en **10 248 conversaciones** (dato de
+la sesión que coordina). Son unas 25 veces menos mensajes que la siembra sintética: los tiempos de arriba son un techo, no lo que hoy
+ve un cliente. Falta el tiempo real del endpoint en producción.
 
 ### Sin verificar
 
