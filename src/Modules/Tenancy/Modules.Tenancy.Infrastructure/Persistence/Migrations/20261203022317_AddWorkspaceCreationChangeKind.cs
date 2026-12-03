@@ -27,8 +27,7 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Antes que el CHECK de abajo: el de antes rechaza estas filas.
-            migrationBuilder.Sql("DELETE FROM tenancy.tenant_changes WHERE kind = 'workspaces';");
+            // Sin DELETE a propósito: con filas workspaces, el CHECK de abajo falla y no se pierde el historial.
 
             migrationBuilder.DropCheckConstraint(
                 name: "CK_tenant_changes_kind",

@@ -165,8 +165,8 @@ Sale de `TenantRegionalSettings` (parámetro nuevo con default `false`), la cons
   `HasDefaultValue(false)` en el modelo. Sin backfill ni tabla reescrita. No toca el `CHECK` de `tenant_modules`.
 - **Migración 2 (`AddWorkspaceCreationChangeKind`), aditiva:** sólo amplía `CK_tenant_changes_kind` con `workspaces`, como
   `AddTenantProviders`. Acepta todo lo que escribe el código viejo; recrear el `CHECK` recorre la tabla, que es corta. El valor es
-  `workspaces` y no `workspace_creation` porque la columna es `varchar(16)` y ese mide 18: así no se toca la columna. El `Down` borra
-  las filas `workspaces`.
+  `workspaces` y no `workspace_creation` porque la columna es `varchar(16)` y ese mide 18: así no se toca la columna. El `Down` no
+  borra nada: si ya hay filas `workspaces`, falla (regla «una migración nunca borra datos», 2026-12-02).
 - **Réplicas viejas en el rollout:** insertan tenants sin nombrar la columna (queda `false`), actualizan sólo las columnas que
   conocen, y responden 404 en las rutas nuevas y sin los campos nuevos. La SPA trata el campo ausente como `false`. Hoy hay una
   réplica con `RollingUpdate`, así que la ventana es de minutos.
@@ -347,7 +347,7 @@ contrato viejo sólo se **agregan** campos.
   interruptor y guardar `/settings` a la vez no pierde ninguna de las dos escrituras ni da 412, y no mueve `version`. El cambio se
   ve en el siguiente `/auth/me` y en el siguiente `POST …/workspaces`.
 - Migraciones: una fila insertada sin la columna queda en `false`; el `CHECK` acepta el `kind` nuevo y rechaza otro; el `Down` de
-  la segunda borra sus filas.
+  la segunda falla si hay filas `workspaces` y las conserva.
 - `/auth/me`: `canCreateWorkspaces` por tenant, también para `cashier`; `RequestQueryBudgetTests` no sube.
 - Regresión: `RegistrationApiTests`, `TenantSettingsSectionsApiTests`, `AuthSessionApiTests` y `PasswordAuthApiTests`.
 

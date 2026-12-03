@@ -95,9 +95,9 @@ public sealed class WorkspaceCreationPersistenceTests
         Assert.Equal("CK_tenant_changes_kind", error.ConstraintName);
     }
 
-    // El Down borra antes sus filas: no pasan el CHECK de antes.
+    // Una migración nunca borra datos (CLAUDE.md): con historial del interruptor, el Down falla entero y no pierde nada.
     [Fact]
-    public async Task DownRemovesOnlyItsOwnHistory()
+    public async Task DownFailsInsteadOfDeletingTheSwitchHistory()
     {
         await using var database = await StartEmptyDatabaseAsync();
         await using var provider = await MigratedServicesAsync(database);
@@ -108,11 +108,14 @@ public sealed class WorkspaceCreationPersistenceTests
             .UseNpgsql(
                 database.GetConnectionString(), npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "platform"))
             .Options);
-        await context.GetService<IMigrator>().MigrateAsync(AddMemberWorkspaceCreation, Ct);
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => context.GetService<IMigrator>().MigrateAsync(AddMemberWorkspaceCreation, Ct));
 
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
         Assert.Equal(
-            ["module"],
-            await context.Database.SqlQuery<string>($"SELECT kind AS \"Value\" FROM tenancy.tenant_changes").ToListAsync(Ct));
+            ["module", "workspaces"],
+            await context.Database
+                .SqlQuery<string>($"SELECT kind AS \"Value\" FROM tenancy.tenant_changes ORDER BY kind").ToListAsync(Ct));
     }
 
     // D-6: cuenta sólo los tenants de los que es dueño, creados después del corte, del más reciente al más antiguo.
