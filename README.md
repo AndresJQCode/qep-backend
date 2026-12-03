@@ -5353,6 +5353,19 @@ se reintenta, o agotado, termina en traspaso: el cliente nunca se queda sin resp
 `ai_model` en el muestreador de colas y el meter `Qep.Ai` (`qep.ai.model.calls`, `qep.ai.model.errors`, etiquetados por
 `provider`).
 
+**Toda falla lleva su código y queda en el historial** (spec `2026-12-03-ai-falla-sin-codigo-design.md`). Una conversación
+`Active` a nombre de un agente sin sesión viva (una persona se la devolvió) que el agente no puede retomar se traspasa con
+un código en el evento `AutomationPaused` del hilo (`handoff.code`, con `kind: AgentFailed`): `agent_deleted` (el agente se
+borró; se resuelve la conversación para que la tome el agente que hoy ocupa la conexión), `agent_paused` y
+`agent_not_published` (sin versión publicada legible; se publica de nuevo). Sin cuenta del proveedor sigue siendo
+`ProviderFailed` con `ai.provider.not_configured`. Además deja una sesión `Failed` en `ai.sessions` (`end_reason` = el `kind`,
+`failure_code` = el código, sin turnos, trabajo ni consumo; `agent_version_id` = `Guid.Empty` si no hay versión), que aparece
+en `GET /sessions` y en `GET /conversations/{id}/agent-activity` con el campo nuevo `agentDeleted: boolean` (siempre
+presente; con `true`, `agentName` es «Agente eliminado»). Sin versión, `versionNumber`, `provider` y `model` valen `0`, `""` y
+`""`, nunca nulos. Esas sesiones no suman en `agents[].today.handled` ni `handedOff` (`Failed` con `next_seq = 1`). El
+`reason` de un bloque de chatbot sigue siendo `agent_unavailable`. El traspaso se confirma antes que la fila de Ai: un corte en
+el medio pierde la fila del historial, nunca el traspaso. No hay migración.
+
 **Configuración.** Todo en `appsettings.json`, nada secreto:
 
 - `Ai:DefaultProvider` y `Ai:Providers:{provider}:Models[]` (`Id`, `Label`, `Description`, `IsDefault`, `Available`,

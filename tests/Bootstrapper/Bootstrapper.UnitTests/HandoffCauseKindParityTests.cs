@@ -33,6 +33,8 @@ public sealed class HandoffCauseKindParityTests
         Assert.Contains("ai.agent.request_invalid", AgentHandoffCodes.All);
         Assert.Contains("appointment_change_blocked", AgentHandoffCodes.All);
         Assert.Contains("appointment_customer_unavailable", AgentHandoffCodes.All);
+        Assert.Contains("agent_deleted", AgentHandoffCodes.All);
+        Assert.Contains("agent_not_published", AgentHandoffCodes.All);
         Assert.All(AgentHandoffCodes.All, code => Assert.True(AutomationHandoff.IsValidCode(code), code));
     }
 

@@ -43,8 +43,16 @@ internal static class OrderDetails
         var quotation = order.QuotationId is { } quotationId
             ? await quotations.FindUntrackedAsync(tenantId, quotationId, cancellationToken)
             : null;
-        var history = await orders.ListHistoryAsync(tenantId, order.Id, cancellationToken);
+        var entries = await orders.ListHistoryAsync(tenantId, order.Id, cancellationToken);
+        // Un guardado de productos deja un `ItemsChanged` por línea: aquí se une en una entrada (spec 2026-12-03).
+        var history = HistoryGrouping.Merge(
+            entries.Select(entry => new HistoryGrouping.Row(
+                entry.Id.Value, entry.EventType.ToString(), entry.EventAt, entry.MemberId?.Value, entry.Details)),
+            OrderHistoryEventType.ItemsChanged.ToString());
         return new OrderDetailDto(
-            order.ToDto(), quotation?.QuotationNumber, history.Select(OrderMapping.ToDto).ToArray(), quotation?.CreatedAt);
+            order.ToDto(),
+            quotation?.QuotationNumber,
+            history.Select(row => new OrderHistoryEntryDto(row.Id, row.EventType, row.EventAt, row.MemberId, row.Details)).ToArray(),
+            quotation?.CreatedAt);
     }
 }
