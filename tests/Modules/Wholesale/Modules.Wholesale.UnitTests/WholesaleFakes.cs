@@ -102,6 +102,8 @@ internal sealed record FakeCatalogProduct(
     public Guid ProductId { get; init; } = Guid.CreateVersion7();
 
     public string? ImageUrl { get; init; }
+
+    public string? ThumbnailUrl { get; init; }
 }
 
 /// <summary>
@@ -150,7 +152,8 @@ internal sealed class FakeCatalogReader : IWholesaleCatalogReader
         decimal? usd = null,
         bool isActive = true,
         decimal taxRatePercent = 0m,
-        string? imageUrl = null)
+        string? imageUrl = null,
+        string? thumbnailUrl = null)
     {
         var prices = new Dictionary<string, decimal>();
         if (cop is { } copPrice)
@@ -166,6 +169,7 @@ internal sealed class FakeCatalogReader : IWholesaleCatalogReader
         var product = new FakeCatalogProduct(Guid.CreateVersion7(), code, name, categoryId, prices, isActive, taxRatePercent)
         {
             ImageUrl = imageUrl,
+            ThumbnailUrl = thumbnailUrl,
         };
         Products.Add(product);
         return product.VariantId;
@@ -186,7 +190,7 @@ internal sealed class FakeCatalogReader : IWholesaleCatalogReader
     private WholesaleSellableVariant Sellable(FakeCatalogProduct product, string currency) =>
         new(
             product.VariantId, product.Code, product.Name, product.Prices[currency], product.TaxRatePercent, PathOf(product.CategoryId),
-            product.ProductId, "Producto " + product.Name, product.ImageUrl);
+            product.ProductId, "Producto " + product.Name, product.ImageUrl, product.ThumbnailUrl);
 
     public Task<IReadOnlyDictionary<Guid, WholesaleSellableVariant>> FindSellableAsync(
         Guid tenantId, string currency, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
