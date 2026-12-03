@@ -1,7 +1,14 @@
 namespace Modules.Payroll.Domain;
 
 /// <summary>Un concepto del sistema: no es una fila, su id es fijo y es igual en todos los tenants (R-11).</summary>
-public sealed record SystemConcept(Guid Id, SystemConceptKey Key, ConceptKind Kind, string Name, bool? DefaultSalaryConstitutive);
+/// <param name="DefaultOccasional">La sugerencia de «ocasional»; sólo con <paramref name="DefaultSalaryConstitutive"/> en falso.</param>
+public sealed record SystemConcept(
+    Guid Id,
+    SystemConceptKey Key,
+    ConceptKind Kind,
+    string Name,
+    bool? DefaultSalaryConstitutive,
+    bool DefaultOccasional = false);
 
 /// <summary>La tabla de conceptos del sistema del contrato HTTP, en su orden.</summary>
 public static class SystemConcepts

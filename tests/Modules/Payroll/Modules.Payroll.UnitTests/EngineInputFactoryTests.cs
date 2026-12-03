@@ -142,6 +142,20 @@ public sealed class EngineInputFactoryTests
     }
 
     [Fact]
+    public async Task TheOccasionalMarkReachesTheEngineAndAlreadyPaidDoesNot()
+    {
+        var catalog = await CatalogAsync();
+        EngineInput With(bool occasional, bool alreadyPaid) => Build(
+            Employee(), catalog, Inputs(new PeriodInputDraft(OtherIncome, ConceptKind.Income, null, 100_000m, false, occasional, alreadyPaid)));
+
+        Assert.True(Assert.Single(With(true, false).Incomes).Occasional);
+        Assert.False(Assert.Single(With(false, true).Incomes).Occasional);
+        Assert.Equal(InputFingerprint.Of(With(false, false)), InputFingerprint.Of(With(false, true)));
+        Assert.Equal(InputFingerprint.Of(With(true, false)), InputFingerprint.Of(With(true, true)));
+        Assert.NotEqual(InputFingerprint.Of(With(false, false)), InputFingerprint.Of(With(true, false)));
+    }
+
+    [Fact]
     public async Task SystemOvertimeCarriesItsKeyAndCustomItsMultiplier()
     {
         var custom = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Overtime, "Hora especial", null, 1.4m, Now);

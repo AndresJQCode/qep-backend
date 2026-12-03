@@ -120,6 +120,10 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         concept.Property(value => value.Name).HasColumnName("name").HasMaxLength(80);
         concept.Property(value => value.NormalizedName).HasColumnName("normalized_name").HasMaxLength(80);
         concept.Property(value => value.DefaultSalaryConstitutive).HasColumnName("default_salary_constitutive");
+        // Additive (expand/contract), and no CHECK on purpose: a pod from the previous version changes default_salary_constitutive
+        // without knowing this column, and a constraint would turn that into a 500. The catalog reads SuggestsOccasional.
+        concept.Property(value => value.DefaultOccasional).HasColumnName("default_occasional").HasDefaultValue(false);
+        concept.Ignore(value => value.SuggestsOccasional);
         concept.Property(value => value.Multiplier).HasColumnName("multiplier").HasPrecision(18, 6);
         concept.Property(value => value.ArchivedAt).HasColumnName("archived_at");
         concept.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
@@ -181,7 +185,12 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     {
         var input = modelBuilder.Entity<PeriodInput>();
         input.ToTable("period_inputs", Schema, table =>
-            table.HasCheckConstraint("CK_period_inputs_kind", In<ConceptKind>("kind")));
+        {
+            table.HasCheckConstraint("CK_period_inputs_kind", In<ConceptKind>("kind"));
+            table.HasCheckConstraint(
+                "CK_period_inputs_marks",
+                "(kind = 'Income' OR (NOT occasional AND NOT already_paid)) AND (NOT occasional OR salary_constitutive IS FALSE)");
+        });
         input.HasKey(value => value.Id);
         input.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         input.Property(value => value.PeriodId).HasColumnName("period_id").HasConversion(PeriodIdConverter);
@@ -191,6 +200,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         input.Property(value => value.Hours).HasColumnName("hours").HasPrecision(6, 2);
         input.Property(value => value.Amount).HasColumnName("amount").HasPrecision(18, 2);
         input.Property(value => value.SalaryConstitutive).HasColumnName("salary_constitutive");
+        // Additive (expand/contract): a pod from the previous version does not name these columns and inserts their defaults.
+        input.Property(value => value.Occasional).HasColumnName("occasional").HasDefaultValue(false);
+        input.Property(value => value.AlreadyPaid).HasColumnName("already_paid").HasDefaultValue(false);
         input.Property(value => value.Position).HasColumnName("position");
         input.HasIndex(value => new { value.PeriodId, value.EmployeeId }).HasDatabaseName("IX_period_inputs_period_employee");
     }
