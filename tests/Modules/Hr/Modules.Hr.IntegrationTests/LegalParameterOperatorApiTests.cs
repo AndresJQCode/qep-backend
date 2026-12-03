@@ -219,21 +219,21 @@ public sealed class LegalParameterOperatorApiTests
         }
     }
 
-    // El límite de esa carga: la regla de «en uso» (spec 2026-11-22) mira el rango de la vigencia, no si la nómina leyó la clave. Con una
-    // quincena ya calculada, 2025-01-01 se rechaza y sólo entra una vigencia posterior a la última calculada.
+    // A-1 (owner, 2026-12-03, spec 2026-12-03 «R3»): una clave sin filas no la leyó ninguna nómina, así que su primera vigencia entra
+    // aunque alcance una quincena calculada. Desde que tiene una fila, la regla de «en uso» (spec 2026-11-22) vuelve a regir.
     [Fact]
-    public async Task TheGeneralIllnessRatesCannotReachBackOverACalculatedPeriod()
+    public async Task TheFirstGeneralIllnessRateReachesBackOverACalculatedPeriodButTheNextOneDoesNot()
     {
         await using var world = await OpenAsync(NovemberThirtieth);
         world.Usage.Stamps.Add(new CalculatedPeriodStamp(new DateOnly(2026, 11, 16), Guid.NewGuid()));
 
         var retroactive = await world.Client.PutAsJsonAsync(
             $"{Base()}/GeneralIllnessFirst90DaysRate/2025-01-01", new { value = 0.6667m }, Ct);
-        var later = await world.Client.PutAsJsonAsync(
-            $"{Base()}/GeneralIllnessFirst90DaysRate/2026-12-01", new { value = 0.6667m }, Ct);
+        var second = await world.Client.PutAsJsonAsync(
+            $"{Base()}/GeneralIllnessFirst90DaysRate/2026-11-01", new { value = 0.7m }, Ct);
 
-        await ProblemAsync(retroactive, HttpStatusCode.Conflict, "hr.legal_parameter.in_use");
-        Assert.Equal(HttpStatusCode.OK, later.StatusCode);
+        Assert.True(retroactive.StatusCode == HttpStatusCode.OK, await retroactive.Content.ReadAsStringAsync(Ct));
+        await ProblemAsync(second, HttpStatusCode.Conflict, "hr.legal_parameter.in_use");
     }
 
     [Fact]
