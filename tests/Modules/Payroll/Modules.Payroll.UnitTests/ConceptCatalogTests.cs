@@ -56,7 +56,7 @@ public sealed class ConceptCatalogTests
         Assert.True(commissions.DefaultSalaryConstitutive);
         Assert.Null(commissions.Multiplier);
         Assert.False(commissions.Archived);
-        Assert.Equal(44, catalog.ToDtos().Count);
+        Assert.Equal(43, catalog.ToDtos().Count);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class ConceptCatalogTests
     {
         var catalog = await new ConceptCatalog(new FakeConceptRepository()).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
 
-        Assert.Equal(44, SystemConcepts.All.Count);
+        Assert.Equal(43, SystemConcepts.All.Count);
         Assert.Equal(4, SystemConcepts.All.Count(concept => concept.DefaultOccasional));
         Assert.All(SystemConcepts.All, concept => Assert.Equal(concept.DefaultOccasional, catalog.Find(concept.Id)!.DefaultOccasional));
         Assert.All(catalog.ToDtos(), dto => Assert.Equal(SystemConcepts.Find(dto.Id)!.DefaultOccasional, dto.DefaultOccasional));
@@ -133,14 +133,14 @@ public sealed class ConceptCatalogTests
 
         var dtos = (await new ConceptCatalog(repository).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken)).ToDtos();
 
-        Assert.Equal(SystemConcepts.All.Select(concept => concept.Id), dtos.Take(44).Select(dto => dto.Id));
-        Assert.All(dtos.Take(44), dto => Assert.True(dto.System));
-        Assert.Equal(["Antigua", "Hora extra especial", "Libranza"], dtos.Skip(44).Select(dto => dto.Name));
-        Assert.True(dtos[44].Archived);
-        Assert.Equal(1.4m, dtos[45].Multiplier);
+        Assert.Equal(SystemConcepts.All.Select(concept => concept.Id), dtos.Take(43).Select(dto => dto.Id));
+        Assert.All(dtos.Take(43), dto => Assert.True(dto.System));
+        Assert.Equal(["Antigua", "Hora extra especial", "Libranza"], dtos.Skip(43).Select(dto => dto.Name));
+        Assert.True(dtos[43].Archived);
+        Assert.Equal(1.4m, dtos[44].Multiplier);
         // El del sistema no se edita: sin versión; el propio sí la trae.
         Assert.Null(dtos[0].Version);
-        Assert.NotNull(dtos[45].Version);
+        Assert.NotNull(dtos[44].Version);
     }
 
     private static readonly Guid Celular = Guid.Parse("00000000-0000-0000-0003-000000000006");
@@ -161,7 +161,7 @@ public sealed class ConceptCatalogTests
         var catalog = await LoadAsync(own);
 
         var dtos = catalog.ToDtos();
-        Assert.Equal(44, dtos.Count);
+        Assert.Equal(43, dtos.Count);
         Assert.DoesNotContain(dtos, dto => dto.Id == Celular);
         Assert.Contains(dtos, dto => dto.Id == own.Id.Value && !dto.System);
         var system = catalog.Find(Celular)!;
@@ -190,7 +190,7 @@ public sealed class ConceptCatalogTests
         var catalog = await LoadAsync(own);
 
         var dtos = catalog.ToDtos();
-        Assert.Equal(45, dtos.Count);
+        Assert.Equal(44, dtos.Count);
         Assert.Contains(dtos, dto => dto.Id == Celular);
         Assert.Equal(Celular, catalog.FindActiveByName("Celular")!.Id);
         Assert.Equal(own.Id.Value, catalog.Find(own.Id.Value)!.Id);
@@ -220,7 +220,7 @@ public sealed class ConceptCatalogTests
         var catalog = await LoadAsync(own);
 
         var dtos = catalog.ToDtos();
-        Assert.Equal(45, dtos.Count);
+        Assert.Equal(44, dtos.Count);
         Assert.Contains(dtos, dto => dto.Id == Celular);
         Assert.Contains(dtos, dto => dto.Id == own.Id.Value);
         Assert.Equal(own.Id.Value, catalog.FindActiveByName("Celular")!.Id);
@@ -235,7 +235,7 @@ public sealed class ConceptCatalogTests
 
         var catalog = await LoadAsync(foreign);
 
-        Assert.Equal(44, catalog.ToDtos().Count);
+        Assert.Equal(43, catalog.ToDtos().Count);
         Assert.Contains(catalog.ToDtos(), dto => dto.Id == Celular);
         Assert.Equal(Celular, catalog.FindActiveByName("Celular")!.Id);
     }
@@ -262,7 +262,7 @@ public sealed class ConceptCatalogTests
     }
 
     [Fact]
-    public async Task TheTemplateListsTheFortyFourNamesOfANewCompany()
+    public async Task TheTemplateListsTheFortyThreeNamesOfANewCompany()
     {
         var names = (await LoadAsync()).ImportableNames();
 
@@ -281,7 +281,7 @@ public sealed class ConceptCatalogTests
         Assert.Single(names, name => PayrollText.Fold(name) == "prestamo");
         Assert.Contains("Prestamo", names);
         Assert.DoesNotContain("Préstamo", names);
-        Assert.Equal(44, names.Count);
+        Assert.Equal(43, names.Count);
     }
 
     [Fact]
@@ -295,6 +295,6 @@ public sealed class ConceptCatalogTests
 
         Assert.Single(names, name => PayrollText.Fold(name) == "celular");
         Assert.DoesNotContain("Libranza vieja", names);
-        Assert.Equal(44, names.Count);
+        Assert.Equal(43, names.Count);
     }
 }

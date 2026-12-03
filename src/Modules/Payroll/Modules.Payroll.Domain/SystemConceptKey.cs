@@ -1,7 +1,7 @@
 namespace Modules.Payroll.Domain;
 
 /// <summary>
-/// Los conceptos del sistema (R-11): los doce de siempre (siete horas, cuatro ingresos y una deducción) y 32 más de fábrica. Las claves
+/// Los conceptos del sistema (R-11): los doce de siempre (siete horas, cuatro ingresos y una deducción) y 31 más de fábrica. Las claves
 /// nuevas van al final: ninguna se quita ni se renombra después de desplegar, porque la pantalla las reconoce por su texto.
 /// </summary>
 public enum SystemConceptKey
@@ -48,7 +48,6 @@ public enum SystemConceptKey
     VoluntaryPensionFund,
     VoluntaryMandatoryPensionFund,
     MobilePhone,
-    FamilyDayTransport,
     EmployeeLoan,
     IncomeTaxWithholding,
     BeneficiarySocialSecurity,

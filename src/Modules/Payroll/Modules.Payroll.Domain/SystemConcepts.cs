@@ -3,7 +3,7 @@ namespace Modules.Payroll.Domain;
 /// <summary>Un concepto del sistema: no es una fila, su id es fijo y es igual en todos los tenants (R-11).</summary>
 /// <param name="DefaultOccasional">La sugerencia de «ocasional»; sólo con <paramref name="DefaultSalaryConstitutive"/> en falso.</param>
 /// <param name="YieldsToOwn">
-/// Los 32 de fábrica ceden ante un concepto propio activo del mismo tipo y nombre (el de la empresa conserva sus capturas, su
+/// Los 31 de fábrica ceden ante un concepto propio activo del mismo tipo y nombre (el de la empresa conserva sus capturas, su
 /// Excel y sus sugerencias); los doce de siempre nunca ceden. No viaja en el contrato HTTP.
 /// </param>
 public sealed record SystemConcept(
@@ -71,7 +71,7 @@ public static class SystemConcepts
             "00000000-0000-0000-0003-000000000005", SystemConceptKey.VoluntaryMandatoryPensionFund,
             "Aportes voluntarios a fondos de pensiones obligatorias"),
         FactoryDeduction("00000000-0000-0000-0003-000000000006", SystemConceptKey.MobilePhone, "Celular"),
-        FactoryDeduction("00000000-0000-0000-0003-000000000007", SystemConceptKey.FamilyDayTransport, "Día Familia Aux Transporte"),
+        // El …0003-000000000007 fue «Día Familia Aux Transporte», retirado antes de desplegar: no se reutiliza.
         FactoryDeduction("00000000-0000-0000-0003-000000000008", SystemConceptKey.EmployeeLoan, "Préstamo a Empleado"),
         FactoryDeduction("00000000-0000-0000-0003-000000000009", SystemConceptKey.IncomeTaxWithholding, "Retención en la Fuente"),
         FactoryDeduction("00000000-0000-0000-0003-000000000010", SystemConceptKey.BeneficiarySocialSecurity, "Seguridad Social Beneficiario"),
