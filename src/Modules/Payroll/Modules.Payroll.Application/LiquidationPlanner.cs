@@ -48,6 +48,7 @@ public sealed class LiquidationPlanner(
     IPayrollPeriodRepository periods,
     ITenantClock tenantClock,
     IVacationRepository vacations,
+    IAbsenceRepository absences,
     VacationInputBuilder vacationInputs)
 {
     public Task<LiquidationPlan> PlanAsync(PayrollPeriod period, CancellationToken cancellationToken) =>
@@ -90,6 +91,11 @@ public sealed class LiquidationPlanner(
             vacationsByEmployee[replaced.EmployeeId] = replaced.Vacations;
         }
 
+        // Same window for the absences: R1 does not liquidate them, it only blocks whoever has one that touches the contract.
+        var absencesByEmployee = (await absences.ListOverlappingAsync(
+                period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
+            .ToLookup(item => item.EmployeeId);
+
         var liquidable = new List<PlannedEmployee>();
         var excluded = new List<ExcludedEmployeeDto>();
         var blocked = new List<BlockedEmployeeDto>();
@@ -100,8 +106,11 @@ public sealed class LiquidationPlanner(
         foreach (var employee in employees)
         {
             var employeeVacations = vacationsByEmployee.GetValueOrDefault(employee.EmployeeId) ?? [];
-            var eligibility = PayrollEligibility.WithVacations(
-                PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, legal.Smmlv.Value), employeeVacations);
+            var eligibility = PayrollEligibility.WithAbsences(
+                PayrollEligibility.WithVacations(
+                    PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, legal.Smmlv.Value), employeeVacations),
+                absencesByEmployee[employee.EmployeeId],
+                employeeVacations);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 var reason = eligibility.Exclusion!.Value.ToString();

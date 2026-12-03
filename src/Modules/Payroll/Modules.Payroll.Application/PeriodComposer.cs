@@ -17,7 +17,9 @@ public sealed class PeriodComposer(
     RecurringConceptComposer recurring,
     PeriodApprovals approvals,
     IVacationRepository vacations,
-    VacationComposer vacationComposer)
+    IAbsenceRepository absences,
+    VacationComposer vacationComposer,
+    AbsenceComposer absenceComposer)
 {
     private sealed record View(
         IReadOnlyList<PayrollEmployeeRowDto> Rows,
@@ -39,7 +41,9 @@ public sealed class PeriodComposer(
             .Select(ToDto)
             .ToList();
 
-        return new PayrollPeriodDetailDto(header, view.Rows, view.Excluded, view.Blocked, history, await VacationsOfAsync(period, view, cancellationToken));
+        return new PayrollPeriodDetailDto(
+            header, view.Rows, view.Excluded, view.Blocked, history, await VacationsOfAsync(period, view, cancellationToken),
+            await AbsencesOfAsync(period, view, cancellationToken));
     }
 
     /// <summary>
@@ -70,7 +74,8 @@ public sealed class PeriodComposer(
                 EmployeeInputsDto.Empty,
                 [],
                 null,
-                await vacationComposer.TouchingAsync(period, employeeId, cancellationToken));
+                await vacationComposer.TouchingAsync(period, employeeId, cancellationToken),
+                await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
         }
 
         var concepts = await catalog.LoadAsync(period.TenantId, period.CompanyId, cancellationToken);
@@ -98,7 +103,8 @@ public sealed class PeriodComposer(
                 Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction), period.NoteOf(employeeId)),
             await recurring.ListAsync(period.TenantId, period.CompanyId, employeeId, cancellationToken),
             saved is null ? null : PayrollResultMapper.ToDto(saved, PayrollResultMapper.ParseLegal(period.LegalValuesJson)),
-            await vacationComposer.TouchingAsync(period, employeeId, cancellationToken));
+            await vacationComposer.TouchingAsync(period, employeeId, cancellationToken),
+            await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
     }
 
     /// <summary>Sólo el encabezado: los de la lista y el de cada respuesta de capturas.</summary>
@@ -133,6 +139,9 @@ public sealed class PeriodComposer(
         var vacationsByEmployee = (await vacations.ListOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
+        var absencesByEmployee = (await absences.ListOverlappingAsync(
+                period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
+            .ToLookup(item => item.EmployeeId);
 
         var rows = new List<PayrollEmployeeRowDto>(employees.Count);
         var excluded = new List<ExcludedEmployeeDto>();
@@ -140,8 +149,11 @@ public sealed class PeriodComposer(
         foreach (var employee in employees)
         {
             var fullName = FullNameOf(employee.FirstName, employee.LastName);
-            var eligibility = PayrollEligibility.WithVacations(
-                PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, smmlv), vacationsByEmployee[employee.EmployeeId]);
+            var eligibility = PayrollEligibility.WithAbsences(
+                PayrollEligibility.WithVacations(
+                    PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, smmlv), vacationsByEmployee[employee.EmployeeId]),
+                absencesByEmployee[employee.EmployeeId],
+                vacationsByEmployee[employee.EmployeeId]);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 excluded.Add(new ExcludedEmployeeDto(
@@ -202,6 +214,18 @@ public sealed class PeriodComposer(
             .ThenBy(item => item.StartDate)
             .ThenBy(item => item.EmployeeId)
             .ToList();
+    }
+
+    // The absences that touch the quincena, without notes. Same names as the vacations.
+    private async Task<IReadOnlyList<PeriodAbsenceDto>> AbsencesOfAsync(PayrollPeriod period, View view, CancellationToken cancellationToken)
+    {
+        var names = view.Excluded.ToDictionary(entry => entry.EmployeeId, entry => entry.FullName);
+        foreach (var row in view.Rows)
+        {
+            names[row.EmployeeId] = row.FullName;
+        }
+
+        return await absenceComposer.PeriodAsync(period, names, cancellationToken);
     }
 
     private async Task<PayrollPeriodDto> HeaderAsync(

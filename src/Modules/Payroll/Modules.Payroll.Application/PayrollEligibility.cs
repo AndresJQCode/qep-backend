@@ -147,6 +147,47 @@ public static class PayrollEligibility
         };
     }
 
+    /// <summary>
+    /// R1 de ausencias (spec 2026-12-03, «Rebanadas»): el motor todavía no las lee, así que el empleado con una ausencia que toca su
+    /// contrato en el mes hasta esta quincena no se liquida: <c>AbsenceNotSupported</c>. Si la ausencia deja días fuera del contrato (Hr lo
+    /// acortó después) suma <c>AbsenceOutsideContract</c>; si comparte un día con unas vacaciones (el <c>EXCLUDE</c> no cubre dos tablas),
+    /// <c>AbsenceOverlapsVacation</c>. Una que no toca el contrato es de otro contrato del empleado y no bloquea. Un excluido sale igual.
+    /// </summary>
+    public static EligibilityResult WithAbsences(
+        EligibilityResult result, IEnumerable<Absence> employeeAbsences, IEnumerable<Vacation> employeeVacations)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(employeeAbsences);
+        ArgumentNullException.ThrowIfNull(employeeVacations);
+        if (result.Status == EligibilityStatus.Excluded || result.Contract is not { } contract)
+        {
+            return result;
+        }
+
+        var contractEnd = contract.EndedOn ?? DateOnly.MaxValue;
+        var touching = employeeAbsences
+            .Where(absence => absence.StartDate <= contractEnd && absence.EndDate >= contract.StartDate)
+            .ToList();
+        if (touching.Count == 0)
+        {
+            return result;
+        }
+
+        var vacations = employeeVacations.ToList();
+        var blockers = new List<BlockerReason>(result.Blockers) { BlockerReason.AbsenceNotSupported };
+        if (touching.Any(absence => absence.StartDate < contract.StartDate || absence.EndDate > contractEnd))
+        {
+            blockers.Add(BlockerReason.AbsenceOutsideContract);
+        }
+
+        if (touching.Any(absence => vacations.Any(vacation => vacation.Overlaps(absence.StartDate, absence.EndDate))))
+        {
+            blockers.Add(BlockerReason.AbsenceOverlapsVacation);
+        }
+
+        return result with { Status = EligibilityStatus.Blocked, Blockers = blockers };
+    }
+
     private static EligibilityResult Excluded(ExclusionReason reason, HrContractSource? contract) =>
         new(EligibilityStatus.Excluded, reason, [], contract, null, null, null);
 }

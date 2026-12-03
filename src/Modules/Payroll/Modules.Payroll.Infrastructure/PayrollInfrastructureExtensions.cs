@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,17 @@ public static class PayrollInfrastructureExtensions
         services.AddScoped<IPayrollResultStore, PayrollResultStore>();
         services.AddScoped<IRecurringConceptRepository, RecurringConceptRepository>();
         services.AddScoped<IVacationRepository, VacationRepository>();
+        services.AddScoped<IAbsenceRepository, AbsenceRepository>();
+
+        // The absence handlers are wired here and not in the Bootstrapper (out of this slice's scope): moving them is a follow-up.
+        services.AddScoped<AbsenceRules>();
+        services.AddScoped<AbsenceLocks>();
+        services.AddScoped<AbsenceComposer>();
+        services.AddScoped<ICommandHandler<CreateAbsenceCommand, IReadOnlyList<AbsenceDto>>, CreateAbsenceHandler>();
+        services.AddScoped<ICommandHandler<UpdateAbsenceCommand, IReadOnlyList<AbsenceDto>>, UpdateAbsenceHandler>();
+        services.AddScoped<ICommandHandler<DeleteAbsenceCommand, IReadOnlyList<AbsenceDto>>, DeleteAbsenceHandler>();
+        services.AddScoped<IQueryHandler<ListAbsencesQuery, IReadOnlyList<AbsenceDto>>, ListAbsencesHandler>();
+        services.AddScoped<IQueryHandler<PreviewAbsenceQuery, AbsencePreviewDto>, PreviewAbsenceHandler>();
         services.AddScoped<IExcelInputsImporter, ClosedXmlInputsImporter>();
         services.AddScoped<IInputsImportTemplateBuilder, ClosedXmlInputsImportTemplateBuilder>();
         services.AddScoped<IPayrollWorkbookBuilder, ClosedXmlPayrollWorkbookBuilder>();
