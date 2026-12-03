@@ -260,4 +260,41 @@ public sealed class ConceptCatalogTests
         Assert.Equal(Celular, catalog.FindActiveByName("celular")!.Id);
         Assert.Equal(SystemConceptKey.IncomeTaxWithholding, catalog.FindActiveByName("retencion en la fuente")!.SystemKey);
     }
+
+    [Fact]
+    public async Task TheTemplateListsTheFortyFourNamesOfANewCompany()
+    {
+        var names = (await LoadAsync()).ImportableNames();
+
+        Assert.Equal(SystemConcepts.All.Select(concept => concept.Name), names);
+    }
+
+    // «Préstamo» (system deduction) and «Prestamo» (own income) are the same name for the Excel: only the one the Excel resolves is
+    // listed, so what the person picks is what is imported. The own one wins (D-3).
+    [Fact]
+    public async Task TheTemplateListsAHomonymOfAnotherKindOnlyOnce()
+    {
+        var own = Custom(Company, ConceptKind.Income, "Prestamo", constitutive: false);
+
+        var names = (await LoadAsync(own)).ImportableNames();
+
+        Assert.Single(names, name => PayrollText.Fold(name) == "prestamo");
+        Assert.Contains("Prestamo", names);
+        Assert.DoesNotContain("Préstamo", names);
+        Assert.Equal(44, names.Count);
+    }
+
+    [Fact]
+    public async Task TheTemplateListsAnActiveHomonymOnceAndSkipsArchivedOwnOnes()
+    {
+        var active = Custom(Company, ConceptKind.Deduction, "celular");
+        var archived = Custom(Company, ConceptKind.Deduction, "Libranza vieja");
+        archived.Archive(Now);
+
+        var names = (await LoadAsync(active, archived)).ImportableNames();
+
+        Assert.Single(names, name => PayrollText.Fold(name) == "celular");
+        Assert.DoesNotContain("Libranza vieja", names);
+        Assert.Equal(44, names.Count);
+    }
 }

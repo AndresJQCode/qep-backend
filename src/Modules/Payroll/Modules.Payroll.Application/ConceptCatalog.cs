@@ -116,6 +116,16 @@ public sealed class ConceptCatalogSnapshot
 
     public IReadOnlyList<PayrollConceptDto> ToDtos() => _dtos;
 
+    /// <summary>
+    /// Los nombres que la plantilla de Excel ofrece: los conceptos vivos que la importación resuelve a sí mismos. Un nombre que
+    /// resuelve a otro concepto (el mismo nombre de otro tipo, que gana el propio) no se ofrece, así lo que se elige es lo que se
+    /// importa; comparar sin tildes evita que «Préstamo» y «Prestamo» salgan los dos.
+    /// </summary>
+    public IReadOnlyList<string> ImportableNames() => _dtos
+        .Where(dto => !dto.Archived && FindActiveByName(dto.Name)?.Id == dto.Id)
+        .Select(dto => dto.Name)
+        .ToList();
+
     public static PayrollConceptDto ToDto(PayrollConcept concept) => new(
         concept.Id.Value,
         concept.Kind.ToString(),
