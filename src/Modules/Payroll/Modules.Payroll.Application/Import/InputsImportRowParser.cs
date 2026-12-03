@@ -17,7 +17,7 @@ public sealed record InputsImportRowResult(ParsedInputRow? Row, IReadOnlyList<In
 
 /// <summary>
 /// Las reglas de una fila de novedades: pura, sin base de datos, y junta <b>todos</b> los errores de la fila (en el orden documento,
-/// concepto, horas, valor, clasificación). Una fila es una línea. El concepto se compara sin mayúsculas, tildes ni espacios de más
+/// concepto, horas, valor, clasificación, ocasional, ya pagado). Una fila es una línea. El concepto se compara sin mayúsculas, tildes ni espacios de más
 /// con los nombres no archivados de la empresa.
 /// </summary>
 public static class InputsImportRowParser
@@ -73,8 +73,12 @@ public static class InputsImportRowParser
         decimal? hours = null;
         decimal? amount = null;
         bool? constitutive = null;
+        var occasional = false;
+        var alreadyPaid = false;
         if (concept is not null)
         {
+            var occasionalText = Cell(InputsImportColumns.Occasional);
+            var alreadyPaidText = Cell(InputsImportColumns.AlreadyPaid);
             var hoursText = Cell(InputsImportColumns.Hours);
             var amountText = Cell(InputsImportColumns.Amount);
             var constitutiveText = Cell(InputsImportColumns.SalaryConstitutive);
@@ -146,6 +150,11 @@ public static class InputsImportRowParser
                         Fail(PayrollErrorCodes.ImportRowYesNoInvalid, "Escribe Sí o No.", "salaryConstitutive");
                     }
                 }
+                else if (occasionalText is not null && YesNo(occasionalText) == true)
+                {
+                    // «Ocasional» ya dice que no constituye salario, aunque el concepto sugiera otra cosa.
+                    constitutive = false;
+                }
                 else if (concept.DefaultSalaryConstitutive is { } suggestion)
                 {
                     constitutive = suggestion;
@@ -158,6 +167,53 @@ public static class InputsImportRowParser
                         "salaryConstitutive");
                 }
             }
+
+            // 4. Las marcas de un ingreso. Vacías o sin columna (plantilla vieja): la sugerencia del concepto y «no pagado».
+            if (concept.Kind != ConceptKind.Income)
+            {
+                if (occasionalText is not null)
+                {
+                    Fail(PayrollErrorCodes.ImportRowOccasionalNotAllowed, "Sólo los ingresos pueden ser ocasionales: déjalo vacío.", "occasional");
+                }
+
+                if (alreadyPaidText is not null)
+                {
+                    Fail(
+                        PayrollErrorCodes.ImportRowAlreadyPaidNotAllowed,
+                        "Sólo los ingresos llevan la marca «Ya pagado»: déjala vacía.", "alreadyPaid");
+                }
+            }
+            else
+            {
+                if (occasionalText is null)
+                {
+                    occasional = constitutive == false && concept.DefaultOccasional;
+                }
+                else if (YesNo(occasionalText) is not { } occasionalAnswer)
+                {
+                    Fail(PayrollErrorCodes.ImportRowYesNoInvalid, "Escribe Sí o No.", "occasional");
+                }
+                else if (occasionalAnswer && constitutive == true)
+                {
+                    Fail(PayrollErrorCodes.ImportRowOccasionalConstitutive, "Un ingreso ocasional no constituye salario.", "occasional");
+                }
+                else
+                {
+                    occasional = occasionalAnswer;
+                }
+
+                if (alreadyPaidText is not null)
+                {
+                    if (YesNo(alreadyPaidText) is { } paidAnswer)
+                    {
+                        alreadyPaid = paidAnswer;
+                    }
+                    else
+                    {
+                        Fail(PayrollErrorCodes.ImportRowYesNoInvalid, "Escribe Sí o No.", "alreadyPaid");
+                    }
+                }
+            }
         }
 
         if (errors.Count > 0 || source is null || concept is null)
@@ -165,7 +221,7 @@ public static class InputsImportRowParser
             return new InputsImportRowResult(null, errors);
         }
 
-        var draft = new PeriodInputDraft(concept.Id, concept.Kind, hours, amount, constitutive);
+        var draft = new PeriodInputDraft(concept.Id, concept.Kind, hours, amount, constitutive, occasional, alreadyPaid);
         return new InputsImportRowResult(
             new ParsedInputRow(row.RowNumber, source.EmployeeId, draft, LiquidationPlanner.FullNameOf(source), concept.Name),
             errors);
