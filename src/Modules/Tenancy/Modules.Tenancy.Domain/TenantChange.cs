@@ -74,4 +74,12 @@ public sealed class TenantChange
         new(tenantId, batchId, TenantChangeKind.Provider, null, providerKey,
             fromStatus is { } from ? TenantChangeVocabulary.ToText(from) : null,
             TenantChangeVocabulary.ToText(toStatus), reason, note, actorUserId, occurredAt);
+
+    /// <summary>Spec 2026-12-02: el interruptor de creación de workspaces, con el vocabulario de los módulos y sin clave. La
+    /// columna siempre tiene valor, así que <see cref="FromStatus"/> nunca es null.</summary>
+    public static TenantChange ForWorkspaceCreation(
+        TenantId tenantId, Guid batchId, TenantModuleStatus fromStatus, TenantModuleStatus toStatus, ChangeReason reason,
+        string? note, Guid actorUserId, DateTimeOffset occurredAt) =>
+        new(tenantId, batchId, TenantChangeKind.WorkspaceCreation, null, null, TenantChangeVocabulary.ToText(fromStatus),
+            TenantChangeVocabulary.ToText(toStatus), reason, note, actorUserId, occurredAt);
 }

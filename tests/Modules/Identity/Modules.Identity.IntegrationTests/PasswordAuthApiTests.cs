@@ -814,6 +814,15 @@ public sealed class PasswordAuthApiTests
             string correlationId,
             CancellationToken cancellationToken) =>
             inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+
+        public Task<Guid> RegisterMemberWorkspaceAsync(
+            Modules.Tenancy.Domain.TenantId originTenantId,
+            Guid userId,
+            string userEmail,
+            TenantRegistrationData data,
+            string correlationId,
+            CancellationToken cancellationToken) =>
+            inner.RegisterMemberWorkspaceAsync(originTenantId, userId, userEmail, data, correlationId, cancellationToken);
     }
 
     private sealed class SkipEnsureRegistration(ITenantRegistration inner) : ITenantRegistration
@@ -836,5 +845,14 @@ public sealed class PasswordAuthApiTests
             string correlationId,
             CancellationToken cancellationToken) =>
             inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+
+        public Task<Guid> RegisterMemberWorkspaceAsync(
+            Modules.Tenancy.Domain.TenantId originTenantId,
+            Guid userId,
+            string userEmail,
+            TenantRegistrationData data,
+            string correlationId,
+            CancellationToken cancellationToken) =>
+            inner.RegisterMemberWorkspaceAsync(originTenantId, userId, userEmail, data, correlationId, cancellationToken);
     }
 }

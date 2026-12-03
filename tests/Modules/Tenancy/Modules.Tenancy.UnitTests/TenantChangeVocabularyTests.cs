@@ -29,6 +29,8 @@ public sealed class TenantChangeVocabularyTests
     [Theory]
     [InlineData(TenantChangeKind.Module, "module")]
     [InlineData(TenantChangeKind.TenantStatus, "tenant_status")]
+    [InlineData(TenantChangeKind.Provider, "provider")]
+    [InlineData(TenantChangeKind.WorkspaceCreation, "workspaces")]
     public void KindsRoundTrip(TenantChangeKind kind, string text)
     {
         Assert.Equal(text, TenantChangeVocabulary.ToText(kind));
