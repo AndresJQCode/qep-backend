@@ -133,6 +133,40 @@ public sealed class AbsenceCalendarTests
     }
 
     [Fact]
+    public void AVacationOutsideWhatTheContractCoversTakesNoDays()
+    {
+        // Contract A covers 16..18 of the quincena; the vacation of 22..31 belongs to another contract and takes none of those days.
+        var contracts = new[] { new AbsenceContract(D("2025-01-01"), D("2026-12-18")), new AbsenceContract(D("2026-12-19"), null) };
+
+        var quincena = Assert.Single(
+            AbsenceCalendar.Quincenas([Span("2026-12-17", "2026-12-18")], [Vacation("2026-12-22", "2026-12-31")], contracts));
+
+        Assert.Equal((3, 0, 2, 1), (quincena.ContractDays, quincena.VacationDays, quincena.AbsenceDays, quincena.WorkedDays));
+        AssertInvariant([quincena]);
+    }
+
+    [Theory]
+    [InlineData("2026-12-17", "2026-12-25", "2026-12-31", "2026-12-17", "2026-12-24")]
+    [InlineData("2026-12-17", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-31")]
+    [InlineData("2026-12-17", "2026-12-20", "2026-12-22", "2026-12-17", "2026-12-19")]
+    [InlineData("2027-02-20", "2027-02-23", "2027-02-28", "2027-02-20", "2027-02-22")]
+    [InlineData("2027-02-17", "2027-02-17", "2027-02-18", "2027-02-19", "2027-02-28")]
+    [InlineData("2027-02-17", "2027-02-24", "2027-02-25", "2027-02-17", "2027-02-23")]
+    public void AVacationAndAnAbsenceInAContractThatStartsMidQuincenaAddUpToTheCoveredDays(
+        string contractStart, string absenceStart, string absenceEnd, string vacationStart, string vacationEnd)
+    {
+        var quincenas = Run(
+            [Span(absenceStart, absenceEnd)],
+            [Vacation(vacationStart, vacationEnd)],
+            new AbsenceContract(D(contractStart), null));
+
+        AssertInvariant(quincenas);
+        Assert.All(quincenas, quincena => Assert.Equal(
+            ContractCoverage.Of(quincena.Start, quincena.End, D(contractStart), null).Days,
+            quincena.WorkedDays + quincena.VacationDays + quincena.AbsenceDays));
+    }
+
+    [Fact]
     public void TheThirtyFirstUnderAVacationAddsNoAbsenceDay()
     {
         // The vacation counts 15 payroll days (16..30), so nothing is left for an absence on the 31st.

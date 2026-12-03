@@ -96,9 +96,18 @@ public static class AbsenceCalendar
         var coveredEnd = covered.End;
         var contractDays = covered.Days;
 
-        var vacationDays = vacations
-            .Where(range => range.Start <= quincena.End && range.End >= quincena.Start)
-            .Sum(range => VacationCalendar.PayrollDays(range.Start, range.End, contract).Where(item => item.Start == quincena.Start).Sum(item => item.Days));
+        // A vacation counts only over the days this contract covers: it is cut to them first, and one that leaves none (it belongs to
+        // another contract) takes no days.
+        var vacationDays = 0;
+        foreach (var range in vacations)
+        {
+            var from = range.Start > coveredStart ? range.Start : coveredStart;
+            var to = range.End < coveredEnd ? range.End : coveredEnd;
+            if (from <= to)
+            {
+                vacationDays += VacationCalendar.PayrollDays(from, to, contract).Where(item => item.Start == quincena.Start).Sum(item => item.Days);
+            }
+        }
 
         // One entry per calendar day the contract covers that is an absence day and not a vacation day, in date order.
         var ordered = absences.OrderBy(absence => absence.Start).ThenBy(absence => absence.Id.Value).ToList();

@@ -26,9 +26,13 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
         return all.Select(vacation => ToDto(vacation, byStart, ContractOf(employees, vacation))).ToList();
     }
 
-    /// <summary>Those that touch the period: pay in it or have days in it.</summary>
+    /// <summary>
+    /// Those that touch the period: pay in it or have days in it. <paramref name="snapshot"/> is the saved result of the employee in an
+    /// Approved or Closed period: the days of THIS quincena come from it (<see cref="SnapshotDays"/>), not from Hr as it is today;
+    /// the other quincenas of the vacation, and any one the snapshot cannot tell, are the live count, only to show.
+    /// </summary>
     public async Task<IReadOnlyList<VacationDto>> TouchingAsync(
-        PayrollPeriod period, Guid employeeId, CancellationToken cancellationToken)
+        PayrollPeriod period, Guid employeeId, EmployeeResult? snapshot, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(period);
         var touching = (await vacations.ListOverlappingAsync(
@@ -44,7 +48,42 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
 
         var byStart = await PeriodsByStartAsync(period.TenantId, period.CompanyId, cancellationToken);
         var employees = await ContractsAsync(period.TenantId, period.CompanyId, touching, cancellationToken);
-        return touching.Select(vacation => ToDto(vacation, byStart, ContractOf(employees, vacation))).ToList();
+        return touching
+            .Select(vacation =>
+            {
+                var dto = ToDto(vacation, byStart, ContractOf(employees, vacation));
+                if (snapshot is null || SnapshotDays(snapshot, touching, vacation, period.StartDate) is not { } days)
+                {
+                    return dto;
+                }
+
+                return dto with
+                {
+                    Quincenas = dto.Quincenas
+                        .Select(item => item.StartDate == period.StartDate ? item with { Days = days } : item)
+                        .ToList(),
+                };
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// The days of <paramref name="vacation"/> in the quincena that starts on <paramref name="quincenaStart"/>, as the saved result
+    /// has them: with it the only vacation of the employee in the quincena, the result's <c>VacationDays</c>; with several, the photo
+    /// the result froze for that vacation (it has one only in the quincena that paid it). Null when the result cannot tell.
+    /// </summary>
+    internal static int? SnapshotDays(
+        EmployeeResult snapshot, IReadOnlyCollection<Vacation> ofTheEmployee, Vacation vacation, DateOnly quincenaStart)
+    {
+        if (ofTheEmployee.Count(item => item.EmployeeId == vacation.EmployeeId) == 1)
+        {
+            return snapshot.Liquidation.VacationDays;
+        }
+
+        return snapshot.Liquidation.VacationPhotos
+            .FirstOrDefault(photo => photo.VacationId == vacation.Id.Value)?
+            .Quincenas
+            .FirstOrDefault(item => item.Start == quincenaStart)?.Days;
     }
 
     /// <summary>

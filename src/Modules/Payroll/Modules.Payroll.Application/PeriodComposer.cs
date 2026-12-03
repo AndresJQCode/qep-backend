@@ -74,7 +74,7 @@ public sealed class PeriodComposer(
                 EmployeeInputsDto.Empty,
                 [],
                 null,
-                await vacationComposer.TouchingAsync(period, employeeId, cancellationToken),
+                await vacationComposer.TouchingAsync(period, employeeId, null, cancellationToken),
                 await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
         }
 
@@ -103,7 +103,11 @@ public sealed class PeriodComposer(
                 Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction), period.NoteOf(employeeId)),
             await recurring.ListAsync(period.TenantId, period.CompanyId, employeeId, cancellationToken),
             saved is null ? null : PayrollResultMapper.ToDto(saved, PayrollResultMapper.ParseLegal(period.LegalValuesJson)),
-            await vacationComposer.TouchingAsync(period, employeeId, cancellationToken),
+            await vacationComposer.TouchingAsync(
+                period,
+                employeeId,
+                period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed ? saved : null,
+                cancellationToken),
             await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
     }
 
@@ -195,7 +199,9 @@ public sealed class PeriodComposer(
     }
 
     // The vacations that touch the quincena, for the dialog of liquidating: the days are the payroll days in THIS quincena. The names come from
-    // the rows (the snapshot in an Approved or Closed period) and the excluded: Hr is not asked again.
+    // the rows (the snapshot in an Approved or Closed period) and the excluded. In an Approved or Closed period the days are the ones the
+    // saved result has (VacationComposer.SnapshotDays); a vacation it cannot tell (an excluded employee, or one of several without a photo
+    // here) gets the live count over today's contract in Hr, only to show, as AbsenceComposer.PeriodAsync does. Nothing saved changes.
     private async Task<IReadOnlyList<PeriodVacationDto>> VacationsOfAsync(PayrollPeriod period, View view, CancellationToken cancellationToken)
     {
         var names = view.Excluded.ToDictionary(entry => entry.EmployeeId, entry => entry.FullName);
@@ -208,11 +214,21 @@ public sealed class PeriodComposer(
             .Where(vacation => names.ContainsKey(vacation.EmployeeId))
             .ToList();
 
-        // The days are counted over what the vacation's contract covers, like the worked days. Only a vacation that starts in this
-        // quincena can have a contract that starts inside it (the one in force on the first day covers the whole range, so it touches
-        // the quincena and Hr lists it); any other has the plain count and Hr is not asked.
-        IReadOnlyList<HrEmployeeSource> employees = overlapping.Any(vacation => vacation.StartDate >= period.StartDate)
-            ? await hr.ListEmployeesAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken)
+        var frozen = period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed;
+        var results = frozen ? view.Results.ToDictionary(result => result.EmployeeId) : [];
+        var byEmployee = overlapping.ToLookup(vacation => vacation.EmployeeId);
+        var saved = overlapping
+            .Where(vacation => results.TryGetValue(vacation.EmployeeId, out _))
+            .Select(vacation => (vacation.Id, Days: VacationComposer.SnapshotDays(
+                results[vacation.EmployeeId], byEmployee[vacation.EmployeeId].ToList(), vacation, period.StartDate)))
+            .Where(item => item.Days is not null)
+            .ToDictionary(item => item.Id, item => item.Days!.Value);
+
+        // The days the result cannot tell are counted over what the vacation's contract covers, like the worked days; the contract in
+        // force on its first day is in Hr's list over the range of those vacations.
+        var live = overlapping.Where(vacation => !saved.ContainsKey(vacation.Id)).ToList();
+        IReadOnlyList<HrEmployeeSource> employees = live.Count > 0
+            ? await vacationComposer.ContractsAsync(period.TenantId, period.CompanyId, live, cancellationToken)
             : [];
         return overlapping
             .Select(vacation => new PeriodVacationDto(
@@ -220,8 +236,10 @@ public sealed class PeriodComposer(
                 names[vacation.EmployeeId],
                 vacation.StartDate,
                 vacation.EndDate,
-                VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationComposer.ContractOf(employees, vacation))
-                    .Single(days => days.Start == period.StartDate).Days))
+                saved.TryGetValue(vacation.Id, out var days)
+                    ? days
+                    : VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationComposer.ContractOf(employees, vacation))
+                        .Single(item => item.Start == period.StartDate).Days))
             .OrderBy(item => item.FullName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.StartDate)
             .ThenBy(item => item.EmployeeId)

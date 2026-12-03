@@ -71,7 +71,7 @@ public sealed class VacationContractDaysTests
     }
 
     [Fact]
-    public void WorkedPlusVacationDaysAreTheCoveredDaysAndNeitherIsNegative()
+    public void VacationDaysNeverExceedTheCoveredDaysAndTakeAllOfThemWhenTheRangeCoversThem()
     {
         var checkedCases = 0;
         foreach (var monthStart in MonthStarts)
