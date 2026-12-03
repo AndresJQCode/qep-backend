@@ -3,7 +3,7 @@
 namespace Bootstrapper.UnitTests.Valkey;
 
 /// <summary>
-/// El arranque del Valkey de prueba, sin Docker: un contenedor que no llega a «Ready to accept connections» se reintenta una
+/// El arranque del Valkey de prueba, sin Docker: un contenedor que no queda listo se reintenta una
 /// vez con uno nuevo, y su log (que Ryuk borra) viaja en la excepción para que la próxima falla deje evidencia.
 /// </summary>
 public sealed class ValkeyStartupTests

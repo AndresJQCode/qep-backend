@@ -7,9 +7,10 @@ namespace Qep.Tests.Shared;
 
 /// <summary>
 /// El arranque del Valkey de las pruebas, en un solo lugar (lo enlazan todos los <c>*.IntegrationTests</c> y
-/// <c>Bootstrapper.UnitTests</c>). A veces el contenedor no llega a «Ready to accept connections» y la clase entera cae con
-/// <see cref="TimeoutException"/>; el log del contenedor no quedaba (Ryuk lo borra) y nunca se supo por qué. Por eso cada
-/// intento tiene su propio tope, un intento fallido guarda el log antes de soltar el contenedor, se reintenta una vez con uno
+/// <c>Bootstrapper.UnitTests</c>). A veces el contenedor no quedaba listo y la clase entera caía con
+/// <see cref="TimeoutException"/>: el 2026-12-02 se vio que la espera leía el log con el reloj de Docker atrasado (ver
+/// <see cref="NewBuilder"/>). Queda la red de seguridad por si falla por otra causa: cada intento tiene su propio tope,
+/// un intento fallido guarda el log antes de soltar el contenedor, se reintenta una vez con uno
 /// nuevo, y si todo falla el log de cada intento viaja en el mensaje de la excepción.
 /// </summary>
 internal static class ValkeyStartup
@@ -21,13 +22,19 @@ internal static class ValkeyStartup
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(75);
 
     /// <summary>
-    /// El constructor base: imagen, puerto aleatorio y la espera del mensaje de listo. No se usa <c>Testcontainers.Redis</c>
-    /// porque su espera es un <c>PING</c> sin usuario, que con <c>user default off</c> nunca responde.
+    /// El constructor base: imagen, puerto aleatorio y la espera de listo. La espera es un <c>valkey-cli ping</c> dentro del
+    /// contenedor y no el mensaje «Ready to accept connections» del log: con el reloj de Docker atrasado, la lectura de logs sale
+    /// vacía y la espera nunca termina aunque Valkey escuche. El <c>valkey-cli</c> sin <c>-e</c> sale 0 ante una respuesta de error
+    /// (<c>NOAUTH</c>/<c>NOPERM</c> con <c>user default off</c>), así que con ACL también prueba que escucha; sale 1 si no conecta
+    /// (comprobado con ambas configuraciones). No se usa <c>Testcontainers.Redis</c> porque su espera es un <c>PING</c> sin
+    /// usuario, que con <c>user default off</c> nunca responde.
     /// </summary>
     internal static ContainerBuilder NewBuilder() =>
         new ContainerBuilder(Image)
             .WithPortBinding(Port, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready to accept connections", wait => wait.WithTimeout(AttemptTimeout)));
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted(
+                ["valkey-cli", "-p", Port.ToString(CultureInfo.InvariantCulture), "ping"],
+                wait => wait.WithTimeout(AttemptTimeout)));
 
     /// <summary>Arranca con reintento un contenedor que <paramref name="build"/> arma de nuevo en cada intento.</summary>
     internal static Task<IContainer> StartAsync(Func<ContainerBuilder> build, CancellationToken ct, int attempts = 2) =>
