@@ -1,7 +1,9 @@
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
+using Modules.Messaging.Infrastructure.Persistence;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 using static Modules.Messaging.IntegrationTests.MessagingReportApiTests;
 
@@ -125,5 +127,29 @@ public sealed class MessagingReportSessionRowsTests
         var instagram = await source.LoadAsync(f.Tenant.TenantId, Week, ConversationChannel.Instagram, Week.EndExclusiveUtc, Ct);
         Assert.Equal(["i|10-09 09:00|10-09 09:00|10-09 09:03|-@-|10-09 09:00"], Rows(instagram.Sessions, names, laura));
         Assert.Equal(["i"], instagram.NewContacts.Select(n => names[n.ConversationId]));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-03 D-4 y D-5: las consultas del reporte corren en una transacción de solo lectura sin JIT (compilar costaba ~3,7 s por
+    /// consulta) y con su propio tiempo de espera; fuera de ella, el <c>DbContext</c> vuelve a como estaba.
+    /// </summary>
+    [Fact]
+    public async Task TheReportQueriesRunReadOnlyWithoutJitAndWithTheirOwnTimeout()
+    {
+        await using var lease = await RentAsync();
+        var factory = FactoryFor(lease.Database.GetConnectionString());
+        using var scope = factory.Services.CreateScope();
+        var source = (MessagingReportSource)scope.ServiceProvider.GetRequiredService<IMessagingReportSource>();
+        var database = scope.ServiceProvider.GetRequiredService<MessagingDbContext>().Database;
+        var before = database.GetCommandTimeout();
+
+        var inside = await source.ReadAsync(async token => (
+            Jit: await database.SqlQuery<string>($"SELECT current_setting('jit') AS \"Value\"").SingleAsync(token),
+            ReadOnly: await database.SqlQuery<string>($"SELECT current_setting('transaction_read_only') AS \"Value\"").SingleAsync(token),
+            Timeout: database.GetCommandTimeout()), Ct);
+
+        Assert.Equal(("off", "on", (int?)MessagingReportSource.CommandTimeoutSeconds), inside);
+        Assert.Equal(before, database.GetCommandTimeout());
+        Assert.Equal("on", await database.SqlQuery<string>($"SELECT current_setting('jit') AS \"Value\"").SingleAsync(Ct));
     }
 }

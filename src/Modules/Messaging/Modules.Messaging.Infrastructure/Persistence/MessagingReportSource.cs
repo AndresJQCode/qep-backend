@@ -38,6 +38,39 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMessagingReportSource
 {
     /// <summary>
+    /// Spec 2026-12-03 D-5: el tiempo de espera de las consultas del reporte, explícito y por debajo de los 240 s del ingress; sin él regía el
+    /// de la cadena de conexión (30 s de Npgsql). Si vence sigue saliendo 500 <c>server.unexpected</c>: no hay código propio (D-5 b).
+    /// Ojo: Npgsql lo aplica a cada lectura del socket, no al total, así que una consulta que va mandando filas puede durar más.
+    /// </summary>
+    internal const int CommandTimeoutSeconds = 120;
+
+    /// <summary>
+    /// Spec 2026-12-03 D-4: corre <paramref name="query"/> en una transacción de solo lectura con <c>SET LOCAL jit = off</c> y con
+    /// <see cref="CommandTimeoutSeconds"/>. El costo estimado de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada
+    /// una (3,7 s en la de sesiones, medido); <c>SET LOCAL</c> lo apaga sólo aquí, sin tocar el resto del backend. El tiempo de espera del
+    /// <c>DbContext</c> vuelve a como estaba al salir. Internal para que la prueba mire la sesión por este mismo camino.
+    /// </summary>
+    internal async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var database = dbContext.Database;
+        var previousTimeout = database.GetCommandTimeout();
+        database.SetCommandTimeout(CommandTimeoutSeconds);
+        try
+        {
+            await using var transaction = await database.BeginTransactionAsync(cancellationToken);
+            await database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY; SET LOCAL jit = off", cancellationToken);
+            var result = await query(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        finally
+        {
+            database.SetCommandTimeout(previousTimeout);
+        }
+    }
+
+    /// <summary>
     /// Spec 2026-12-02 DP-2: las plantillas que salen solas aunque lleven un miembro de autor (cobro, aviso de Mayorista, factura de Siigo,
     /// recordatorio de cita, aviso de tarea, cumpleaños). La encuesta de Soporte también: la manda un worker con el creador o el asignado
     /// del ticket de autor (decisión del owner, 2026-12-02). La cotización, el pedido, las respuestas de Soporte y las plantillas libres o
@@ -251,9 +284,22 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         var start = window.StartUtc;
         var end = window.EndExclusiveUtc;
 
+        var (sessions, newContacts) = await ReadAsync(
+            async token => (await SessionsAsync(tenantId, start, end, channelName, token), await NewContactsAsync(tenantId, start, end, channelName, token)),
+            cancellationToken);
+
+        return new ReportData(
+            [.. sessions.Select(row => new ReportSessionRow(
+                row.ConversationId, row.ConnectionId, Enum.Parse<ConversationChannel>(row.Channel), row.AssignedMemberId, row.SessionStart,
+                row.StartInboundAt, row.FirstAnyOutboundAt, row.FirstMemberOutboundAt, row.FirstMemberId, row.FirstInboundEverAt))],
+            [.. newContacts.Select(row => new NewContactRow(row.ConversationId, Enum.Parse<ConversationChannel>(row.Channel), row.FirstInboundAt))]);
+    }
+
+    private Task<List<SessionRow>> SessionsAsync(
+        Guid tenantId, DateTimeOffset start, DateTimeOffset end, string? channelName, CancellationToken cancellationToken) =>
         // Posicional ({0}…{3}) y no interpolado: la definición de respuesta (Reply/HumanReply) es texto SQL fijo que se compone aquí, y
         // un hueco interpolado lo volvería parámetro. Los valores siguen viajando como parámetros.
-        var sessions = await dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(
+        dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(
             $$"""
             WITH starts AS ({{SessionStarts}}),
             sessions AS (
@@ -293,8 +339,10 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
             ) fe ON true
             """, tenantId, start, end, channelName)).ToListAsync(cancellationToken);
 
-        // Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.
-        var newContacts = await dbContext.Database.SqlQuery<NewContactSql>(
+    /// <summary>Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.</summary>
+    private Task<List<NewContactSql>> NewContactsAsync(
+        Guid tenantId, DateTimeOffset start, DateTimeOffset end, string? channelName, CancellationToken cancellationToken) =>
+        dbContext.Database.SqlQuery<NewContactSql>(
             $"""
             SELECT c.id AS "ConversationId", c.channel AS "Channel", f.at AS "FirstInboundAt"
             FROM (
@@ -310,22 +358,15 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND ({channelName}::text IS NULL OR c.channel = {channelName}::text)
             """).ToListAsync(cancellationToken);
 
-        return new ReportData(
-            [.. sessions.Select(row => new ReportSessionRow(
-                row.ConversationId, row.ConnectionId, Enum.Parse<ConversationChannel>(row.Channel), row.AssignedMemberId, row.SessionStart,
-                row.StartInboundAt, row.FirstAnyOutboundAt, row.FirstMemberOutboundAt, row.FirstMemberId, row.FirstInboundEverAt))],
-            [.. newContacts.Select(row => new NewContactRow(row.ConversationId, Enum.Parse<ConversationChannel>(row.Channel), row.FirstInboundAt))]);
-    }
-
     public async Task<IReadOnlyList<ConversationChannel>> ChannelsWithDataAsync(
         Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, CancellationToken cancellationToken)
     {
         // Las mismas fuentes de sesión que LoadAsync (el mismo fragmento) y el mismo created_at, sin el filtro de canal.
-        var names = await dbContext.Database.SqlQuery<string>(FormattableStringFactory.Create(
+        var names = await ReadAsync(token => dbContext.Database.SqlQuery<string>(FormattableStringFactory.Create(
             $$"""
             WITH starts AS ({{SessionStarts}})
             SELECT DISTINCT s.channel AS "Value" FROM starts s
-            """, tenantId, startUtc, endExclusiveUtc)).ToListAsync(cancellationToken);
+            """, tenantId, startUtc, endExclusiveUtc)).ToListAsync(token), cancellationToken);
         return [.. names.Select(Enum.Parse<ConversationChannel>)];
     }
 
@@ -336,7 +377,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         var start = window.StartUtc;
         var end = window.EndExclusiveUtc;
 
-        var rows = await dbContext.Database.SqlQuery<ResolutionSql>(
+        var rows = await ReadAsync(token => dbContext.Database.SqlQuery<ResolutionSql>(
             $"""
             SELECT c.channel AS "Channel", (m.details->>'chatbotId')::uuid AS "ChatbotId", count(*)::int AS "Resolved"
             FROM messaging.messages m
@@ -345,7 +386,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND NOT m.imported AND m.created_at >= {start} AND m.created_at < {end}
               AND ({channelName}::text IS NULL OR c.channel = {channelName}::text)
             GROUP BY c.channel, (m.details->>'chatbotId')::uuid
-            """).ToListAsync(cancellationToken);
+            """).ToListAsync(token), cancellationToken);
 
         return [.. rows.Select(row => new ReportResolutionRow(Enum.Parse<ConversationChannel>(row.Channel), row.ChatbotId, row.Resolved))];
     }
@@ -359,7 +400,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         // El día 31 el mes empieza antes que los últimos 30 días: el barrido arranca en el menor de los dos inicios. Entra por
         // IX_messages_tenant_created; la respuesta humana es la misma definición que el tiempo de asesor (HumanReply).
         var scanStart = windows.Last30DaysStartUtc < windows.ThisMonthStartUtc ? windows.Last30DaysStartUtc : windows.ThisMonthStartUtc;
-        var row = await dbContext.Database.SqlQuery<AttendedSql>(FormattableStringFactory.Create(
+        var row = await ReadAsync(token => dbContext.Database.SqlQuery<AttendedSql>(FormattableStringFactory.Create(
             $$"""
             SELECT count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {3})::int AS "Today",
                    count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {4})::int AS "Last7Days",
@@ -371,7 +412,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND ({7}::text IS NULL OR c.channel = {7}::text)
             """,
             tenantId, scanStart, windows.EndExclusiveUtc, windows.TodayStartUtc, windows.Last7DaysStartUtc, windows.Last30DaysStartUtc,
-            windows.ThisMonthStartUtc, channelName)).SingleAsync(cancellationToken);
+            windows.ThisMonthStartUtc, channelName)).SingleAsync(token), cancellationToken);
 
         return new AttendedContactCounts(row.Today, row.Last7Days, row.Last30Days, row.ThisMonth);
     }
@@ -379,8 +420,8 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     public async Task<IReadOnlyList<ReportWaitRow>> WaitsAsync(
         Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, ConversationChannel? channel, CancellationToken cancellationToken)
     {
-        var rows = await dbContext.Database.SqlQuery<WaitSql>(FormattableStringFactory.Create(
-            WaitsSql, tenantId, startUtc, endExclusiveUtc, channel?.ToString())).ToListAsync(cancellationToken);
+        var rows = await ReadAsync(token => dbContext.Database.SqlQuery<WaitSql>(FormattableStringFactory.Create(
+            WaitsSql, tenantId, startUtc, endExclusiveUtc, channel?.ToString())).ToListAsync(token), cancellationToken);
 
         return [.. rows.Select(row =>
         {
