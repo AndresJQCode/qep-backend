@@ -64,8 +64,8 @@ public sealed record OperatorTenantProviderDto(string Key, string Status, DateTi
 /// una operación se dibuja junta. El historial es inmutable: no hay endpoint para editarlo ni borrarlo.</summary>
 public sealed record OperatorHistoryPageDto(IReadOnlyList<OperatorHistoryBatchDto> Items, int Total, int Page, int PageSize);
 
-/// <param name="Kind"><c>module</c>, <c>tenant_status</c>, <c>provider</c> o <c>workspace_creation</c>, el mismo texto que la
-/// columna.</param>
+/// <param name="Kind"><c>module</c>, <c>tenant_status</c>, <c>provider</c> o <c>workspaces</c> (el interruptor de creación de
+/// workspaces), el mismo texto que la columna.</param>
 /// <param name="ActorEmail">Resuelto por Identity; null si el usuario ya no existe y la UI muestra el id corto.</param>
 public sealed record OperatorHistoryBatchDto(
     Guid BatchId, string Kind, DateTimeOffset OccurredAt, Guid ActorUserId, string? ActorEmail, string Reason,

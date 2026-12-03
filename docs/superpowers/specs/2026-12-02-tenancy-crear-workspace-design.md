@@ -150,7 +150,7 @@ Sale de `TenantRegionalSettings` (parámetro nuevo con default `false`), la cons
   desactivar con `nonpayment`, `cancellation` o `correction`.
 - `OperatorTenantDetailDto` suma **al final** `workspaceCreation: { status: "active"|"inactive", since, lastReason }`. `status` sale
   de la columna; `since` y `lastReason`, del último cambio en el historial, y son `null` si la consola nunca lo tocó.
-- Historial: `kind: "workspace_creation"` con `moduleKey` y `providerKey` en `null`, y `fromStatus` y `toStatus` en
+- Historial: `kind: "workspaces"` con `moduleKey` y `providerKey` en `null`, y `fromStatus` y `toStatus` en
   `active`/`inactive`. `?module=` lo deja fuera, como a los proveedores.
 - `GET` y `PUT /settings` y sus secciones **no cambian**: no muestran ni mueven el interruptor.
 
@@ -163,15 +163,15 @@ Sale de `TenantRegionalSettings` (parámetro nuevo con default `false`), la cons
   columnas que cambió) ni recibe un 412 por ella, y al revés tampoco. No emite eventos, igual que suspender un tenant.
 - **Migración 1 (`AddMemberWorkspaceCreation`), expand y aditiva:** un `AddColumn` con `defaultValue: false` y
   `HasDefaultValue(false)` en el modelo. Sin backfill ni tabla reescrita. No toca el `CHECK` de `tenant_modules`.
-- **Migración 2 (`AddWorkspaceCreationChangeKind`):** amplía `CK_tenant_changes_kind` con `workspace_creation` y ensancha
-  `tenant_changes.kind` de `varchar(16)` a `varchar(32)`, porque el valor mide 18. Las dos cosas aceptan todo lo que escribe el
-  código viejo. Ensanchar un `varchar` no reescribe la tabla; recrear el `CHECK` la recorre (es corta). **El ensanche es más que
-  ampliar el `CHECK`: va a revisión del owner (V-1).** El `Down` borra las filas `workspace_creation`.
+- **Migración 2 (`AddWorkspaceCreationChangeKind`), aditiva:** sólo amplía `CK_tenant_changes_kind` con `workspaces`, como
+  `AddTenantProviders`. Acepta todo lo que escribe el código viejo; recrear el `CHECK` recorre la tabla, que es corta. El valor es
+  `workspaces` y no `workspace_creation` porque la columna es `varchar(16)` y ese mide 18: así no se toca la columna. El `Down` borra
+  las filas `workspaces`.
 - **Réplicas viejas en el rollout:** insertan tenants sin nombrar la columna (queda `false`), actualizan sólo las columnas que
   conocen, y responden 404 en las rutas nuevas y sin los campos nuevos. La SPA trata el campo ausente como `false`. Hoy hay una
   réplica con `RollingUpdate`, así que la ventana es de minutos.
 - **Una réplica vieja lanza al leer un `kind` que no conoce** (`TenantChangeVocabulary.ParseKind`): el `GET …/history` sin
-  `?module=` de un tenant con una fila `workspace_creation` da 500 ahí. El detalle no, porque filtra por `kind`. Se evita no
+  `?module=` de un tenant con una fila `workspaces` da 500 ahí. El detalle no, porque filtra por `kind`. Se evita no
   moviendo el interruptor hasta terminar el rollout.
 - **Rollback:** el código viejo ignora la columna y los workspaces ya creados son tenants normales, pero el historial de los
   tenants cuyo interruptor se movió da 500 hasta volver a subir o hasta borrar esas filas. La columna no se quita.
@@ -270,7 +270,8 @@ El cambio de la consola deja además su fila en `tenancy.tenant_changes`, en la 
 ### 8.2 Membresía y sesión
 
 - **Suspendida, quitada o vencida** en el origen: 403, aunque la caché de permisos siga tibia, por la relectura del paso 4. Entre
-  esa lectura y el commit queda una ventana de milisegundos, porque suspender no toma este candado. Se acepta.
+  esa lectura y el commit queda una ventana de milisegundos, porque suspender no toma este candado. Se acepta. **La misma ventana vale para el
+  interruptor**, que la consola mueve con el candado del tenant y no con el de la persona: un alta que ya lo leyó encendido termina.
 - **Suspender o quitar al miembro después** no toca su workspace: es su dueño allá. Su usuario no se borra por huérfano, porque
   conserva una membresía activa (`MembershipUserReferenceProbe`).
 - **Suspender el tenant de origen** tampoco afecta a los que nacieron de él. No hay vínculo entre los dos, sólo auditoría.
@@ -322,7 +323,7 @@ contrato viejo sólo se **agregan** campos.
 
 **Unitarias, `Modules.Tenancy.UnitTests`**
 
-- Agregado: nace en `false`. Vocabulario: `workspace_creation` ida y vuelta.
+- Agregado: nace en `false`. Vocabulario: `workspaces` ida y vuelta.
 - Consola: permiso y doble capa (un no autorizado no toma el candado), 404, forma inválida, motivo por dirección, sin cambios en
   los dos sentidos, historial y auditoría con actor y motivo, candado primero y commit al final.
 - Crear: interruptor apagado; cada estado de membresía que no es activa; tenant de origen inactivo; usuario sin correo; permisos
@@ -334,10 +335,12 @@ contrato viejo sólo se **agregan** campos.
 - Con autenticación real: encender, crear, `GET /auth/me` **en la misma sesión** trae el tenant nuevo con rol `admin`, y
   `/authorization/me` con el `X-Tenant-Id` nuevo responde 200. Un miembro de rol `advisor` también puede.
 - 403 con: interruptor apagado, sin `X-Tenant-Id` (no 500), header distinto de la ruta, tenant ajeno e inexistente (mismo cuerpo),
-  membresía suspendida por SQL **con la caché de permisos tibia**, y sin `X-Qep-Client`.
+  membresía suspendida por SQL **con la caché de permisos tibia**, tenant de origen inactivo con la caché tibia y fría, y sin
+  `X-Qep-Client`.
 - 422: cada código de § 4.1, y `errors` con `DisplayName` y `Slug`.
 - Dos `POST` iguales a la vez: un solo tenant, los dos 201 con el mismo id. Dos usuarios con el mismo slug a la vez: un 201 y un
-  422 `tenancy.slug.taken`, sin restos en `tenants`, `memberships` ni `audit.entries`.
+  422 `tenancy.slug.taken`, sin restos en `tenants`, `memberships` ni `audit.entries`. Dos `POST` distintos a la vez con el cupo en
+  4 de 5: un 201 y un 429.
 - Filas exactas de auditoría, con origen, nuevo y actor. Módulos con `GrantDefaultModulesOnSignup` en `true` y en `false`.
 - El tenant de origen queda igual: misma versión, mismos miembros, módulos y roles.
 - Consola: encender y apagar, el detalle y el historial (y fuera de `?module=`), auditoría, 422, no operador. Cambiar el

@@ -1040,10 +1040,11 @@ interruptor que deja a los miembros de un tenant [crear workspaces](#crear-un-wo
 los mismos motivos por dirección que un proveedor. Responde 200 con el detalle del tenant; sus errores son
 `422 tenancy.workspace_creation.reason_not_allowed`, `422 tenancy.workspace_creation.no_changes`, `422 validation.failed` y
 `404 tenancy.tenant.not_found`. El detalle trae al final `workspaceCreation: { status, since, lastReason }` (`since` y `lastReason` en
-`null` si la consola nunca lo tocó) y en `history` el lote llega con `kind: "workspace_creation"`, sin `moduleKey` ni `providerKey`, con
+`null` si la consola nunca lo tocó) y en `history` el lote llega con `kind: "workspaces"`, sin `moduleKey` ni `providerKey`, con
 `?module=` por fuera. Queda en auditoría como `tenancy.workspace_creation.enabled` o `.disabled`. No sube la versión del tenant y tiene
 efecto en el siguiente request. **No lo muevas durante un rollout:** un pod anterior no conoce ese `kind` y su `history` da 500 para
-ese tenant.
+ese tenant. Por lo mismo, **un rollback después de haberlo movido** deja en 500 el historial de ese tenant hasta volver a subir la
+versión nueva; lo demás sigue funcionando.
 
 **Inactivar un tenant** lo saca del selector de sesión y todo request a ese tenant recibe 403,
 incluso con la sesión ya abierta. No toca sus módulos: reactivarlo deja todo como estaba. Los

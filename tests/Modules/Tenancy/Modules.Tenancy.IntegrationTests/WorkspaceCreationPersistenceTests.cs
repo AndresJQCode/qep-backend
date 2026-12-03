@@ -78,13 +78,24 @@ public sealed class WorkspaceCreationPersistenceTests
         var change = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().TenantChanges.AsNoTracking()
             .SingleAsync(value => value.TenantId == tenantId && value.Kind == TenantChangeKind.WorkspaceCreation, Ct);
         Assert.Equal(("inactive", "active"), (change.FromStatus, change.ToStatus));
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(
+            ["module", "workspaces"],
+            await dbContext.Database
+                .SqlQuery<string>($"SELECT kind AS \"Value\" FROM tenancy.tenant_changes ORDER BY kind").ToListAsync(Ct));
+        // La migración sólo amplía el CHECK: la columna no se toca.
+        Assert.Equal(16, await dbContext.Database.SqlQuery<int>(
+            $"""
+            SELECT character_maximum_length AS "Value" FROM information_schema.columns
+            WHERE table_schema = 'tenancy' AND table_name = 'tenant_changes' AND column_name = 'kind'
+            """).SingleAsync(Ct));
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
-            database, "UPDATE tenancy.tenant_changes SET kind = 'unknown' WHERE kind = 'workspace_creation'"));
+            database, "UPDATE tenancy.tenant_changes SET kind = 'unknown' WHERE kind = 'workspaces'"));
         Assert.Equal("CK_tenant_changes_kind", error.ConstraintName);
     }
 
-    // El Down borra antes sus filas: ni caben en la columna de 16 ni pasan el CHECK de antes.
+    // El Down borra antes sus filas: no pasan el CHECK de antes.
     [Fact]
     public async Task DownRemovesOnlyItsOwnHistory()
     {

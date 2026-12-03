@@ -68,7 +68,8 @@ public static class TenantChangeVocabulary
         TenantChangeKind.Module => "module",
         TenantChangeKind.TenantStatus => "tenant_status",
         TenantChangeKind.Provider => "provider",
-        TenantChangeKind.WorkspaceCreation => "workspace_creation",
+        // Corto a propósito: la columna kind es varchar(16).
+        TenantChangeKind.WorkspaceCreation => "workspaces",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

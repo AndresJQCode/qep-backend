@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(TenancyDbContext))]
-    [Migration("20261203010638_AddWorkspaceCreationChangeKind")]
+    [Migration("20261203022317_AddWorkspaceCreationChangeKind")]
     partial class AddWorkspaceCreationChangeKind
     {
         /// <inheritdoc />
@@ -358,8 +358,8 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
                         .HasColumnName("kind");
 
                     b.Property<string>("ModuleKey")
@@ -405,7 +405,7 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("tenant_changes", "tenancy", t =>
                         {
-                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspace_creation')");
+                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspaces')");
 
                             t.HasCheckConstraint("CK_tenant_changes_module_key", "(kind = 'module') = (module_key IS NOT NULL)");
 

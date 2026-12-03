@@ -15,7 +15,8 @@ Spec: [2026-12-02-tenancy-crear-workspace-design.md](../specs/2026-12-02-tenancy
 
 ## Bloque 2: el interruptor en la consola (propuesta, espera el OK del owner)
 
-5. **Dominio e historial.** `TenantChangeKind.WorkspaceCreation`, reglas del cambio y migración `AddWorkspaceCreationChangeKind`.
+5. **Dominio e historial.** `TenantChangeKind.WorkspaceCreation`, reglas del cambio y migración `AddWorkspaceCreationChangeKind`,
+   que sólo amplía el `CHECK` (el `kind` es `workspaces`, que cabe en la columna de 16).
 6. **Comando, detalle y endpoint** `…/workspace-creation/changes`, con la integración de la consola y la de la carrera con `/settings`.
 
 ## Bloque 3: cierre
