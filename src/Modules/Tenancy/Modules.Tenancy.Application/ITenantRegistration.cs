@@ -17,12 +17,17 @@ public sealed record TenantRegistrationData(
     string? Language = null);
 
 /// <summary>
-/// Crea un tenant nuevo y su membresía de owner en una sola unidad de trabajo (ADR 0017).
-/// Sólo es alcanzable cuando el signup público de tenants está habilitado; el llamador es
-/// responsable de aprovisionar primero el usuario owner y de hacer cumplir el feature flag.
+/// Crea un tenant nuevo y su membresía de owner en una sola unidad de trabajo (ADR 0017). El
+/// aprovisionamiento (<see cref="INewTenantProvisioning"/>) corre después, ya confirmado. Cada alta tiene
+/// su propia autorización: el signup público mira <c>Registration:PublicTenantSignupEnabled</c>, la
+/// invitada la da la invitación y la de un miembro, el interruptor de su tenant.
 /// </summary>
 public interface ITenantRegistration
 {
+    /// <summary>
+    /// El signup público, con Google o con contraseña. El llamador aprovisiona primero el usuario owner y
+    /// hace cumplir <c>Registration:PublicTenantSignupEnabled</c>: este método no lo mira.
+    /// </summary>
     /// <returns>El id del tenant creado.</returns>
     Task<Guid> RegisterOwnerTenantAsync(
         Guid ownerUserId,
@@ -51,6 +56,23 @@ public interface ITenantRegistration
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyList<TenantModuleKey> modules,
+        string correlationId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-02: un miembro activo crea un workspace desde <paramref name="originTenantId"/> y queda dueño. Bajo el candado
+    /// de la persona relee de la base la membresía, el estado y el interruptor del origen; del origen no se hereda nada. El mismo
+    /// pedido repetido en 10 minutos devuelve el tenant ya creado sin escribir. <b>No</b> mira
+    /// <c>Registration:PublicTenantSignupEnabled</c> (D-4). Un fallo del aprovisionamiento se registra y no sube.
+    /// </summary>
+    /// <param name="userEmail">El correo del usuario en Identity: es la clave del candado.</param>
+    /// <returns>El id del tenant creado, o el del que ya había creado el mismo pedido.</returns>
+    /// <exception cref="TenantDomainException">tenancy.slug.*, tenancy.settings.*.invalid.</exception>
+    Task<Guid> RegisterMemberWorkspaceAsync(
+        TenantId originTenantId,
+        Guid userId,
+        string userEmail,
+        TenantRegistrationData data,
         string correlationId,
         CancellationToken cancellationToken);
 }

@@ -1,0 +1,25 @@
+using Modules.Tenancy.Domain;
+
+namespace Modules.Tenancy.Application;
+
+/// <param name="Status">El estado del tenant: sólo desde uno <see cref="TenantStatus.Active"/> se crea un workspace.</param>
+/// <param name="Allowed">El interruptor, <see cref="Tenant.AllowMemberWorkspaceCreation"/>.</param>
+public sealed record WorkspaceCreationState(TenantStatus Status, bool Allowed);
+
+/// <summary>
+/// Lo que la creación de workspaces lee de la tabla de tenants (spec 2026-12-02). Siempre de la base y sin caché: apagar el
+/// interruptor corta en el siguiente request, en todas las réplicas.
+/// </summary>
+public interface ITenantWorkspaceCreation
+{
+    /// <returns>El estado y el interruptor, o <c>null</c> si el tenant no existe.</returns>
+    Task<WorkspaceCreationState?> FindAsync(TenantId tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// D-6: cuándo nacieron los tenants cuyo owner es una membresía de <paramref name="userId"/>, creados después de
+    /// <paramref name="since"/>, del más reciente al más antiguo. Cuenta también los de <c>/register</c>. Se llama bajo el candado
+    /// de la persona (<see cref="ITenancyUnitOfWork.BeginUserLifecycleScopeAsync"/>): sin él, dos pedidos a la vez pasan el tope.
+    /// </summary>
+    Task<IReadOnlyList<DateTimeOffset>> ListOwnedCreationsSinceAsync(
+        Guid userId, DateTimeOffset since, CancellationToken cancellationToken);
+}

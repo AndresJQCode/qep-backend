@@ -1,0 +1,82 @@
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
+
+namespace Modules.Tenancy.UnitTests;
+
+// Dobles de la creación de workspaces (spec 2026-12-02). Las pruebas de las otras altas los pasan vacíos: no los usan.
+
+internal sealed class FakeWorkspaceCreation(List<string> steps) : ITenantWorkspaceCreation
+{
+    public Dictionary<TenantId, WorkspaceCreationState> States { get; } = [];
+
+    /// <summary>Cuándo nacieron los tenants del usuario, en cualquier orden.</summary>
+    public List<DateTimeOffset> Creations { get; } = [];
+
+    public Task<WorkspaceCreationState?> FindAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        steps.Add("read-switch");
+        return Task.FromResult(States.GetValueOrDefault(tenantId));
+    }
+
+    public Task<IReadOnlyList<DateTimeOffset>> ListOwnedCreationsSinceAsync(
+        Guid userId, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<DateTimeOffset>>(
+            Creations.Where(createdAt => createdAt > since).OrderDescending().ToList());
+}
+
+internal sealed class RecordingProvisioningLog : INewTenantProvisioningLog
+{
+    public List<(TenantId TenantId, string Step, Exception Exception)> Failures { get; } = [];
+
+    public void Failed(TenantId tenantId, string stepName, Exception exception) => Failures.Add((tenantId, stepName, exception));
+}
+
+/// <summary>Los tenants en memoria hacen también de directorio de slugs: lo agregado se ve en la siguiente búsqueda.</summary>
+internal sealed class InMemoryTenants(List<string> steps, params Tenant[] tenants) : ITenantRepository, ITenantSlugDirectory
+{
+    public List<Tenant> All { get; } = [.. tenants];
+
+    public Task<Tenant?> GetAsync(TenantId id, CancellationToken cancellationToken) =>
+        Task.FromResult(All.SingleOrDefault(tenant => tenant.Id == id));
+
+    public void Add(Tenant tenant)
+    {
+        steps.Add("tenant");
+        All.Add(tenant);
+    }
+
+    public Task<TenantId?> FindIdBySlugAsync(string normalizedSlug, CancellationToken cancellationToken) =>
+        Task.FromResult(All.SingleOrDefault(tenant => tenant.Slug == normalizedSlug)?.Id);
+}
+
+/// <summary>Anota el candado de la persona, el descarte, el guardado y el commit en el orden en que pasan.</summary>
+internal sealed class LifecycleUnitOfWork(List<string> steps) : ITenancyUnitOfWork
+{
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        steps.Add("save");
+        return Task.FromResult(1);
+    }
+
+    public void DiscardPendingChanges() => steps.Add("discard");
+
+    public Task<IUserLifecycleScope> BeginUserLifecycleScopeAsync(string email, CancellationToken cancellationToken)
+    {
+        steps.Add($"lock:{email}");
+        return Task.FromResult<IUserLifecycleScope>(new Scope(steps));
+    }
+
+    public Task<ITenantChangeScope> BeginTenantChangeScopeAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    private sealed class Scope(List<string> steps) : IUserLifecycleScope
+    {
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            steps.Add("commit");
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
