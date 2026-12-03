@@ -1,0 +1,143 @@
+{
+  "name": "severance-and-interest-payment-january",
+  "source": "synthetic",
+  "description": "Pago en enero de las cesantías (3 000 000) y sus intereses (360 000) del año anterior: prestaciones (CST art. 128), fuera del IBC, de los parafiscales, del 40 % y de las provisiones; suman al neto y salen del costo empresa (D-1).",
+  "legal": "legal/2027-01-01.json",
+  "covers": [
+    "WorkedDaysRule",
+    "SalaryRule",
+    "MonthIncomeRule",
+    "TransportAllowanceRule",
+    "IbcRule",
+    "EmployeeDeductionsRule",
+    "EmployerContributionsRule",
+    "ProvisionsRule",
+    "PayrollEngine",
+    "IncomeRule"
+  ],
+  "input": {
+    "employeeId": "11111111-1111-1111-1111-111111111111",
+    "period": {
+      "start": "2027-01-01",
+      "end": "2027-01-15",
+      "half": "First"
+    },
+    "settings": {
+      "transportFrequency": "Biweekly",
+      "transportCapBase": "SalaryOnly",
+      "overtimeBase": "SalaryOnly",
+      "exonerated": true
+    },
+    "contractStart": "2025-01-01",
+    "salaries": [
+      {
+        "effectiveDate": "2025-01-01",
+        "monthlyAmount": 3000000,
+        "teleworker": false
+      }
+    ],
+    "workplace": {
+      "name": "Sede principal",
+      "riskClass": "I",
+      "highRiskPension": false
+    },
+    "incomes": [
+      {
+        "conceptId": "00000000-0000-0000-0002-000000000026",
+        "conceptName": "Pago de cesantías",
+        "amount": 3000000,
+        "salaryConstitutive": false
+      },
+      {
+        "conceptId": "00000000-0000-0000-0002-000000000027",
+        "conceptName": "Pago de intereses a las cesantías",
+        "amount": 360000,
+        "salaryConstitutive": false
+      }
+    ]
+  },
+  "expected": {
+    "workedDays": 15,
+    "finalSettlementPending": false,
+    "negativeNet": false,
+    "lines": [
+      {
+        "code": "salary",
+        "amount": 1500000
+      },
+      {
+        "code": "transport_allowance",
+        "amount": 124548
+      },
+      {
+        "code": "severance_payment:0",
+        "amount": 3000000
+      },
+      {
+        "code": "severance_interest_payment:1",
+        "amount": 360000
+      },
+      {
+        "code": "ibc",
+        "amount": 1500000
+      },
+      {
+        "code": "health_employee",
+        "amount": 60000
+      },
+      {
+        "code": "pension_employee",
+        "amount": 60000
+      },
+      {
+        "code": "health_employer",
+        "amount": 0
+      },
+      {
+        "code": "pension_employer",
+        "amount": 180000
+      },
+      {
+        "code": "arl",
+        "amount": 7900
+      },
+      {
+        "code": "compensation_fund",
+        "amount": 60000
+      },
+      {
+        "code": "icbf",
+        "amount": 0
+      },
+      {
+        "code": "sena",
+        "amount": 0
+      },
+      {
+        "code": "severance",
+        "amount": 135325
+      },
+      {
+        "code": "severance_interest",
+        "amount": 16245
+      },
+      {
+        "code": "premium",
+        "amount": 135325
+      },
+      {
+        "code": "vacation",
+        "amount": 62550
+      }
+    ],
+    "net": 4864548,
+    "employerCost": 2221893
+  },
+  "notes": [
+    "los dos ingresos llevan los ids fijos de los conceptos del sistema …0026 y …0027: el motor los reconoce por id y les da su código",
+    "ibc = 1 500 000 (L-6, L-7: sin las prestaciones); caja = 1 500 000 × 0,04 = 60 000 (L-8); ICBF, SENA y salud del empleador en 0 (exonerada)",
+    "provisiones sobre 1 500 000 + 124 548 = 1 624 548 (L-9): 135 325, 16 245, 135 325 y 62 550",
+    "devengado = 1 624 548 + 3 360 000 = 4 984 548; net = 4 984 548 − 120 000 = 4 864 548",
+    "employerCost = 4 984 548 − 3 360 000 (D-1) + aportes 247 900 + provisiones 349 445 = 2 221 893"
+  ]
+}

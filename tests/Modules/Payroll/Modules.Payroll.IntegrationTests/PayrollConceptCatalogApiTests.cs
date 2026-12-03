@@ -12,7 +12,7 @@ using static Modules.Payroll.IntegrationTests.PayrollInputsApiTests;
 namespace Modules.Payroll.IntegrationTests;
 
 /// <summary>
-/// El catálogo de 43 conceptos de fábrica (spec 2026-12-02 «catálogo de conceptos listo de fábrica»): lo que ve una empresa nueva, los
+/// El catálogo de 45 conceptos de fábrica (spec 2026-12-02 «catálogo de conceptos listo de fábrica»): lo que ve una empresa nueva, los
 /// nombres que ya no se pueden usar, los ocasionales y el propio homónimo, que sigue liquidando igual. Un homónimo no se puede crear por
 /// la API (409), así que se siembra por el repositorio, como lo dejaría una empresa que lo creó antes de este cambio.
 /// </summary>
@@ -124,7 +124,7 @@ public sealed class PayrollConceptCatalogApiTests : IClassFixture<PayrollApiFixt
 
         var concepts = await ConceptsAsync(scene);
 
-        Assert.Equal(43, concepts.Count);
+        Assert.Equal(45, concepts.Count);
         Assert.Equal(SystemConcepts.All.Select(concept => concept.Id), concepts.Select(concept => concept.GetProperty("id").GetGuid()));
         Assert.Equal(SystemConcepts.All.Select(concept => concept.Name), concepts.Select(concept => concept.GetProperty("name").GetString()));
         Assert.Equal(
@@ -138,7 +138,7 @@ public sealed class PayrollConceptCatalogApiTests : IClassFixture<PayrollApiFixt
         Assert.Equal(Guid.Parse("00000000-0000-0000-0001-000000000001"), concepts[0].GetProperty("id").GetGuid());
         Assert.Equal("ExtraDay", concepts[0].GetProperty("systemKey").GetString());
         Assert.Equal("Otra deducción", concepts[32].GetProperty("name").GetString());
-        Assert.Equal(43, (await TemplateNamesAsync(scene)).Count);
+        Assert.Equal(45, (await TemplateNamesAsync(scene)).Count);
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class PayrollConceptCatalogApiTests : IClassFixture<PayrollApiFixt
         var own = await SeedOwnAsync(scene, ConceptKind.Deduction, "celular", null);
 
         var concepts = await ConceptsAsync(scene);
-        Assert.Equal(43, concepts.Count);
+        Assert.Equal(45, concepts.Count);
         Assert.DoesNotContain(concepts, concept => concept.GetProperty("id").GetGuid() == Celular);
         Assert.Contains(concepts, concept => concept.GetProperty("id").GetGuid() == own && !concept.GetProperty("system").GetBoolean());
         Assert.Single(await TemplateNamesAsync(scene), name => name.Equals("celular", StringComparison.OrdinalIgnoreCase));
@@ -277,7 +277,7 @@ public sealed class PayrollConceptCatalogApiTests : IClassFixture<PayrollApiFixt
         var own = await SeedOwnAsync(scene, ConceptKind.Income, "Celular", false);
 
         var concepts = await ConceptsAsync(scene);
-        Assert.Equal(44, concepts.Count);
+        Assert.Equal(46, concepts.Count);
         Assert.Contains(concepts, concept => concept.GetProperty("id").GetGuid() == Celular);
         Assert.Contains(concepts, concept => concept.GetProperty("id").GetGuid() == own);
         Assert.Single(await TemplateNamesAsync(scene), name => name.Equals("celular", StringComparison.OrdinalIgnoreCase));

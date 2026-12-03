@@ -19,6 +19,10 @@ public sealed record MonthAbsence(Guid AbsenceId, decimal Paid, decimal IbcPart)
 /// Lo pagado por cada ausencia del mes (R-2 del spec de ausencias): si la base cambia entre las dos quincenas, la segunda ajusta la
 /// diferencia contra esto. Nulo si el mes no tiene ausencias, igual que en un mes guardado antes de que existiera.
 /// </param>
+/// <param name="CompensatedVacationPay">
+/// Lo pagado en el mes por vacaciones compensadas (spec 2026-12-03): la segunda quincena lo suma a la base de parafiscales. Va al final
+/// y en 0 por defecto: un mes guardado antes de que existiera se lee como 0.
+/// </param>
 public sealed record MonthAccumulators(
     int WorkedDays,
     decimal SalaryRaw,
@@ -38,7 +42,8 @@ public sealed record MonthAccumulators(
     decimal Icbf,
     decimal Sena,
     decimal OccasionalIncome = 0m,
-    IReadOnlyList<MonthAbsence>? Absences = null)
+    IReadOnlyList<MonthAbsence>? Absences = null,
+    decimal CompensatedVacationPay = 0m)
 {
     public static MonthAccumulators Empty { get; } = new(0, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
 }

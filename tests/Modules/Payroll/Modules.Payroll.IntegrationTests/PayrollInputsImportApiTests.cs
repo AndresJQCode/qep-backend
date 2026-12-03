@@ -173,10 +173,12 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         Assert.Equal(["1001", "1002"], documents.Order());
 
         var values = workbook.Worksheet("Valores válidos").Column(1).CellsUsed().Skip(1).Select(cell => cell.GetString()).ToList();
-        Assert.Equal(44, values.Count);
+        // Two more since the severance and severance interest payments joined the system catalog.
+        Assert.Equal(46, values.Count);
         Assert.Contains("Hora extra diurna", values);
         Assert.Contains("Otra deducción", values);
         Assert.Contains("Libranza", values);
+        Assert.Contains("Pago de cesantías", values);
         Assert.DoesNotContain("Embargo viejo", values);
         Assert.Contains(PayrollLabels.Yes, workbook.Worksheet("Valores válidos").Column(2).CellsUsed().Select(cell => cell.GetString()));
         scene.Tenant.Dispose();
@@ -332,6 +334,25 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         Assert.Equal("payroll.import.row.concept_not_found", error.GetProperty("code").GetString());
         Assert.Equal("concept", error.GetProperty("field").GetString());
         Assert.Equal(1, preview.GetProperty("validRows").GetArrayLength());
+        scene.Tenant.Dispose();
+    }
+
+    // Spec 2026-12-03: the same rows, with the error codes that already exist.
+    [Fact]
+    public async Task SeverancePaymentConstitutiveYesRowError()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await PreviewAsync(scene, Workbook(
+            Row("1001", "Pago de cesantías", amount: "1200000", constitutive: PayrollLabels.Yes),
+            Row("1002", "Pago de intereses a las cesantías", amount: "144000"))));
+
+        var error = Assert.Single(preview.GetProperty("errors").EnumerateArray());
+        Assert.Equal(2, error.GetProperty("rowNumber").GetInt32());
+        Assert.Equal("payroll.import.row.salary_constitutive_not_allowed", error.GetProperty("code").GetString());
+        Assert.Equal("salaryConstitutive", error.GetProperty("field").GetString());
+        var interest = Assert.Single(preview.GetProperty("validRows").EnumerateArray());
+        Assert.False(interest.GetProperty("salaryConstitutive").GetBoolean());
         scene.Tenant.Dispose();
     }
 

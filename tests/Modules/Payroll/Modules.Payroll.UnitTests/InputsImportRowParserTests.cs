@@ -231,6 +231,8 @@ public sealed class InputsImportRowParserTests
     [InlineData("Otros ingresos", null, "No", null, PayrollErrorCodes.ImportRowSalaryConstitutiveRequired, "salaryConstitutive")]
     [InlineData("Otra deducción", null, "No", null, PayrollErrorCodes.ImportRowOccasionalNotAllowed, "occasional")]
     [InlineData("Otra deducción", null, null, "No", PayrollErrorCodes.ImportRowAlreadyPaidNotAllowed, "alreadyPaid")]
+    [InlineData("Pago de cesantías", "Sí", null, null, PayrollErrorCodes.ImportRowSalaryConstitutiveNotAllowed, "salaryConstitutive")]
+    [InlineData("Pago de intereses a las cesantías", null, "Sí", null, PayrollErrorCodes.ImportRowOccasionalNotAllowed, "occasional")]
     public void TheMarksReportTheirCodeAndField(
         string concept, string? constitutive, string? occasional, string? alreadyPaid, string code, string field)
     {

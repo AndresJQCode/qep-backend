@@ -72,7 +72,10 @@ public sealed class AbsenceComposer(
         {
             // The day number does not change the days of a quincena, only who pays them: 1 is enough here.
             var spans = group.Select(absence => new AbsenceSpan(absence.Id, absence.Type, absence.StartDate, absence.EndDate, 1)).ToList();
-            var ranges = vacationsByEmployee[group.Key].Select(vacation => new AbsenceVacationRange(vacation.StartDate, vacation.EndDate)).ToList();
+            var ranges = vacationsByEmployee[group.Key]
+                .Where(vacation => vacation.Kind == VacationKind.Enjoyed)
+                .Select(vacation => new AbsenceVacationRange(vacation.StartDate, vacation.EndDate))
+                .ToList();
             var quincena = AbsenceCalendar
                 .Quincenas(spans, ranges, contracts.GetValueOrDefault(group.Key) ?? [])
                 .FirstOrDefault(item => item.Start == period.StartDate);
@@ -149,7 +152,11 @@ internal static class AbsenceDays
         IReadOnlyList<AbsenceContract> contracts) =>
         AbsenceCalendar.Quincenas(
             absences.Select(absence => new AbsenceSpan(absence.Id, absence.Type, absence.StartDate, absence.EndDate, offsets[absence.Id] + 1)).ToList(),
-            vacations.Select(vacation => new AbsenceVacationRange(vacation.StartDate, vacation.EndDate)).ToList(),
+            // A compensated vacation takes no days: it never pushes an absence day out.
+            vacations
+                .Where(vacation => vacation.Kind == VacationKind.Enjoyed)
+                .Select(vacation => new AbsenceVacationRange(vacation.StartDate, vacation.EndDate))
+                .ToList(),
             contracts);
 
     /// <summary>The payroll days of one absence in each quincena it touches, and who pays them over the whole absence.</summary>

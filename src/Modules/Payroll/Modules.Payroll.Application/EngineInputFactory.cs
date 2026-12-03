@@ -23,7 +23,8 @@ public static class EngineInputFactory
         IReadOnlySet<Guid> retiredConcepts,
         MonthAccumulators prior,
         IReadOnlyList<VacationInput> vacations,
-        IReadOnlyList<AbsenceInput> absences)
+        IReadOnlyList<AbsenceInput> absences,
+        IReadOnlyList<CompensatedVacationInput>? compensatedVacations = null)
     {
         ArgumentNullException.ThrowIfNull(employee);
         ArgumentNullException.ThrowIfNull(eligibility);
@@ -64,7 +65,8 @@ public static class EngineInputFactory
             RecurringOf(employee.EmployeeId, period.Half, recurring, appliedBefore, retiredConcepts, concepts),
             prior,
             vacations,
-            absences);
+            absences,
+            compensatedVacations ?? []);
     }
 
     private static List<OvertimeInput> Overtime(List<PeriodInput> inputs, ConceptCatalogSnapshot concepts) => inputs

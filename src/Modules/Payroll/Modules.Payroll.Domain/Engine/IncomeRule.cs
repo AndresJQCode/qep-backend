@@ -11,10 +11,16 @@ public sealed record IncomeOutcome(
 /// </summary>
 public static class IncomeRule
 {
+    public const string SeverancePaymentPrefix = "severance_payment";
+    public const string SeveranceInterestPaymentPrefix = "severance_interest_payment";
+
     private const string Formula = "redondeo al peso(valor capturado)";
 
     private const string OccasionalNote =
         "Ocasional o por mera liberalidad (CST art. 128): no suma al IBC ni al total del 40 %. Depende de los hechos: si es habitual, la UGPP puede sumarlo";
+
+    private const string BenefitNote =
+        "Prestación social (CST art. 128): fuera del IBC y del 40 %. La ley manda consignar las cesantías al fondo (Ley 50 art. 99)";
 
     public static IncomeOutcome Compute(EngineInput input)
     {
@@ -26,6 +32,20 @@ public static class IncomeRule
         {
             var income = input.Incomes[position];
             var amount = PayrollRounding.ToPeso(income.Amount);
+
+            // L-6 to L-8 (spec 2026-12-03): a paid severance or its interest is a benefit, not salary: its own line, in no base.
+            if (BenefitCode(income.ConceptId) is { } benefit)
+            {
+                lines.Add(new PayrollLine(
+                    $"{benefit}:{position}",
+                    PayrollLineGroup.Earning,
+                    income.ConceptName,
+                    amount,
+                    false,
+                    new LineTrace(Formula, [new TraceInput("Valor capturado", income.Amount)], [], BenefitNote)));
+                continue;
+            }
+
             var occasional = income.Occasional && !income.SalaryConstitutive;
             if (income.SalaryConstitutive)
             {
@@ -62,4 +82,9 @@ public static class IncomeRule
 
         return new IncomeOutcome(lines, salaryIncome, nonSalaryIncome, occasionalIncome);
     }
+
+    private static string? BenefitCode(Guid conceptId) =>
+        conceptId == SystemConcepts.SeverancePaymentId ? SeverancePaymentPrefix
+        : conceptId == SystemConcepts.SeveranceInterestPaymentId ? SeveranceInterestPaymentPrefix
+        : null;
 }

@@ -163,6 +163,31 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Equal(["notes"], FailedInputs(WithNote("Hola\u0000mundo")));
     }
 
+    private static readonly Guid SeverancePayment = Guid.Parse("00000000-0000-0000-0002-000000000026");
+    private static readonly Guid SeveranceInterestPayment = Guid.Parse("00000000-0000-0000-0002-000000000027");
+
+    // A social benefit (CST art. 128) is never salary and never occasional: the line it makes is outside every base already.
+    [Fact]
+    public void ABenefitPaymentIsNeitherSalaryNorOccasional()
+    {
+        Assert.Empty(FailedInputs(Inputs(incomes:
+            [new IncomeInputRequest(SeverancePayment, 1_200_000m, false), new IncomeInputRequest(SeveranceInterestPayment, 144_000m, false)])));
+        Assert.Equal(
+            ["incomes[0].salaryConstitutive", "incomes[1].occasional"],
+            FailedInputs(Inputs(incomes:
+            [
+                new IncomeInputRequest(SeverancePayment, 1_200_000m, true),
+                new IncomeInputRequest(SeveranceInterestPayment, 144_000m, false, Occasional: true),
+            ])));
+    }
+
+    [Fact]
+    public void ABenefitPaymentIsNotRecurring()
+    {
+        Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(SeverancePayment, "Fixed", 100m, false, null)));
+        Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(SeveranceInterestPayment, "Fixed", 100m, false, null)));
+    }
+
     private static string[] FailedRecurring(RecurringConceptRequest request) =>
         Failed(new RecurringConceptRequestValidator(), request);
 

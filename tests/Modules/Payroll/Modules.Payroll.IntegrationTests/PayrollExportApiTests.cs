@@ -79,7 +79,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
     }
 
     private static int ColumnOf(IXLWorksheet sheet, string title) =>
-        Enumerable.Range(1, 33).First(column => sheet.Cell(TitleRow, column).GetString() == title);
+        Enumerable.Range(1, 36).First(column => sheet.Cell(TitleRow, column).GetString() == title);
 
     // Every cell from the titles down, joined: the «Generado» stamp lives above them and is not part of the comparison.
     private static string DumpOf(XLWorkbook workbook)
@@ -88,7 +88,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         var text = new StringBuilder();
         for (var row = TitleRow; row <= sheet.LastRowUsed()!.RowNumber(); row++)
         {
-            for (var column = 1; column <= 33; column++)
+            for (var column = 1; column <= 36; column++)
             {
                 text.Append(sheet.Cell(row, column).GetString()).Append('|');
             }
@@ -131,7 +131,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         Assert.Matches(@"^2026-11-10 \d{2}:\d{2}$", sheet.Cell(5, 2).GetString());
 
         Assert.Equal("Tipo de documento", sheet.Cell(TitleRow, 1).GetString());
-        Assert.Equal("Costo empresa", sheet.Cell(TitleRow, 33).GetString());
+        Assert.Equal("Costo empresa", sheet.Cell(TitleRow, 36).GetString());
         var employeeRow = TitleRow + 1;
         Assert.Equal("1020304050", sheet.Cell(employeeRow, 2).GetString());
         Assert.Equal("Ana Pérez", sheet.Cell(employeeRow, 3).GetString());
@@ -206,7 +206,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         string[] earned =
         [
             "Salario", "Vacaciones disfrutadas", "Ausencias", "Auxilio", "Horas extras y recargos", "Otros ingresos salariales",
-            "Ingresos no salariales",
+            "Ingresos no salariales", "Vacaciones compensadas", "Pago de cesantías", "Pago de intereses a las cesantías",
         ];
         Assert.Equal(Cell(employeeRow, "Total devengado"), earned.Sum(title => Cell(employeeRow, title)));
         var dump = DumpOf(workbook);
