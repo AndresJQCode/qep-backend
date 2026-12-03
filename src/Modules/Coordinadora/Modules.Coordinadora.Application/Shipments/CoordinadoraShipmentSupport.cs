@@ -41,7 +41,11 @@ internal static class CoordinadoraShipmentSupport
         // El proveedor admite una conexión por tenant: la primera es la única.
         var tenantConnections = await connections.ListByTenantAsync(tenantId, cancellationToken);
         var connection = tenantConnections.Count > 0 ? tenantConnections[0] : null;
-        var settings = connection is null ? null : await settingsRepository.FindAsync(tenantId, connection.Id, cancellationToken);
+        // Con conexión y sin fila de configuración (nadie abrió la pantalla), la configuración está vacía, no ausente: el armador reporta
+        // sender_incomplete y package_defaults_missing, y connection_missing queda para el tenant sin conexión. La fila vacía no se guarda.
+        var settings = connection is null
+            ? null
+            : await settingsRepository.FindAsync(tenantId, connection.Id, cancellationToken) ?? CoordinadoraSettings.Create(connection.Id, tenantId);
 
         CoordinadoraCityRef? recipientCity = null;
         if (input.Recipient.CityId is { } recipientCityId)
