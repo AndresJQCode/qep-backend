@@ -143,13 +143,6 @@ internal static class OrderMapping
         WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
         order.Kind.ToString());
 
-    public static OrderHistoryEntryDto ToDto(this OrderHistoryEntry entry) => new(
-        entry.Id.Value,
-        entry.EventType.ToString(),
-        entry.EventAt,
-        entry.MemberId?.Value,
-        entry.Details);
-
     private static QuotationPartyDto ToDto(OrderParty party) => new(
         party.Id.Value,
         party.Role.ToString(),

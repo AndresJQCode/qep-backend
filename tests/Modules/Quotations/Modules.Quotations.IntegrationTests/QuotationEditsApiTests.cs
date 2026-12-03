@@ -92,6 +92,70 @@ public sealed class QuotationEditsApiTests(SharedQuotationsHost sharedHost) : IC
         }
     }
 
+    // Spec 2026-12-03 (cronología agrupada): un guardado con encabezado, altas, cambios y bajas deja UNA entrada
+    // `Edited` con todas sus líneas; el guardado siguiente deja otra.
+    [Fact]
+    public async Task OneSaveIsOneEditedEntryAndTheNextSaveIsAnother()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (quotation, keptProductId) = await CreateEditableQuotationAsync(client, factory, tenantId);
+        var removedProductId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 50_000m);
+        var addedProductId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 50_000m);
+        var withTwoLines = await AddItemAsync(client, tenantId, quotation.Id, removedProductId, 1m);
+        var editedBefore = (await EditedDetailsAsync(client, tenantId, quotation.Id)).Length;
+
+        var first = await PutEditsAsync(
+            client, tenantId, quotation.Id, withTwoLines.Version,
+            RequestFor(
+                withTwoLines,
+                paymentMethod: "Contado",
+                notes: "Entregar el lunes",
+                items:
+                [
+                    new QuotationEditItemRequest(keptProductId, 3m),
+                    new QuotationEditItemRequest(addedProductId, 2m),
+                ]));
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var saved = await ReadQuotationAsync(first);
+        var afterFirst = await EditedDetailsAsync(client, tenantId, quotation.Id);
+        Assert.Equal(editedBefore + 1, afterFirst.Length);
+        Assert.NotNull(afterFirst[0]);
+        Assert.True(afterFirst[0]!.Split('\n').Length >= 3);
+        Assert.Contains("Agregó", afterFirst[0], StringComparison.Ordinal);
+        Assert.Contains("Quitó", afterFirst[0], StringComparison.Ordinal);
+
+        var second = await PutEditsAsync(
+            client, tenantId, quotation.Id, saved.Version,
+            RequestFor(
+                saved,
+                notes: "Entregar el lunes",
+                items:
+                [
+                    new QuotationEditItemRequest(keptProductId, 3m),
+                    new QuotationEditItemRequest(addedProductId, 4m),
+                ]));
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var afterSecond = await EditedDetailsAsync(client, tenantId, quotation.Id);
+        Assert.Equal(afterFirst.Length + 1, afterSecond.Length);
+    }
+
+    // Devuelve el texto de cada entrada `Edited` de la cotización, de la más nueva a la más vieja.
+    private static async Task<string?[]> EditedDetailsAsync(HttpClient client, Guid tenantId, Guid quotationId)
+    {
+        var history = await client.GetFromJsonAsync<QuotationHistoryResponse>(
+            $"{QuotationUrl(tenantId, quotationId)}/history", TestContext.Current.CancellationToken);
+        Assert.NotNull(history);
+        return history.Items
+            .Where(entry => entry.EventType == "Edited")
+            .OrderByDescending(entry => entry.EventAt)
+            .Select(entry => entry.Details)
+            .ToArray();
+    }
+
     // Mismo contrato de precondición que PUT /orders/{orderId}: sin If-Match 428, con una versión
     // vieja 412 — y en los dos casos no se guardó nada.
     [Fact]

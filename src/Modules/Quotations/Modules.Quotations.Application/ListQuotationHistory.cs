@@ -16,7 +16,10 @@ public sealed record ListQuotationHistoryQuery(Guid TenantId, Guid QuotationId)
 /// miembro del tenant: <c>MemberId</c> es una referencia blanda entre módulos y una entrada
 /// histórica tiene que poder leerse igual.</param>
 /// <param name="Details">Resumen en texto de qué cambió. Null en las entradas anteriores a este
-/// slice: se guardaba quién y cuándo, pero no qué.</param>
+/// slice: se guardaba quién y cuándo, pero no qué. Una entrada <c>Edited</c> puede traer varias
+/// líneas separadas por <c>\n</c>: un guardado con productos deja un renglón por cambio (spec
+/// 2026-12-03, cronología agrupada). Por eso puede pasar de 500 caracteres y la pantalla tiene que
+/// respetar los saltos de línea.</param>
 public sealed record QuotationHistoryEntryDto(
     Guid Id,
     string EventType,
@@ -65,16 +68,22 @@ public sealed class ListQuotationHistoryHandler(
             ? new Dictionary<Guid, QuotationAdvisor>()
             : await advisorLookup.FindAsync(query.TenantId, memberIds, cancellationToken);
 
-        return entries
-            .Select(entry => new QuotationHistoryEntryDto(
-                entry.Id.Value,
-                entry.EventType.ToString(),
-                entry.EventAt,
-                entry.MemberId?.Value,
-                entry.MemberId is { } memberId
-                    ? advisors.GetValueOrDefault(memberId.Value)?.Email
+        // Un guardado con varias líneas deja una fila por línea: aquí se une en una sola entrada `Edited` (spec 2026-12-03).
+        var rows = HistoryGrouping.Merge(
+            entries.Select(entry => new HistoryGrouping.Row(
+                entry.Id.Value, entry.EventType.ToString(), entry.EventAt, entry.MemberId?.Value, entry.Details)),
+            QuotationHistoryEventType.Edited.ToString());
+
+        return rows
+            .Select(row => new QuotationHistoryEntryDto(
+                row.Id,
+                row.EventType,
+                row.EventAt,
+                row.MemberId,
+                row.MemberId is { } memberId
+                    ? advisors.GetValueOrDefault(memberId)?.Email
                     : null,
-                entry.Details))
+                row.Details))
             .ToArray();
     }
 }
