@@ -42,6 +42,15 @@ internal sealed partial class TaskWorld
             Task.FromResult<IReadOnlyList<HandlingUnit>>(
                 [.. world.HandlingUnits.Where(unit => unit.TenantId == tenantId && unit.SourceType == sourceType && unit.SourceId == sourceId)]);
 
+        public Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
+            Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, int>>(
+                world.HandlingUnits
+                    .Where(unit => unit.TenantId == tenantId && unit.SourceType == sourceType && unit.SourceId is { } id && sourceIds.Contains(id)
+                        && unit.Status != HandlingUnitStatus.Closed)
+                    .GroupBy(unit => unit.SourceId!.Value)
+                    .ToDictionary(group => group.Key, group => group.Count()));
+
         public Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HandlingUnitContent>>([]);

@@ -28,6 +28,11 @@ public interface IHandlingUnitRepository
     Task<IReadOnlyList<HandlingUnit>> ListBySourceAsync(
         Guid tenantId, string sourceType, Guid sourceId, CancellationToken cancellationToken);
 
+    /// <summary>Cuántas placas no <c>Closed</c> tiene cada documento (<c>sourceType</c>, por ids de documento), en una sola consulta. El que no tiene
+    /// ninguna no viene.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken);
+
     /// <summary>Los saldos distintos de cero de esas placas, leídos en la transacción de quien llama (ven lo que el ledger acaba de escribir).</summary>
     Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken);
