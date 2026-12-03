@@ -82,6 +82,12 @@ public interface IOutboundReservations
     /// asignaciones, pero en picking.</summary>
     Task<IReadOnlySet<Guid>> ListAwaitingReplenishmentAsync(
         Guid tenantId, IReadOnlyCollection<Guid> reservationIds, CancellationToken cancellationToken);
+
+    /// <summary>Con cuántas placas salió cada pedido despachado: las placas distintas de sus reservas <c>Consumed</c> (el despacho consume cada
+    /// reserva con su placa). Se llama con el id del pedido de <b>Quotations</b> (<c>demand_id</c>) y sólo de pedidos <c>Shipped</c>: un pedido
+    /// de salida cancelado puede compartirlo con su reemplazo. Una consulta para todos; el que no tiene placas no viene.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountDispatchedUnitsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
 /// <summary>La liberación automática por regla (spec T5 §5.1, §6.2, D-4). El aplicador del inventario básico la llama justo después de reservar, en

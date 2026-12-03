@@ -80,7 +80,7 @@ public sealed class OutboundOrderComposer(
                     inHand + PickedOf(order, line),
                     inHand,
                     PickedOf(order, line),
-                    line.QuantityPacked,
+                    PackedOf(order, line),
                     line.QuantityWaived);
             })
             .ToList();
@@ -94,6 +94,12 @@ public sealed class OutboundOrderComposer(
         var boxes = live.Count == 0 ? [] : await handlingUnitComposer.ComposeAsync(order.TenantId, live, order.OrderNumber, cancellationToken);
 
         var (requested, allocated, awaiting, missing) = Totals(order);
+        var inHandTotal = order.Lines.Sum(line => InHandOf(order, line, located, places));
+        var pickedTotal = order.Lines.Sum(line => PickedOf(order, line));
+        // Despachado, las placas están cerradas: cuenta con cuántas salió. Es la única rama que paga una consulta más.
+        var unitCount = order.Status == OutboundOrderStatus.Shipped
+            ? (await reservations.CountDispatchedUnitsAsync(order.TenantId, [order.OrderId], cancellationToken)).GetValueOrDefault(order.OrderId)
+            : live.Count;
         return new OutboundOrderDto(
             order.Id,
             order.OrderId,
@@ -129,7 +135,13 @@ public sealed class OutboundOrderComposer(
             order.TrackingNumber,
             order.Partial,
             boxes,
-            SinceOf(order, await WaitingSinceAsync([order], places, cancellationToken)));
+            SinceOf(order, await WaitingSinceAsync([order], places, cancellationToken)),
+            inHandTotal + pickedTotal,
+            inHandTotal,
+            pickedTotal,
+            order.Lines.Sum(line => PackedOf(order, line)),
+            order.Lines.Sum(line => WaivedOf(order, line)),
+            unitCount);
     }
 
     // T7 §6.3: las placas vivas del pedido (no Closed): las que están en una estación o en un carril.
@@ -152,12 +164,7 @@ public sealed class OutboundOrderComposer(
         var names = places.Names;
         var located = await reservations.ListOpenLocatedForDisplayAsync(
             orders[0].TenantId, [.. orders.Select(order => order.OrderId).Distinct()], cancellationToken);
-        var unitCounts = new Dictionary<Guid, int>();
-        foreach (var order in orders.Where(order => order.PackedAt is not null))
-        {
-            unitCounts[order.Id] = (await LiveUnitsAsync(order, cancellationToken)).Count;
-        }
-
+        var unitCounts = await UnitCountsAsync(orders, cancellationToken);
         var waitingSince = await WaitingSinceAsync(orders, places, cancellationToken);
         return
         [
@@ -187,7 +194,7 @@ public sealed class OutboundOrderComposer(
                     order.Version,
                     order.Lines.Sum(line => PickedOf(order, line)),
                     order.Lines.Sum(line => InHandOf(order, line, rows, places)),
-                    order.Lines.Sum(line => line.QuantityPacked),
+                    order.Lines.Sum(line => PackedOf(order, line)),
                     order.PackedAt,
                     unitCounts.GetValueOrDefault(order.Id),
                     order.Partial,
@@ -195,6 +202,34 @@ public sealed class OutboundOrderComposer(
                     SinceOf(order, waitingSince));
             }),
         ];
+    }
+
+    // Spec 2026-12-02 §4 y §6: la misma regla que la ficha (<c>LiveUnitsAsync</c>), sin una consulta por pedido: las placas no cerradas de los pedidos
+    // que no salieron y las placas de las reservas consumidas de los despachados. Dos consultas como máximo por página, con el tenant.
+    private async Task<IReadOnlyDictionary<Guid, int>> UnitCountsAsync(IReadOnlyList<OutboundOrder> orders, CancellationToken cancellationToken)
+    {
+        var tenantId = orders[0].TenantId;
+        var counts = new Dictionary<Guid, int>();
+        var shipped = orders.Where(order => order.Status == OutboundOrderStatus.Shipped).ToList();
+        var live = orders.Where(order => order.Status != OutboundOrderStatus.Shipped).Select(order => order.Id).ToList();
+        if (live.Count > 0)
+        {
+            foreach (var (id, count) in await handlingUnits.CountLiveBySourceAsync(tenantId, HandlingUnitSources.OutboundOrder, live, cancellationToken))
+            {
+                counts[id] = count;
+            }
+        }
+
+        if (shipped.Count > 0)
+        {
+            var dispatched = await reservations.CountDispatchedUnitsAsync(tenantId, [.. shipped.Select(order => order.OrderId)], cancellationToken);
+            foreach (var order in shipped)
+            {
+                counts[order.Id] = dispatched.GetValueOrDefault(order.OrderId);
+            }
+        }
+
+        return counts;
     }
 
     // T8 §5.7: el mismo cálculo que el tablero. Sólo los pedidos que podrían esperar pagan la consulta.
@@ -251,20 +286,28 @@ public sealed class OutboundOrderComposer(
         : places.Receiving.Contains(reservation.LocationId!.Value) ? "CrossDock"
         : "Pickable";
 
-    // T6 §5.7: lo de la mano son las filas abiertas del pedido en HANDLING (un solo Pick abierto por pedido). Un pedido cancelado ya las soltó.
+    // T6 §5.7: lo de la mano son las filas abiertas del pedido en HANDLING (un solo Pick abierto por pedido). Un pedido cancelado ya las soltó: las filas
+    // abiertas con sus mismos ids son las del pedido que lo reemplazó (comparten OrderId y OrderLineId), así que lo cancelado vale 0 (spec 2026-12-02 §5).
     private static decimal InHandOf(OutboundOrder order, OutboundOrderLine line, IReadOnlyList<Reservation> located, Places places) =>
-        located
+        IsVoid(order, line) ? 0m : located
             .Where(reservation => reservation.DemandId == order.OrderId
                 && reservation.DemandLineId == line.OrderLineId
                 && places.Handling.Contains(reservation.LocationId!.Value))
             .Sum(reservation => reservation.Quantity);
 
-    private static decimal PickedOf(OutboundOrder order, OutboundOrderLine line) =>
-        order.Status == OutboundOrderStatus.Cancelled || line.LineStatus == OutboundLineStatus.Cancelled ? 0m : line.QuantityPicked;
+    // Spec 2026-12-02 §5: una línea cancelada, o cualquier línea de un pedido cancelado, no aporta nada. Ficha, línea y lista leen estas funciones, para
+    // que no diverjan (InHandOf, PickedOf, PackedOf, WaivedOf y ShortOf).
+    private static bool IsVoid(OutboundOrder order, OutboundOrderLine line) =>
+        order.Status == OutboundOrderStatus.Cancelled || line.LineStatus == OutboundLineStatus.Cancelled;
+
+    private static decimal PickedOf(OutboundOrder order, OutboundOrderLine line) => IsVoid(order, line) ? 0m : line.QuantityPicked;
+
+    private static decimal PackedOf(OutboundOrder order, OutboundOrderLine line) => IsVoid(order, line) ? 0m : line.QuantityPacked;
+
+    private static decimal WaivedOf(OutboundOrder order, OutboundOrderLine line) => IsVoid(order, line) ? 0m : line.QuantityWaived;
 
     // Una línea cancelada no pide nada: no falta nada de ella.
-    private static decimal ShortOf(OutboundOrder order, OutboundOrderLine line) =>
-        order.Status == OutboundOrderStatus.Cancelled || line.LineStatus == OutboundLineStatus.Cancelled ? 0m : line.QuantityShort;
+    private static decimal ShortOf(OutboundOrder order, OutboundOrderLine line) => IsVoid(order, line) ? 0m : line.QuantityShort;
 
     private static (decimal Requested, decimal Allocated, decimal Awaiting, decimal Short) Totals(OutboundOrder order)
     {
