@@ -69,6 +69,10 @@ data:
   Valkey__Areas__RateLimiting: "true"
   Valkey__Areas__Sessions: "true"
   Valkey__Areas__Permissions: "true"
+  # Marca de arranque del consumidor wms.inventory-events (spec 2026-11-27, § 5.2). Obligatoria: sin ella la API no arranca
+  # (WmsInventoryEventsOptionsValidator). Es la misma fecha que traía la imagen desplegada el 2026-11-27 (17b100f12), no la del
+  # despliegue: el inbox ya evita repetir lo procesado, y una fecha posterior saltaría los eventos que sigan pendientes.
+  Wms__InventoryEvents__StartAt: "2026-11-28T00:00:00+00:00"
   # Authentication__Authority queda sin definir: por defecto toma el emisor propio de
   # Google (https://accounts.google.com) en QepServiceCollectionExtensions.AddAuthentication.
   # Sólo la audiencia (el client id de OAuth de Google) debe proveerse por entorno.

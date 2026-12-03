@@ -15,10 +15,12 @@ spec:
     matchLabels:
       app: #{APP_NAME}#
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+    # Con corte, sólo para la versión que lleva WMS T6 y T7 (decisión del owner, 2026-12-01): un pod viejo no sabe leer las
+    # ubicaciones Handling ni los pedidos Packed/Staged/Shipped. Recreate apaga el pod viejo antes de crear el nuevo, que
+    # migra al arrancar. En la versión siguiente se vuelve a RollingUpdate con maxSurge: 1 y maxUnavailable: 0.
+    # El null es a propósito: borra el rollingUpdate vivo, que la API rechaza junto con Recreate.
+    type: Recreate
+    rollingUpdate: null
   template:
     metadata:
       labels:
