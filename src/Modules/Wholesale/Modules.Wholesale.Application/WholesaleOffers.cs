@@ -40,7 +40,8 @@ public sealed record WholesaleOffer(
     decimal TaxRatePercent,
     Guid ProductId = default,
     string ProductName = "",
-    string? ImageUrl = null);
+    string? ImageUrl = null,
+    string? ThumbnailUrl = null);
 
 /// <summary>
 /// Las ofertas de un pedido que ya existe (<see cref="WholesaleOffers.OffersForOrderAsync"/>) y el flag vivo de la lista del
@@ -355,7 +356,8 @@ public sealed class WholesaleOffers(
             item.TaxRatePercent,
             item.ProductId,
             item.ProductName,
-            item.ImageUrl);
+            item.ImageUrl,
+            item.ThumbnailUrl);
     }
 
     private static WholesaleDomainException NotVisible(string? code) => new(

@@ -75,7 +75,8 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
     internal static int? SnapshotDays(
         EmployeeResult snapshot, IReadOnlyCollection<Vacation> ofTheEmployee, Vacation vacation, DateOnly quincenaStart)
     {
-        if (ofTheEmployee.Count(item => item.EmployeeId == vacation.EmployeeId) == 1)
+        // A compensated vacation has no days: it does not count as another vacation of the quincena.
+        if (ofTheEmployee.Count(item => item.EmployeeId == vacation.EmployeeId && item.Kind == VacationKind.Enjoyed) == 1)
         {
             return snapshot.Liquidation.VacationDays;
         }
@@ -133,9 +134,12 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
             vacation.BusinessDays,
             vacation.ReturnDate,
             vacation.PreviousMonthIbc,
-            VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, contract)
-                .Select(days => new VacationQuincenaDto(days.Start, days.End, days.Days))
-                .ToList(),
+            // A compensated vacation takes no days in any quincena: it is only paid.
+            vacation.Kind == VacationKind.Compensated
+                ? []
+                : VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, contract)
+                    .Select(days => new VacationQuincenaDto(days.Start, days.End, days.Days))
+                    .ToList(),
             paidIn,
             vacation.ExternalMonths
                 .OrderBy(month => month.Month)
@@ -144,6 +148,8 @@ public sealed class VacationComposer(IVacationRepository vacations, IPayrollPeri
                     month.VacationPay, month.HealthAdvance, month.PensionAdvance, month.SolidarityFundAdvance))
                 .ToList(),
             vacation.Version,
-            new VacationCanDto(Update: !frozen, Delete: !frozen));
+            new VacationCanDto(Update: !frozen, Delete: !frozen),
+            vacation.Kind.ToString(),
+            vacation.CompensatedDays);
     }
 }

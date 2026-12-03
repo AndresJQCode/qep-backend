@@ -149,7 +149,7 @@ public sealed class LiquidationPlanner(
                 period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), legal, cancellationToken);
             var input = EngineInputFactory.Build(
                 employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs,
-                absencePlan);
+                absencePlan, vacationPlan.Compensated);
             liquidable.Add(new PlannedEmployee(employee, eligibility, input, InputFingerprint.Of(input)));
         }
 

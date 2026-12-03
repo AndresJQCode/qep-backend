@@ -42,6 +42,10 @@ public sealed record RecurringInput(
     decimal? RemainingCap);
 
 /// <summary>Todo lo que el motor lee de una quincena de un empleado. Sin fecha ni reloj: el período y la foto legal vienen adentro.</summary>
+/// <param name="CompensatedVacations">
+/// Las vacaciones compensadas que se pagan en esta quincena (spec 2026-12-03). Va al final y nula por defecto: se lee como vacía, y
+/// vacía no cambia la huella.
+/// </param>
 public sealed record EngineInput(
     Guid EmployeeId,
     PeriodInfo Period,
@@ -57,4 +61,8 @@ public sealed record EngineInput(
     IReadOnlyList<RecurringInput> Recurring,
     MonthAccumulators Prior,
     IReadOnlyList<VacationInput> Vacations,
-    IReadOnlyList<AbsenceInput> Absences);
+    IReadOnlyList<AbsenceInput> Absences,
+    IReadOnlyList<CompensatedVacationInput>? CompensatedVacations = null)
+{
+    public IReadOnlyList<CompensatedVacationInput> CompensatedVacations { get; init; } = CompensatedVacations ?? [];
+}

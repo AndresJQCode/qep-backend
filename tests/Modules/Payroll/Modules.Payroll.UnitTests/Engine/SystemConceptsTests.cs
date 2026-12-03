@@ -55,12 +55,14 @@ public sealed class SystemConceptsTests
         ("00000000-0000-0000-0003-000000000010", SystemConceptKey.BeneficiarySocialSecurity, "Seguridad Social Beneficiario", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000011", SystemConceptKey.FreeInvestmentLoan, "Libre Inversión", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000012", SystemConceptKey.Loan, "Préstamo", Deduction, null, false),
+        ("00000000-0000-0000-0002-000000000026", SystemConceptKey.SeverancePayment, "Pago de cesantías", Income, false, false),
+        ("00000000-0000-0000-0002-000000000027", SystemConceptKey.SeveranceInterestPayment, "Pago de intereses a las cesantías", Income, false, false),
     ];
 
     [Fact]
-    public void TheFortyThreeSystemConceptsHaveTheContractTable()
+    public void TheFortyFiveSystemConceptsHaveTheContractTable()
     {
-        Assert.Equal(43, Expected.Length);
+        Assert.Equal(45, Expected.Length);
         Assert.Equal(Expected.Length, SystemConcepts.All.Count);
         for (var index = 0; index < Expected.Length; index++)
         {
@@ -77,10 +79,34 @@ public sealed class SystemConceptsTests
 
     // Positions 0-10 (hours and the four incomes of today) and 32 («Otra deducción») are the twelve that exist since before.
     [Fact]
-    public void OnlyTheThirtyOneNewOnesYieldToAnOwnHomonym() =>
+    public void OnlyTheThirtyThreeNewOnesYieldToAnOwnHomonym() =>
         Assert.Equal(
             Expected.Select((_, index) => index is >= 11 and <= 31 or >= 33).ToArray(),
             SystemConcepts.All.Select(concept => concept.YieldsToOwn).ToArray());
+
+    // Spec 2026-12-03 «vacaciones compensadas y pago de cesantías»: the two payments of a social benefit go after everything that
+    // existed, with ids of the income series, and are recognised by id (never by name: an own homonym keeps its own treatment).
+    [Fact]
+    public void PaymentConceptsAreAtTheEndWithFixedIds()
+    {
+        var severance = SystemConcepts.All[^2];
+        var interest = SystemConcepts.All[^1];
+
+        Assert.Equal((Guid.Parse("00000000-0000-0000-0002-000000000026"), SystemConceptKey.SeverancePayment), (severance.Id, severance.Key));
+        Assert.Equal((Guid.Parse("00000000-0000-0000-0002-000000000027"), SystemConceptKey.SeveranceInterestPayment), (interest.Id, interest.Key));
+        Assert.Equal([SystemConceptKey.SeverancePayment, SystemConceptKey.SeveranceInterestPayment], Enum.GetValues<SystemConceptKey>()[^2..]);
+        Assert.All([severance, interest], concept =>
+        {
+            Assert.Equal(ConceptKind.Income, concept.Kind);
+            Assert.False(concept.DefaultSalaryConstitutive);
+            Assert.False(concept.DefaultOccasional);
+            Assert.True(concept.YieldsToOwn);
+        });
+        Assert.True(SystemConcepts.IsBenefitPayment(severance.Id));
+        Assert.True(SystemConcepts.IsBenefitPayment(interest.Id));
+        Assert.False(SystemConcepts.IsBenefitPayment(SystemConcepts.All[10].Id));
+        Assert.False(SystemConcepts.IsBenefitPayment(Guid.NewGuid()));
+    }
 
     [Fact]
     public void TheTwelveOfTodayKeepTheirIdKeyAndName()
@@ -88,7 +114,7 @@ public sealed class SystemConceptsTests
         var today = SystemConcepts.All.Where(concept => !concept.YieldsToOwn).ToList();
 
         Assert.Equal(12, today.Count);
-        Assert.Equal(31, SystemConcepts.All.Count(concept => concept.YieldsToOwn));
+        Assert.Equal(33, SystemConcepts.All.Count(concept => concept.YieldsToOwn));
         Assert.Equal(
             [
                 "00000000-0000-0000-0001-000000000001", "00000000-0000-0000-0001-000000000002", "00000000-0000-0000-0001-000000000003",

@@ -17,13 +17,18 @@ public sealed record AbsenceRequest(
     string? Notes);
 
 /// <summary><c>POST …/absences/preview</c>: el mismo cuerpo, sin escribir; <c>Notes</c> se ignora.</summary>
+/// <param name="AbsenceId">
+/// La ausencia guardada que el diálogo está editando; nulo al crear. El preview la quita del conjunto y pone la candidata con su
+/// mismo id, así la cadena de prórrogas y el ordinal no se rompen y sus días no cuentan dos veces. La pantalla no puede saberlo sola.
+/// </param>
 public sealed record AbsencePreviewRequest(
     string? Type,
     DateOnly? StartDate,
     DateOnly? EndDate,
     Guid? ExtensionOf,
     decimal? PreviousMonthIbc,
-    string? Notes);
+    string? Notes,
+    Guid? AbsenceId = null);
 
 /// <param name="Days">Los días de nómina de esta ausencia en la quincena.</param>
 public sealed record AbsenceQuincenaDto(DateOnly StartDate, DateOnly EndDate, int Days);

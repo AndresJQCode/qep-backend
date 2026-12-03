@@ -7,8 +7,12 @@ namespace Modules.Payroll.Application;
 public sealed record UnpaidVacation(Guid EmployeeId, Guid VacationId, DateOnly PaidInStart, DateOnly PaidInEnd);
 
 /// <param name="PaidElsewhere">The start of each quincena whose stored photo these inputs read: a quincena that is only Liquidated must still be what it calculated.</param>
+/// <param name="Compensated">The compensated vacations paid in this quincena (spec 2026-12-03), with the salary of the payment day.</param>
 public sealed record VacationPlan(
-    IReadOnlyList<VacationInput> Inputs, IReadOnlyList<UnpaidVacation> Unpaid, IReadOnlyList<DateOnly> PaidElsewhere);
+    IReadOnlyList<VacationInput> Inputs,
+    IReadOnlyList<UnpaidVacation> Unpaid,
+    IReadOnlyList<DateOnly> PaidElsewhere,
+    IReadOnlyList<CompensatedVacationInput> Compensated);
 
 /// <summary>
 /// De las vacaciones registradas de un empleado, lo que el motor lee en una quincena (spec «Entrada del motor y huella»). Lee las
@@ -35,8 +39,9 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         var inputs = new List<VacationInput>();
         var unpaid = new List<UnpaidVacation>();
         var paidElsewhere = new List<DateOnly>();
+        // A compensated vacation takes no days: it is never a VacationInput (it travels as a CompensatedVacationInput).
         foreach (var vacation in vacations
-            .Where(item => VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
+            .Where(item => item.Kind == VacationKind.Enjoyed && VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
             .OrderBy(item => item.StartDate)
             .ThenBy(item => item.Id.Value))
         {
@@ -62,8 +67,27 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
             }
         }
 
-        return new VacationPlan(inputs, unpaid, paidElsewhere);
+        return new VacationPlan(inputs, unpaid, paidElsewhere, CompensatedOf(period, contract, vacations));
     }
+
+    // Only the quincena that contains the payment reads it, with the salary in force that day (CST art. 189). A payment outside the
+    // contract is never carried: saving it is refused (VacationRules), and the employee would be blocked anyway.
+    private static List<CompensatedVacationInput> CompensatedOf(
+        PayrollPeriod period, HrContractSource contract, IReadOnlyList<Vacation> vacations) =>
+        vacations
+            .Where(item => item.Kind == VacationKind.Compensated
+                && item.StartDate >= period.StartDate && item.StartDate <= period.EndDate
+                && item.StartDate >= contract.StartDate
+                && (contract.EndedOn is not { } ended || item.StartDate <= ended))
+            .OrderBy(item => item.StartDate)
+            .ThenBy(item => item.Id.Value)
+            .Select(item =>
+            {
+                var salary = SalaryOn(contract, item.StartDate);
+                return new CompensatedVacationInput(
+                    item.Id.Value, item.StartDate, item.CompensatedDays!.Value, salary.Amount, salary.EffectiveDate);
+            })
+            .ToList();
 
     private async Task<(VacationInput Input, UnpaidVacation? Unpaid, DateOnly? ReadFrom)> BuildOneAsync(
         PayrollPeriod period,

@@ -6,7 +6,8 @@ namespace Modules.Payroll.Domain.Engine;
 /// más la parte de los días de vacaciones y la de los de ausencia del mes, con piso por días y tope de 25 SMMLV; base de salud, pensión
 /// y FSP. <paramref name="ArlBase"/> es lo mismo sin esas dos partes y con piso sólo por días trabajados: los días de vacaciones y de
 /// ausencia no cotizan ARL. <paramref name="ParafiscalBase"/> es <c>SalDev_m</c> (salario, horas e ingresos salariales del mes) más el
-/// valor de los días de vacaciones y el de las licencias remuneradas, sin la regla del 40 % ni piso ni tope; base de caja, ICBF y SENA.
+/// valor de los días de vacaciones, el de las licencias remuneradas y el de las vacaciones compensadas del mes, sin la regla del 40 % ni
+/// piso ni tope; base de caja, ICBF y SENA.
 /// </summary>
 public sealed record IbcOutcome(decimal SocialSecurityIbc, decimal ArlBase, decimal ParafiscalBase, PayrollLine Line);
 
@@ -28,7 +29,8 @@ public static class IbcRule
         decimal salaryLine,
         MonthIncome month,
         AbsenceDaysOutcome? absences = null,
-        AbsencePayOutcome? absencePay = null)
+        AbsencePayOutcome? absencePay = null,
+        decimal compensatedVacationPay = 0m)
     {
         absences ??= AbsenceDaysOutcome.None;
         absencePay ??= AbsencePayOutcome.None;
@@ -93,6 +95,13 @@ public static class IbcRule
             }
         }
 
+        // L-2 to L-5 (spec 2026-12-03): a compensated vacation enters only the parafiscal base, the first half's included.
+        var compensatedMonth = input.Prior.CompensatedVacationPay + compensatedVacationPay;
+        if (compensatedMonth != 0m)
+        {
+            inputs.Add(new TraceInput("Vacaciones compensadas del mes (sólo parafiscales)", compensatedMonth));
+        }
+
         // D-1 (owner, 2026-12-02): what is occasional enters no computation above, neither the total nor what the 40 % is compared
         // with. It is only shown.
         if (month.OccasionalIncomeMonth != 0m)
@@ -113,6 +122,6 @@ public static class IbcRule
                 [legal.NonSalaryCapRate, legal.IbcCapSmmlv, legal.Smmlv],
                 notes.Count == 0 ? null : string.Join("; ", notes)));
         return new IbcOutcome(
-            ibc, arlBase, salaryEarningsMonth + vacations.ParafiscalValue + absencePay.MonthPaidLeave, line);
+            ibc, arlBase, salaryEarningsMonth + vacations.ParafiscalValue + absencePay.MonthPaidLeave + compensatedMonth, line);
     }
 }

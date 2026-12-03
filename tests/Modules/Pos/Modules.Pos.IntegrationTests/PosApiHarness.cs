@@ -378,6 +378,9 @@ internal static class PosApiHarness
         return token;
     }
 
+    /// <summary>La URL base del bucket público de las pruebas: la que arman las URLs públicas de las imágenes.</summary>
+    public const string PublicBaseUrl = "https://cdn.qep.test";
+
     public sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
     {
         /// <summary>Ajuste opcional del contenedor para una prueba (p. ej. un doble con compuerta).</summary>
@@ -399,6 +402,10 @@ internal static class PosApiHarness
             builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
             builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
             builder.UseSetting("Storage:R2:Bucket", "test-bucket");
+            // Con el bucket público configurado, un archivo publicado tiene URL (imagen y miniatura de la tarjeta). Sin un archivo
+            // publicado ninguna lectura cambia, así que las demás pruebas no lo notan (mismo criterio que CatalogApiFactory).
+            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
+            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
             // Fijados, nunca heredados de appsettings ni de los user-secrets de quien corre las
             // pruebas (mismo criterio que CompaniesApiHarness y QuotationsApiHarness).
             builder.UseSetting("Notifications:EmailProvider", "log");

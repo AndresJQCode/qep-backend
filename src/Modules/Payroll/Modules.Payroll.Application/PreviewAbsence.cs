@@ -10,8 +10,9 @@ public sealed record PreviewAbsenceQuery(Guid TenantId, Guid CompanyId, Guid Emp
     : IQuery<AbsencePreviewDto>;
 
 /// <summary>
-/// Counts the payroll days and who pays them before saving, so the dialog never counts in the browser. It does not write, and it
-/// never answers overlap or lock errors: it does not know which absence is being edited.
+/// Counts the payroll days and who pays them before saving, so the dialog never counts in the browser. It does not write and it never
+/// answers overlap or lock errors. When the dialog edits a saved absence it sends its id: that one leaves the set and the candidate
+/// takes its place with the same id.
 /// </summary>
 public sealed class PreviewAbsenceHandler(
     IExecutionContext executionContext,
@@ -39,12 +40,20 @@ public sealed class PreviewAbsenceHandler(
         var facts = await rules.CheckAsync(query.TenantId, query.CompanyId, query.EmployeeId, start, end, cancellationToken);
 
         var existing = await absences.ListByEmployeeAsync(query.TenantId, query.CompanyId, query.EmployeeId, cancellationToken);
+        AbsenceId? edited = null;
+        if (request.AbsenceId is { } absenceId)
+        {
+            // The list is already tenant, company and employee: an id outside it is not this employee's.
+            edited = existing.Any(item => item.Id.Value == absenceId) ? new AbsenceId(absenceId) : throw PayrollNotFound.Absence(absenceId);
+            existing = existing.Where(item => item.Id != edited).ToList();
+        }
+
         var extensionOf = request.ExtensionOf is { } extension ? new AbsenceId(extension) : (AbsenceId?)null;
         AbsenceRules.EnsurePrevious(existing, type, start, extensionOf, allowSharedPrevious: true);
 
         // The one being previewed against the others that do not overlap it: the preview does not answer overlap.
         var candidate = Absence.Create(
-            AbsenceId.New(), query.TenantId, query.CompanyId, query.EmployeeId, type, start, end, extensionOf,
+            edited ?? AbsenceId.New(), query.TenantId, query.CompanyId, query.EmployeeId, type, start, end, extensionOf,
             request.PreviousMonthIbc, null, DateTimeOffset.UnixEpoch);
         var all = existing.Where(item => !item.Overlaps(start, end)).Append(candidate).ToList();
         var offsets = AbsenceChain.Offsets(all);

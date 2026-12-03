@@ -53,4 +53,8 @@ public enum SystemConceptKey
     BeneficiarySocialSecurity,
     FreeInvestmentLoan,
     Loan,
+
+    // Pagos de prestaciones sociales (CST art. 128): ingresos fuera de toda base. El motor los reconoce por id, no por nombre.
+    SeverancePayment,
+    SeveranceInterestPayment,
 }
