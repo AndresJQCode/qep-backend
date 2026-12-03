@@ -335,6 +335,25 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03: the same rows, with the error codes that already exist.
+    [Fact]
+    public async Task SeverancePaymentConstitutiveYesRowError()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await PreviewAsync(scene, Workbook(
+            Row("1001", "Pago de cesantías", amount: "1200000", constitutive: PayrollLabels.Yes),
+            Row("1002", "Pago de intereses a las cesantías", amount: "144000"))));
+
+        var error = Assert.Single(preview.GetProperty("errors").EnumerateArray());
+        Assert.Equal(2, error.GetProperty("rowNumber").GetInt32());
+        Assert.Equal("payroll.import.row.salary_constitutive_not_allowed", error.GetProperty("code").GetString());
+        Assert.Equal("salaryConstitutive", error.GetProperty("field").GetString());
+        var interest = Assert.Single(preview.GetProperty("validRows").EnumerateArray());
+        Assert.False(interest.GetProperty("salaryConstitutive").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task ARepeatedOvertimeMarksBothRows()
     {

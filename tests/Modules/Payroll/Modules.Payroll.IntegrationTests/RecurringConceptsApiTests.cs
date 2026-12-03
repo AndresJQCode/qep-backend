@@ -157,6 +157,22 @@ public sealed class RecurringConceptsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03: the payment of a social benefit is captured once, in its quincena; it is never recurring.
+    [Fact]
+    public async Task SeverancePaymentAsRecurringIs422()
+    {
+        var scene = await NewSceneAsync(_fixture);
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            ListUrl(scene), Body(conceptId: Modules.Payroll.Domain.SystemConcepts.SeverancePaymentId, cap: null), Ct);
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "conceptId"));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task TheClassificationFollowsTheKindOfTheConcept()
     {
