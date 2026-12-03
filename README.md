@@ -7387,7 +7387,7 @@ Spec `docs/superpowers/specs/2026-12-02-wms-totales-salida-design.md`. Sin migra
 | `handlingUnitCount` | placas no `Closed` del pedido; **despachado**, con cuántas salió (placas distintas de sus reservas `Consumed`, igual al evento del despacho) |
 
 Cada total es la suma de las líneas **no canceladas** y vale 0 en un pedido cancelado (`IsVoid` en `OutboundOrderComposer`: una sola regla para
-línea, ficha y lista). Mezclan unidades base: comparan avance contra lo pedido, no son una cantidad física. `LineCount` sigue contando también las
+línea, ficha y lista, salvo el `quantityWaived` de la línea, que viaja sin ella). Mezclan unidades base: comparan avance contra lo pedido, no son una cantidad física. `LineCount` sigue contando también las
 canceladas. La lista (`OutboundOrderSummaryDto`) no gana campos, pero su `handlingUnitCount` usa la misma regla de la ficha (antes era 0 mientras se
 empacaba y después de despachar) y sus `quantityPacked` y `quantityInHand` de lo cancelado pasaron a 0.
 

@@ -295,8 +295,8 @@ public sealed class OutboundOrderComposer(
                 && places.Handling.Contains(reservation.LocationId!.Value))
             .Sum(reservation => reservation.Quantity);
 
-    // Spec 2026-12-02 §5: una línea cancelada, o cualquier línea de un pedido cancelado, no aporta nada. Ficha, línea y lista leen estas funciones, para
-    // que no diverjan (InHandOf, PickedOf, PackedOf, WaivedOf y ShortOf).
+    // Spec 2026-12-02 §5: una línea cancelada, o cualquier línea de un pedido cancelado, no aporta nada. Las cantidades salen de estas funciones para
+    // que ficha, línea y lista no diverjan. Excepción: QuantityWaived de la línea viaja crudo (D-3 no lo nombra); WaivedOf sólo alimenta el total.
     private static bool IsVoid(OutboundOrder order, OutboundOrderLine line) =>
         order.Status == OutboundOrderStatus.Cancelled || line.LineStatus == OutboundLineStatus.Cancelled;
 
