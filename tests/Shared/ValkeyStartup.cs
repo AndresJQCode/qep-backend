@@ -21,13 +21,19 @@ internal static class ValkeyStartup
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(75);
 
     /// <summary>
-    /// El constructor base: imagen, puerto aleatorio y la espera del mensaje de listo. No se usa <c>Testcontainers.Redis</c>
-    /// porque su espera es un <c>PING</c> sin usuario, que con <c>user default off</c> nunca responde.
+    /// El constructor base: imagen, puerto aleatorio y la espera de listo. La espera es un <c>valkey-cli ping</c> dentro del
+    /// contenedor y no el mensaje «Ready to accept connections» del log: con el reloj de Docker atrasado, la lectura de logs sale
+    /// vacía y la espera nunca termina aunque Valkey escuche. El <c>valkey-cli</c> sin <c>-e</c> sale 0 ante una respuesta de error
+    /// (<c>NOAUTH</c>/<c>NOPERM</c> con <c>user default off</c>), así que con ACL también prueba que escucha; sale 1 si no conecta
+    /// (comprobado con ambas configuraciones). No se usa <c>Testcontainers.Redis</c> porque su espera es un <c>PING</c> sin
+    /// usuario, que con <c>user default off</c> nunca responde.
     /// </summary>
     internal static ContainerBuilder NewBuilder() =>
         new ContainerBuilder(Image)
             .WithPortBinding(Port, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Ready to accept connections", wait => wait.WithTimeout(AttemptTimeout)));
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted(
+                ["valkey-cli", "-p", Port.ToString(CultureInfo.InvariantCulture), "ping"],
+                wait => wait.WithTimeout(AttemptTimeout)));
 
     /// <summary>Arranca con reintento un contenedor que <paramref name="build"/> arma de nuevo en cada intento.</summary>
     internal static Task<IContainer> StartAsync(Func<ContainerBuilder> build, CancellationToken ct, int attempts = 2) =>
