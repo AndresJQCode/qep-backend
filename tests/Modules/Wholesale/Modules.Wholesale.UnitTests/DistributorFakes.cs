@@ -407,6 +407,11 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
         Guid ownerUserId, TenantRegistrationData data, string correlationId, CancellationToken cancellationToken) =>
         throw new NotSupportedException("The invitation registers with the reserved id.");
 
+    public Task<Guid> RegisterMemberWorkspaceAsync(
+        TenantId originTenantId, Guid userId, string userEmail, TenantRegistrationData data, string correlationId,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The invitation registers with the reserved id.");
+
     public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();

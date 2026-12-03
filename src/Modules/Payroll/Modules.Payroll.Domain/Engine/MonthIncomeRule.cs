@@ -1,10 +1,13 @@
 namespace Modules.Payroll.Domain.Engine;
 
 /// <summary>Los acumulados del mes que usan la exoneración, el tope del auxilio y el IBC (paso 4).</summary>
+/// <param name="NonSalaryIncomeMonth">Lo no constitutivo que se mide contra el 40 %: sin lo ocasional.</param>
+/// <param name="OccasionalIncomeMonth">Lo ocasional del mes: ninguna regla lo suma, el IBC sólo lo muestra en su rastro.</param>
 public sealed record MonthIncome(
     decimal SalaryIncomeMonth,
     decimal OvertimeMonth,
     decimal NonSalaryIncomeMonth,
+    decimal OccasionalIncomeMonth,
     decimal MonthSalaryIncome,
     decimal TransportCapIncome);
 
@@ -16,7 +19,8 @@ public static class MonthIncomeRule
         decimal salaryInForce,
         decimal salaryIncome,
         decimal overtime,
-        decimal nonSalaryIncome)
+        decimal nonSalaryIncome,
+        decimal occasionalIncome)
     {
         var salaryIncomeMonth = input.Prior.SalaryIncome + salaryIncome;
         var overtimeMonth = input.Prior.Overtime + overtime;
@@ -31,6 +35,7 @@ public static class MonthIncomeRule
             salaryIncomeMonth,
             overtimeMonth,
             nonSalaryIncomeMonth,
+            input.Prior.OccasionalIncome + occasionalIncome,
             salaryInForce + salaryIncomeMonth + overtimeMonth,
             transportCapIncome);
     }

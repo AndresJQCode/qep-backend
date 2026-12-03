@@ -26,6 +26,15 @@ public sealed class PayrollConcept
     /// <summary>Sólo <c>Income</c>: la sugerencia de si constituye salario; nulo = sin sugerencia (quien captura elige).</summary>
     public bool? DefaultSalaryConstitutive { get; private set; }
 
+    /// <summary>
+    /// Lo guardado, tal cual. Para decidir se lee <see cref="SuggestsOccasional"/>: un pod de la versión anterior puede cambiar
+    /// <see cref="DefaultSalaryConstitutive"/> sin conocer esta marca.
+    /// </summary>
+    public bool DefaultOccasional { get; private set; }
+
+    /// <summary>Sólo un ingreso no constitutivo puede sugerir que es ocasional; cualquier otra combinación se lee como que no.</summary>
+    public bool SuggestsOccasional => DefaultOccasional && Kind == ConceptKind.Income && DefaultSalaryConstitutive == false;
+
     /// <summary>Sólo <c>Overtime</c>: el factor que multiplica el valor hora.</summary>
     public decimal? Multiplier { get; private set; }
 
@@ -47,7 +56,8 @@ public sealed class PayrollConcept
         string name,
         bool? defaultSalaryConstitutive,
         decimal? multiplier,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool defaultOccasional = false)
     {
         var concept = new PayrollConcept
         {
@@ -59,13 +69,13 @@ public sealed class PayrollConcept
             CreatedAt = now,
             UpdatedAt = now,
         };
-        concept.Apply(name, defaultSalaryConstitutive, multiplier);
+        concept.Apply(name, defaultSalaryConstitutive, defaultOccasional, multiplier);
         return concept;
     }
 
-    public void Update(string name, bool? defaultSalaryConstitutive, decimal? multiplier, DateTimeOffset now)
+    public void Update(string name, bool? defaultSalaryConstitutive, bool defaultOccasional, decimal? multiplier, DateTimeOffset now)
     {
-        Apply(name, defaultSalaryConstitutive, multiplier);
+        Apply(name, defaultSalaryConstitutive, defaultOccasional, multiplier);
         Touch(now);
     }
 
@@ -92,12 +102,13 @@ public sealed class PayrollConcept
     }
 
     // El validador ya garantizó la forma del cuerpo: un multiplicador sólo con horas extras y una clasificación sólo con ingresos.
-    private void Apply(string name, bool? defaultSalaryConstitutive, decimal? multiplier)
+    private void Apply(string name, bool? defaultSalaryConstitutive, bool defaultOccasional, decimal? multiplier)
     {
         Name = name.Trim();
         NormalizedName = PayrollText.Fold(name)
             ?? throw new ArgumentException("A concept needs a name.", nameof(name));
         DefaultSalaryConstitutive = Kind == ConceptKind.Income ? defaultSalaryConstitutive : null;
+        DefaultOccasional = defaultOccasional && DefaultSalaryConstitutive == false;
         Multiplier = Kind == ConceptKind.Overtime ? multiplier : null;
     }
 

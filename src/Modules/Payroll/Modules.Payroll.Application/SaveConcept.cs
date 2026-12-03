@@ -54,11 +54,12 @@ public sealed class CreateConceptHandler(
 
         var concept = PayrollConcept.Create(
             PayrollConceptId.New(), command.TenantId, command.CompanyId, kind, request.Name!,
-            request.DefaultSalaryConstitutive, request.Multiplier, now);
+            request.DefaultSalaryConstitutive, request.Multiplier, now, request.DefaultOccasional ?? false);
         concepts.Add(concept);
+        string[] fields = concept.DefaultOccasional ? ["kind", "name", "defaultOccasional"] : ["kind", "name"];
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.ConceptCreated,
-            PayrollAuditActions.Resources.Concept, concept.Id.ToString(), ["kind", "name"], now);
+            PayrollAuditActions.Resources.Concept, concept.Id.ToString(), fields, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return ConceptCatalogSnapshot.ToDto(concept);
@@ -106,13 +107,18 @@ public sealed class UpdateConceptHandler(
             ConceptNames.EnsureNotASystemName(kind, request.Name!);
         }
 
-        var changed = new List<string>(3);
+        // Sin el campo se conserva lo que el catálogo muestra, no la columna: una marca que un pod viejo dejó inválida no revive sola.
+        var occasional = request.DefaultOccasional
+            ?? (concept.SuggestsOccasional && request.DefaultSalaryConstitutive == false);
+
+        var changed = new List<string>(4);
         PayrollSupport.Diff(changed, "name", concept.Name, request.Name!.Trim());
         PayrollSupport.Diff(changed, "defaultSalaryConstitutive", concept.DefaultSalaryConstitutive, request.DefaultSalaryConstitutive);
+        PayrollSupport.Diff(changed, "defaultOccasional", concept.SuggestsOccasional, occasional);
         PayrollSupport.Diff(changed, "multiplier", concept.Multiplier, request.Multiplier);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        concept.Update(request.Name!, request.DefaultSalaryConstitutive, request.Multiplier, now);
+        concept.Update(request.Name!, request.DefaultSalaryConstitutive, occasional, request.Multiplier, now);
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.ConceptUpdated,
             PayrollAuditActions.Resources.Concept, concept.Id.ToString(), changed, now);

@@ -11,9 +11,13 @@ public sealed record ResolvedConcept(
     SystemConceptKey? SystemKey,
     bool? DefaultSalaryConstitutive,
     decimal? Multiplier,
-    bool Archived);
+    bool Archived,
+    bool DefaultOccasional);
 
-/// <summary>El catálogo de una empresa en un momento: los doce del sistema (R-11) más los propios, archivados incluidos.</summary>
+/// <summary>
+/// El catálogo de una empresa en un momento: los 43 del sistema (R-11), menos los de fábrica que ceden ante un propio homónimo
+/// activo, más los propios, archivados incluidos.
+/// </summary>
 public sealed class ConceptCatalogSnapshot
 {
     private readonly IReadOnlyDictionary<Guid, ResolvedConcept> _byId;
@@ -33,19 +37,33 @@ public sealed class ConceptCatalogSnapshot
         var byId = new Dictionary<Guid, ResolvedConcept>();
         var dtos = new List<PayrollConceptDto>(system.Count + ordered.Count);
         var archivedAt = new Dictionary<Guid, DateTimeOffset>();
+
+        // Un propio activo del mismo tipo y nombre normalizado desplaza al del sistema de fábrica en la pantalla (regla 1 del spec
+        // «catálogo de conceptos»); Find lo sigue resolviendo, así lo ya capturado liquida igual.
+        var activeOwnNames = ordered
+            .Where(concept => !concept.Archived)
+            .Select(concept => (concept.Kind, concept.NormalizedName))
+            .ToHashSet();
         foreach (var concept in system)
         {
             byId[concept.Id] = new ResolvedConcept(
-                concept.Id, concept.Kind, concept.Name, true, concept.Key, concept.DefaultSalaryConstitutive, null, false);
+                concept.Id, concept.Kind, concept.Name, true, concept.Key, concept.DefaultSalaryConstitutive, null, false,
+                concept.DefaultOccasional);
+            if (concept.YieldsToOwn && activeOwnNames.Contains((concept.Kind, PayrollText.Fold(concept.Name)!)))
+            {
+                continue;
+            }
+
             dtos.Add(new PayrollConceptDto(
                 concept.Id, concept.Kind.ToString(), concept.Name, true, concept.Key.ToString(),
-                concept.DefaultSalaryConstitutive, null, false, null));
+                concept.DefaultSalaryConstitutive, null, false, null, concept.DefaultOccasional));
         }
 
         foreach (var concept in ordered)
         {
             byId[concept.Id.Value] = new ResolvedConcept(
-                concept.Id.Value, concept.Kind, concept.Name, false, null, concept.DefaultSalaryConstitutive, concept.Multiplier, concept.Archived);
+                concept.Id.Value, concept.Kind, concept.Name, false, null, concept.DefaultSalaryConstitutive, concept.Multiplier, concept.Archived,
+                concept.SuggestsOccasional);
             dtos.Add(ToDto(concept));
             if (concept.ArchivedAt is { } archived)
             {
@@ -53,12 +71,23 @@ public sealed class ConceptCatalogSnapshot
             }
         }
 
-        // The importation matches a name without case or accents among the active concepts; on a clash between kinds the system one
-        // (inserted first) wins.
+        // The importation matches a name without case or accents among the active concepts, without looking at the kind. On a clash
+        // the first of these wins (regla 2 del spec): the twelve system concepts that exist since before, the active own ones and
+        // then the 31 of the factory, so no file that works today changes of concept.
         var byName = new Dictionary<string, ResolvedConcept>(StringComparer.Ordinal);
-        foreach (var resolved in byId.Values.Where(item => !item.Archived))
+        foreach (var concept in system.Where(item => !item.YieldsToOwn))
         {
-            byName.TryAdd(PayrollText.Fold(resolved.Name)!, resolved);
+            byName.TryAdd(PayrollText.Fold(concept.Name)!, byId[concept.Id]);
+        }
+
+        foreach (var concept in ordered.Where(item => !item.Archived))
+        {
+            byName.TryAdd(concept.NormalizedName, byId[concept.Id.Value]);
+        }
+
+        foreach (var concept in system.Where(item => item.YieldsToOwn))
+        {
+            byName.TryAdd(PayrollText.Fold(concept.Name)!, byId[concept.Id]);
         }
 
         _byId = byId;
@@ -87,6 +116,16 @@ public sealed class ConceptCatalogSnapshot
 
     public IReadOnlyList<PayrollConceptDto> ToDtos() => _dtos;
 
+    /// <summary>
+    /// Los nombres que la plantilla de Excel ofrece: los conceptos vivos que la importación resuelve a sí mismos. Un nombre que
+    /// resuelve a otro concepto (el mismo nombre de otro tipo, que gana el propio) no se ofrece, así lo que se elige es lo que se
+    /// importa; comparar sin tildes evita que «Préstamo» y «Prestamo» salgan los dos.
+    /// </summary>
+    public IReadOnlyList<string> ImportableNames() => _dtos
+        .Where(dto => !dto.Archived && FindActiveByName(dto.Name)?.Id == dto.Id)
+        .Select(dto => dto.Name)
+        .ToList();
+
     public static PayrollConceptDto ToDto(PayrollConcept concept) => new(
         concept.Id.Value,
         concept.Kind.ToString(),
@@ -96,7 +135,8 @@ public sealed class ConceptCatalogSnapshot
         concept.DefaultSalaryConstitutive,
         concept.Multiplier,
         concept.Archived,
-        concept.Version);
+        concept.Version,
+        concept.SuggestsOccasional);
 }
 
 /// <summary>Carga el catálogo de conceptos de una empresa. Sin caché: es una lectura por solicitud.</summary>

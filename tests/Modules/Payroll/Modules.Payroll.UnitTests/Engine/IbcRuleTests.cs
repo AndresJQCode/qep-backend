@@ -108,6 +108,53 @@ public sealed class IbcRuleTests
         Assert.Equal(1_000_000m, outcome.ParafiscalBase);
     }
 
+    // D-1 (owner, 2026-12-02): an occasional payment enters neither the 40 % total nor what is compared against it. By itself it is
+    // far over the 40 % here and moves nothing; the same amount as plain non-salary adds its excess.
+    [Fact]
+    public void AnOccasionalIncomeOverFortyPercentAddsNothing()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 11, 16), 5_000_000m) with
+        {
+            Prior = MonthAccumulators.Empty with { WorkedDays = 15, SalaryRaw = 2_500_000m, Salary = 2_500_000m },
+        };
+
+        var without = Ibc(plain);
+        var occasional = Ibc(plain with { Incomes = [EngineTestData.Occasional(5_000_000m)] });
+        var nonSalary = Ibc(plain with { Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 5_000_000m, false)] });
+
+        Assert.Equal(5_000_000m, without.SocialSecurityIbc);
+        Assert.Equal(5_000_000m, occasional.SocialSecurityIbc);
+        Assert.Equal(5_000_000m, occasional.ArlBase);
+        Assert.Equal(5_000_000m, occasional.ParafiscalBase);
+        Assert.Equal(6_000_000m, nonSalary.SocialSecurityIbc);
+        Assert.Equal(6_000_000m, nonSalary.ArlBase);
+        Assert.Equal(5_000_000m, nonSalary.ParafiscalBase);
+    }
+
+    [Fact]
+    public void TheOccasionalIncomeIsOnlyInTheTraceOfTheIbc()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 5_000_000m) with
+        {
+            Prior = MonthAccumulators.Empty with
+            {
+                WorkedDays = 15, SalaryRaw = 2_500_000m, Salary = 2_500_000m, OccasionalIncome = 1_000_000m,
+            },
+            Incomes = [EngineTestData.Occasional(500_000m)],
+        };
+
+        var trace = Ibc(input).Line.Trace;
+        var plain = Ibc(input with { Prior = input.Prior with { OccasionalIncome = 0m }, Incomes = [] }).Line.Trace;
+
+        Assert.Contains(trace.Inputs, item => item.Name == "Pagos ocasionales del mes (fuera del IBC)" && Equals(item.Value, 1_500_000m));
+        Assert.Contains(trace.Inputs, item => item.Name == "Pagos no salariales del mes" && Equals(item.Value, 0m));
+        Assert.Equal("Los pagos ocasionales no entran en el IBC ni en el total del 40 %", trace.Note);
+        Assert.Equal(
+            ["Devengo salarial del mes", "Pagos no salariales del mes", "Días del mes", "Base antes de piso y tope"],
+            plain.Inputs.Select(item => item.Name));
+        Assert.Null(plain.Note);
+    }
+
     [Fact]
     public void ExactlyFortyPercentAddsNothing()
     {

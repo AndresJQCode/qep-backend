@@ -55,8 +55,10 @@ public static class ProductivityPeriods
             _ => localToday,
         };
 
-        return period == ProductivityPeriod.Week ? (today.AddDays(-(((int)today.DayOfWeek + 6) % 7)), today) : (today, today);
+        return period == ProductivityPeriod.Week ? (MondayOf(today), today) : (today, today);
     }
+
+    internal static DateOnly MondayOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
     internal static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
@@ -150,33 +152,7 @@ public static class ProductivityCalculator
         ArgumentNullException.ThrowIfNull(shifts);
         ArgumentNullException.ThrowIfNull(availability);
 
-        var shiftsOf = shifts
-            .GroupBy(shift => shift.MemberId)
-            .ToDictionary(group => group.Key, group => group.OrderByDescending(shift => shift.StartedAt).ToList());
-        var stopsOf = availability
-            .GroupBy(change => change.MemberId)
-            .ToDictionary(group => group.Key, group => StoppedIntervals(group));
-
-        var credited = new List<CreditedTask>();
-        foreach (var task in tasks)
-        {
-            var events = task.Events.OrderBy(value => value.RecordedAt).ThenBy(value => value.Kind).ThenBy(value => value.Id).ToList();
-            if (CreditedTo(events) is not { } member)
-            {
-                continue;
-            }
-
-            var day = BusinessDay(task.CompletedAt, shiftsOf.GetValueOrDefault(member) ?? [], zone, now);
-            if (day < from || day > to)
-            {
-                continue;
-            }
-
-            var lineCount = task.Lines.Count(status => status is TaskLineStatus.Done or TaskLineStatus.Short);
-            var seconds = DurationSeconds(events, member, stopsOf.GetValueOrDefault(member) ?? []);
-            credited.Add(new CreditedTask(member, task, lineCount, seconds));
-        }
-
+        var (credited, _) = Credit(from, to, zone, now, tasks, shifts, availability);
         var mine = credited.Where(item => item.MemberId == memberId).ToList();
         var people = credited.Select(item => item.MemberId).Distinct().Count();
         var others = credited.Where(item => item.MemberId != memberId).Select(item => item.MemberId).Distinct().Count();
@@ -195,6 +171,55 @@ public static class ProductivityCalculator
             mine.Count > ListLimit);
     }
 
+    /// <summary>
+    /// La acreditación, una sola para «Mi día» y para el equipo del supervisor (spec de productividad del supervisor §7.3): de quién es cada
+    /// tarea, cuántas líneas, cuántos segundos y si la trabajó alguien más; sólo las del período. <c>Uncredited</c> son las que no son de nadie
+    /// (las cerró el supervisor o el sistema), por la fecha local del cierre. Un turno con <c>EndedAt</c> nulo llega hasta
+    /// <paramref name="now"/>; la vista del equipo los manda con su fin efectivo.
+    /// </summary>
+    internal static (List<CreditedTask> Credited, int Uncredited) Credit(
+        DateOnly from,
+        DateOnly to,
+        TimeZoneInfo zone,
+        DateTimeOffset now,
+        IReadOnlyList<ProductivityTask> tasks,
+        IReadOnlyList<ProductivityShift> shifts,
+        IReadOnlyList<ProductivityAvailabilityChange> availability)
+    {
+        var shiftsOf = shifts
+            .GroupBy(shift => shift.MemberId)
+            .ToDictionary(group => group.Key, group => group.OrderByDescending(shift => shift.StartedAt).ToList());
+        var stopsOf = availability
+            .GroupBy(change => change.MemberId)
+            .ToDictionary(group => group.Key, group => StoppedIntervals(group));
+
+        var credited = new List<CreditedTask>();
+        var uncredited = 0;
+        foreach (var task in tasks)
+        {
+            var events = task.Events.OrderBy(value => value.RecordedAt).ThenBy(value => value.Kind).ThenBy(value => value.Id).ToList();
+            if (CreditedTo(events) is not { } member)
+            {
+                var closedOn = ProductivityPeriods.LocalDate(task.CompletedAt, zone);
+                uncredited += closedOn >= from && closedOn <= to ? 1 : 0;
+                continue;
+            }
+
+            var day = BusinessDay(task.CompletedAt, shiftsOf.GetValueOrDefault(member) ?? [], zone, now);
+            if (day < from || day > to)
+            {
+                continue;
+            }
+
+            var lineCount = task.Lines.Count(status => status is TaskLineStatus.Done or TaskLineStatus.Short);
+            var seconds = DurationSeconds(events, member, stopsOf.GetValueOrDefault(member) ?? []);
+            var shared = events.Exists(value => LineWork.Contains(value.Kind) && value.MemberId is { } worker && worker != member);
+            credited.Add(new CreditedTask(member, task, lineCount, seconds, shared));
+        }
+
+        return (credited, uncredited);
+    }
+
     // D-1: quien firmó el cierre, si además trabajó una línea. El supervisor que cancela la última línea y el sistema no se acreditan.
     private static Guid? CreditedTo(List<ProductivityTaskEvent> events)
     {
@@ -211,13 +236,16 @@ public static class ProductivityCalculator
     }
 
     // Cada cambio a Paused u OffShift hasta el cambio siguiente (o sin fin). El primero puede ser anterior al tramo: es el estado heredado.
-    private static List<(DateTimeOffset From, DateTimeOffset Until)> StoppedIntervals(IEnumerable<ProductivityAvailabilityChange> changes)
+    // Con onlyPaused salen sólo las pausas: el tiempo en pausa de la vista del equipo.
+    internal static List<(DateTimeOffset From, DateTimeOffset Until)> StoppedIntervals(
+        IEnumerable<ProductivityAvailabilityChange> changes, bool onlyPaused = false)
     {
         var ordered = changes.OrderBy(change => change.OccurredAt).ToList();
         var stops = new List<(DateTimeOffset From, DateTimeOffset Until)>();
         for (var index = 0; index < ordered.Count; index++)
         {
-            if (ordered[index].State is OperatorAvailabilityState.Paused or OperatorAvailabilityState.OffShift)
+            if (ordered[index].State == OperatorAvailabilityState.Paused
+                || (!onlyPaused && ordered[index].State == OperatorAvailabilityState.OffShift))
             {
                 var until = index + 1 < ordered.Count ? ordered[index + 1].OccurredAt : DateTimeOffset.MaxValue;
                 stops.Add((ordered[index].OccurredAt, until));
@@ -294,7 +322,7 @@ public static class ProductivityCalculator
         return merged;
     }
 
-    private static TimeSpan Worked(DateTimeOffset start, DateTimeOffset end, List<(DateTimeOffset From, DateTimeOffset Until)> stops)
+    internal static TimeSpan Worked(DateTimeOffset start, DateTimeOffset end, List<(DateTimeOffset From, DateTimeOffset Until)> stops)
     {
         var worked = end - start;
         foreach (var (stopFrom, stopUntil) in stops)
@@ -310,20 +338,27 @@ public static class ProductivityCalculator
         return worked;
     }
 
-    private static ProductivityFiguresDto Figures(IReadOnlyCollection<CreditedTask> items, int people, int granularity)
+    private static ProductivityFiguresDto Figures(List<CreditedTask> items, int people, int granularity)
     {
         var tasks = items.Count;
         var lines = items.Sum(item => item.LineCount);
         var seconds = items.Sum(item => item.Seconds);
         return new ProductivityFiguresDto(
             Round(people == 0 ? 0 : (decimal)tasks / people, granularity),
-            seconds == 0 ? 0 : Round(lines * 3600m / seconds, granularity),
-            tasks == 0 ? 0 : Round(seconds / 60m / tasks, granularity));
+            LinesPerHour(lines, seconds, granularity),
+            AverageMinutes(tasks, seconds, granularity));
     }
+
+    internal static int LinesPerHour(int lines, long seconds, int granularity = 1) =>
+        seconds == 0 ? 0 : Round(lines * 3600m / seconds, granularity);
+
+    internal static int AverageMinutes(int tasks, long seconds, int granularity = 1) =>
+        tasks == 0 ? 0 : Round(seconds / 60m / tasks, granularity);
 
     // Al múltiplo de granularity más cercano, con el valor sin redondear (no se redondea dos veces): 12,5 con 5 es 15.
     private static int Round(decimal value, int granularity) =>
         (int)(Math.Round(value / granularity, MidpointRounding.AwayFromZero) * granularity);
 
-    private sealed record CreditedTask(Guid MemberId, ProductivityTask Task, int LineCount, long Seconds);
+    /// <summary><c>Shared</c>: otra membresía también tiene un hecho de línea en la tarea.</summary>
+    internal sealed record CreditedTask(Guid MemberId, ProductivityTask Task, int LineCount, long Seconds, bool Shared);
 }

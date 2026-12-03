@@ -231,7 +231,11 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             new RecordingSlugAvailability(),
-            [new RecordingProvisioning(steps)]);
+            [new RecordingProvisioning(steps)],
+            new InMemoryTenants(steps),
+            new FakeWorkspaceCreation(steps),
+            new RecordingTenantAccessVersion(steps),
+            new RecordingProvisioningLog());
 
         await service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), Data, "trace", TestContext.Current.CancellationToken);
 
@@ -254,7 +258,11 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             new RecordingSlugAvailability(),
-            [new RecordingProvisioning(steps)]);
+            [new RecordingProvisioning(steps)],
+            new InMemoryTenants(steps),
+            new FakeWorkspaceCreation(steps),
+            new RecordingTenantAccessVersion(steps),
+            new RecordingProvisioningLog());
 
         await service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), Data, "trace", TestContext.Current.CancellationToken);
 
@@ -425,7 +433,11 @@ public sealed class TenantRegistrationServiceTests
                 new RecordingOutboxWriter(),
                 new FixedClock(Now),
                 new RecordingSlugAvailability(),
-                provisionings);
+                provisionings,
+                new InMemoryTenants(Steps),
+                new FakeWorkspaceCreation(Steps),
+                new RecordingTenantAccessVersion(Steps),
+                new RecordingProvisioningLog());
         }
 
         public RecordingProvisioning Provisioning { get; }
@@ -488,7 +500,11 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             slugAvailability ?? new RecordingSlugAvailability(),
-            provisioning ?? [new RecordingProvisioning(steps)]);
+            provisioning ?? [new RecordingProvisioning(steps)],
+            new InMemoryTenants(steps),
+            new FakeWorkspaceCreation(steps),
+            new RecordingTenantAccessVersion(steps),
+            new RecordingProvisioningLog());
 
     private sealed class RecordingProvisioning(List<string> steps, string step = "provision") : INewTenantProvisioning
     {

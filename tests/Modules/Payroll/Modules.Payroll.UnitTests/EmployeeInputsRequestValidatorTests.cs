@@ -81,6 +81,31 @@ public sealed class EmployeeInputsRequestValidatorTests
             FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null)])));
 
     [Fact]
+    public void AnOccasionalIncomeIsNeverSalary()
+    {
+        var both = Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false), new IncomeInputRequest(Commissions, 1_000m, true, true)]);
+
+        Assert.Equal(["incomes[1].occasional"], FailedInputs(both));
+        var failure = Assert.Throws<ValidationException>(() => new EmployeeInputsRequestValidator().ValidateAndThrow(both)).Errors.Single();
+        Assert.Equal("Un ingreso ocasional no constituye salario.", failure.ErrorMessage);
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false, true)])));
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, true, false)])));
+    }
+
+    [Fact]
+    public void TheOccasionalMarkDoesNotReplaceTheClassification() =>
+        Assert.Equal(
+            ["incomes[0].salaryConstitutive"],
+            FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null, true)])));
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AnyIncomeCanBeAlreadyPaid(bool salaryConstitutive, bool occasional) =>
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, salaryConstitutive, occasional, true)])));
+
+    [Fact]
     public void EveryLineNeedsItsConcept() =>
         Assert.Equal(
             ["deductions[0].conceptId"],

@@ -48,6 +48,9 @@ public static class TenancyInfrastructureExtensions
         services.AddScoped<ITenantSlugAvailability, TenantSlugAvailability>();
         services.AddScoped<ITenantSlugDirectory, TenantSlugDirectory>();
         services.AddScoped<ITenantRegistration, TenantRegistrationService>();
+        // Spec 2026-12-02: crear un workspace desde una sesión activa.
+        services.AddScoped<ITenantWorkspaceCreation, TenantWorkspaceCreation>();
+        services.AddScoped<INewTenantProvisioningLog, NewTenantProvisioningLog>();
         // Spec 2026-11-17 (mayorista): prender módulos al vincular un tenant y listar los que el usuario administra.
         services.AddScoped<ITenantModuleGrants, TenantModuleGrantService>();
         services.AddScoped<ITenantOwnership, TenantOwnershipQuery>();

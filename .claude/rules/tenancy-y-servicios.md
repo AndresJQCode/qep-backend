@@ -105,3 +105,8 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   propósito, porque se autopurga). Los reintentos del worker son backoff de 1/5/15 min sin abandono, distinto de Notifications a
   propósito: abandonar volvería permanente una falla pasajera. Decisión del owner: el runner de exportaciones puede mandarle el
   Excel a un miembro ya quitado o suspendido que lo pidió antes; no se corrige, no vuelvas a proponerlo.
+- **Un `kind` nuevo en `tenancy.tenant_changes` es aditivo para escribir, no para leer** (spec 2026-12-02). Un pod anterior lanza en
+  `TenantChangeVocabulary.ParseKind` y su `GET …/operator/tenants/{id}/history` da 500 para ese tenant, en el rollout y
+  después de un rollback: la consola no lo escribe hasta terminar el rollout. El valor cabe en `varchar(16)` (por eso `workspaces`).
+  El interruptor (`tenants.allow_member_workspace_creation`) se escribe sólo por `ITenantWorkspaceCreation.SetAllowedAsync`, un `UPDATE` de esa columna sin el token `Version`; pasarlo por el agregado lo haría
+  chocar en 412 con `/settings` (`WorkspaceCreationPersistenceTests`).

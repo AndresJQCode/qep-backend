@@ -5,7 +5,16 @@ namespace Modules.Payroll.Domain;
 /// <param name="Hours">Sólo <c>Overtime</c>.</param>
 /// <param name="Amount">Sólo <c>Income</c> y <c>Deduction</c>.</param>
 /// <param name="SalaryConstitutive">Sólo <c>Income</c>: lo que quien capturó eligió.</param>
-public sealed record PeriodInputDraft(Guid ConceptId, ConceptKind Kind, decimal? Hours, decimal? Amount, bool? SalaryConstitutive);
+/// <param name="Occasional">Sólo un <c>Income</c> no constitutivo: ocasional o por mera liberalidad (CST art. 128).</param>
+/// <param name="AlreadyPaid">Sólo <c>Income</c>: ya se le entregó al empleado. No cambia ninguna cifra; la leerá el archivo de banco.</param>
+public sealed record PeriodInputDraft(
+    Guid ConceptId,
+    ConceptKind Kind,
+    decimal? Hours,
+    decimal? Amount,
+    bool? SalaryConstitutive,
+    bool Occasional = false,
+    bool AlreadyPaid = false);
 
 /// <summary>Una captura guardada. Pertenece a su <see cref="PayrollPeriod"/>: sólo el período la crea y la reemplaza.</summary>
 public sealed class PeriodInput
@@ -24,6 +33,8 @@ public sealed class PeriodInput
         Hours = draft.Hours;
         Amount = draft.Amount;
         SalaryConstitutive = draft.SalaryConstitutive;
+        Occasional = draft.Occasional;
+        AlreadyPaid = draft.AlreadyPaid;
         Position = position;
     }
 
@@ -42,6 +53,10 @@ public sealed class PeriodInput
     public decimal? Amount { get; private set; }
 
     public bool? SalaryConstitutive { get; private set; }
+
+    public bool Occasional { get; private set; }
+
+    public bool AlreadyPaid { get; private set; }
 
     /// <summary>El orden dentro de su lista (horas, ingresos o deducciones): el <c>n</c> del código de línea <c>income:&lt;concepto&gt;:&lt;n&gt;</c>.</summary>
     public int Position { get; private set; }

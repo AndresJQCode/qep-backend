@@ -240,7 +240,7 @@ public sealed class QueueSamplerWorkerTests(ValkeyPlainServer server) : IClassFi
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Doorbells = doorbells } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Doorbells = doorbells } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);

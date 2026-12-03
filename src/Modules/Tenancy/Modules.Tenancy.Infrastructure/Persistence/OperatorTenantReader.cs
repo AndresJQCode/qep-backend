@@ -46,7 +46,15 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
     {
         var tenant = await dbContext.Tenants.AsNoTracking()
             .Where(value => value.Id == tenantId)
-            .Select(value => new { value.Slug, value.DisplayName, value.CreatedAt, value.Status, value.Version })
+            .Select(value => new
+            {
+                value.Slug,
+                value.DisplayName,
+                value.CreatedAt,
+                value.Status,
+                value.Version,
+                value.AllowMemberWorkspaceCreation,
+            })
             .SingleOrDefaultAsync(cancellationToken);
         if (tenant is null)
         {
@@ -96,17 +104,25 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
             .Select(change => new TenantStatusChange(change.OccurredAt, change.Reason))
             .FirstOrDefaultAsync(cancellationToken);
 
+        var lastWorkspaceCreation = await dbContext.TenantChanges.AsNoTracking()
+            .Where(change => change.TenantId == tenantId && change.Kind == TenantChangeKind.WorkspaceCreation)
+            .OrderByDescending(change => change.OccurredAt)
+            .ThenByDescending(change => change.Id)
+            .Select(change => new TenantStatusChange(change.OccurredAt, change.Reason))
+            .FirstOrDefaultAsync(cancellationToken);
+
         return new OperatorTenantSnapshot(
             tenantId.Value, tenant.Slug, tenant.DisplayName, tenant.CreatedAt, tenant.Status, tenant.Version,
-            modules, lastReasons, lastStatus, providers, lastProviderReasons);
+            modules, lastReasons, lastStatus, providers, lastProviderReasons,
+            tenant.AllowMemberWorkspaceCreation, lastWorkspaceCreation);
     }
 
     public async Task<TenantChangeBatchPage> ListHistoryAsync(
         TenantId tenantId, TenantModuleKey? moduleKey, int page, int pageSize, CancellationToken cancellationToken)
     {
         var rows = dbContext.TenantChanges.AsNoTracking().Where(change => change.TenantId == tenantId);
-        // §5: con el filtro, los lotes que tocan ese módulo (con todos sus cambios) y ninguno de estado ni de
-        // proveedor: el Kind lo deja explícito aunque esas filas ya tengan module_key en null.
+        // §5: con el filtro, los lotes que tocan ese módulo (con todos sus cambios) y ninguno de estado, de
+        // proveedor ni de creación de workspaces: el Kind lo deja explícito aunque esas filas ya tengan module_key en null.
         var scoped = moduleKey is null
             ? rows
             : rows.Where(change => change.Kind == TenantChangeKind.Module && change.ModuleKey == moduleKey);

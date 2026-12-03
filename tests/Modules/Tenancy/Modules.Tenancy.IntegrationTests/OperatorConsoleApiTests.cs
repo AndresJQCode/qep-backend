@@ -221,7 +221,7 @@ public sealed class OperatorConsoleApiTests
             await client.GetStringAsync(Url($"tenants/{tenantId}"), TestContext.Current.CancellationToken));
         var root = json.RootElement;
         Assert.Equal(
-            ["tenantId", "slug", "displayName", "createdAt", "status", "statusChangedAt", "statusReason", "version", "isOperator", "modules", "providers"],
+            ["tenantId", "slug", "displayName", "createdAt", "status", "statusChangedAt", "statusReason", "version", "isOperator", "modules", "providers", "workspaceCreation"],
             root.EnumerateObject().Select(property => property.Name));
         Assert.Equal(
             ["key", "status", "since", "lastReason"],

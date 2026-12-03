@@ -5,6 +5,13 @@ namespace Modules.Payroll.Domain.Engine;
 /// causado por días, se pague o no (decisión del owner 2). No guarda el IBC: la
 /// segunda quincena lo recalcula del mes (M-7).
 /// </summary>
+/// <param name="NonSalaryIncome">
+/// Lo que se mide contra el 40 %: lo no constitutivo <b>sin</b> lo ocasional. No es <see cref="PayrollSummary.NonSalaryIncome"/>, que
+/// es de una quincena y sí lo suma.
+/// </param>
+/// <param name="OccasionalIncome">
+/// Lo ocasional del mes, fuera de toda base. Va al final y con valor por defecto: un mes guardado antes de que existiera se lee como 0.
+/// </param>
 public sealed record MonthAccumulators(
     int WorkedDays,
     decimal SalaryRaw,
@@ -22,7 +29,8 @@ public sealed record MonthAccumulators(
     decimal Arl,
     decimal CompensationFund,
     decimal Icbf,
-    decimal Sena)
+    decimal Sena,
+    decimal OccasionalIncome = 0m)
 {
     public static MonthAccumulators Empty { get; } = new(0, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
 }

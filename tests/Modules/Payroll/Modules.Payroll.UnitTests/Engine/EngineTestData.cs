@@ -137,6 +137,10 @@ internal static class EngineTestData
         return new IncomeInput(concept.Id, concept.Name, amount, salaryConstitutive);
     }
 
+    /// <summary>Un ingreso ocasional o por mera liberalidad (CST art. 128): nunca constituye salario.</summary>
+    public static IncomeInput Occasional(decimal amount) =>
+        Income(SystemConceptKey.OtherIncome, amount, false) with { Occasional = true };
+
     /// <summary>Corre los pasos 1 a 6 en el orden del motor y devuelve lo que las reglas siguientes consumen.</summary>
     public static EarningsChain Earnings(EngineInput input)
     {
@@ -148,7 +152,8 @@ internal static class EngineTestData
         var salaryIncome = incomes.SalaryIncome + recurring.SalaryIncome;
         var nonSalaryIncome = incomes.NonSalaryIncome + recurring.NonSalaryIncome;
         var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, input.Prior.SalaryIncome + salaryIncome);
-        var month = MonthIncomeRule.Compute(input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome);
+        var month = MonthIncomeRule.Compute(
+            input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
         var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations);
         return new EarningsChain(worked, vacations, salary, incomes, recurring, overtime, month, transport, salaryIncome, nonSalaryIncome);
     }

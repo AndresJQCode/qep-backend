@@ -101,6 +101,13 @@ public sealed class Tenant
     public string Language { get; private set; } = SupportedLanguages.Default;
 
     /// <summary>
+    /// Si cualquier miembro activo puede crear un workspace desde éste (spec 2026-12-02). Nace apagado. Lo mueve sólo la consola de
+    /// operador, con un <c>UPDATE</c> de esta columna y sin subir <see cref="Version"/> (como los módulos y los proveedores), así
+    /// que el agregado no tiene un método para cambiarlo.
+    /// </summary>
+    public bool AllowMemberWorkspaceCreation { get; private set; }
+
+    /// <summary>
     /// El archivo del logo en Storage, o null sin logo. La URL pública **no** se guarda acá: se
     /// arma al leer con <see cref="LogoPublicKey"/> y la base pública configurada (decisión 3 del
     /// spec 2026-09-19) — igual que <c>FileResourceDto.PublicUrl</c>. `Tenant` no conoce

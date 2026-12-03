@@ -16,6 +16,10 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
 {
     private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+    // The template before the income marks (2026-12-02).
+    private static readonly string[] OldHeaders =
+        ["NÚMERO DE DOCUMENTO", "EMPLEADO", "CONCEPTO", "HORAS", "VALOR", "CONSTITUTIVO DE SALARIO"];
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly PayrollApiFixture _fixture;
@@ -158,14 +162,18 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
             ["Novedades", "Empleados", "Valores válidos"], workbook.Worksheets.Select(sheet => sheet.Name).ToArray());
 
         var data = workbook.Worksheet("Novedades");
-        Assert.Equal(InputsImportColumns.Ordered, Enumerable.Range(1, 6).Select(column => data.Cell(1, column).GetString()).ToArray());
+        Assert.Equal(
+            [.. OldHeaders, "OCASIONAL", "YA PAGADO"],
+            Enumerable.Range(1, 8).Select(column => data.Cell(1, column).GetString()).ToArray());
+        // The three Yes / No columns carry the same drop-down list.
+        Assert.All(Enumerable.Range(6, 3), column => Assert.Contains("$B$2:$B$3", data.Cell(2, column).GetDataValidation().Value, StringComparison.Ordinal));
 
         var employees = workbook.Worksheet("Empleados");
         var documents = employees.Column(1).CellsUsed().Skip(1).Select(cell => cell.GetString()).ToList();
         Assert.Equal(["1001", "1002"], documents.Order());
 
         var values = workbook.Worksheet("Valores válidos").Column(1).CellsUsed().Skip(1).Select(cell => cell.GetString()).ToList();
-        Assert.Equal(13, values.Count);
+        Assert.Equal(44, values.Count);
         Assert.Contains("Hora extra diurna", values);
         Assert.Contains("Otra deducción", values);
         Assert.Contains("Libranza", values);
@@ -231,6 +239,38 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         var beto = await EmployeeAsync(scene, scene.BetoId);
         Assert.Equal(9_000m, Assert.Single(beto.GetProperty("inputs").GetProperty("deductions").EnumerateArray()).GetProperty("amount").GetDecimal());
         Assert.Equal("Draft", detail.GetProperty("period").GetProperty("status").GetString());
+        scene.Tenant.Dispose();
+    }
+
+    private static (bool Occasional, bool AlreadyPaid) MarksOf(JsonElement line) =>
+        (line.GetProperty("occasional").GetBoolean(), line.GetProperty("alreadyPaid").GetBoolean());
+
+    [Fact]
+    public async Task ANewTemplateImportsTheMarksAndAnOldOneClearsThem()
+    {
+        var scene = await NewSceneAsync();
+        var paid = Row("1001", "Otros ingresos", amount: "5000");
+        paid[InputsImportColumns.Occasional] = "Sí";
+        paid[InputsImportColumns.AlreadyPaid] = "Sí";
+        var file = Workbook(paid, Row("1001", "Comisiones", amount: "7000"));
+
+        var preview = await OkAsync(await PreviewAsync(scene, file));
+        await OkAsync(await ConfirmCurrentAsync(scene, file));
+
+        Assert.Equal([(true, true), (false, false)], preview.GetProperty("validRows").EnumerateArray().Select(MarksOf));
+        var imported = (await EmployeeAsync(scene, scene.AnaId)).GetProperty("inputs").GetProperty("incomes");
+        Assert.Equal([(true, true), (false, false)], imported.EnumerateArray().Select(MarksOf));
+        Assert.False(imported[0].GetProperty("salaryConstitutive").GetBoolean());
+
+        // The template from before the marks: accepted, and it replaces everything of the employees in the file (R-24), marks included.
+        var old = Workbook(OldHeaders, [Row("1001", "Otros ingresos", amount: "5000", constitutive: "No")]);
+        Assert.Equal(
+            (false, false),
+            MarksOf(Assert.Single((await OkAsync(await PreviewAsync(scene, old))).GetProperty("validRows").EnumerateArray())));
+        await OkAsync(await ConfirmCurrentAsync(scene, old));
+
+        var replaced = (await EmployeeAsync(scene, scene.AnaId)).GetProperty("inputs").GetProperty("incomes");
+        Assert.Equal((false, false), MarksOf(Assert.Single(replaced.EnumerateArray())));
         scene.Tenant.Dispose();
     }
 

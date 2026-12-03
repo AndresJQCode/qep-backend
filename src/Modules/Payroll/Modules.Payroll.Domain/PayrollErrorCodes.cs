@@ -78,6 +78,9 @@ public static class PayrollErrorCodes
     public const string ImportRowYesNoInvalid = "payroll.import.row.yes_no_invalid";
     public const string ImportRowSalaryConstitutiveRequired = "payroll.import.row.salary_constitutive_required";
     public const string ImportRowSalaryConstitutiveNotAllowed = "payroll.import.row.salary_constitutive_not_allowed";
+    public const string ImportRowOccasionalConstitutive = "payroll.import.row.occasional_constitutive";
+    public const string ImportRowOccasionalNotAllowed = "payroll.import.row.occasional_not_allowed";
+    public const string ImportRowAlreadyPaidNotAllowed = "payroll.import.row.already_paid_not_allowed";
     public const string ImportRowOvertimeDuplicatedInFile = "payroll.import.row.overtime_duplicated_in_file";
     public const string ImportRowTooManyLines = "payroll.import.row.too_many_lines";
 
