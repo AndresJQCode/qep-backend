@@ -151,10 +151,19 @@ public static class PayrollEligibility
     /// R1 de ausencias (spec 2026-12-03, «Rebanadas»): el motor todavía no las lee, así que el empleado con una ausencia que toca su
     /// contrato en el mes hasta esta quincena no se liquida: <c>AbsenceNotSupported</c>. Si la ausencia deja días fuera del contrato (Hr lo
     /// acortó después) suma <c>AbsenceOutsideContract</c>; si comparte un día con unas vacaciones (el <c>EXCLUDE</c> no cubre dos tablas),
-    /// <c>AbsenceOverlapsVacation</c>. Una que no toca el contrato es de otro contrato del empleado y no bloquea. Un excluido sale igual.
+    /// <c>AbsenceOverlapsVacation</c>. Una que toca la quincena y NINGÚN contrato la cubre (Hr terminó o movió el contrato después) bloquea
+    /// con <c>AbsenceOutsideContract</c>: Hr sólo trae los contratos que tocan la quincena, y con más de uno el empleado sale excluido, así
+    /// que el contrato leído es el único que podría cubrirla. Una de antes de la quincena que tampoco toca el contrato es de un contrato
+    /// anterior y no bloquea. Un excluido sale igual.
     /// </summary>
+    /// <param name="quincenaStart">First day of the quincena being read: what decides whether an absence outside the contract matters.</param>
+    /// <param name="quincenaEnd">Last day of the quincena being read.</param>
     public static EligibilityResult WithAbsences(
-        EligibilityResult result, IEnumerable<Absence> employeeAbsences, IEnumerable<Vacation> employeeVacations)
+        EligibilityResult result,
+        IEnumerable<Absence> employeeAbsences,
+        IEnumerable<Vacation> employeeVacations,
+        DateOnly quincenaStart,
+        DateOnly quincenaEnd)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(employeeAbsences);
@@ -165,22 +174,31 @@ public static class PayrollEligibility
         }
 
         var contractEnd = contract.EndedOn ?? DateOnly.MaxValue;
-        var touching = employeeAbsences
+        var absences = employeeAbsences.ToList();
+        var touching = absences
             .Where(absence => absence.StartDate <= contractEnd && absence.EndDate >= contract.StartDate)
             .ToList();
-        if (touching.Count == 0)
+        var outside = absences
+            .Where(absence => !touching.Contains(absence) && absence.StartDate <= quincenaEnd && absence.EndDate >= quincenaStart)
+            .ToList();
+        if (touching.Count == 0 && outside.Count == 0)
         {
             return result;
         }
 
         var vacations = employeeVacations.ToList();
-        var blockers = new List<BlockerReason>(result.Blockers) { BlockerReason.AbsenceNotSupported };
-        if (touching.Any(absence => absence.StartDate < contract.StartDate || absence.EndDate > contractEnd))
+        var blockers = new List<BlockerReason>(result.Blockers);
+        if (touching.Count > 0)
+        {
+            blockers.Add(BlockerReason.AbsenceNotSupported);
+        }
+
+        if (outside.Count > 0 || touching.Any(absence => absence.StartDate < contract.StartDate || absence.EndDate > contractEnd))
         {
             blockers.Add(BlockerReason.AbsenceOutsideContract);
         }
 
-        if (touching.Any(absence => vacations.Any(vacation => vacation.Overlaps(absence.StartDate, absence.EndDate))))
+        if (touching.Concat(outside).Any(absence => vacations.Any(vacation => vacation.Overlaps(absence.StartDate, absence.EndDate))))
         {
             blockers.Add(BlockerReason.AbsenceOverlapsVacation);
         }

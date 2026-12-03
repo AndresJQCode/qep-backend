@@ -153,7 +153,9 @@ public sealed class PeriodComposer(
                 PayrollEligibility.WithVacations(
                     PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, smmlv), vacationsByEmployee[employee.EmployeeId]),
                 absencesByEmployee[employee.EmployeeId],
-                vacationsByEmployee[employee.EmployeeId]);
+                vacationsByEmployee[employee.EmployeeId],
+                period.StartDate,
+                period.EndDate);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 excluded.Add(new ExcludedEmployeeDto(

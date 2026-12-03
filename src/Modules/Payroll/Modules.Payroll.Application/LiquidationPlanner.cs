@@ -110,7 +110,9 @@ public sealed class LiquidationPlanner(
                 PayrollEligibility.WithVacations(
                     PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, legal.Smmlv.Value), employeeVacations),
                 absencesByEmployee[employee.EmployeeId],
-                employeeVacations);
+                employeeVacations,
+                period.StartDate,
+                period.EndDate);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 var reason = eligibility.Exclusion!.Value.ToString();

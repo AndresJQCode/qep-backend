@@ -199,6 +199,31 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
     }
 
     [Fact]
+    public async Task AnAbsenceAfterTheNewEndOfTheContractBlocksWithOutsideContract()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-20", "2026-12-25"));
+        _fixture.Clock.UtcNow = TwentiethOfDecember;
+        var ensured = await OkAsync(await scene.Tenant.Payroll.PostAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/periods/ensure-current", null, Ct));
+        var second = ensured.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("startDate").GetString() == "2026-12-16").GetProperty("id").GetGuid();
+
+        // Hr ends the contract on the 17th: the absence of the 20th to the 25th lies entirely after it.
+        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date = "2026-12-17", notes = (string?)null },
+            Ct);
+        Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{second}", Ct));
+        Assert.Equal(["AbsenceOutsideContract"], BlockedReasons(detail));
+        // The first quincena (up to the 15th) is not touched by that absence.
+        Assert.Empty(BlockedReasons(await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct))));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task AnAbsenceSharingADayWithAVacationAddsOverlapsVacation()
     {
         var scene = await NewSceneAsync();
