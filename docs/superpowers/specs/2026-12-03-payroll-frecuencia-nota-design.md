@@ -1,6 +1,6 @@
 # Nómina: frecuencia de los conceptos recurrentes y nota por quincena
 
-Fecha: 2026-12-03. Estado: **pendiente de aprobación del owner** (contrato HTTP y D-1 a D-5).
+Fecha: 2026-12-03. Estado: **aprobado por el owner el 2026-12-03** («aprobado», D-1 a D-5 con las recomendaciones).
 Tarjeta: <https://trello.com/c/YwKCLis0>. Independiente de la de ausencias (<https://trello.com/c/zhlQpwV5>).
 Verificado sobre `develop` `c8bb2a813`; el frontend, sobre su `develop` `1d345247`.
 
