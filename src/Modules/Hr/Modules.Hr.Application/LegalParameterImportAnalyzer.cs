@@ -352,15 +352,18 @@ public sealed class LegalParameterImportAnalyzer(
         {
             var item = entry.Item;
             var date = item.EffectiveFrom!.Value;
+            var existing = item.Kind == ParameterKind
+                ? values.Where(value => value.Key.ToString() == item.Key).Select(value => value.EffectiveFrom).ToList()
+                : bracketRows.Where(row => row.Key.ToString() == item.Key).Select(row => row.EffectiveFrom).ToList();
+
+            // Una clave sin filas no la pudo leer ninguna nómina: sus primeras filas no están en uso (A-1, spec 2026-12-03, «R3»).
+            if (existing.Count == 0)
+            {
+                continue;
+            }
+
             var dates = new HashSet<DateOnly>(fileDates[(item.Kind, item.Key)]);
-            if (item.Kind == ParameterKind)
-            {
-                dates.UnionWith(values.Where(value => value.Key.ToString() == item.Key).Select(value => value.EffectiveFrom));
-            }
-            else
-            {
-                dates.UnionWith(bracketRows.Where(row => row.Key.ToString() == item.Key).Select(row => row.EffectiveFrom));
-            }
+            dates.UnionWith(existing);
 
             var affected = LegalParameterUsageRule.Affected(date, dates.Where(other => other != date), stamps);
             if (affected is not null)

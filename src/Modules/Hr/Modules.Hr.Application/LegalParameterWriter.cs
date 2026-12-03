@@ -197,14 +197,15 @@ public sealed class LegalParameterWriter(
             }
         }
 
-        // El uso se mira una sola vez, de todos los tenants, y sólo si hay algo que cambiar.
+        // El uso se mira una sola vez, de todos los tenants, y sólo si hay algo que cambiar. Una clave que no tenía ninguna fila antes
+        // del lote no la pudo leer ninguna nómina: sus primeras filas no están en uso (A-1, spec 2026-12-03, «R3»).
         var stamps = await usage.ListCalculatedPeriodsOfAllTenantsAsync(cancellationToken);
-        foreach (var plan in scalarPlans)
+        foreach (var plan in scalarPlans.Where(plan => values.Any(value => value.Key == plan.Edit.Key)))
         {
             EnsureNotInUse(plan.Edit.EffectiveFrom, DatesOf(scalarDates, plan.Edit.Key), stamps);
         }
 
-        foreach (var plan in bracketPlans)
+        foreach (var plan in bracketPlans.Where(plan => bracketRows.Any(row => row.Key == plan.Edit.Key)))
         {
             EnsureNotInUse(plan.Edit.EffectiveFrom, DatesOf(bracketDates, plan.Edit.Key), stamps);
         }

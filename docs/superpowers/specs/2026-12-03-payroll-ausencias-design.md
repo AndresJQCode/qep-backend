@@ -468,12 +468,10 @@ ausencias; 3) backend R2, por tipos; 4) la pantalla deja de mandar `confirmNoAbs
 estén, liquidar con una `GeneralIllness` responde 422 `payroll.legal_parameter.missing` y la previsualización no estima;
 `WorkAccident`, `PaidLeave` y las empresas sin ausencias se liquidan igual.
 
-**Límite de la carga, verificado en el código:** la consola rechaza con 409 `hr.legal_parameter.in_use` una vigencia que
-alcance una quincena ya calculada de **cualquier** empresa, aunque ninguna haya leído la clave (spec 2026-11-22, «Uso»).
-2025-01-01 sólo entra si no hay ninguna quincena calculada. Si las hay, entra una vigencia posterior al inicio de la
-última calculada, y en las anteriores una incapacidad común da 422 para la quincena entera de esa empresa, y volver a liquidar no lo arregla.
-Esa vigencia debe ser un 1 o un 16. **Resuelto por A-1 (R3):** una clave sin filas queda fuera de la regla
-de uso, así que 2025-01-01 entra aunque haya quincenas calculadas. La segunda fila de la misma clave ya sigue la regla.
+**Límite de la carga (A-1, R3):** la consola rechaza con 409 `hr.legal_parameter.in_use` una vigencia que alcance una
+quincena ya calculada de **cualquier** empresa (spec 2026-11-22, «Uso»), salvo que la clave no tenga ninguna fila: ninguna
+nómina pudo leerla. Así, la primera carga con 2025-01-01 entra aunque haya quincenas calculadas; una segunda fila de la
+misma clave ya sigue la regla. Antes de A-1 sólo entraba una vigencia posterior a la última quincena calculada.
 
 **Vuelta atrás una vez cargados los dos valores:** no se vuelve a una versión anterior a R2. Un pod viejo lee toda la
 tabla, no conoce las claves y responde 500 en lo que use valores legales; el `Down` falla al volver al `CHECK` angosto en
