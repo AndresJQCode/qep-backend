@@ -50,7 +50,6 @@ public sealed class SystemConceptsTests
         ("00000000-0000-0000-0003-000000000004", SystemConceptKey.VoluntaryPensionFund, "Aportes voluntarios a fondos de pensiones (no obligatorias)", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000005", SystemConceptKey.VoluntaryMandatoryPensionFund, "Aportes voluntarios a fondos de pensiones obligatorias", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000006", SystemConceptKey.MobilePhone, "Celular", Deduction, null, false),
-        ("00000000-0000-0000-0003-000000000007", SystemConceptKey.FamilyDayTransport, "Día Familia Aux Transporte", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000008", SystemConceptKey.EmployeeLoan, "Préstamo a Empleado", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000009", SystemConceptKey.IncomeTaxWithholding, "Retención en la Fuente", Deduction, null, false),
         ("00000000-0000-0000-0003-000000000010", SystemConceptKey.BeneficiarySocialSecurity, "Seguridad Social Beneficiario", Deduction, null, false),
@@ -59,9 +58,9 @@ public sealed class SystemConceptsTests
     ];
 
     [Fact]
-    public void TheFortyFourSystemConceptsHaveTheContractTable()
+    public void TheFortyThreeSystemConceptsHaveTheContractTable()
     {
-        Assert.Equal(44, Expected.Length);
+        Assert.Equal(43, Expected.Length);
         Assert.Equal(Expected.Length, SystemConcepts.All.Count);
         for (var index = 0; index < Expected.Length; index++)
         {
@@ -78,7 +77,7 @@ public sealed class SystemConceptsTests
 
     // Positions 0-10 (hours and the four incomes of today) and 32 («Otra deducción») are the twelve that exist since before.
     [Fact]
-    public void OnlyTheThirtyTwoNewOnesYieldToAnOwnHomonym() =>
+    public void OnlyTheThirtyOneNewOnesYieldToAnOwnHomonym() =>
         Assert.Equal(
             Expected.Select((_, index) => index is >= 11 and <= 31 or >= 33).ToArray(),
             SystemConcepts.All.Select(concept => concept.YieldsToOwn).ToArray());
@@ -89,7 +88,7 @@ public sealed class SystemConceptsTests
         var today = SystemConcepts.All.Where(concept => !concept.YieldsToOwn).ToList();
 
         Assert.Equal(12, today.Count);
-        Assert.Equal(32, SystemConcepts.All.Count(concept => concept.YieldsToOwn));
+        Assert.Equal(31, SystemConcepts.All.Count(concept => concept.YieldsToOwn));
         Assert.Equal(
             [
                 "00000000-0000-0000-0001-000000000001", "00000000-0000-0000-0001-000000000002", "00000000-0000-0000-0001-000000000003",

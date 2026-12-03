@@ -15,9 +15,16 @@ Sobre los 10 conceptos excluidos:
 
 > «dejarlos fuera»
 
+## Cambio del owner posterior a la aprobación (2026-12-02)
+
+> «Sacar»
+
+Sobre «Día Familia Aux Transporte», porque «día de la familia ya no aplica, lo quitaron en colombia». Los nuevos quedan en 31 y el
+total en 43. Donde este documento diga 32 o 44, vale 31 y 43. El UUID `…0003-000000000007` no se reutiliza y los demás no se corren.
+
 ## Qué se construye
 
-32 conceptos del sistema nuevos, en código: `SystemConceptKey` y `SystemConcepts`. Con los 12 de hoy son 44. Sin filas por empresa,
+31 conceptos del sistema nuevos, en código: `SystemConceptKey` y `SystemConcepts`. Con los 12 de hoy son 43. Sin filas por empresa,
 sin migración y sin tocar el motor. Una empresa que ya creó uno con el mismo nombre conserva el suyo.
 
 ## La tarjeta contra el código
@@ -98,7 +105,6 @@ Los 12 de hoy no cambian de UUID, clave ni nombre. Todos con `defaultOccasional:
 | `VoluntaryPensionFund` | `00000000-0000-0000-0003-000000000004` | Aportes voluntarios a fondos de pensiones (no obligatorias) | Deducciones |
 | `VoluntaryMandatoryPensionFund` | `00000000-0000-0000-0003-000000000005` | Aportes voluntarios a fondos de pensiones obligatorias | Deducciones |
 | `MobilePhone` | `00000000-0000-0000-0003-000000000006` | Celular | Deducciones |
-| `FamilyDayTransport` | `00000000-0000-0000-0003-000000000007` | Día Familia Aux Transporte | Deducciones |
 | `EmployeeLoan` | `00000000-0000-0000-0003-000000000008` | Préstamo a Empleado | Deducciones |
 | `IncomeTaxWithholding` | `00000000-0000-0000-0003-000000000009` | Retención en la Fuente | Deducciones |
 | `BeneficiarySocialSecurity` | `00000000-0000-0000-0003-000000000010` | Seguridad Social Beneficiario | Deducciones |
@@ -145,7 +151,7 @@ de nómina» no cambia: no tiene columnas por concepto (`A/Excel/PayrollColumnLa
 
 - Retefuente, AFC, AVC y pensiones voluntarias son un valor que se digita y se resta. No bajan el IBC ni una base de retención, que no
   existe. El cálculo es otro proyecto y deberá decidir qué hace con las líneas manuales.
-- «Día Familia Aux Transporte» no toca la regla del auxilio, ni «Ajuste Prima de Servicios» la provisión de prima.
+- «Ajuste Prima de Servicios» no toca la provisión de prima.
 - Los préstamos no manejan saldo ni interés; un recurrente con tope (`cap`) cubre las cuotas.
 
 ## Contrato HTTP
@@ -164,7 +170,7 @@ aprobación:
 
 Su `develop` filtra por tipo y `archived`, y no usa las claves. Aguanta los 44 sin cambios (rutas bajo `src/features/payroll/`):
 
-- **Novedades:** los desplegables pasan a 25 ingresos y 12 deducciones, sin buscador. Una línea con un concepto que ya no se ofrece se
+- **Novedades:** los desplegables pasan a 25 ingresos y 11 deducciones, sin buscador. Una línea con un concepto que ya no se ofrece se
   ve con su nombre y «(archivado)», y se puede volver a guardar (`components/capture-sheet.tsx:154-170`).
 - **Configuración:** 44 filas «Del sistema», sin acciones (`components/concepts-table.tsx:63-110`).
 - **Recurrentes:** ofrece los 4 ocasionales y el backend los rechaza con 422 en el concepto
