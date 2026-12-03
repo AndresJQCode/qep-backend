@@ -60,6 +60,49 @@ public sealed class ConceptCatalogTests
     }
 
     [Fact]
+    public async Task NoneOfTheTwelveSystemConceptsIsOccasional()
+    {
+        var catalog = await new ConceptCatalog(new FakeConceptRepository()).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
+
+        Assert.Equal(12, SystemConcepts.All.Count);
+        Assert.All(SystemConcepts.All, concept => Assert.False(concept.DefaultOccasional));
+        Assert.All(catalog.ToDtos(), dto => Assert.False(dto.DefaultOccasional));
+        Assert.All(SystemConcepts.All, concept => Assert.False(catalog.Find(concept.Id)!.DefaultOccasional));
+    }
+
+    [Fact]
+    public async Task AnOwnConceptCarriesItsOccasionalDefault()
+    {
+        var repository = new FakeConceptRepository();
+        var gift = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Income, "Regalo", false, null, Now, true);
+        repository.Add(gift);
+
+        var catalog = await new ConceptCatalog(repository).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
+
+        Assert.True(catalog.Find(gift.Id.Value)!.DefaultOccasional);
+        Assert.True(catalog.ToDtos()[^1].DefaultOccasional);
+    }
+
+    // A pod from before this change can turn the classification around without knowing the mark (spec, «Persistencia»): the column
+    // stays true and the catalog must read it as not occasional.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public async Task AnInvalidCombinationIsReadAsNotOccasional(bool? constitutive)
+    {
+        var repository = new FakeConceptRepository();
+        var gift = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Income, "Regalo", false, null, Now, true);
+        typeof(PayrollConcept).GetProperty(nameof(PayrollConcept.DefaultSalaryConstitutive))!.SetValue(gift, constitutive);
+        repository.Add(gift);
+
+        var catalog = await new ConceptCatalog(repository).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
+
+        Assert.True(gift.DefaultOccasional);
+        Assert.False(catalog.Find(gift.Id.Value)!.DefaultOccasional);
+        Assert.False(catalog.ToDtos()[^1].DefaultOccasional);
+    }
+
+    [Fact]
     public async Task ACustomConceptOfAnotherCompanyIsNotFound()
     {
         var repository = new FakeConceptRepository();

@@ -482,6 +482,90 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     }
 
     [Fact]
+    public async Task ThePreviousPodInsertsAnInputAndAConceptWithoutTheIncomeMarks()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+        var conceptId = Guid.CreateVersion7();
+
+        // Exactly the columns the previous version names.
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.period_inputs (id, period_id, employee_id, concept_id, kind, hours, amount, salary_constitutive, position)
+                VALUES ({Guid.CreateVersion7()}, {period.Id.Value}, {employee}, {Commissions}, 'Income', NULL, 1000, false, 0)
+                """,
+                Ct);
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.concepts
+                    (id, tenant_id, company_id, kind, name, normalized_name, default_salary_constitutive, multiplier, version, created_at, updated_at)
+                VALUES ({conceptId}, {tenant}, {_world.CompanyId}, 'Income', 'Auxilio', 'AUXILIO', false, NULL, 1, now(), now())
+                """,
+                Ct);
+        });
+
+        var input = Assert.Single((await LoadAsync(tenant, period.Id))!.Inputs);
+        var concept = await InScopeAsync(provider => provider.GetRequiredService<IPayrollConceptRepository>()
+            .FindAsync(tenant, _world.CompanyId, new PayrollConceptId(conceptId), Ct));
+        Assert.False(input.Occasional);
+        Assert.False(input.AlreadyPaid);
+        Assert.False(concept!.DefaultOccasional);
+    }
+
+    [Fact]
+    public async Task TheIncomeMarksAreOnlyForIncomesAndOccasionalOnlyForNonSalary()
+    {
+        async Task<string?> ViolationOf(PeriodInputDraft draft)
+        {
+            var period = NewPeriod(Guid.NewGuid());
+            period.ReplaceInputs(Guid.NewGuid(), [draft], Ana, Now);
+            var exception = await Record.ExceptionAsync(() => AddAsync(period));
+            return ((exception as DbUpdateException)?.InnerException as PostgresException)?.ConstraintName;
+        }
+
+        const string marks = "CK_period_inputs_marks";
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, Occasional: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, null, Occasional: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All[11].Id, ConceptKind.Deduction, null, 1m, null, AlreadyPaid: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 1m, null, null, AlreadyPaid: true)));
+        Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, AlreadyPaid: true)));
+        Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, false, Occasional: true, AlreadyPaid: true)));
+    }
+
+    [Fact]
+    public async Task AMonthSavedBeforeTheOccasionalIncomeReadsZero()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+        await InScopeAsync(async provider =>
+        {
+            await provider.GetRequiredService<IPayrollResultStore>()
+                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m)], Ct);
+            await SaveAsync(provider);
+        });
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            var changed = await context.Database.ExecuteSqlAsync(
+                $"UPDATE payroll.employee_results SET month = month - 'occasionalIncome' WHERE period_id = {period.Id.Value} AND month ? 'occasionalIncome'",
+                Ct);
+            Assert.Equal(1, changed);
+        });
+
+        var read = await InScopeAsync(provider => provider.GetRequiredService<IPayrollResultStore>().FindAsync(tenant, period.Id, employee, Ct));
+
+        Assert.Equal(0m, read!.Liquidation.Month.OccasionalIncome);
+        Assert.Equal(15, read.Liquidation.Month.WorkedDays);
+    }
+
+    [Fact]
     public async Task AResultSavedBeforeVacationsReadsZeroAndNoPhotos()
     {
         var tenant = Guid.NewGuid();

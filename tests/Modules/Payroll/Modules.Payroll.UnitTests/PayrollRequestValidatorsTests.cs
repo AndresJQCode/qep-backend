@@ -53,6 +53,28 @@ public sealed class PayrollRequestValidatorsTests
         Assert.Equal(["defaultSalaryConstitutive"], FailedConcept(new ConceptRequest("Overtime", "Hora", false, 1.5m)));
     }
 
+    [Theory]
+    [InlineData("Overtime", null, 1.5, "Sólo los ingresos pueden ser ocasionales.")]
+    [InlineData("Deduction", null, null, "Sólo los ingresos pueden ser ocasionales.")]
+    [InlineData("Income", true, null, "Un ingreso ocasional no constituye salario.")]
+    [InlineData("Income", null, null, "Un ingreso ocasional no constituye salario.")]
+    public void AnOccasionalDefaultNeedsANonSalaryIncome(string kind, bool? constitutive, double? multiplier, string message)
+    {
+        var request = new ConceptRequest(kind, "Concepto", constitutive, (decimal?)multiplier, true);
+
+        var failure = Assert.Single(
+            Assert.Throws<ValidationException>(() => new ConceptRequestValidator().ValidateAndThrow(request)).Errors);
+
+        Assert.Equal("defaultOccasional", failure.PropertyName);
+        Assert.Equal(message, failure.ErrorMessage);
+        Assert.Empty(FailedConcept(request with { DefaultOccasional = false }));
+        Assert.Empty(FailedConcept(request with { DefaultOccasional = null }));
+    }
+
+    [Fact]
+    public void ANonSalaryIncomeCanBeOccasionalByDefault() =>
+        Assert.Empty(FailedConcept(new ConceptRequest("Income", "Regalo", false, null, true)));
+
     [Fact]
     public void ANameIsOneToEightyCharacters()
     {

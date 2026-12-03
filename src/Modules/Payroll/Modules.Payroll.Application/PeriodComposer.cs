@@ -85,7 +85,9 @@ public sealed class PeriodComposer(
                 input.Kind.ToString(),
                 input.Hours,
                 input.Amount,
-                input.SalaryConstitutive))
+                input.SalaryConstitutive,
+                input.Occasional,
+                input.AlreadyPaid))
             .ToList();
 
         var saved = view.Results.FirstOrDefault(result => result.EmployeeId == employeeId);

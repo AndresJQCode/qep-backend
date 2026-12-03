@@ -68,6 +68,14 @@ public static class IbcRule
             }
         }
 
+        // D-1 (owner, 2026-12-02): what is occasional enters no computation above, neither the total nor what the 40 % is compared
+        // with. It is only shown.
+        if (month.OccasionalIncomeMonth != 0m)
+        {
+            inputs.Add(new TraceInput("Pagos ocasionales del mes (fuera del IBC)", month.OccasionalIncomeMonth));
+            notes.Add("Los pagos ocasionales no entran en el IBC ni en el total del 40 %");
+        }
+
         var line = new PayrollLine(
             "ibc",
             PayrollLineGroup.Info,

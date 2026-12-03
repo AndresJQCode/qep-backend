@@ -5,7 +5,10 @@ namespace Modules.Payroll.Application;
 /// <summary>Una captura de horas de <c>PUT {p}/employees/{id}/inputs</c>.</summary>
 public sealed record OvertimeInputRequest(Guid? ConceptId, decimal? Hours);
 
-public sealed record IncomeInputRequest(Guid? ConceptId, decimal? Amount, bool? SalaryConstitutive);
+/// <param name="Occasional">Ausente o nulo = falso, salvo que haya marcas guardadas y ninguna línea las traiga (<see cref="SavedIncomeMarks"/>).</param>
+/// <param name="AlreadyPaid">Igual que <paramref name="Occasional"/>; vale con los tres tipos de ingreso.</param>
+public sealed record IncomeInputRequest(
+    Guid? ConceptId, decimal? Amount, bool? SalaryConstitutive, bool? Occasional = null, bool? AlreadyPaid = null);
 
 public sealed record DeductionInputRequest(Guid? ConceptId, decimal? Amount);
 

@@ -84,7 +84,11 @@ public static class EngineInputFactory
         .Where(input => input.Kind == ConceptKind.Income)
         .OrderBy(input => input.Position)
         .Select(input => new IncomeInput(
-            input.ConceptId, Require(concepts, input.ConceptId).Name, input.Amount ?? 0m, input.SalaryConstitutive ?? false))
+            input.ConceptId,
+            Require(concepts, input.ConceptId).Name,
+            input.Amount ?? 0m,
+            input.SalaryConstitutive ?? false,
+            input.Occasional))
         .ToList();
 
     private static List<DeductionInput> Deductions(List<PeriodInput> inputs, ConceptCatalogSnapshot concepts) => inputs

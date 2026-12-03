@@ -10,6 +10,7 @@ public sealed record PayrollCompanyDto(Guid Id, string Name, string TaxId, bool 
 /// <param name="DefaultSalaryConstitutive">Sólo <c>Income</c>; nulo en los demás (y en un ingreso sin sugerencia).</param>
 /// <param name="Multiplier">Sólo un <c>Overtime</c> propio; los del sistema salen de la tabla legal (nulo).</param>
 /// <param name="Version">Nulo en los del sistema: no se editan.</param>
+/// <param name="DefaultOccasional">La sugerencia de «ocasional» para la pantalla de captura, que manda lo elegido. Sólo en un <c>Income</c> no constitutivo.</param>
 public sealed record PayrollConceptDto(
     Guid Id,
     string Kind,
@@ -19,7 +20,8 @@ public sealed record PayrollConceptDto(
     bool? DefaultSalaryConstitutive,
     decimal? Multiplier,
     bool Archived,
-    long? Version);
+    long? Version,
+    bool DefaultOccasional);
 
 /// <param name="Version">0 = nunca guardada: son los valores por defecto (R-17).</param>
 /// <param name="Concepts">El catálogo: los del sistema primero en el orden de la tabla, luego los propios por tipo y nombre.</param>
@@ -162,8 +164,17 @@ public sealed record PayrollPeriodListDto(
 /// <param name="Hours">Sólo <c>Overtime</c>.</param>
 /// <param name="Amount">Sólo <c>Income</c> y <c>Deduction</c>.</param>
 /// <param name="SalaryConstitutive">Sólo <c>Income</c>.</param>
+/// <param name="Occasional">Nunca nulo, para que la pantalla lo reenvíe tal cual: falso en horas y deducciones.</param>
+/// <param name="AlreadyPaid">Igual. No resta del neto: la pantalla lo advierte junto a la marca hasta que exista el archivo de banco.</param>
 public sealed record InputLineDto(
-    Guid ConceptId, string ConceptName, string Kind, decimal? Hours, decimal? Amount, bool? SalaryConstitutive);
+    Guid ConceptId,
+    string ConceptName,
+    string Kind,
+    decimal? Hours,
+    decimal? Amount,
+    bool? SalaryConstitutive,
+    bool Occasional,
+    bool AlreadyPaid);
 
 public sealed record EmployeeInputsDto(
     IReadOnlyList<InputLineDto> Overtime, IReadOnlyList<InputLineDto> Incomes, IReadOnlyList<InputLineDto> Deductions)
