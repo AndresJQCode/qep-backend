@@ -9,7 +9,7 @@ namespace Modules.Wms.Infrastructure.Persistence;
 // saber qué campo cambió, y un arreglo vacío no lo dice.
 internal sealed class WmsAuditRecorder(WmsDbContext dbContext) : IWmsAuditRecorder
 {
-    private const string Source = "wms";
+    internal const string Source = "wms";
     private const string Outcome = "success";
 
     public void Record(

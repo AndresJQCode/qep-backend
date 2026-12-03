@@ -32,20 +32,24 @@ public sealed class MyProductivityApiTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Floor(PostgreSqlContainer Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
+    internal sealed record Floor(PostgreSqlContainer Database, QepApiFactory Factory, MovableClock Clock, LedgerSetup Setup, Guid Destination);
 
     /// <summary>Hora de Bogotá, como instante UTC: Npgsql sólo escribe <c>timestamptz</c> con offset 0, y el reloj real siempre lo da así.</summary>
-    private static DateTimeOffset Local(int month, int day, int hour, int minute) =>
+    internal static DateTimeOffset Local(int month, int day, int hour, int minute) =>
         new DateTimeOffset(2026, month, day, hour, minute, 0, TimeSpan.FromHours(-5)).ToUniversalTime();
 
     private static string ProductivityUrl(Guid warehouseId, string? period = null, string tenantId = TenantId) =>
         $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/me/productivity" + (period is null ? string.Empty : $"?period={period}");
 
     /// <summary>Base, host con el reloj movible, bodega con 1000 unidades en A-01-02 y el destino B-01-01.</summary>
-    private static async Task<Floor> OpenFloorAsync(DateTimeOffset now)
+    internal static async Task<Floor> OpenFloorAsync(DateTimeOffset now, Action<IServiceCollection>? configureServices = null)
     {
         var clock = new MovableClock(now);
-        var (database, factory) = await OpenAsync(configureServices: services => services.AddSingleton<IClock>(clock));
+        var (database, factory) = await OpenAsync(configureServices: services =>
+        {
+            services.AddSingleton<IClock>(clock);
+            configureServices?.Invoke(services);
+        });
         var setup = await ArrangeAsync(database, factory);
         var destination = await CreateDestinationAsync(setup);
         await PostAsync(
@@ -56,7 +60,7 @@ public sealed class MyProductivityApiTests
 
     /// <summary>Un movimiento nuevo de <paramref name="lines"/> líneas de una unidad, asignado a <paramref name="member"/> (reclamar por id
     /// sólo vale para lo que a uno le asignaron).</summary>
-    private static Task<TaskDto> CreateAssignedAsync(Floor f, Guid member, int lines = 1, Guid? warehouseId = null, Guid? from = null, Guid? to = null) =>
+    internal static Task<TaskDto> CreateAssignedAsync(Floor f, Guid member, int lines = 1, Guid? warehouseId = null, Guid? from = null, Guid? to = null) =>
         CreateAsync(
             f.Setup.Manager,
             Body(
@@ -69,7 +73,7 @@ public sealed class MyProductivityApiTests
     /// <paramref name="worker"/> reclama a las <paramref name="claimAt"/> un movimiento nuevo y lo confirma entero a las
     /// <paramref name="doneAt"/>. Devuelve la tarea cerrada.
     /// </summary>
-    private static async Task<TaskDto> WorkAsync(
+    internal static async Task<TaskDto> WorkAsync(
         Floor f,
         (Guid MemberId, HttpClient Client) worker,
         DateTimeOffset claimAt,
@@ -93,14 +97,14 @@ public sealed class MyProductivityApiTests
         return last;
     }
 
-    private static async Task<TaskDto> ClaimAsync(HttpClient client, Guid taskId)
+    internal static async Task<TaskDto> ClaimAsync(HttpClient client, Guid taskId)
     {
         var response = await ActionRawAsync(client, taskId, "claim", new { deviceId = Device });
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
         return await ReadAsync<TaskDto>(response);
     }
 
-    private static async Task<TaskDto> ConfirmAsync(HttpClient client, TaskDto claimed, TaskLineDto line, DateTimeOffset at)
+    internal static async Task<TaskDto> ConfirmAsync(HttpClient client, TaskDto claimed, TaskLineDto line, DateTimeOffset at)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{TasksUrl()}/{claimed.Id}/lines/{line.Id}/confirm")
         {
@@ -120,7 +124,7 @@ public sealed class MyProductivityApiTests
         return await ReadAsync<TaskDto>(response);
     }
 
-    private static async Task<MyProductivityDto> ReadProductivityAsync(HttpClient client, Guid warehouseId, string? period = null)
+    internal static async Task<MyProductivityDto> ReadProductivityAsync(HttpClient client, Guid warehouseId, string? period = null)
     {
         var response = await client.GetAsync(ProductivityUrl(warehouseId, period), Ct);
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));

@@ -447,7 +447,8 @@ public sealed class CompositionRootTests
         // + el de recoger pedidos (wms.pick.perform, spec WMS T6 2026-11-29 D-10, autorizado por el owner).
         // + el de empacar (wms.pack.perform, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
         // + el de despachar (wms.shipment.dispatch, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
-        Assert.Equal(137, PermissionConstants().Length);
+        // + el de la productividad de los operarios (wms.productivity.read, spec 2026-12-02 de productividad del supervisor §8.1 y §10, autorizado por el owner).
+        Assert.Equal(138, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1053,6 +1054,8 @@ public sealed class CompositionRootTests
             (WmsPermissions.PackPerform, "wms.pack", "Empaque de pedidos", "perform"),
             // T7 §6.5 (aprobado por el owner, 2026-12-02): despachar pedidos.
             (WmsPermissions.ShipmentDispatch, "wms.shipment", "Despacho de pedidos", "dispatch"),
+            // Productividad del supervisor §8.1 (D-1, aprobado por el owner, 2026-12-02): ver las cifras de los operarios.
+            (WmsPermissions.ProductivityRead, "wms.productivity", "Productividad de operarios", "read"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1084,6 +1087,7 @@ public sealed class CompositionRootTests
             WmsPermissions.PickPerform,
             WmsPermissions.PackPerform,
             WmsPermissions.ShipmentDispatch,
+            WmsPermissions.ProductivityRead,
         ];
         var wmsPermissions = expected.Select(row => row.Permission).ToHashSet(StringComparer.Ordinal);
         // Una plantilla que no es de bodega no lleva ningún permiso del WMS.
@@ -1120,6 +1124,8 @@ public sealed class CompositionRootTests
                 WmsPermissions.CountApprove,
                 // T5 D-8 (autorizado por el owner, 2026-11-28): liberar, asignar y cancelar pedidos de salida es del supervisor.
                 WmsPermissions.OutboundManage,
+                // Productividad del supervisor D-1 (aprobado por el owner, 2026-12-02): sólo el supervisor, nunca el operario.
+                WmsPermissions.ProductivityRead,
             }.Order(StringComparer.Ordinal),
             supervisor.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(
