@@ -25,6 +25,9 @@ public static class PayrollAuditActions
     public const string VacationCreated = "payroll.vacation.created";
     public const string VacationUpdated = "payroll.vacation.updated";
     public const string VacationDeleted = "payroll.vacation.deleted";
+    public const string AbsenceCreated = "payroll.absence.created";
+    public const string AbsenceUpdated = "payroll.absence.updated";
+    public const string AbsenceDeleted = "payroll.absence.deleted";
 
     public static class Resources
     {
@@ -33,5 +36,6 @@ public static class PayrollAuditActions
         public const string Concept = "concept";
         public const string Recurring = "recurring";
         public const string Vacation = "vacation";
+        public const string Absence = "absence";
     }
 }

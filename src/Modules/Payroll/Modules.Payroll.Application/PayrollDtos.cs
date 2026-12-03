@@ -141,13 +141,15 @@ public sealed record PeriodEventDto(
     bool? AbsencesConfirmed);
 
 /// <param name="Vacations">Las que tocan la quincena (la pagan o tienen días en ella), para el diálogo de liquidar: los días son los de nómina en esta quincena.</param>
+/// <param name="Absences">Las ausencias que tocan la quincena (también las de los excluidos), sin notas: los días son los de nómina en esta quincena.</param>
 public sealed record PayrollPeriodDetailDto(
     PayrollPeriodDto Period,
     IReadOnlyList<PayrollEmployeeRowDto> Employees,
     IReadOnlyList<ExcludedEmployeeDto> Excluded,
     IReadOnlyList<BlockedEmployeeDto> Blocked,
     IReadOnlyList<PeriodEventDto> History,
-    IReadOnlyList<PeriodVacationDto> Vacations);
+    IReadOnlyList<PeriodVacationDto> Vacations,
+    IReadOnlyList<PeriodAbsenceDto> Absences);
 
 /// <param name="CurrentPeriodId">El período que contiene el día del tenant; nulo si no existe. La pantalla aterriza en él, no en uno abierto por adelantado.</param>
 /// <param name="NextPeriodStartsOn">Inicio de la quincena siguiente a la actual mientras no exista; nulo si ya existe.</param>
@@ -230,10 +232,12 @@ public sealed record EmployeeResultDto(
 
 /// <param name="Result">Nulo hasta liquidar y para un excluido.</param>
 /// <param name="Vacations">Las vacaciones del empleado que tocan la quincena: la pagan o tienen días en ella.</param>
+/// <param name="Absences">Las ausencias del empleado que tocan la quincena, con sus notas: sólo las lee quien tiene <c>payroll.period.read</c>.</param>
 public sealed record PayrollEmployeeDetailDto(
     PayrollPeriodDto Period,
     PayrollEmployeeRowDto Employee,
     EmployeeInputsDto Inputs,
     IReadOnlyList<RecurringConceptDto> Recurring,
     EmployeeResultDto? Result,
-    IReadOnlyList<VacationDto> Vacations);
+    IReadOnlyList<VacationDto> Vacations,
+    IReadOnlyList<AbsenceDto> Absences);
