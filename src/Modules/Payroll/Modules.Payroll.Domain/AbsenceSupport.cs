@@ -1,0 +1,17 @@
+namespace Modules.Payroll.Domain;
+
+/// <summary>
+/// Los tipos y días de ausencia que la nómina liquida (spec 2026-12-03, «Qué tipos se pueden abrir»): <c>GeneralIllness</c> hasta el
+/// día 180 de su cadena, <c>WorkAccident</c> y <c>PaidLeave</c>. Lo demás deja al empleado en <c>AbsenceNotSupported</c>: frenar es mejor
+/// que pagar o cotizar una cifra que nadie aprobó.
+/// </summary>
+public static class AbsenceSupport
+{
+    /// <param name="dayNumber">El ordinal del día en la cadena: 1 es el primero.</param>
+    public static bool IsLiquidated(AbsenceType type, int dayNumber) => type switch
+    {
+        AbsenceType.GeneralIllness => dayNumber < AbsenceCalendar.PensionFundFrom,
+        AbsenceType.WorkAccident or AbsenceType.PaidLeave => true,
+        _ => false,
+    };
+}

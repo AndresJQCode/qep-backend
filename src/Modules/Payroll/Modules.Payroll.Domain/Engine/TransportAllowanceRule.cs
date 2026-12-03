@@ -16,10 +16,11 @@ public static class TransportAllowanceRule
         WorkedDays worked,
         SalaryOutcome salary,
         MonthIncome month,
-        VacationDaysOutcome vacations)
+        VacationDaysOutcome vacations,
+        int absenceDays = 0)
     {
-        // No vacation day accrues the allowance (Ley 15/1959), paid in advance or not: only the days worked count.
-        var workedDays = worked.Days - vacations.Days;
+        // No vacation or absence day accrues the allowance (Ley 15/1959), paid in advance or not: only the days worked count.
+        var workedDays = worked.Days - vacations.Days - absenceDays;
         var legal = input.Legal;
         var connectivity = salary.Teleworker
             && legal.ConnectivityAllowanceSince is { } since

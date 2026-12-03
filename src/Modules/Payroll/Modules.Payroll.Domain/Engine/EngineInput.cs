@@ -56,4 +56,5 @@ public sealed record EngineInput(
     IReadOnlyList<DeductionInput> Deductions,
     IReadOnlyList<RecurringInput> Recurring,
     MonthAccumulators Prior,
-    IReadOnlyList<VacationInput> Vacations);
+    IReadOnlyList<VacationInput> Vacations,
+    IReadOnlyList<AbsenceInput> Absences);

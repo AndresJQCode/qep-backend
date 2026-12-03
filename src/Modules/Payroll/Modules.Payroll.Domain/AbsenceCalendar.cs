@@ -15,8 +15,15 @@ public sealed record AbsencePayerDays(AbsencePayer Payer, int Days);
 public sealed record AbsenceShare(AbsenceId Id, int Days, IReadOnlyList<AbsencePayerDays> Payers);
 
 /// <summary>
-/// Una quincena con ausencias: <c>WorkedDays + VacationDays + AbsenceDays = ContractDays</c>, ninguno negativo. <paramref name="Shares"/>
-/// reparte <paramref name="AbsenceDays"/> entre las ausencias, en el orden de sus fechas.
+/// Un día de nómina de una ausencia: su fecha, su ordinal en la cadena y quién lo paga (nulo en <c>UnpaidLeave</c>). El que completa una
+/// quincena entera repite el último día.
+/// </summary>
+public sealed record AbsenceDay(AbsenceId Id, DateOnly Date, int DayNumber, AbsencePayer? Payer);
+
+/// <summary>
+/// Una quincena con ausencias:<c>WorkedDays + VacationDays + AbsenceDays = ContractDays</c>, ninguno negativo. <paramref name="Shares"/>
+/// reparte <paramref name="AbsenceDays"/> entre las ausencias, en el orden de sus fechas, y <paramref name="Days"/> los trae uno por uno:
+/// el motor paga cada día según su ordinal y su fecha.
 /// </summary>
 public sealed record AbsenceQuincena(
     DateOnly Start,
@@ -25,7 +32,8 @@ public sealed record AbsenceQuincena(
     int VacationDays,
     int AbsenceDays,
     int WorkedDays,
-    IReadOnlyList<AbsenceShare> Shares);
+    IReadOnlyList<AbsenceShare> Shares,
+    IReadOnlyList<AbsenceDay> Days);
 
 /// <summary>
 /// Los días de ausencia por quincena (spec 2026-12-03, D-19). Días calendario, sin pasar de lo que el contrato cubre menos las
@@ -36,7 +44,9 @@ public sealed record AbsenceQuincena(
 public static class AbsenceCalendar
 {
     private const int EmployerDays = 2;
-    private const int PensionFundFrom = 181;
+
+    /// <summary>El primer día de la cadena que paga el fondo de pensiones en <c>GeneralIllness</c> (D-14).</summary>
+    public const int PensionFundFrom = 181;
 
     /// <summary>Quién paga el día <paramref name="dayNumber"/> de una ausencia; nulo si nadie (<c>UnpaidLeave</c>).</summary>
     public static AbsencePayer? PayerOf(AbsenceType type, int dayNumber) => type switch
@@ -111,7 +121,7 @@ public static class AbsenceCalendar
 
         // One entry per calendar day the contract covers that is an absence day and not a vacation day, in date order.
         var ordered = absences.OrderBy(absence => absence.Start).ThenBy(absence => absence.Id.Value).ToList();
-        var days = new List<(AbsenceSpan Span, AbsencePayer? Payer)>();
+        var days = new List<AbsenceDay>();
         var coveredByVacation = 0;
         var coveredCalendarDays = coveredStart > coveredEnd ? 0 : coveredEnd.DayNumber - coveredStart.DayNumber + 1;
         for (var number = coveredStart.DayNumber; number <= coveredEnd.DayNumber; number++)
@@ -126,14 +136,15 @@ public static class AbsenceCalendar
             var span = ordered.FirstOrDefault(absence => absence.Start <= day && absence.End >= day);
             if (span is not null)
             {
-                days.Add((span, PayerOf(span.Type, span.FirstDayNumber + (number - span.Start.DayNumber))));
+                var dayNumber = span.FirstDayNumber + (number - span.Start.DayNumber);
+                days.Add(new AbsenceDay(span.Id, day, dayNumber, PayerOf(span.Type, dayNumber)));
             }
         }
 
         var remaining = Math.Max(0, contractDays - vacationDays);
         var coversEverything = days.Count > 0 && days.Count + coveredByVacation == coveredCalendarDays;
         var absenceDays = coversEverything ? remaining : Math.Min(days.Count, remaining);
-        var shares = Share(days, absenceDays);
+        var counted = Counted(days, absenceDays);
         return new AbsenceQuincena(
             quincena.Start,
             quincena.End,
@@ -141,11 +152,12 @@ public static class AbsenceCalendar
             vacationDays,
             absenceDays,
             Math.Max(0, contractDays - vacationDays - absenceDays),
-            shares);
+            Share(counted),
+            counted);
     }
 
     // The first `absenceDays` calendar days count; a shortfall is the last day's again (its absence and payer), an excess is dropped.
-    private static List<AbsenceShare> Share(List<(AbsenceSpan Span, AbsencePayer? Payer)> days, int absenceDays)
+    private static List<AbsenceDay> Counted(List<AbsenceDay> days, int absenceDays)
     {
         if (absenceDays == 0 || days.Count == 0)
         {
@@ -158,8 +170,12 @@ public static class AbsenceCalendar
             counted.Add(days[^1]);
         }
 
-        return counted
-            .GroupBy(item => item.Span.Id)
+        return counted;
+    }
+
+    private static List<AbsenceShare> Share(List<AbsenceDay> counted) =>
+        counted
+            .GroupBy(item => item.Id)
             .Select(group => new AbsenceShare(
                 group.Key,
                 group.Count(),
@@ -170,7 +186,6 @@ public static class AbsenceCalendar
                     .Select(payer => new AbsencePayerDays(payer.Key, payer.Count()))
                     .ToList()))
             .ToList();
-    }
 
     private static AbsenceContract? ContractFor(
         DateOnly quincenaStart, IReadOnlyList<AbsenceSpan> absences, IReadOnlyList<AbsenceContract> contracts)

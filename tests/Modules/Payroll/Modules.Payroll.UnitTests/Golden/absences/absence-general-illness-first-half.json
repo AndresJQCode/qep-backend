@@ -1,0 +1,141 @@
+{
+  "name": "absence-general-illness-first-half",
+  "source": "absences",
+  "description": "Ejemplo del spec 2026-12-03: salario e IBC anterior 3.000.000, incapacidad común del 6 al 15 de noviembre, primera quincena.",
+  "legal": "legal/2026-11-01-illness-rates.json",
+  "covers": [
+    "WorkedDaysRule",
+    "SalaryRule",
+    "MonthIncomeRule",
+    "TransportAllowanceRule",
+    "IbcRule",
+    "EmployeeDeductionsRule",
+    "EmployerContributionsRule",
+    "ProvisionsRule",
+    "PayrollEngine",
+    "AbsenceDaysRule",
+    "AbsencePayRule"
+  ],
+  "input": {
+    "employeeId": "11111111-1111-1111-1111-111111111111",
+    "period": {
+      "start": "2026-11-01",
+      "end": "2026-11-15",
+      "half": "First"
+    },
+    "settings": {
+      "transportFrequency": "Biweekly",
+      "transportCapBase": "SalaryOnly",
+      "overtimeBase": "SalaryOnly",
+      "exonerated": true
+    },
+    "contractStart": "2025-01-01",
+    "salaries": [
+      {
+        "effectiveDate": "2025-01-01",
+        "monthlyAmount": 3000000,
+        "teleworker": false
+      }
+    ],
+    "workplace": {
+      "name": "Sede principal",
+      "riskClass": "I",
+      "highRiskPension": false
+    },
+    "absences": [
+      {
+        "absenceId": "01900000-0000-7000-8000-000000000b01",
+        "type": "GeneralIllness",
+        "startDate": "2026-11-06",
+        "endDate": "2026-11-15",
+        "firstDayNumber": 1,
+        "previousMonthIbc": 3000000,
+        "previousMonthDays": 30,
+        "previousIbcSource": "Qep"
+      }
+    ]
+  },
+  "expected": {
+    "workedDays": 5,
+    "vacationDays": 0,
+    "finalSettlementPending": false,
+    "negativeNet": false,
+    "lines": [
+      {
+        "code": "salary",
+        "amount": 500000
+      },
+      {
+        "code": "absence:01900000-0000-7000-8000-000000000b01",
+        "amount": 666700
+      },
+      {
+        "code": "transport_allowance",
+        "amount": 41516
+      },
+      {
+        "code": "ibc",
+        "amount": 1166700
+      },
+      {
+        "code": "health_employee",
+        "amount": 46668
+      },
+      {
+        "code": "pension_employee",
+        "amount": 46668
+      },
+      {
+        "code": "health_employer",
+        "amount": 0
+      },
+      {
+        "code": "pension_employer",
+        "amount": 140100
+      },
+      {
+        "code": "arl",
+        "amount": 2700
+      },
+      {
+        "code": "compensation_fund",
+        "amount": 20000
+      },
+      {
+        "code": "icbf",
+        "amount": 0
+      },
+      {
+        "code": "sena",
+        "amount": 0
+      },
+      {
+        "code": "severance",
+        "amount": 128408
+      },
+      {
+        "code": "severance_interest",
+        "amount": 15415
+      },
+      {
+        "code": "premium",
+        "amount": 128408
+      },
+      {
+        "code": "vacation",
+        "amount": 62550
+      }
+    ],
+    "net": 1114880,
+    "employerCost": 1705797
+  },
+  "notes": [
+    "salary = 3 000 000 × 5 ÷ 30 = 500 000; ausencia = 10 × (3 000 000 × 0,6667 ÷ 30 = 66 670) = 666 700",
+    "transport_allowance = round(249 095 × 5 ÷ 30 = 41 515,83) = 41 516",
+    "IBC = 500 000 + 666 700 = 1 166 700 (piso 15 días = 875 452,50); health_employee = pension_employee = 46 668",
+    "pension_employer = techo100(140 004) = 140 100; arl sobre 500 000 = techo100(2 610) = 2 700; compensation_fund = 500 000 × 0,04 = 20 000",
+    "provisiones: 10 días a 100 000 = 1 000 000; base cesantías = 500 000 + 41 516 + 1 000 000 = 1 541 516 → 128 408 / 15 415 / 128 408; vacaciones = 1 500 000 × 0,0417 = 62 550",
+    "totalEarned = 500 000 + 666 700 + 41 516 = 1 208 216; deducciones = 93 336; net = 1 114 880",
+    "employerCost = 1 208 216 + aportes 162 800 + provisiones 334 781 = 1 705 797"
+  ]
+}

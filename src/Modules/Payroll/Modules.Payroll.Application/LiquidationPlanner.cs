@@ -143,7 +143,7 @@ public sealed class LiquidationPlanner(
             payingStarts.UnionWith(vacationPlan.PaidElsewhere);
 
             var input = EngineInputFactory.Build(
-                employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs);
+                employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs, []);
             liquidable.Add(new PlannedEmployee(employee, eligibility, input, InputFingerprint.Of(input)));
         }
 

@@ -32,6 +32,12 @@ public static class InputFingerprint
             node.Remove("vacations");
         }
 
+        // The same for the absences (spec 2026-12-03): without any, no fingerprint saved before them changes.
+        if (node["absences"] is JsonArray { Count: 0 })
+        {
+            node.Remove("absences");
+        }
+
         // The same for the occasional mark: an income without it and a month without occasional income hash as before it existed.
         foreach (var income in node["incomes"]!.AsArray())
         {

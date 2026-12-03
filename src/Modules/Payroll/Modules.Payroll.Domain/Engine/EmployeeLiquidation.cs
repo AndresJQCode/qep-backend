@@ -11,4 +11,5 @@ public sealed record EmployeeLiquidation(
     MonthAccumulators Month,
     string EngineVersion,
     int VacationDays,
-    IReadOnlyList<VacationPhoto> VacationPhotos);
+    IReadOnlyList<VacationPhoto> VacationPhotos,
+    int AbsenceDays = 0);
