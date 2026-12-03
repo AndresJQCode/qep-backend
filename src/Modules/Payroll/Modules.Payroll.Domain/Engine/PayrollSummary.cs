@@ -5,6 +5,10 @@ namespace Modules.Payroll.Domain.Engine;
 /// Todo lo no constitutivo de la quincena, <b>con</b> lo ocasional: así cuadran devengado y neto. No es
 /// <see cref="MonthAccumulators.NonSalaryIncome"/>, que es lo que se mide contra el 40 % y lo deja por fuera.
 /// </param>
+/// <param name="AbsencePay">
+/// Lo pagado por ausencias, ya dentro de devengado y neto. Va al final y con valor por defecto: un resultado guardado antes de que
+/// existiera se lee como 0.
+/// </param>
 public sealed record PayrollSummary(
     decimal Salary,
     decimal VacationPay,
@@ -29,7 +33,8 @@ public sealed record PayrollSummary(
     decimal SeveranceInterest,
     decimal Premium,
     decimal Vacation,
-    decimal EmployerCost)
+    decimal EmployerCost,
+    decimal AbsencePay = 0m)
 {
     public static PayrollSummary From(IReadOnlyList<PayrollLine> lines)
     {
@@ -47,7 +52,8 @@ public sealed record PayrollSummary(
         var overtime = earnings.Where(line => line.Code.StartsWith("overtime:", StringComparison.Ordinal)).Sum(line => line.Amount);
         var salaryIncome = earnings.Where(line => IsCaptured(line) && line.SalaryConstitutive == true).Sum(line => line.Amount);
         var nonSalaryIncome = earnings.Where(line => IsCaptured(line) && line.SalaryConstitutive != true).Sum(line => line.Amount);
-        var totalEarned = salary + vacationPay + transport + overtime + salaryIncome + nonSalaryIncome;
+        var absencePay = earnings.Where(line => line.Code.StartsWith(AbsencePayRule.CodePrefix, StringComparison.Ordinal)).Sum(line => line.Amount);
+        var totalEarned = salary + vacationPay + absencePay + transport + overtime + salaryIncome + nonSalaryIncome;
 
         // What the colilla withholds: the regular lines plus the advance withheld for the vacation days of other quincenas.
         var health = Of("health_employee") + Of(VacationAdvanceRule.HealthCode);
@@ -94,7 +100,8 @@ public sealed record PayrollSummary(
             premium,
             vacation,
             totalEarned + healthEmployer + pensionEmployer + arl + compensationFund + icbf + sena
-                + severance + severanceInterest + premium + vacation);
+                + severance + severanceInterest + premium + vacation,
+            absencePay);
     }
 
     public static PayrollSummary Sum(IEnumerable<PayrollSummary> summaries)
@@ -126,7 +133,8 @@ public sealed record PayrollSummary(
             all.Sum(item => item.SeveranceInterest),
             all.Sum(item => item.Premium),
             all.Sum(item => item.Vacation),
-            all.Sum(item => item.EmployerCost));
+            all.Sum(item => item.EmployerCost),
+            all.Sum(item => item.AbsencePay));
     }
 
     private static bool IsOther(string code) =>

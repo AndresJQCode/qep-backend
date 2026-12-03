@@ -5,16 +5,19 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Payroll.Application;
 
-/// <summary><c>POST {p}/liquidate</c>. Hasta el proyecto 2 el sistema no conoce las ausencias: quien liquida lo confirma (R-27).</summary>
+/// <summary>
+/// <c>POST {p}/liquidate</c>. La nómina ya lee las ausencias registradas: la confirmación no se exige, y el cuerpo tampoco. Se conserva
+/// para las pantallas que la mandan; con <c>true</c> queda en el historial.
+/// </summary>
 public sealed record LiquidateRequest(bool? ConfirmNoAbsences);
 
 public sealed record LiquidatePeriodCommand(Guid TenantId, Guid PeriodId, LiquidateRequest? Request, string? IfMatch)
     : ICommand<PayrollPeriodDetailDto>;
 
 /// <summary>
-/// Liquida (o vuelve a liquidar) un período. Orden: autorizar, <c>If-Match</c>, cargar, versión (412), estado, confirmación de
-/// ausencias, la primera quincena (R-14), el plan (bloqueados y nadie que liquidar), el motor por empleado, los resultados, el
-/// período y, en una primera, la segunda desactualizada. Las vacaciones pagadas en otra quincena se esperan antes del motor (
+/// Liquida (o vuelve a liquidar) un período. Orden: autorizar, <c>If-Match</c>, cargar, versión (412), estado, la primera
+/// quincena (R-14), el plan (bloqueados y nadie que liquidar), los porcentajes de incapacidad que le falten a la foto legal, el motor por
+/// empleado, los resultados, el período y, en una primera, la segunda desactualizada. Las vacaciones pagadas en otra quincena se esperan antes del motor (
 /// <c>not_paid_yet</c>) y las fotos nuevas se aplican a las siguientes antes de guardar. Un solo <c>SaveChanges</c>: o queda todo o no queda nada.
 /// </summary>
 public sealed class LiquidatePeriodHandler(
@@ -24,6 +27,7 @@ public sealed class LiquidatePeriodHandler(
     IPayrollPeriodRepository periods,
     IPayrollResultStore resultStore,
     LiquidationPlanner planner,
+    IPayrollLegalValues legalValues,
     VacationPayments vacationPayments,
     PeriodApprovals approvals,
     PeriodActors actors,
@@ -49,12 +53,6 @@ public sealed class LiquidatePeriodHandler(
                 PayrollErrorCodes.PeriodInvalidTransition, "An approved or closed period is reopened before it is liquidated again.");
         }
 
-        if (command.Request?.ConfirmNoAbsences != true)
-        {
-            throw new PayrollDomainException(
-                PayrollErrorCodes.LiquidationAbsencesUnconfirmed, "Confirm that no employee had absences in this period before liquidating.");
-        }
-
         var state = await approvals.StateAsync(period, withSource: false, cancellationToken);
         if (!state.FirstHalfLiquidated)
         {
@@ -78,18 +76,28 @@ public sealed class LiquidatePeriodHandler(
                 PayrollErrorCodes.LiquidationNobodyToLiquidate, "There is nobody to liquidate in this period.");
         }
 
+        // The legal photo is not in the fingerprint, so completing it here does not change what the plan calculated.
+        var legal = plan.Liquidable.Any(planned => planned.Input.Absences.Any(absence => absence.Type == AbsenceType.GeneralIllness))
+            ? await IllnessRates.CompleteAsync(plan.Legal, legalValues, cancellationToken)
+            : plan.Legal;
+        if (!ReferenceEquals(legal, plan.Legal))
+        {
+            period.CompleteLegalValues(PayrollResultMapper.ToJson(legal));
+        }
+
         var liquidated = plan.Liquidable
-            .Select(planned => ToResult(planned, PayrollEngine.Liquidate(planned.Input)))
+            .Select(planned => ToResult(planned, PayrollEngine.Liquidate(planned.Input with { Legal = legal })))
             .ToList();
         await resultStore.ReplaceAllAsync(command.TenantId, period.Id, liquidated, cancellationToken);
 
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
+        var absencesConfirmed = command.Request?.ConfirmNoAbsences == true;
         period.RecordLiquidation(
             actor,
-            absencesConfirmed: true,
-            PayrollResultMapper.ToJson(plan.Legal),
-            plan.Legal.ResolvedAt,
+            absencesConfirmed,
+            PayrollResultMapper.ToJson(legal),
+            legal.ResolvedAt,
             PayrollEngine.Version,
             plan.Fingerprint,
             PeriodExcluded.ToJson(plan.Excluded),
@@ -108,7 +116,8 @@ public sealed class LiquidatePeriodHandler(
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.PeriodLiquidated,
-            PayrollAuditActions.Resources.Period, period.Id.ToString(), ["absencesConfirmed", "employees"], now);
+            PayrollAuditActions.Resources.Period, period.Id.ToString(),
+            absencesConfirmed ? ["absencesConfirmed", "employees"] : ["employees"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeAsync(period, actor, actors.CallerPermissions(), cancellationToken);

@@ -22,7 +22,8 @@ public static class EngineInputFactory
         IReadOnlyDictionary<Guid, decimal> appliedBefore,
         IReadOnlySet<Guid> retiredConcepts,
         MonthAccumulators prior,
-        IReadOnlyList<VacationInput> vacations)
+        IReadOnlyList<VacationInput> vacations,
+        IReadOnlyList<AbsenceInput> absences)
     {
         ArgumentNullException.ThrowIfNull(employee);
         ArgumentNullException.ThrowIfNull(eligibility);
@@ -62,7 +63,8 @@ public static class EngineInputFactory
             Deductions(mine, concepts),
             RecurringOf(employee.EmployeeId, period.Half, recurring, appliedBefore, retiredConcepts, concepts),
             prior,
-            vacations);
+            vacations,
+            absences);
     }
 
     private static List<OvertimeInput> Overtime(List<PeriodInput> inputs, ConceptCatalogSnapshot concepts) => inputs

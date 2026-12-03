@@ -276,8 +276,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         result.Property(value => value.SummaryJson).HasColumnName("summary").HasColumnType("jsonb");
         result.Property(value => value.MonthJson).HasColumnName("month").HasColumnType("jsonb");
         result.Property(value => value.RecurringAppliedJson).HasColumnName("recurring_applied").HasColumnType("jsonb");
-        // Additive (expand/contract): a row written before vacations existed reads 0 days and no photo.
+        // Additive (expand/contract): a row written before vacations or absences existed reads 0 days and no photo.
         result.Property(value => value.VacationDays).HasColumnName("vacation_days").HasDefaultValue(0);
+        result.Property(value => value.AbsenceDays).HasColumnName("absence_days").HasDefaultValue(0);
         result.Property(value => value.VacationPhotosJson).HasColumnName("vacation_photos").HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
         result.HasOne<PayrollPeriod>().WithMany().HasForeignKey(value => value.PeriodId).OnDelete(DeleteBehavior.Cascade);
         result.HasIndex(value => new { value.PeriodId, value.EmployeeId })

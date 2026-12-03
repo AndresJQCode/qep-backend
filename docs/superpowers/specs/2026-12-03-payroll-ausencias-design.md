@@ -1,6 +1,6 @@
 # Nómina: ausencias (incapacidades y licencias) por rango
 
-Fecha: 2026-12-03. Estado: **investigado a pedido del owner y pendiente de su aprobación** (contrato HTTP, D-10 a D-19 y
+Fecha: 2026-12-03. Estado: **aprobado por el owner en la tarjeta; R1 y R2 construidas** (contrato HTTP, D-10 a D-19 y
 las respuestas propuestas a C-1 a C-10). **Investigar no equivale a la validación del contador:** el riesgo de R2 sigue
 alto. Tarjeta: <https://trello.com/c/zhlQpwV5>. Verificado sobre `develop` `1e4dd4c84`; la rama hermana, sobre
 `336cc3872`; el frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del spec
@@ -185,9 +185,10 @@ traduce la exclusión a 409 `payroll.absence.overlap` y el índice y la FK de `e
 - `employee_results.absence_days integer NOT NULL DEFAULT 0`.
 - `company_settings.complete_general_illness boolean NOT NULL DEFAULT false` (D-18). **[inv.]** No va en la primera
   entrega de R2: espera a C-2.
-- En Hr, dos claves legales nuevas (los dos porcentajes del CST 227), con fila vigente y el `CHECK` de `key` ampliado.
-  Ahí y no en el código, porque ningún porcentaje legal vive en el motor. Los nombres los fija el plan; `value` es
-  `numeric(18,6)`. **[inv.]** Se propone `0,6667`, no `0,666667` (C-1).
+- En Hr, dos claves legales nuevas (los dos porcentajes del CST 227): `GeneralIllnessFirst90DaysRate` y
+  `GeneralIllnessAfter90DaysRate`. Ahí y no en el código, porque ningún porcentaje legal vive en el motor. `value` es
+  `numeric(18,6)`. **[inv.]** Se propone `0,6667`, no `0,666667` (C-1). **La migración sólo amplía el `CHECK` de `key`: no
+  siembra las filas** (R-1, ver «Revisión de R2»).
 
 **Ninguna borra ni pisa datos** y las tres son aditivas. El `Down` de EF quita lo que agregó el `Up`, y con ello las
 ausencias registradas: no se corre en producción.
@@ -315,8 +316,11 @@ anterior (CST 236 y D. 780 art. 2.2.3.2.18); el día 181 se bloquea; el compleme
 - **Salario, auxilio y recurrentes proporcionales:** `días trabajados = cubiertos − vacaciones − ausencias`. Ningún
   tipo causa auxilio. Los recurrentes fijos siguen igual. `WorkedDays` y `MonthAccumulators.WorkedDays` van sin
   ausencias.
-- **Redondeo:** `redondeo(valor del mes hasta la quincena) − redondeo(valor de la primera)`, para que el mes cierre
-  exacto.
+- **Redondeo:** `máximo(0; redondeo(valor del mes hasta la quincena) − lo que la primera pagó)`, para que el mes cierre
+  exacto aunque la base cambie entre las dos (R-2).
+- **Tope de la base:** la tecleada y la del salario no pasan de 25 SMMLV (R-3). La de QEP sale con el tope
+  mensual, sin prorratear: si el mes anterior fue parcial y el salario pasa de 25 SMMLV, la base por día puede superar
+  tope ÷ 30. **Sin corregir, pendiente del owner:** con 50.000.000 e ingreso el 8 de octubre, 1.666.667 por día y no 1.459.088.
 - **IBC del mes:** lo trabajado (con la regla del 40 %, sin las ausencias dentro) más la parte de vacaciones y la de
   ausencias, con piso por días y tope de 25 SMMLV. `UnpaidLeave` obliga a separar la base del trabajador de la del
   empleador. El rastro de `ibc` muestra cada parte. **[inv.]** El total del 40 % suma
@@ -458,6 +462,53 @@ Hoy hay una réplica con `RollingUpdate` y `maxSurge: 1`: dos versiones conviven
 **Regla operativa:** durante el rollout, y siempre que se vuelva atrás con ausencias registradas, **no se liquida ni
 se aprueba nómina**. No se corre el `Down`. **Orden:** 1) backend R1, hasta que no queden pods viejos; 2) pantalla de
 ausencias; 3) backend R2, por tipos; 4) la pantalla deja de mandar `confirmNoAbsences`.
+
+**Orden de R2 (R-1):** 1) desplegar y esperar el rollout completo, sin pods viejos; 2) el operador carga en la consola
+`GeneralIllnessFirst90DaysRate` = 0,6667 y `GeneralIllnessAfter90DaysRate` = 0,5, vigentes desde 2025-01-01. Mientras no
+estén, liquidar con una `GeneralIllness` responde 422 `payroll.legal_parameter.missing` y la previsualización no estima;
+`WorkAccident`, `PaidLeave` y las empresas sin ausencias se liquidan igual.
+
+**Límite de la carga, verificado en el código:** la consola rechaza con 409 `hr.legal_parameter.in_use` una vigencia que
+alcance una quincena ya calculada de **cualquier** empresa, aunque ninguna haya leído la clave (spec 2026-11-22, «Uso»).
+2025-01-01 sólo entra si no hay ninguna quincena calculada. Si las hay, entra una vigencia posterior al inicio de la
+última calculada, y en las anteriores una incapacidad común da 422 para la quincena entera de esa empresa, y volver a liquidar no lo arregla.
+Esa vigencia debe ser un 1 o un 16. **Decisión pendiente del owner**
+si en producción ya hay quincenas calculadas: aceptar esa vigencia posterior o exceptuar una clave sin filas de la regla
+de uso (cambia Hr, no está hecho).
+
+**Vuelta atrás una vez cargados los dos valores:** no se vuelve a una versión anterior a R2. Un pod viejo lee toda la
+tabla, no conoce las claves y responde 500 en lo que use valores legales; el `Down` falla al volver al `CHECK` angosto en
+vez de perder las filas; y la consola no deja borrar la última fila de una clave (`last_row`). Antes de cargarlos, la
+vuelta atrás es la de siempre.
+
+## Revisión de R2: R-1 a R-6
+
+Las aprobó el owner el 2026-12-03, por chat, literal: **«Aprobado»** (copiado en la tarjeta zhlQpwV5).
+
+| | Qué se decidió | Cómo quedó |
+|---|---|---|
+| **R-1** | La migración no siembra los dos porcentajes: un pod viejo lee toda la tabla con los nombres del enum y responde 500 | `AddGeneralIllnessRates` sólo amplía el `CHECK`. Los carga el operador: ver «Despliegue» |
+| **R-2** | La segunda quincena ajusta lo que la primera pagó si la base cambió entre las dos, y el mes cierra | `MonthAccumulators.Absences` guarda por ausencia lo pagado y su parte del IBC: al final, opcional y fuera de la huella si está vacío |
+| **R-3** | La base tecleada o del salario se topa en 25 SMMLV | Con la foto legal de la quincena, al liquidar y al previsualizar |
+| **R-4** | `WorkAccident` no gana piso de SMMLV | Sin cambio. **Se consulta con el contador** si el subsidio por accidente tiene piso cuando la base por día queda bajo SMMLV ÷ 30 |
+| **R-5** | Se conserva (a), la ausencia de un contrato anterior, y se suma (b): días de ausencia en una primera quincena liquidada sin el empleado | `AbsenceNotSupported` en los dos casos, sin código nuevo. Con la primera en Borrador no se muestra: la segunda ya espera por `payroll.period.first_half_not_liquidated` |
+| **R-6** | Se queda como está | Sin cambio |
+
+**R-2, lo más simple que cierra el mes** cuando el ajuste no cabe:
+
+- **El pago de una ausencia nunca es negativo.** Si la primera pagó más de lo que hoy vale el mes, la segunda paga 0 y el mes y el IBC se
+  quedan en lo pagado.
+- **Los aportes de la segunda sí pueden salir negativos con `PaidLeave`** si el IBC anterior baja mucho entre las dos: es la
+  devolución dentro del mes y el total cierra. Licencia de todo noviembre, salario 3.000.000 e IBC anterior corregido de
+  8.000.000 a 3.000.000: salud 160.000 y −40.000. **Sin corregir, pendiente del owner y el contador.**
+- **Una ausencia que termina en la primera quincena no se ajusta:** no tiene línea en la segunda. El IBC lleva lo que se
+  pagó.
+- **`PaidLeave` se paga a salario:** si cambió el salario, se ajusta igual; si cambió el IBC anterior, sólo cambia su parte
+  del IBC, sobre todos sus días del mes si sigue en la segunda.
+- Un resultado guardado sin el campo se lee igual, y la primera quincena se recalcula con la base de hoy.
+
+**Día 181 que cae en un 31:** la liquidación ya bloqueaba y la previsualización daba un valor. Ahora las dos usan el último
+día calendario (`AbsenceSupport.IsLiquidatedUpTo`): bloqueado y sin estimado.
 
 ## Decisiones que toma el owner
 

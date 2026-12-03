@@ -8,7 +8,7 @@ public enum BlockerReason
     MissingRiskClass,
     VacationOutsideContract,
 
-    /// <summary>R1 de ausencias: el motor todavía no las liquida, así que un empleado con una que toca el mes no se liquida.</summary>
+    /// <summary>Tiene en el mes, hasta esta quincena, un día de ausencia que la nómina no liquida (<see cref="AbsenceSupport"/>).</summary>
     AbsenceNotSupported,
     AbsenceOutsideContract,
     AbsenceOverlapsVacation,

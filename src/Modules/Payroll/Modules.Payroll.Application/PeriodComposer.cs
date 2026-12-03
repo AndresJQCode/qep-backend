@@ -12,6 +12,7 @@ public sealed class PeriodComposer(
     IPayrollHrDirectory hr,
     IPayrollLegalValues legalValues,
     IPayrollResultStore results,
+    IPayrollPeriodRepository periods,
     PayrollCompanies companies,
     ConceptCatalog catalog,
     RecurringConceptComposer recurring,
@@ -70,7 +71,7 @@ public sealed class PeriodComposer(
                 header,
                 new PayrollEmployeeRowDto(
                     excluded.EmployeeId, excluded.DocumentType, excluded.DocumentNumber, excluded.FullName,
-                    null, null, null, false, false, false, null, null),
+                    null, null, null, false, false, false, null, null, null),
                 EmployeeInputsDto.Empty,
                 [],
                 null,
@@ -143,9 +144,14 @@ public sealed class PeriodComposer(
         var vacationsByEmployee = (await vacations.ListOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
-        var absencesByEmployee = (await absences.ListOverlappingAsync(
+        var absencesByEmployee = (await absences.ListOfEmployeesOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
+
+        // Only an absence asks for the first half: without any it is not read.
+        var firstHalf = absencesByEmployee.Count == 0
+            ? null
+            : await FirstHalfResults.LoadAsync(periods, results, period, cancellationToken);
 
         var rows = new List<PayrollEmployeeRowDto>(employees.Count);
         var excluded = new List<ExcludedEmployeeDto>();
@@ -159,7 +165,8 @@ public sealed class PeriodComposer(
                 absencesByEmployee[employee.EmployeeId],
                 vacationsByEmployee[employee.EmployeeId],
                 period.StartDate,
-                period.EndDate);
+                period.EndDate,
+                firstHalf?.IsMissing(employee.EmployeeId) ?? false);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 excluded.Add(new ExcludedEmployeeDto(
@@ -188,7 +195,8 @@ public sealed class PeriodComposer(
                 saved?.Liquidation.FinalSettlementPending ?? pending,
                 saved?.Liquidation.NegativeNet ?? false,
                 saved is null ? null : PayrollTotalsDto.From(saved.Liquidation.Summary),
-                saved?.Liquidation.VacationDays));
+                saved?.Liquidation.VacationDays,
+                saved?.Liquidation.AbsenceDays));
         }
 
         return new View(
@@ -318,7 +326,8 @@ public sealed class PeriodComposer(
         result.Liquidation.FinalSettlementPending,
         result.Liquidation.NegativeNet,
         PayrollTotalsDto.From(result.Liquidation.Summary),
-        result.Liquidation.VacationDays);
+        result.Liquidation.VacationDays,
+        result.Liquidation.AbsenceDays);
 
     private static List<PayrollEmployeeRowDto> SortedRows(List<PayrollEmployeeRowDto> rows) => rows
         .OrderBy(row => row.FullName, StringComparer.CurrentCultureIgnoreCase)

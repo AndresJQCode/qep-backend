@@ -65,14 +65,15 @@ public sealed record PayrollTotalsDto(
     decimal SeveranceInterest,
     decimal Premium,
     decimal Vacation,
-    decimal EmployerCost)
+    decimal EmployerCost,
+    decimal AbsencePay)
 {
     public static PayrollTotalsDto From(Modules.Payroll.Domain.Engine.PayrollSummary summary) => new(
         summary.Salary, summary.VacationPay, summary.TransportAllowance, summary.Overtime, summary.OtherSalaryIncome, summary.NonSalaryIncome,
         summary.TotalEarned, summary.HealthEmployee, summary.PensionEmployee, summary.SolidarityFund, summary.OtherDeductions,
         summary.TotalDeductions, summary.Net, summary.HealthEmployer, summary.PensionEmployer, summary.Arl,
         summary.CompensationFund, summary.Icbf, summary.Sena, summary.Severance, summary.SeveranceInterest, summary.Premium,
-        summary.Vacation, summary.EmployerCost);
+        summary.Vacation, summary.EmployerCost, summary.AbsencePay);
 }
 
 /// <summary>Qué ofrecer: ya cruza el estado, los permisos de quien llama y el doble control.</summary>
@@ -108,6 +109,7 @@ public sealed record PayrollPeriodDto(
 
 /// <param name="WorkedDays">Nulo hasta liquidar.</param>
 /// <param name="VacationDays">Los días de nómina de vacaciones de esta quincena, del resultado como <c>WorkedDays</c>: nulo hasta liquidar.</param>
+/// <param name="AbsenceDays">Los de ausencia, igual: del resultado y nulo hasta liquidar.</param>
 /// <param name="HasInputs">Tiene horas, ingresos o deducciones capturados en la quincena.</param>
 /// <param name="FinalSettlementPending">El contrato termina dentro de la quincena.</param>
 /// <param name="Summary">Nulo si no está liquidado (o entró a la quincena después de liquidar).</param>
@@ -123,7 +125,8 @@ public sealed record PayrollEmployeeRowDto(
     bool FinalSettlementPending,
     bool NegativeNet,
     PayrollTotalsDto? Summary,
-    int? VacationDays);
+    int? VacationDays,
+    int? AbsenceDays);
 
 public sealed record ExcludedEmployeeDto(Guid EmployeeId, string DocumentType, string DocumentNumber, string FullName, string Reason);
 
