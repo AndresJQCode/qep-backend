@@ -6,12 +6,15 @@ namespace Modules.Payroll.Application;
 /// <summary>La base de una ausencia: el IBC del mes anterior al inicio de la cadena y los días que cotizó.</summary>
 internal sealed record AbsenceBase(decimal Ibc, int Days, VacationIbcSource Source)
 {
+    private const int FullMonthDays = 30;
+
     /// <summary>
-    /// La base tecleada o del salario, sin pasar de 25 SMMLV (R-3): nadie cotiza por encima. La de QEP sale con el tope
-    /// mensual sin prorratear: en un mes parcial, la base por día puede superar tope ÷ 30 (pendiente, ver el spec).
+    /// La base por día nunca pasa de 25 SMMLV ÷ 30, en las tres fuentes (R-3 y A-3): nadie cotiza por encima. La tecleada y la del
+    /// salario van con 30 días, así que el tope es el mensual; la de QEP, con los días cotizados del mes parcial, porque su IBC salió
+    /// con el tope mensual sin prorratear.
     /// </summary>
     public AbsenceBase CappedBy(LegalValueSet legal) =>
-        Source == VacationIbcSource.Qep ? this : this with { Ibc = Math.Min(Ibc, legal.IbcCapSmmlv.Value * legal.Smmlv.Value) };
+        this with { Ibc = Math.Min(Ibc, legal.IbcCapSmmlv.Value * legal.Smmlv.Value * Days / FullMonthDays) };
 }
 
 /// <summary>

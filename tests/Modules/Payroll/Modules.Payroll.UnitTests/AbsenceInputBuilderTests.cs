@@ -137,6 +137,33 @@ public sealed class AbsenceInputBuilderTests
             (input.PreviousMonthIbc, input.PreviousIbcSource));
     }
 
+    // A-3 (owner, 2026-12-03): the base per day never passes 25 SMMLV ÷ 30, also from QEP with a partial month. Salary 50,000,000,
+    // hired on 8 October: 23 days and an IBC of 38,333,333 would give 1,666,667 a day; capped, 43,772,625 × 23 ÷ 30 = 33,559,012.5,
+    // that is 1,459,087.5 a day.
+    [Fact]
+    public async Task TheBaseFromQepOfAPartialMonthIsCappedPerDay()
+    {
+        Liquidated("2026-10-01", 13_333_333m, 8);
+        Liquidated("2026-10-16", 38_333_333m, 15);
+
+        var input = Assert.Single(await BuildAsync("2026-11-01", Contract(), Make("2026-11-03", "2026-11-05")));
+
+        Assert.Equal((33_559_012.5m, 23, VacationIbcSource.Qep), (input.PreviousMonthIbc, input.PreviousMonthDays, input.PreviousIbcSource));
+        Assert.Equal(1_459_087.5m, input.PreviousMonthIbc / input.PreviousMonthDays);
+    }
+
+    // Under the cap per day nothing changes, even with a partial month.
+    [Fact]
+    public async Task ABaseFromQepUnderTheCapPerDayIsKept()
+    {
+        Liquidated("2026-10-01", 1_000_000m, 8);
+        Liquidated("2026-10-16", 2_300_000m, 15);
+
+        var input = Assert.Single(await BuildAsync("2026-11-01", Contract(), Make("2026-11-03", "2026-11-05")));
+
+        Assert.Equal((2_300_000m, 23), (input.PreviousMonthIbc, input.PreviousMonthDays));
+    }
+
     // Two absences of the same month share the month before: it is read once.
     [Fact]
     public async Task ThePreviousMonthIsReadOncePerMonth()
