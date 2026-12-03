@@ -1,0 +1,201 @@
+using System.Buffers.Binary;
+using BuildingBlocks.Application.Imaging;
+
+namespace BuildingBlocks.Infrastructure.Imaging;
+
+/// <summary>
+/// Quita los metadatos de un archivo sin recodificar los píxeles: es lo que permite «nunca empeorar» (spec 2026-12-03, R0) sin
+/// dejar el EXIF, el ICC ni el XMP en la URL pública. Recorre los segmentos o bloques del contenedor y copia los que no son
+/// metadatos. Devuelve <c>null</c> si la estructura no es la esperada: quien llama se queda con la versión recodificada.
+/// </summary>
+internal static class ImageMetadataStripper
+{
+    public static byte[]? Strip(byte[] content, ImageInputFormats format) => format switch
+    {
+        ImageInputFormats.Jpeg => StripJpeg(content),
+        ImageInputFormats.Png => StripPng(content),
+        ImageInputFormats.Webp => StripWebp(content),
+        _ => null,
+    };
+
+    // APP1–APP15 (EXIF, XMP, ICC, IPTC…) y COM salen. APP0 (JFIF) y APP14 (Adobe, que dice cómo leer los colores) se quedan.
+    // Desde SOS en adelante es la imagen comprimida y se copia entera.
+    private static byte[]? StripJpeg(byte[] content)
+    {
+        if (content.Length < 4 || content[0] != 0xFF || content[1] != 0xD8)
+        {
+            return null;
+        }
+
+        using var output = new MemoryStream(content.Length);
+        output.Write(content, 0, 2);
+        var position = 2;
+        var removed = false;
+        while (position + 1 < content.Length)
+        {
+            if (content[position] != 0xFF)
+            {
+                return null;
+            }
+
+            // Bytes de relleno 0xFF antes del marcador.
+            while (position + 1 < content.Length && content[position + 1] == 0xFF)
+            {
+                position++;
+            }
+
+            if (position + 1 >= content.Length)
+            {
+                return null;
+            }
+
+            var marker = content[position + 1];
+            if (marker == 0xDA)
+            {
+                output.Write(content, position, content.Length - position);
+                return removed ? output.ToArray() : content;
+            }
+
+            if (marker is 0x01 or (>= 0xD0 and <= 0xD7))
+            {
+                output.Write(content, position, 2);
+                position += 2;
+                continue;
+            }
+
+            if (position + 4 > content.Length)
+            {
+                return null;
+            }
+
+            var length = BinaryPrimitives.ReadUInt16BigEndian(content.AsSpan(position + 2));
+            var end = position + 2 + length;
+            if (length < 2 || end > content.Length)
+            {
+                return null;
+            }
+
+            if (marker is (>= 0xE1 and <= 0xEF and not 0xEE) or 0xFE)
+            {
+                removed = true;
+            }
+            else
+            {
+                output.Write(content, position, end - position);
+            }
+
+            position = end;
+        }
+
+        return null;
+    }
+
+    private static readonly HashSet<string> PngMetadataChunks = ["tEXt", "zTXt", "iTXt", "eXIf", "iCCP", "tIME"];
+
+    private static byte[]? StripPng(byte[] content)
+    {
+        ReadOnlySpan<byte> signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (content.Length < signature.Length || !content.AsSpan(0, signature.Length).SequenceEqual(signature))
+        {
+            return null;
+        }
+
+        using var output = new MemoryStream(content.Length);
+        output.Write(content, 0, signature.Length);
+        var position = signature.Length;
+        var removed = false;
+        while (position + 12 <= content.Length)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(content.AsSpan(position));
+            if (length < 0 || position + 12L + length > content.Length)
+            {
+                return null;
+            }
+
+            var type = System.Text.Encoding.ASCII.GetString(content, position + 4, 4);
+            var size = 12 + length;
+            if (PngMetadataChunks.Contains(type))
+            {
+                removed = true;
+            }
+            else
+            {
+                output.Write(content, position, size);
+            }
+
+            position += size;
+            if (type == "IEND")
+            {
+                return removed ? output.ToArray() : content;
+            }
+        }
+
+        return null;
+    }
+
+    private const byte VP8XIccFlag = 0x20;
+    private const byte VP8XExifFlag = 0x08;
+    private const byte VP8XXmpFlag = 0x04;
+
+    // Los bloques ICCP, EXIF y XMP salen, y sus banderas del encabezado VP8X se apagan para que el archivo siga siendo válido.
+    private static byte[]? StripWebp(byte[] content)
+    {
+        if (content.Length < 20
+            || !content.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+            || !content.AsSpan(8, 4).SequenceEqual("WEBP"u8))
+        {
+            return null;
+        }
+
+        using var output = new MemoryStream(content.Length);
+        output.Write(content, 0, 12);
+        var position = 12;
+        var removed = false;
+        var vp8xFlagsAt = -1;
+        while (position + 8 <= content.Length)
+        {
+            var fourCc = System.Text.Encoding.ASCII.GetString(content, position, 4);
+            var length = BinaryPrimitives.ReadInt32LittleEndian(content.AsSpan(position + 4));
+            var size = 8L + length + (length & 1);
+            if (length < 0 || position + size > content.Length)
+            {
+                return null;
+            }
+
+            if (fourCc is "ICCP" or "EXIF" or "XMP ")
+            {
+                removed = true;
+            }
+            else
+            {
+                if (fourCc == "VP8X")
+                {
+                    vp8xFlagsAt = (int)output.Position + 8;
+                }
+
+                output.Write(content, position, (int)size);
+            }
+
+            position += (int)size;
+        }
+
+        if (position != content.Length)
+        {
+            return null;
+        }
+
+        if (!removed)
+        {
+            return content;
+        }
+
+        var stripped = output.ToArray();
+        if (vp8xFlagsAt >= 0)
+        {
+            stripped[vp8xFlagsAt] &= unchecked((byte)~(VP8XIccFlag | VP8XExifFlag | VP8XXmpFlag));
+        }
+
+        BinaryPrimitives.WriteUInt32LittleEndian(stripped.AsSpan(4), (uint)(stripped.Length - 8));
+        return stripped;
+    }
+}

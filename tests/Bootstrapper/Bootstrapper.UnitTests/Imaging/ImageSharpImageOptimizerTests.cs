@@ -1,0 +1,427 @@
+using System.Buffers.Binary;
+using System.Text;
+using BuildingBlocks.Application.Imaging;
+using BuildingBlocks.Infrastructure.Imaging;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Jpeg;
+using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
+using SixLabors.ImageSharp.Metadata.Profiles.Exif;
+using SixLabors.ImageSharp.PixelFormats;
+
+namespace Bootstrapper.UnitTests.Imaging;
+
+/// <summary>
+/// El motor de optimización compartido (spec 2026-12-03, R0 y R2). Vive en BuildingBlocks.Infrastructure, que no tiene proyecto de
+/// pruebas propio; se prueba acá porque Bootstrapper lo registra y es su único consumidor directo.
+/// </summary>
+public sealed class ImageSharpImageOptimizerTests
+{
+    private readonly ImageSharpImageOptimizer _optimizer = new();
+
+    [Theory]
+    [InlineData("jpeg", 4000, 3000, 1600, 1200)]
+    [InlineData("png", 3000, 1500, 1600, 800)]
+    [InlineData("png", 1500, 3000, 800, 1600)]
+    public async Task ALargeImageIsReducedToTheProfileLongSide(
+        string format, int width, int height, int expectedWidth, int expectedHeight)
+    {
+        var source = format == "jpeg" ? Jpeg(Solid(width, height)) : Png(Solid(width, height));
+
+        var image = await OptimizeAsync(source, ImageProfiles.CatalogPhoto);
+
+        Assert.Equal((expectedWidth, expectedHeight), (image.Width, image.Height));
+        var info = Image.Identify(image.Content);
+        Assert.Equal((expectedWidth, expectedHeight), (info.Width, info.Height));
+    }
+
+    [Fact]
+    public async Task ASmallImageIsNotEnlarged()
+    {
+        var image = await OptimizeAsync(Png(Noisy(800, 600)), ImageProfiles.CatalogPhoto);
+
+        Assert.Equal((800, 600), (image.Width, image.Height));
+    }
+
+    [Fact]
+    public async Task TheCatalogPhotoIsLossyWebp()
+    {
+        var image = await OptimizeAsync(Png(Noisy(640, 480)), ImageProfiles.CatalogPhoto);
+
+        Assert.Equal("image/webp", image.MimeType);
+        Assert.Equal(".webp", image.Extension);
+        Assert.Equal(WebpKind.Lossy, KindOf(image.Content));
+    }
+
+    // R2: la miniatura de un PNG salía sin pérdida porque el codificador no fijaba FileFormat.
+    [Fact]
+    public async Task TheThumbnailOfAPngIsLossyWebpAt320()
+    {
+        var image = await OptimizeAsync(Png(Noisy(640, 320)), ImageProfiles.Thumbnail);
+
+        Assert.Equal(WebpKind.Lossy, KindOf(image.Content));
+        Assert.Equal((320, 160), (image.Width, image.Height));
+    }
+
+    [Fact]
+    public async Task TheLogoIsLosslessWebp()
+    {
+        var image = await OptimizeAsync(Png(Noisy(300, 200)), ImageProfiles.Logo);
+
+        Assert.Equal("image/webp", image.MimeType);
+        Assert.Equal(WebpKind.Lossless, KindOf(image.Content));
+    }
+
+    [Fact]
+    public async Task ThePaymentProofKeepsItsLongSideOf2000()
+    {
+        var image = await OptimizeAsync(Png(Solid(3000, 1500)), ImageProfiles.PaymentProof);
+
+        Assert.Equal((2000, 1000), (image.Width, image.Height));
+        Assert.Equal(WebpKind.Lossy, KindOf(image.Content));
+    }
+
+    [Fact]
+    public async Task WhatsAppGetsAJpegWithTransparencyFlattenedOnWhite()
+    {
+        var image = await OptimizeAsync(Png(new Image<Rgba32>(64, 64, new Rgba32(0, 0, 0, 0))), ImageProfiles.WhatsApp);
+
+        Assert.Equal("image/jpeg", image.MimeType);
+        Assert.Equal(".jpg", image.Extension);
+        using var decoded = Image.Load<Rgb24>(image.Content);
+        var pixel = decoded[32, 32];
+        Assert.True(pixel.R > 245 && pixel.G > 245 && pixel.B > 245, $"esperaba blanco y salió {pixel}");
+    }
+
+    // En Mensajería un WebP sale como sticker, nunca como foto: el perfil de WhatsApp no lo decodifica.
+    [Fact]
+    public async Task WhatsAppDoesNotAcceptAWebp()
+    {
+        var webp = Encode(Solid(64, 64), new WebpEncoder());
+
+        var result = await _optimizer.OptimizeAsync(webp, ImageProfiles.WhatsApp, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ImageOptimizationStatus.NotAnImage, result.Status);
+    }
+
+    [Fact]
+    public async Task ATransparentPngStaysTransparentInWebp()
+    {
+        using var source = new Image<Rgba32>(200, 100, new Rgba32(0, 0, 0, 0));
+        for (var x = 100; x < 200; x++)
+        {
+            for (var y = 0; y < 100; y++)
+            {
+                source[x, y] = new Rgba32(200, 30, 30, 255);
+            }
+        }
+
+        var image = await OptimizeAsync(Png(source), ImageProfiles.CatalogPhoto);
+
+        Assert.Equal("image/webp", image.MimeType);
+        using var decoded = Image.Load<Rgba32>(image.Content);
+        Assert.True(decoded[20, 50].A < 10, $"esperaba transparente y salió {decoded[20, 50]}");
+        Assert.True(decoded[180, 50].A > 245, $"esperaba opaco y salió {decoded[180, 50]}");
+    }
+
+    [Fact]
+    public async Task TheTemplateHeaderIsJpegWhenOpaqueAndPngWhenTransparent()
+    {
+        var opaque = await OptimizeAsync(Png(Noisy(300, 200)), ImageProfiles.MessageTemplateHeader);
+        using var halfTransparent = Noisy(300, 200);
+        halfTransparent[10, 10] = new Rgba32(0, 0, 0, 0);
+        var transparent = await OptimizeAsync(Png(halfTransparent), ImageProfiles.MessageTemplateHeader);
+
+        Assert.Equal("image/jpeg", opaque.MimeType);
+        Assert.Equal("image/png", transparent.MimeType);
+        Assert.Equal(".png", transparent.Extension);
+        using var decoded = Image.Load<Rgba32>(transparent.Content);
+        Assert.Equal(0, decoded[10, 10].A);
+    }
+
+    // Una foto de celular trae la ubicación en el EXIF y termina en una URL pública.
+    [Theory]
+    [InlineData(4000)]
+    [InlineData(300)]
+    public async Task ExifIsDropped(int width)
+    {
+        using var source = Noisy(width, 300);
+        source.Metadata.ExifProfile = GpsExif();
+        var jpeg = Jpeg(source);
+        Assert.NotNull(Image.Identify(jpeg).Metadata.ExifProfile);
+
+        var image = await OptimizeAsync(jpeg, ImageProfiles.CatalogPhoto);
+
+        var metadata = Image.Identify(image.Content).Metadata;
+        Assert.Null(metadata.ExifProfile);
+        Assert.Null(metadata.IccProfile);
+        Assert.Null(metadata.XmpProfile);
+    }
+
+    [Fact]
+    public async Task TheExifOrientationIsAppliedToThePixels()
+    {
+        using var source = Solid(300, 200);
+        source.Metadata.ExifProfile = new ExifProfile();
+        source.Metadata.ExifProfile.SetValue(ExifTag.Orientation, (ushort)6);
+
+        var image = await OptimizeAsync(Jpeg(source), ImageProfiles.CatalogPhoto);
+
+        Assert.Equal((200, 300), (image.Width, image.Height));
+    }
+
+    // GHSA-44ch-5xxf-8g8f: el decodificador de PNG de 3.1.12 se cuelga o agota la memoria con perfiles heredados en los bloques de
+    // texto. Con SkipMetadata no los lee: el perfil EXIF heredado de esta imagen (orientación 6) no gira el resultado.
+    [Fact]
+    public async Task APngLegacyTextProfileIsNotReadAsMetadata()
+    {
+        var png = PngWithLegacyExifOrientation6(Png(Solid(300, 200)));
+        // Sin esto la prueba pasaría en falso si ImageSharp no leyera el perfil heredado.
+        var legacy = Image.Identify(png).Metadata.ExifProfile;
+        Assert.NotNull(legacy);
+        Assert.True(legacy.TryGetValue(ExifTag.Orientation, out var orientation));
+        Assert.Equal((ushort)6, orientation.Value);
+
+        var image = await OptimizeAsync(png, ImageProfiles.CatalogPhoto);
+
+        Assert.Equal((300, 200), (image.Width, image.Height));
+    }
+
+    // Nunca empeora: un JPEG chico que ya está muy comprimido no se recodifica a q85 para quedar más pesado. Sale su mismo contenido,
+    // sólo sin metadatos.
+    [Fact]
+    public async Task AnAlreadyOptimizedJpegIsKeptWithoutMetadata()
+    {
+        using var source = Noisy(300, 200);
+        source.Metadata.ExifProfile = GpsExif();
+        var jpeg = Encode(source, new JpegEncoder { Quality = 40 });
+
+        var image = await OptimizeAsync(jpeg, ImageProfiles.WhatsApp);
+
+        Assert.True(image.Content.Length <= jpeg.Length, $"{image.Content.Length} > {jpeg.Length}");
+        Assert.Null(Image.Identify(image.Content).Metadata.ExifProfile);
+        Assert.Equal(PixelsOf(jpeg), PixelsOf(image.Content));
+        Assert.Equal("image/jpeg", image.MimeType);
+    }
+
+    [Fact]
+    public async Task AnAlreadyOptimizedWebpIsKept()
+    {
+        var webp = Encode(Noisy(300, 200), new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = 30 });
+
+        var image = await OptimizeAsync(webp, ImageProfiles.CatalogPhoto);
+
+        Assert.Equal(webp, image.Content);
+    }
+
+    [Fact]
+    public async Task ABeyondFortyMegapixelImageIsTooLarge()
+    {
+        var png = Encode(new Image<L8>(6500, 6300, new L8(128)), new PngEncoder());
+
+        var result = await _optimizer.OptimizeAsync(png, ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ImageOptimizationStatus.TooLarge, result.Status);
+    }
+
+    // TIFF concentra los vectores de los avisos de ImageSharp 3.1.12 que el contenido subido puede alcanzar.
+    [Fact]
+    public async Task AValidTiffIsNotAnImage()
+    {
+        var tiff = Encode(Solid(16, 16), new SixLabors.ImageSharp.Formats.Tiff.TiffEncoder());
+
+        var result = await _optimizer.OptimizeAsync(tiff, ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ImageOptimizationStatus.NotAnImage, result.Status);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CorruptBytesAreNotAnImage(bool withPngSignature)
+    {
+        byte[] corrupt = withPngSignature
+            ? [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. "not really a png"u8.ToArray()]
+            : "not an image at all"u8.ToArray();
+
+        var result = await _optimizer.OptimizeAsync(corrupt, ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ImageOptimizationStatus.NotAnImage, result.Status);
+    }
+
+    // Semilla fija, no Random.Shared: la 232 hace que ImageSharp 3.1.12 lance NullReferenceException en JpegDecoderCore.ParseStream
+    // (commits 78e1bcf03 y 112cc40bd). Es contenido roto, no un 500.
+    [Theory]
+    [InlineData(232)]
+    public async Task ACorruptJpegWithSeededBytesIsNotAnImage(int seed)
+    {
+        var bytes = new byte[2048];
+        new Random(seed).NextBytes(bytes);
+        bytes[0] = 0xFF;
+        bytes[1] = 0xD8;
+        bytes[2] = 0xFF;
+
+        foreach (var profile in new[] { ImageProfiles.CatalogPhoto, ImageProfiles.WhatsApp, ImageProfiles.Thumbnail })
+        {
+            var result = await _optimizer.OptimizeAsync(bytes, profile, TestContext.Current.CancellationToken);
+
+            Assert.Equal(ImageOptimizationStatus.NotAnImage, result.Status);
+        }
+    }
+
+    [Fact]
+    public async Task CancellationIsNotSwallowed()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _optimizer.OptimizeAsync(Png(Solid(64, 64)), ImageProfiles.CatalogPhoto, cancelled.Token));
+    }
+
+    // Falla 4: cada optimización decodifica la imagen entera. Con el cupo ocupado la siguiente espera, y el cupo se devuelve al
+    // terminar, también cuando el archivo no es una imagen.
+    [Fact]
+    public async Task OptimizationsWaitForTheConcurrencyCap()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var optimizer = new ImageSharpImageOptimizer(gate);
+        var png = Png(Solid(64, 64));
+        await gate.WaitAsync(TestContext.Current.CancellationToken);
+
+        var pending = optimizer.OptimizeAsync(png, ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.False(pending.IsCompleted, "la optimización no esperó el cupo");
+
+        gate.Release();
+        Assert.True((await pending).Succeeded);
+        Assert.Equal(1, gate.CurrentCount);
+
+        await optimizer.OptimizeAsync("nope"u8.ToArray(), ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+        Assert.Equal(1, gate.CurrentCount);
+    }
+
+    private async Task<OptimizedImage> OptimizeAsync(byte[] content, ImageProfile profile)
+    {
+        var result = await _optimizer.OptimizeAsync(content, profile, TestContext.Current.CancellationToken);
+        Assert.True(result.Succeeded, $"esperaba una imagen y salió {result.Status}");
+        return result.Image;
+    }
+
+    private enum WebpKind { Lossy, Lossless, Unknown }
+
+    // VP8 (con pérdida) o VP8L (sin pérdida), directo o detrás de VP8X (y ALPH, si hay alfa).
+    private static WebpKind KindOf(byte[] webp)
+    {
+        Assert.Equal("RIFF"u8.ToArray(), webp[..4]);
+        Assert.Equal("WEBP"u8.ToArray(), webp[8..12]);
+        var offset = 12;
+        while (offset + 8 <= webp.Length)
+        {
+            var fourCc = Encoding.ASCII.GetString(webp, offset, 4);
+            var size = BinaryPrimitives.ReadInt32LittleEndian(webp.AsSpan(offset + 4));
+            switch (fourCc)
+            {
+                case "VP8 ": return WebpKind.Lossy;
+                case "VP8L": return WebpKind.Lossless;
+            }
+
+            offset += 8 + size + (size & 1);
+        }
+
+        return WebpKind.Unknown;
+    }
+
+    private static Image<Rgba32> Solid(int width, int height) => new(width, height, new Rgba32(10, 120, 200, 255));
+
+    // Un patrón determinista, sin Random: la prueba tiene que dar lo mismo siempre.
+    private static Image<Rgba32> Noisy(int width, int height)
+    {
+        var image = new Image<Rgba32>(width, height);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                image[x, y] = new Rgba32((byte)(x * 31 ^ y * 17), (byte)(x * 7 + y * 13), (byte)(x ^ y), 255);
+            }
+        }
+
+        return image;
+    }
+
+    private static ExifProfile GpsExif()
+    {
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.GPSLatitudeRef, "N");
+        exif.SetValue(ExifTag.GPSLatitude, new[] { new Rational(4u, 1u), new Rational(36u, 1u), new Rational(0u, 1u) });
+        exif.SetValue(ExifTag.Make, "PrivateCamera");
+        return exif;
+    }
+
+    private static byte[] Png(Image<Rgba32> image) => Encode(image, new PngEncoder());
+
+    private static byte[] Jpeg(Image<Rgba32> image) => Encode(image, new JpegEncoder());
+
+    private static byte[] Encode<TPixel>(Image<TPixel> image, SixLabors.ImageSharp.Formats.ImageEncoder encoder)
+        where TPixel : unmanaged, IPixel<TPixel>
+    {
+        using (image)
+        {
+            using var stream = new MemoryStream();
+            image.Save(stream, encoder);
+            return stream.ToArray();
+        }
+    }
+
+    private static Rgba32[] PixelsOf(byte[] content)
+    {
+        using var image = Image.Load<Rgba32>(content);
+        var pixels = new Rgba32[image.Width * image.Height];
+        image.CopyPixelDataTo(pixels);
+        return pixels;
+    }
+
+    // Inserta un bloque tEXt «Raw profile type exif» (el formato heredado de ImageMagick) justo después del IHDR.
+    private static byte[] PngWithLegacyExifOrientation6(byte[] png)
+    {
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.Orientation, (ushort)6);
+        byte[] blob = [.. "Exif\0\0"u8.ToArray(), .. exif.ToByteArray()!];
+        var hex = new StringBuilder();
+        for (var i = 0; i < blob.Length; i++)
+        {
+            if (i % 36 == 0)
+            {
+                hex.Append('\n');
+            }
+
+            hex.Append(blob[i].ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        var text = $"\nexif\n{blob.Length,8}{hex}\n";
+        byte[] data = [.. Encoding.Latin1.GetBytes("Raw profile type exif"), 0, .. Encoding.Latin1.GetBytes(text)];
+        var chunk = new byte[12 + data.Length];
+        BinaryPrimitives.WriteInt32BigEndian(chunk, data.Length);
+        "tEXt"u8.CopyTo(chunk.AsSpan(4));
+        data.CopyTo(chunk, 8);
+        BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(8 + data.Length), Crc32(chunk.AsSpan(4, 4 + data.Length)));
+
+        const int AfterIhdr = 8 + 25;
+        return [.. png[..AfterIhdr], .. chunk, .. png[AfterIhdr..]];
+    }
+
+    private static uint Crc32(ReadOnlySpan<byte> bytes)
+    {
+        var crc = 0xFFFFFFFFu;
+        foreach (var b in bytes)
+        {
+            crc ^= b;
+            for (var k = 0; k < 8; k++)
+            {
+                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
+            }
+        }
+
+        return ~crc;
+    }
+}
