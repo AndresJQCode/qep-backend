@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-03 — Mergeado a `develop`, sin push: **plantilla de carga inicial de WMS con «Instrucciones» y «Ubicaciones»** («Saldos» primera,
   vacía y con nota por columna; ubicaciones activas que almacenan); sin contrato nuevo (rama `feature/wms-plantilla-carga-inicial`, tarjeta `2Kd3mU2M`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **integración con Coordinadora** (guías, cotización, rastreo; módulo apagado por defecto), con 12
+  pruebas de integración nuevas; migraciones aditivas (rama `feature/integracion-coordinadora`, tarjeta `PvgVP208`).
 - 2026-12-03 — Decisión del owner: **la regla de migraciones aplica al `Up`**; el `Down` puede traer `DROP` y `DELETE` porque sólo corre
   en un rollback manual (`CLAUDE.md` § Reglas duras, rama `docs/regla-migraciones-down`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **`thumbnailUrl` en el POS y en el catálogo del mayorista** (miniatura de 320 px o `null`);
