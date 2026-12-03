@@ -108,7 +108,7 @@ public sealed class LegalParameterOperatorApiTests
     }
 
     [Fact]
-    public async Task GetReturnsThirtyKeysWithNameGroupAndUnit()
+    public async Task GetReturnsThirtyTwoKeysWithNameGroupAndUnit()
     {
         await using var world = await OpenAsync(NovemberThirtieth);
 
@@ -117,7 +117,7 @@ public sealed class LegalParameterOperatorApiTests
         Assert.Equal("2026-11-30", root.GetProperty("today").GetString());
         Assert.Equal(2026, root.GetProperty("currentYear").GetInt32());
         Assert.Equal(2027, root.GetProperty("nextYear").GetInt32());
-        Assert.Equal(30, root.GetProperty("parameters").GetArrayLength());
+        Assert.Equal(32, root.GetProperty("parameters").GetArrayLength());
         var smmlv = Parameter(root, "Smmlv");
         Assert.Equal("Salario mínimo mensual legal vigente", smmlv.GetProperty("name").GetString());
         Assert.Equal("SalaryAndCaps", smmlv.GetProperty("group").GetString());

@@ -35,7 +35,13 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
             return new LegalValue(key.ToString(), entry.Value, entry.EffectiveFrom);
         }
 
-        var solidarity = LegalParameters.ResolveBrackets(brackets, LegalBracketKey.SolidarityFund, asOf);
+        // Los porcentajes de incapacidad sólo los lee quien tiene una (spec 2026-12-03): que falten no frena a las demás empresas.
+        LegalValue? GetOptional(LegalParameterKey key) =>
+            LegalParameters.ResolveEntry(values, key, asOf) is { } entry
+                ? new LegalValue(key.ToString(), entry.Value, entry.EffectiveFrom)
+                : null;
+
+        var solidarity =LegalParameters.ResolveBrackets(brackets, LegalBracketKey.SolidarityFund, asOf);
 
         // Decisión del owner 6 (2026-11-22): los tramos son anuales para la nómina, como las claves escalares; un conjunto vigente de un
         // año anterior es un año sin cargar.
@@ -81,7 +87,9 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
             connectivitySince,
             solidarity
                 .Select(bracket => new SolidarityBracket(bracket.LowerBound, bracket.UpperBound, bracket.Rate, bracket.EffectiveFrom))
-                .ToArray());
+                .ToArray(),
+            GetOptional(LegalParameterKey.GeneralIllnessFirst90DaysRate),
+            GetOptional(LegalParameterKey.GeneralIllnessAfter90DaysRate));
 
         if (missing.Count > 0)
         {
