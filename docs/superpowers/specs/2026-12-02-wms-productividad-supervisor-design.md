@@ -190,8 +190,8 @@ período. Las cifras son las mismas del resumen. Una persona del tenant sin acti
 
 | Status | Código | `errors` | Cuándo |
 |---|---|---|---|
-| 403 | `authorization.denied` | — | Tenant ajeno, sin permiso, bodega ajena o inexistente; `memberId` sin nombre en el directorio del tenant **ni** datos en esta consulta. Nunca 404. |
-| 403 | `tenancy.module_not_enabled` | — | `wms` apagado. |
+| 403 | `authorization.denied` | — | Tenant ajeno, bodega ajena o inexistente; `memberId` sin nombre en el directorio del tenant **ni** datos en esta consulta. Nunca 404. |
+| 403 | **sin cuerpo** | — | Falta el permiso o `wms` está apagado: responde la política antes que el handler, como en todo el WMS (V-1, aceptada por el owner el 2026-12-02: «Si»). |
 | 422 | `validation.failed` | `period` | No es `today`, `week`, `month` ni `range` (sin distinguir mayúsculas; ausente = `today`). |
 | 422 | `validation.failed` | `from`, `to` | Con `range`: falta o no es `yyyy-MM-dd`; `from` posterior a `to` (en `from`); más de 31 días (en `to`). Con otro `period`: la fecha que sobra. |
 | 422 | `wms.productivity.too_many_tasks` (**nuevo**) | sin campo: es código de dominio | Más de 10 000 tareas cerradas en la ventana (§9). «Hay demasiadas tareas en el período. Escoge uno más corto.» |
