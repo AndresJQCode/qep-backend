@@ -10,6 +10,8 @@ public sealed class AuthorizationDbContext(DbContextOptions<AuthorizationDbConte
 
     internal DbSet<RoleSeed> RoleSeeds => Set<RoleSeed>();
 
+    internal DbSet<RoleTemplateSeed> RoleTemplateSeeds => Set<RoleTemplateSeed>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // Una fila por tenant ya sembrado (spec 2026-11-25). El nombre de la llave importa: la siembra que pierde la
@@ -21,6 +23,20 @@ public sealed class AuthorizationDbContext(DbContextOptions<AuthorizationDbConte
             .HasColumnName("tenant_id")
             .ValueGeneratedNever();
         seed.Property(value => value.SeededAt).HasColumnName("seeded_at");
+
+        // Una fila por (tenant, plantilla con módulo) ya sembrada (spec 2026-11-28). El nombre de la llave importa: la siembra
+        // que pierde la carrera se reconoce por él.
+        var templateSeed = modelBuilder.Entity<RoleTemplateSeed>();
+        templateSeed.ToTable("role_template_seeds", "authorization");
+        templateSeed.HasKey(value => new { value.TenantId, value.TemplateKey }).HasName("PK_role_template_seeds");
+        templateSeed.Property(value => value.TenantId)
+            .HasColumnName("tenant_id")
+            .ValueGeneratedNever();
+        templateSeed.Property(value => value.TemplateKey)
+            .HasColumnName("template_key")
+            .HasMaxLength(Role.KeyMaxLength)
+            .ValueGeneratedNever();
+        templateSeed.Property(value => value.SeededAt).HasColumnName("seeded_at");
 
         var role = modelBuilder.Entity<Role>();
         role.ToTable("roles", "authorization");

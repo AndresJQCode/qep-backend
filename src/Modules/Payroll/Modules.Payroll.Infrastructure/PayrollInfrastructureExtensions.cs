@@ -30,9 +30,11 @@ public static class PayrollInfrastructureExtensions
         services.AddScoped<IPayrollConceptRepository, PayrollConceptRepository>();
         services.AddScoped<IPayrollPeriodRepository, PayrollPeriodRepository>();
         services.AddScoped<IPayrollCalculatedPeriods, PayrollCalculatedPeriods>();
+        services.AddScoped<IPayrollFrozenPeriods, PayrollFrozenPeriods>();
         services.AddScoped<IPayrollResultStore, PayrollResultStore>();
         services.AddScoped<IRecurringConceptRepository, RecurringConceptRepository>();
         services.AddScoped<IVacationRepository, VacationRepository>();
+        services.AddScoped<IAbsenceRepository, AbsenceRepository>();
         services.AddScoped<IExcelInputsImporter, ClosedXmlInputsImporter>();
         services.AddScoped<IInputsImportTemplateBuilder, ClosedXmlInputsImportTemplateBuilder>();
         services.AddScoped<IPayrollWorkbookBuilder, ClosedXmlPayrollWorkbookBuilder>();

@@ -62,6 +62,31 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
         Assert.Equal(new ValkeyAttempt<long>(true, 1), attempt);
         Assert.Equal(0, harness.Recorder.Fallbacks("presence"));
         Assert.Equal("ok", Assert.Single(harness.Recorder.Operations("presence")).Outcome);
+        Assert.Equal("ok", Assert.Single(harness.Recorder.GcPauses("presence")).Outcome);
+    }
+
+    // Una colección bloqueante dentro de la operación tiene que aparecer como pausa de esa operación.
+    [Fact]
+    public async Task AnOperationThatSpansAGcPauseRecordsIt()
+    {
+        await using var harness = await Harness.StartAsync(ValkeyTestServer.ConnectionString(server.Container, asQep: false));
+        // Una pausa previa a la operación: si se registrara el acumulado del proceso y no la diferencia, se pasaría del tope.
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+        var before = GC.GetTotalPauseDuration();
+
+        await harness.Gateway.TryAsync(
+            ValkeyArea.Permissions,
+            db =>
+            {
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                return db.PingAsync();
+            },
+            TestContext.Current.CancellationToken);
+
+        var spanned = (GC.GetTotalPauseDuration() - before).TotalSeconds;
+        var pause = Assert.Single(harness.Recorder.GcPauses("permissions"));
+        Assert.True(pause.Seconds > 0, $"Midió {pause.Seconds} s.");
+        Assert.True(pause.Seconds <= spanned, $"Midió {pause.Seconds} s; la ventana tuvo {spanned} s de pausa.");
     }
 
     [Fact]
@@ -134,6 +159,8 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
         // Lo que se quiere saber en producción: cuánto tardó de verdad la que pasó el tope.
         var late = Assert.Single(harness.Recorder.Operations("rate_limiting"), o => o.Outcome == "late");
         Assert.True(late.Seconds >= 0.1, $"Midió {late.Seconds} s.");
+        // Y cuánto de eso fue pausa de GC del pod: se mide en la misma continuación.
+        Assert.Single(harness.Recorder.GcPauses("rate_limiting"), o => o.Outcome == "late");
     }
 
     // Contenedor propio: detenerlo dejaría sin Valkey al resto de las pruebas de la clase.
@@ -317,9 +344,26 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
             }
         }
 
+        private readonly List<(string? Area, string? Outcome, double Seconds)> _gcPauses = [];
+
+        /// <summary>Las pausas de GC medidas dentro de las operaciones de un área, con su resultado.</summary>
+        public IReadOnlyList<(string? Area, string? Outcome, double Seconds)> GcPauses(string area)
+        {
+            lock (_operations)
+            {
+                return [.. _gcPauses.Where(o => o.Area == area)];
+            }
+        }
+
         private void AddDuration(Instrument instrument, double value, ReadOnlySpan<KeyValuePair<string, object?>> tags)
         {
-            if (instrument.Name != "qep.valkey.operation.duration")
+            var target = instrument.Name switch
+            {
+                "qep.valkey.operation.duration" => _operations,
+                "qep.valkey.operation.gc_pause" => _gcPauses,
+                _ => null,
+            };
+            if (target is null)
             {
                 return;
             }
@@ -340,7 +384,7 @@ public sealed class ValkeyGatewayTests(ValkeyPlainServer server) : IClassFixture
 
             lock (_operations)
             {
-                _operations.Add((area, outcome, value));
+                target.Add((area, outcome, value));
             }
         }
 

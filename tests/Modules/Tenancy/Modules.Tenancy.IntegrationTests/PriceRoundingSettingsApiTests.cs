@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -24,7 +24,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task GetListsEveryCatalogueCurrencyWithItsDefault()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -40,7 +40,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task PutReturnsTheWholeListAndGetReadsItBack()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -64,7 +64,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     public async Task PuttingTheDefaultBackRemovesTheStoredRow()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         (await PutAsync(client, Body(("USD", 2, "Up")))).EnsureSuccessStatusCode();
@@ -89,7 +89,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [InlineData("USD", 2, "Ceiling", "Currencies[1].Mode")]
     public async Task PutRejectsAnInvalidRuleWithItsField(string currency, int decimals, string mode, string field)
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -101,7 +101,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task PutWithoutAllCatalogueCurrenciesIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -120,7 +120,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task PutWithAnUnknownOrRepeatedCurrencyIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -150,7 +150,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task PutWithoutCurrenciesIsRejected()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         (await PutAsync(client, Body(("USD", 2, "Up")))).EnsureSuccessStatusCode();
@@ -166,7 +166,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     [Fact]
     public async Task ReadingAnotherTenantIsForbidden()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, OtherSubjectId, OtherTenantId);
 
@@ -181,7 +181,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     public async Task TheChangeIsAuditedInTheSameTransaction()
     {
         var database = host.Database;
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
@@ -267,31 +267,9 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
 
     private static HttpClient CreateClient(QepApiFactory factory, string subjectId, string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: ver QepApiFactory en TenantSettingsApiTests.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

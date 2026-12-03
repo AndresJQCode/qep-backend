@@ -24,7 +24,10 @@ public sealed record OvertimeInput(
     SystemConceptKey? SystemKey,
     decimal? CustomMultiplier);
 
-public sealed record IncomeInput(Guid ConceptId, string ConceptName, decimal Amount, bool SalaryConstitutive);
+/// <summary>Un ingreso capturado. «Ya pagado» no está acá a propósito: no puede cambiar ni una línea ni la huella.</summary>
+/// <param name="Occasional">Ocasional o por mera liberalidad (CST art. 128); sólo con <paramref name="SalaryConstitutive"/> en falso.</param>
+public sealed record IncomeInput(
+    Guid ConceptId, string ConceptName, decimal Amount, bool SalaryConstitutive, bool Occasional = false);
 
 public sealed record DeductionInput(Guid ConceptId, string ConceptName, decimal Amount);
 
@@ -53,4 +56,5 @@ public sealed record EngineInput(
     IReadOnlyList<DeductionInput> Deductions,
     IReadOnlyList<RecurringInput> Recurring,
     MonthAccumulators Prior,
-    IReadOnlyList<VacationInput> Vacations);
+    IReadOnlyList<VacationInput> Vacations,
+    IReadOnlyList<AbsenceInput> Absences);

@@ -37,14 +37,14 @@ internal sealed partial class ValkeyGateway(
         }
 
         Task<T>? pending = null;
-        var started = Stopwatch.GetTimestamp();
+        var started = OperationStart.Now();
         try
         {
             pending = operation(multiplexer.GetDatabase());
             var value = await pending
                 .WaitAsync(TimeSpan.FromMilliseconds(options.Value.OperationTimeoutMs), cancellationToken)
                 .ConfigureAwait(false);
-            metrics.RecordOperation(area, ValkeyOperationOutcome.Ok, Stopwatch.GetElapsedTime(started));
+            Record(area, ValkeyOperationOutcome.Ok, started);
             return new ValkeyAttempt<T>(true, value);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -61,7 +61,7 @@ internal sealed partial class ValkeyGateway(
 
     // Una operación que sigue viva se soltó por tope: se mide cuando termine, en el mismo hilo que la completa para no sumar
     // otra espera. La continuación además observa su excepción. Si ya terminó, la duración es la de ahora.
-    private void MeasureFailed(ValkeyArea area, Task? pending, long started)
+    private void MeasureFailed(ValkeyArea area, Task? pending, OperationStart started)
     {
         if (pending is { IsCompleted: false })
         {
@@ -69,10 +69,10 @@ internal sealed partial class ValkeyGateway(
                 task =>
                 {
                     _ = task.Exception;
-                    metrics.RecordOperation(
+                    Record(
                         area,
                         task.IsCompletedSuccessfully ? ValkeyOperationOutcome.Late : ValkeyOperationOutcome.LateError,
-                        Stopwatch.GetElapsedTime(started));
+                        started);
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
@@ -84,7 +84,20 @@ internal sealed partial class ValkeyGateway(
         var outcome = pending is { IsCompletedSuccessfully: true }
             ? ValkeyOperationOutcome.Late
             : ValkeyOperationOutcome.Error;
-        metrics.RecordOperation(area, outcome, Stopwatch.GetElapsedTime(started));
+        Record(area, outcome, started);
+    }
+
+    private void Record(ValkeyArea area, ValkeyOperationOutcome outcome, OperationStart started) =>
+        metrics.RecordOperation(
+            area,
+            outcome,
+            Stopwatch.GetElapsedTime(started.Timestamp),
+            GC.GetTotalPauseDuration() - started.GcPause);
+
+    // El reloj y la pausa de GC acumulada del proceso al empezar: la diferencia al terminar es la pausa que frenó la operación.
+    private readonly record struct OperationStart(long Timestamp, TimeSpan GcPause)
+    {
+        public static OperationStart Now() => new(Stopwatch.GetTimestamp(), GC.GetTotalPauseDuration());
     }
 
     /// <summary>El multiplexer existe y está conectado ahora mismo.</summary>

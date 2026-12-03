@@ -1,11 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -36,7 +36,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateWithScalesPersistsAndGetReturnsThem()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create("Vela de soja", "VS-001", pricing: new
@@ -105,7 +105,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task UpdateReplacesTheScalesInsteadOfAccumulatingThem()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
@@ -171,7 +171,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateProductRoundTripsTheGroupingFlagOnAMultipleScale()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create("Vela de soja", "VS-AGR-001", pricing: new
@@ -196,7 +196,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateProductRejectsGroupingOnAPackagingUnitScale()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create("Vela de soja", "VS-AGR-002", pricing: new
@@ -231,7 +231,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateProductRejectsAPackagingScaleWithoutPackagingUnits()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create("Keratina 120 ml", "KR-120", pricing: new
@@ -257,7 +257,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateProductRejectsDuplicatedPackagingUnits()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create("Keratina 120 ml", "KR-120", pricing: new
@@ -279,7 +279,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task PackagingUnitsRoundTripThroughTheDatabase()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
@@ -337,7 +337,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateWithPricesInThreeCurrenciesReturnsThemWithDerivedFinals()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var product = await ReadProductAsync(await CreateProductAsync(client, TenantId, ProductBodies.Create("Vela de soja", "VS-EUR", pricing: new
@@ -355,7 +355,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateWithAnUnknownCurrencyIsA422OnThatPriceRow()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create(
@@ -372,7 +372,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task CreateWithoutAnyPriceIsA422PriceRequired()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await CreateProductAsync(client, TenantId, ProductBodies.Create(
@@ -388,7 +388,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
     [Fact]
     public async Task UpdateDropsAPriceThatIsNoLongerSent()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         var created = await ReadProductAsync(await CreateProductAsync(client, TenantId, ProductBodies.Create(
             "Vela de soja",
@@ -431,7 +431,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -440,28 +440,6 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 
     /// <summary>Las extensiones de ProblemDetails llegan aplanadas en la raiz

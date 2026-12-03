@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -38,7 +38,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithoutOptionsReturnsSingleVariantLikeToday()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var created = await ReadProductAsync(await PostProductAsync(
@@ -65,7 +65,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CreateThreeOptionsReturnsVisibleNamesInOrder()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M", "L");
@@ -105,7 +105,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AddingOptionsToAMigratedProductKeepsItsVariantPricesAndHistory()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -154,7 +154,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task PutStaleVersionReturns412Concurrency()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -184,7 +184,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task PutGalleryFileOfOtherTenantRejected()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var owner = CreateClient(factory, SubjectId, TenantId, All);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, All);
@@ -213,7 +213,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task GetReturnsGalleryAndVariantImage()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -266,7 +266,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AnOptionOfAnotherTenantIsRejectedWithTheFieldMarked()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var owner = CreateClient(factory, SubjectId, TenantId, All);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, All);
 
@@ -290,7 +290,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AValueOfAnotherOptionIsRejectedOnItsPosition()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S");
@@ -314,7 +314,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ACodeTakenByAnotherProductIsMarkedOnTheVariant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         await PostProductAsync(client, TenantId, ProductBodies.Create("Vela de soja", "VS-001"));
@@ -338,7 +338,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ListShowsTheVariantCountAndThePriceRangeOfActiveVariants()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M", "L");
@@ -373,7 +373,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ListShowsTheActiveCodeOfAProductWhoseOptionsWereRemoved()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M");
@@ -520,34 +520,10 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
     private static HttpClient CreateClient(
         QepApiFactory factory, string subjectId, string tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
-            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

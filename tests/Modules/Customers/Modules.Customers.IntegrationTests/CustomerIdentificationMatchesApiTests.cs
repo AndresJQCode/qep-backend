@@ -21,8 +21,9 @@ public sealed class CustomerIdentificationMatchesApiTests(SharedCustomersHost sh
     [Fact]
     public async Task TheFormSeesTheOtherTypeBeforeSaving()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -45,8 +46,9 @@ public sealed class CustomerIdentificationMatchesApiTests(SharedCustomersHost sh
     [Fact]
     public async Task ExcludeCustomerIdLeavesOutTheOneBeingEdited()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);

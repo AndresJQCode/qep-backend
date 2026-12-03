@@ -73,7 +73,7 @@ git status --short
    los cambia, commitéalos aparte (`chore(coordinadora): regenerate lock files`).
 2. **Migraciones contra una base real.** Con la base del `compose.yaml` y `$env:Seed__Enabled = "false"`, arranca el host y comprueba
    que las tres migraciones aplican y que el pod no falla por `Coordinadora:*`. Revisa también el `Down` de las dos que ensanchan un
-   `CHECK` (borran las filas del módulo y del proveedor, a propósito).
+   `CHECK` (el de Integrations borra las conexiones del proveedor; el de Tenancy no borra filas y falla si las hay).
 3. **Suites completas por módulo tocado**, no la solución entera: Quotations, Tenancy, Integrations, Bootstrapper y `ArchitectureTests`,
    incluidas las de integración. Comandos en [README § Verificación](../../../README.md#verificación).
 4. **Escribir `Modules.Coordinadora.IntegrationTests`** (hoy no existe el proyecto; el spec §11 lo lista como pendiente): harness

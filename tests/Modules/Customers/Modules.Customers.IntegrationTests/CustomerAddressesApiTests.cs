@@ -28,8 +28,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task ExistingAddressesReadAsColombian()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -68,8 +69,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task AForeignAddressRoundTrips()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -102,8 +104,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task AColombianAddressRequestWithoutCountryIsUnchanged()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -121,8 +124,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task ALaneMismatchIs422WithItsField()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -158,8 +162,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task AForeignAddressCanBeEdited()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -186,8 +191,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task AnAddressCanMoveBetweenLanes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -220,8 +226,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task EditingWithALaneMismatchIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -248,8 +255,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task ACustomerPutWithoutCountryKeepsColombianAddresses()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -271,8 +279,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task CityFiltersIgnoreForeignAddresses()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -296,8 +305,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task CheckRejectsColombiaWithRegion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -335,8 +345,9 @@ public sealed class CustomerAddressesApiTests
     [Fact]
     public async Task ForeignAddressRoundTripsRegion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);

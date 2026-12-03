@@ -316,6 +316,8 @@ public sealed class WebTelemetryApiTests
             builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
             if (realAuthentication)
             {
+                // Fuera de Development no hay marca por defecto del consumidor de inventario (0176ce1bf): sin ella el host no arranca.
+                builder.UseSetting("Wms:InventoryEvents:StartAt", "2026-01-01T00:00:00+00:00");
                 builder.UseSetting("Authentication:Audience", "test-audience");
                 builder.UseSetting(
                     "Authentication:TestSigningKey",

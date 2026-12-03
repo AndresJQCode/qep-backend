@@ -27,7 +27,8 @@ public sealed record AddCustomerBillingProfileCommand(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
+    bool IsPrincipal,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
 
 public sealed record UpdateCustomerBillingProfileCommand(
     Guid TenantId,
@@ -46,7 +47,8 @@ public sealed record UpdateCustomerBillingProfileCommand(
     Guid? RegionId,
     IReadOnlyList<Guid>? WithholdingTaxRateIds,
     bool VatSurplus,
-    bool IsPrincipal) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
+    bool IsPrincipal,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerBillingProfileWriteCommand;
 
 public sealed record RemoveCustomerBillingProfileCommand(
     Guid TenantId,
@@ -82,6 +84,8 @@ public interface ICustomerBillingProfileWriteCommand
 
     Guid? RegionId { get; }
 
+    string? RegionName { get; }
+
     IReadOnlyList<Guid>? WithholdingTaxRateIds { get; }
 
     bool VatSurplus { get; }
@@ -105,6 +109,12 @@ public sealed class CustomerBillingProfileWriteRules : AbstractValidator<ICustom
             .Must(DocumentTypesByCountry.IsKnown)
             .WithMessage($"The identification type must be one of {string.Join(", ", DocumentTypesByCountry.All)}.")
             .When(command => !string.IsNullOrWhiteSpace(command.IdentificationType));
+        // NIT, CC y CE solo llevan dígitos; el dominio repite la regla con su código y su mapa errors.
+        RuleFor(command => command.IdentificationNumber)
+            .Must((command, number) => DocumentNumberFormat.IsValidFor(command.IdentificationType, number))
+            .WithMessage(DocumentNumberFormat.NumericTypesMessage)
+            .When(command => DocumentTypesByCountry.IsKnown(command.IdentificationType)
+                && !string.IsNullOrWhiteSpace(command.IdentificationNumber));
         RuleFor(command => command.PersonType)
             .Must(personType => PersonTypeParser.SupportedWireValues.Contains(
                 personType!.Trim(), StringComparer.OrdinalIgnoreCase))
@@ -154,6 +164,12 @@ public sealed class CustomerBillingProfileWriteRules : AbstractValidator<ICustom
             .WithMessage("A Colombian billing profile takes its region from the city, not from a region id.")
             .When(IsColombian);
         RuleFor(command => command.RegionId).NotEqual(Guid.Empty);
+        // Spec 2026-11-29: la región escrita de un país sin catálogo; mismo carril que RegionId (nunca con CO).
+        CustomerRegionRules.AddShapeRules(
+            this,
+            command => command.RegionName,
+            IsColombian,
+            "A Colombian billing profile takes its region from the city, not from a region name.");
     }
 
     private static bool IsColombian(ICustomerBillingProfileWriteCommand command) =>
@@ -315,7 +331,7 @@ internal static class CustomerBillingProfileWorkflow
         CancellationToken cancellationToken)
     {
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.BillingProfileRegionInvalid,
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.BillingProfile,
             cancellationToken);
 
         var customer = await CustomerAddressWorkflow.LoadAsync(
@@ -325,6 +341,25 @@ internal static class CustomerBillingProfileWorkflow
             taxRateLookup, tenantId, command.WithholdingTaxRateIds ?? [], cancellationToken);
 
         return customer;
+    }
+
+    /// <summary>Las referencias de un perfil que todavía no tiene cliente (el alta con perfiles): región, ciudad y tasas, en el
+    /// mismo orden y con los mismos códigos que <see cref="LoadForWriteAsync"/>, sin cargar ningún cliente.</summary>
+    public static async Task ValidateReferencesAsync(
+        ICustomerGeographyLookup geographyLookup,
+        ICustomerTaxRateLookup taxRateLookup,
+        Guid tenantId,
+        ICustomerBillingProfileWriteCommand command,
+        CancellationToken cancellationToken)
+    {
+        _ = await CustomerRegionRules.ResolveRegionAsync(
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.BillingProfile,
+            cancellationToken);
+
+        await CustomerAddressWorkflow.EnsureCityAsync(geographyLookup, command.CityId, cancellationToken);
+
+        await CustomerWithholdingRules.ValidateAsync(
+            taxRateLookup, tenantId, command.WithholdingTaxRateIds ?? [], cancellationToken);
     }
 
     // El validador ya exigio los textos; el dominio vuelve a comprobarlos y los normaliza.
@@ -342,6 +377,7 @@ internal static class CustomerBillingProfileWorkflow
             CityId = command.CityId,
             CityName = command.CityName,
             RegionId = command.RegionId,
+            RegionName = command.RegionName,
             WithholdingTaxRateIds = command.WithholdingTaxRateIds ?? [],
             VatSurplus = command.VatSurplus
         };

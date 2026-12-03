@@ -77,8 +77,9 @@ public sealed class CustomerCompanyApiTests
     [Fact]
     public async Task LinkingReturnsTheCustomerWithItsCompany()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);
@@ -97,8 +98,9 @@ public sealed class CustomerCompanyApiTests
     [Fact]
     public async Task UnlinkingReturnsCompanyNull()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);
@@ -116,8 +118,9 @@ public sealed class CustomerCompanyApiTests
     [Fact]
     public async Task WithoutManagePermissionItIs403()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var manager = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);
@@ -133,8 +136,9 @@ public sealed class CustomerCompanyApiTests
     [Fact]
     public async Task AnUnknownCustomerIs404()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 2);
@@ -152,8 +156,9 @@ public sealed class CustomerCompanyApiTests
     [InlineData("has_contacts", "customers.customer.has_contacts")]
     public async Task EachRuleAnswers422WithItsCode(string scenario, string code)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var ct = TestContext.Current.CancellationToken;
@@ -198,8 +203,9 @@ public sealed class CustomerCompanyApiTests
     public async Task TheRegularPutKeepsTheLink()
     {
         // Spec §4.2 (obligatoria): PUT /customers/{id} no lee ni escribe CompanyId.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);
@@ -219,8 +225,9 @@ public sealed class CustomerCompanyApiTests
     [Fact]
     public async Task LinkingTwiceKeepsTheVersionAndWritesOneAuditRow()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);
@@ -240,8 +247,9 @@ public sealed class CustomerCompanyApiTests
     {
         // G2 / diferido de la revisión de la tarea 2: A→B y B→A en paralelo se serializan por LockForCompanyLinkAsync. Si no, las
         // dos transacciones leerían «B no tiene empresa» y «A no tiene empresa», y las dos confirmarían: dos niveles.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var a = await CreateAsync(arranged, "Ana Ruiz", 1);
@@ -265,8 +273,9 @@ public sealed class CustomerCompanyApiTests
     {
         // La fila de auditoría y el vínculo se confirman juntos o ninguno: una escritura que sale bien deja las dos, y una que el
         // agregado rechaza no deja ninguna. Se mide el resultado observable en la base, no el orden de las llamadas.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var person = await CreateAsync(arranged, "Laura Pérez", 1);

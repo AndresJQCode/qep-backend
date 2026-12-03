@@ -110,6 +110,40 @@ public sealed class SaveOrderEditsValidatorTests
         Assert.Equal("The identification type is not allowed for the country.", error.ErrorMessage);
     }
 
+    [Theory]
+    [InlineData("NIT", "ACME SAS")]
+    [InlineData("CC", "12A45")]
+    public void ALetteredNumberForANumericTypeIsAFieldError(string type, string number)
+    {
+        var party = Party(type, null) with { IdentificationNumber = number };
+
+        var result = _save.Validate(Command(billing: new OrderBillingEditRequest(party)));
+
+        var error = Assert.Single(result.Errors, e => e.PropertyName == "Billing.Party.IdentificationNumber");
+        Assert.Equal(BuildingBlocks.Domain.Identification.DocumentNumberFormat.NumericTypesMessage, error.ErrorMessage);
+    }
+
+    // Review Focus 1: reenviar sin cambios la parte de un pedido con un NIT viejo con letras también se bloquea.
+    [Fact]
+    public void EditingAnOrderWithAStoredLetteredNitIsRejectedOnTheNumber()
+    {
+        var party = Party("NIT", null) with { IdentificationNumber = "ACME SAS" };
+
+        var result = _save.Validate(Command(billing: new OrderBillingEditRequest(party)));
+
+        AssertFailsOn(result, "Billing.Party.IdentificationNumber");
+    }
+
+    [Fact]
+    public void APassportNumberWithLettersIsAccepted()
+    {
+        var party = Party("PASAPORTE", null) with { IdentificationNumber = "AB123" };
+
+        var result = _save.Validate(Command(billing: new OrderBillingEditRequest(party)));
+
+        Assert.DoesNotContain(result.Errors, e => e.PropertyName == "Billing.Party.IdentificationNumber");
+    }
+
     [Fact]
     public void AMalformedCountryLeavesTheTypeAlone()
     {
@@ -247,4 +281,35 @@ public sealed class SaveOrderEditsValidatorTests
     [Fact]
     public void AcceptsAValidShipping() =>
         Assert.True(_save.Validate(Command() with { Shipping = new ShippingRequest(null, "Charged", 15000m, true) }).IsValid);
+
+    // Spec 2026-11-27: el país de quien se factura no se asume. Se exige al guardar y no en el cálculo previo.
+    [Fact]
+    public void ANamedBillingPartyWithoutCountryFailsOnSaveButNotOnPreview()
+    {
+        var billing = new OrderBillingEditRequest(
+            new QuotationPartyRequest("Otra S.A.S.", "900123456", null, null, null, null, null, IdentificationType: "NIT"));
+
+        var saved = _save.Validate(Command(billing: billing));
+        var previewed = _preview.Validate(Query(OrderEditProofs.None) with { Billing = billing });
+
+        var error = Assert.Single(saved.Errors, e => e.PropertyName == "Billing.Party.Country");
+        Assert.Equal("The country is required when billing to someone else.", error.ErrorMessage);
+        Assert.DoesNotContain(previewed.Errors, e => e.PropertyName == "Billing.Party.Country");
+    }
+
+    [Fact]
+    public void ABillingPartyWithACountryOrForAFinalConsumerHasNoCountryError()
+    {
+        var withCountry = new OrderBillingEditRequest(
+            new QuotationPartyRequest("Otra S.A.S.", "900123456", null, null, null, null, null, IdentificationType: "NIT", Country: "CO"));
+        var finalConsumer = new OrderBillingEditRequest(
+            new QuotationPartyRequest("Otra S.A.S.", "900123456", null, null, null, null, null, IdentificationType: "NIT"),
+            BillsToFinalConsumer: true);
+
+        foreach (var billing in new[] { withCountry, finalConsumer })
+        {
+            Assert.DoesNotContain(
+                _save.Validate(Command(billing: billing)).Errors, e => e.PropertyName == "Billing.Party.Country");
+        }
+    }
 }

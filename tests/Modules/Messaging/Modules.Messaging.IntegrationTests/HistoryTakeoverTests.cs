@@ -32,7 +32,7 @@ public sealed class HistoryTakeoverTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
@@ -83,7 +83,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task ALiveMessageWithBsuidAdoptsTheImportedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, History(50, ("wamid.h", "Hola", HoursBefore(f, 30), false)));
         var imported = await ConversationIdAsync(f);
@@ -105,7 +106,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task AfterALiveMessageTheImportNoLongerChangesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, History(50, ("wamid.h", "Hola", HoursBefore(f, 30), false)));
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.1", WaId, "wamid.live", f.ConnectedAt + 60, "¿Siguen abiertos?"));
@@ -122,7 +124,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task AnAdvisorActionStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         var url = ConversationUrl(f.Tenant.TenantId, await ConversationIdAsync(f));
@@ -141,7 +144,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task AnAdvisorReplyStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         var conversationId = await ConversationIdAsync(f);
@@ -167,7 +171,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task TakingItStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         var url = ConversationUrl(f.Tenant.TenantId, await ConversationIdAsync(f));
@@ -186,7 +191,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task TheAutoAssignmentOfAReplyStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         var conversationId = await ConversationIdAsync(f);
@@ -217,7 +223,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task MarkingItReadStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -236,7 +243,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task MarkingItUnreadStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportClosedAsync(f);
         var url = ConversationUrl(f.Tenant.TenantId, await ConversationIdAsync(f));
@@ -254,7 +262,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task MarkingItUnreadFromAMessageStopsTheImportRule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportClosedAsync(f);
         var conversationId = await ConversationIdAsync(f);
@@ -285,7 +294,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task TheSummaryCarriesFromHistoryUntilTheContactWritesLive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await ImportOpenAsync(f);
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -307,7 +317,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task AConversationBornLiveIsNotFromHistory()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.1", WaId, "wamid.live", f.ConnectedAt + 60, "Hola"));
 
@@ -319,7 +330,8 @@ public sealed class HistoryTakeoverTests
     [Fact]
     public async Task AChunkWithOnlyOlderMessagesLeavesTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await PostAsync(f, History(50, ("wamid.h", "Hola", HoursBefore(f, 30), false)));
         await PostAsync(f, MetaPayloads.Inbound(PhoneNumberId, "CO.1", WaId, "wamid.live", f.ConnectedAt + 60, "¿Siguen abiertos?"));

@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
+using Qep.Testing;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -171,8 +171,8 @@ public sealed class ProductKindApiTests(SharedCatalogHost sharedHost) : IClassFi
 
     private async Task<HttpClient> ClientAsync()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
-        var client = factory.CreateClient();
+        var factory = await sharedHost.StartTestAsync();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", SubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', ManagePermissions));
@@ -198,26 +198,5 @@ public sealed class ProductKindApiTests(SharedCatalogHost sharedHost) : IClassFi
             TestContext.Current.CancellationToken);
         Assert.NotNull(product);
         return product;
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Fijada, nunca heredada: los user-secrets del developer pueden prender la semilla.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

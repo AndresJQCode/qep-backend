@@ -42,7 +42,7 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -69,7 +69,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task SendsTheNoticeIntoANewOpenUnassignedConversationWithoutCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -117,7 +118,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task TheSameClientIdTwiceSendsOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -138,7 +140,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task TheSameClientIdOnAFailedRowWithRetryDisabledDoesNotResend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132015));
@@ -160,7 +163,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task AConnectionThatIsNotActiveReturnsConnectionUnavailableAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
@@ -178,7 +182,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task MetaRejectingTheTemplateLeavesAFailedMessageAndReturnsFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132015));
@@ -193,7 +198,8 @@ public sealed class WholesaleInvitationNoticeOutboundTests
     [Fact]
     public async Task AMissingValueIsRejectedBeforeAnyCall()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);

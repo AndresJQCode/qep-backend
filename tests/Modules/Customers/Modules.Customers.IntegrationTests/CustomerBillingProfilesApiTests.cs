@@ -89,8 +89,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingAColombianProfileReturnsTheCustomerWithResolvedCityAndLimit()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -140,8 +141,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingASpanishProfileReturnsItsRegion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -169,17 +171,18 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task RepeatingThePostCreatesNoRowAndKeepsTheVersion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
         var first = await ReadAsync(await PostAsync(
-            client, customer.Id, ColombianBody(city.CityId, identificationNumber: "900123456-X")));
+            client, customer.Id, ColombianBody(city.CityId, identificationNumber: "900123456-7")));
         var versionSql = $"SELECT version FROM customers.customers WHERE id = '{customer.Id}'";
         var rowsSql = $"SELECT count(*) FROM customers.customer_billing_profiles WHERE customer_id = '{customer.Id}'";
         var version = await ScalarAsync(database.GetConnectionString(), versionSql);
-        var retry = ColombianBody(city.CityId, name: "comercial andina sas", identificationNumber: "900.123.456-x");
+        var retry = ColombianBody(city.CityId, name: "comercial andina sas", identificationNumber: "900.123.456-7");
         retry["phone"] = "3109999999";
         retry["vatSurplus"] = false;
 
@@ -194,8 +197,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task MunicipalInactiveAndRepeatedRatesAreRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -230,8 +234,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PutReplacesTheProfile()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -277,8 +282,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task DeletingThePrincipalIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -294,8 +300,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task PostingPrincipalMovesIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -328,8 +335,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task WithoutPermissionOrFromAnotherTenantIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -358,8 +366,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AnUnknownCustomerIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
 
@@ -372,8 +381,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task ACustomerWithoutProfilesAnswersAnEmptyList()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -389,8 +399,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task ValidationErrorsCarryTheFieldMap()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -406,8 +417,9 @@ public sealed class CustomerBillingProfilesApiTests
     [Fact]
     public async Task AProfileRegionOfAnotherCountryIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var customer = await NewCustomerAsync(client, city);
@@ -421,5 +433,117 @@ public sealed class CustomerBillingProfilesApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.billing_profile.region_invalid", await ProblemCodeAsync(response));
         Assert.Equal(["RegionId"], await ValidationFieldsAsync(response));
+    }
+
+    // Spec 2026-11-29: la region escrita de un pais sin catalogo.
+    private static Dictionary<string, object?> PortugueseBody(string? regionName) => new()
+    {
+        ["name"] = "Andina Lusa Lda",
+        ["identificationType"] = "TAX_ID",
+        ["identificationNumber"] = "PT-123456789",
+        ["address"] = "Rua Augusta 1",
+        ["country"] = "PT",
+        ["cityName"] = "Lisboa",
+        ["regionName"] = regionName,
+        ["isPrincipal"] = false
+    };
+
+    [Fact]
+    public async Task AProfileRegionNameOfACountryWithoutCatalogRoundTripsAndPutWithoutItClearsIt()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var customer = await NewCustomerAsync(client, city);
+
+        var created = await ReadAsync(await PostAsync(client, customer.Id, PortugueseBody(" Lisboa e Vale do Tejo ")));
+
+        var profile = Assert.Single(Profiles(created));
+        Assert.Equal("Lisboa e Vale do Tejo", profile.GetProperty("regionName").GetString());
+        Assert.Equal(JsonValueKind.Null, profile.GetProperty("region").ValueKind);
+
+        var replaced = await ReadAsync(await PutAsync(client, customer.Id, profile.GetProperty("id").GetGuid(), PortugueseBody(null)));
+        Assert.Equal(JsonValueKind.Null, Assert.Single(Profiles(replaced)).GetProperty("regionName").ValueKind);
+    }
+
+    [Fact]
+    public async Task AProfileRegionNameOfACountryWithCatalogIsRejectedOnRegionName()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var customer = await NewCustomerAsync(client, city);
+        var body = SpanishBody(regionId: null);
+        body["regionName"] = "Madrid";
+
+        var response = await PostAsync(client, customer.Id, body);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("customers.billing_profile.region_name_not_allowed", await ProblemCodeAsync(response));
+        Assert.Equal(["RegionName"], await ValidationFieldsAsync(response));
+    }
+
+    private static Dictionary<string, object?> CreateBody(Guid cityId, Guid classificationId, params object[] profiles) => new()
+    {
+        ["name"] = "Verde Esencial S.A.S.",
+        ["identificationType"] = "NIT",
+        ["identificationNumber"] = "900.123.456-1",
+        ["phone"] = "310 935 2187",
+        ["email"] = "compras@verde.co",
+        ["address"] = "Calle 10 # 45-12",
+        ["country"] = "CO",
+        ["cityId"] = cityId,
+        ["classificationId"] = classificationId,
+        ["vatSurplus"] = false,
+        ["billingProfiles"] = profiles
+    };
+
+    [Fact]
+    public async Task CreatingACustomerWithTwoProfilesReturnsBothAndTheFirstIsPrincipal()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var body = CreateBody(
+            city.CityId,
+            classification.Id,
+            ColombianBody(city.CityId, name: "Primero"),
+            ColombianBody(city.CityId, name: "Segundo", identificationNumber: "900123457"));
+
+        var response = await client.PostAsJsonAsync(CustomersUrl(TenantId), body, TestContext.Current.CancellationToken);
+        var customer = await ReadAsync(response, HttpStatusCode.Created);
+
+        var profiles = Profiles(customer);
+        Assert.Equal(["Primero", "Segundo"], profiles.Select(p => p.GetProperty("name").GetString()));
+        Assert.Equal([true, false], profiles.Select(p => p.GetProperty("isPrincipal").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task CreatingACustomerWithAnInvalidProfileLeavesNoCustomer()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var body = CreateBody(
+            city.CityId,
+            classification.Id,
+            ColombianBody(city.CityId, name: "Primero"),
+            ColombianBody(city.CityId, name: "Segundo", identificationNumber: "ACME"));
+
+        var response = await client.PostAsJsonAsync(CustomersUrl(TenantId), body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(0, await ScalarAsync(database.GetConnectionString(), "SELECT count(*) FROM customers.customers"));
+        Assert.Equal(0, await ScalarAsync(database.GetConnectionString(), "SELECT count(*) FROM customers.customer_billing_profiles"));
     }
 }

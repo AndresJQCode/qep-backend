@@ -14,6 +14,7 @@ public static class PayrollErrorCodes
     public const string ConceptNotFound = "payroll.concept.not_found";
     public const string RecurringNotFound = "payroll.recurring.not_found";
     public const string VacationNotFound = "payroll.vacation.not_found";
+    public const string AbsenceNotFound = "payroll.absence.not_found";
 
     // 409
     public const string ConceptNameTaken = "payroll.concept.name_taken";
@@ -22,6 +23,7 @@ public static class PayrollErrorCodes
     public const string RecurringAlreadyActive = "payroll.recurring.already_active";
     public const string RecurringAlreadyInactive = "payroll.recurring.already_inactive";
     public const string VacationOverlap = "payroll.vacation.overlap";
+    public const string AbsenceOverlap = "payroll.absence.overlap";
 
     // 422
     public const string CompanyInactive = "payroll.company.inactive";
@@ -49,6 +51,10 @@ public static class PayrollErrorCodes
     public const string VacationBeforeFirstPeriod = "payroll.vacation.before_first_period";
     public const string VacationNotPaidYet = "payroll.vacation.not_paid_yet";
     public const string VacationPaidPeriodLocked = "payroll.vacation.paid_period_locked";
+
+    // 422 de las ausencias (spec 2026-12-03): el tipo desconocido, las fechas y el IBC salen como validation.failed con su campo.
+    public const string AbsenceOutsideContract = "payroll.absence.outside_contract";
+    public const string AbsenceExtensionInvalid = "payroll.absence.extension_invalid";
 
     // Interno: el índice único de períodos lo traduce `PayrollUnitOfWork` y `EnsureCurrentPeriods` lo atrapa; nunca sale por HTTP.
     public const string PeriodAlreadyExists = "payroll.period.already_exists";
@@ -78,6 +84,9 @@ public static class PayrollErrorCodes
     public const string ImportRowYesNoInvalid = "payroll.import.row.yes_no_invalid";
     public const string ImportRowSalaryConstitutiveRequired = "payroll.import.row.salary_constitutive_required";
     public const string ImportRowSalaryConstitutiveNotAllowed = "payroll.import.row.salary_constitutive_not_allowed";
+    public const string ImportRowOccasionalConstitutive = "payroll.import.row.occasional_constitutive";
+    public const string ImportRowOccasionalNotAllowed = "payroll.import.row.occasional_not_allowed";
+    public const string ImportRowAlreadyPaidNotAllowed = "payroll.import.row.already_paid_not_allowed";
     public const string ImportRowOvertimeDuplicatedInFile = "payroll.import.row.overtime_duplicated_in_file";
     public const string ImportRowTooManyLines = "payroll.import.row.too_many_lines";
 
@@ -90,5 +99,6 @@ public static class PayrollErrorCodes
         RecurringAlreadyActive,
         RecurringAlreadyInactive,
         VacationOverlap,
+        AbsenceOverlap,
     };
 }

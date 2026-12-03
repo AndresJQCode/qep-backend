@@ -63,7 +63,7 @@ public sealed class SendAudioMessageApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var store = new FakeMediaStore();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingMediaStore>(store)));
         var tenant = await RegisterTenantAsync(host);
@@ -116,6 +116,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task AVoiceNoteAnswers201AsAudioStoresItPrivatelyAndServesTheSameBytes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -165,6 +166,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task ARepeatedClientIdReturnsTheStoredVoiceNoteWithoutUploadingAgain()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -186,6 +188,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task TheFormIsValidatedFieldByField()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -214,6 +217,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task AnR2FailureIs422UploadFailedWithoutRowNorMeta()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -232,6 +236,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task ABodyOverTheLimitIs413()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -249,6 +254,7 @@ public sealed class SendAudioMessageApiTests
     [Fact]
     public async Task AChunkedBodyOverTheLimitIs413()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

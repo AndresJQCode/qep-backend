@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -28,7 +28,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task GetWithoutCostReadReturnsNullCosts()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         using var reader = Client(factory, [CatalogPermissions.ProductRead]);
         var created = await CreateAsync(manager, "VC-1", TwelveThousand);
@@ -42,7 +42,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task GetWithCostReadReturnsTheMapOrEmpty()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         using var reader = Client(factory, [CatalogPermissions.ProductRead, CatalogPermissions.ProductCostRead]);
         var withCost = await CreateAsync(manager, "VC-1", TwelveThousand);
@@ -61,7 +61,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task ManageWithoutReadAlsoSeesCosts()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, [.. Base, CatalogPermissions.ProductCostManage]);
         var created = await CreateAsync(manager, "VC-1", TwelveThousand);
 
@@ -73,7 +73,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task PostWithCostsWithoutManageIs403()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = Client(factory, Base);
 
         var response = await client.PostAsJsonAsync(
@@ -93,7 +93,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task PutWithCostsWithoutManageIs403AndChangesNothing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         using var client = Client(factory, Base);
         var created = await CreateAsync(manager, "VC-1", TwelveThousand);
@@ -115,7 +115,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task PutWithoutCostsKeepsTheSavedCostForAManagerWithoutCostPermissions()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         using var editor = Client(factory, Base);
         var created = await CreateAsync(manager, "VC-1", TwelveThousand);
@@ -136,7 +136,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task PutWithAnEmptyMapClearsTheCost()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         var created = await CreateAsync(manager, "VC-1", TwelveThousand);
 
@@ -153,7 +153,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task ZeroOrUnknownCurrencyCostIs422WithTheField()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
 
         var zero = await manager.PostAsJsonAsync(
@@ -181,7 +181,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task ASubCentCostIs422WithTheFieldNotA500()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
 
         var response = await manager.PostAsJsonAsync(
@@ -199,7 +199,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
     [Fact]
     public async Task TheProductListWithoutVariantsNeverCarriesCosts()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = Client(factory, CostManager);
         await CreateAsync(manager, "VC-1", TwelveThousand);
 
@@ -228,32 +228,10 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
 
     private HttpClient Client(QepApiFactory factory, string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", SubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

@@ -397,6 +397,35 @@ namespace Modules.Identity.Infrastructure.Persistence.Migrations
                     b.ToTable("user_preferences", "identity");
                 });
 
+            modelBuilder.Entity("Modules.Identity.Domain.UserTablePreference", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TableKey")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("table_key");
+
+                    b.Property<string>("ColumnsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("columns");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId", "TenantId", "TableKey");
+
+                    b.ToTable("user_table_preferences", "identity");
+                });
+
             modelBuilder.Entity("Modules.Identity.Infrastructure.Persistence.IdentityInboxMessage", b =>
                 {
                     b.Property<string>("Consumer")
@@ -504,6 +533,15 @@ namespace Modules.Identity.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Modules.Identity.Domain.UserPreference", b =>
+                {
+                    b.HasOne("Modules.Identity.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Identity.Domain.UserTablePreference", b =>
                 {
                     b.HasOne("Modules.Identity.Domain.User", null)
                         .WithMany()

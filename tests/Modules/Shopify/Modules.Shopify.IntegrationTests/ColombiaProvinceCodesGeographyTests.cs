@@ -14,9 +14,10 @@ public sealed class ColombiaProvinceCodesGeographyTests
     [Fact]
     public async Task EveryCodeResolvesToSeededDepartment()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         _ = factory.Services; // el host migra y siembra Geography al arrancar.
 
         var seeded = (await ScalarAsync<string>(
@@ -32,8 +33,9 @@ public sealed class ColombiaProvinceCodesGeographyTests
     [InlineData("VAC", "Cali")]
     public async Task CityResolvesIgnoringAccentsAndCase(string provinceCode, string city)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var scope = factory.Services.CreateScope();
         var lookup = scope.ServiceProvider.GetRequiredService<IShopifyGeographyLookup>();
 

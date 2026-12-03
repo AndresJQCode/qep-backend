@@ -27,4 +27,7 @@ internal static class PayrollNotFound
 
     public static ResourceNotFoundException Vacation(Guid id) =>
         new(PayrollErrorCodes.VacationNotFound, $"Vacation '{id}' was not found.");
+
+    public static ResourceNotFoundException Absence(Guid id) =>
+        new(PayrollErrorCodes.AbsenceNotFound, $"Absence '{id}' was not found.");
 }

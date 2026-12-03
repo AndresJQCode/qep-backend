@@ -7,4 +7,9 @@ public enum BlockerReason
     MissingWorkplace,
     MissingRiskClass,
     VacationOutsideContract,
+
+    /// <summary>Tiene en el mes, hasta esta quincena, un día de ausencia que la nómina no liquida (<see cref="AbsenceSupport"/>).</summary>
+    AbsenceNotSupported,
+    AbsenceOutsideContract,
+    AbsenceOverlapsVacation,
 }

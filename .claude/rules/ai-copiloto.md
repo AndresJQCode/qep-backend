@@ -157,3 +157,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`ai.tool_calls.arguments` y `result` son `jsonb`: normalizan los espacios.** Para contar o filtrar por lo que devolvió una herramienta
   (`AgentActivityReader`, reservas del día) se pregunta por contención (`@>`), nunca por el texto del resultado: un `LIKE` o `Contains` sobre
   el JSON depende de espacios y orden que Postgres reescribe.
+- **Un agente que «no responde» casi nunca deja un error visible: revisa estas dos causas antes de ir a la base de producción**
+  (2026-11-17). (1) Conectar el número puede dar `409 ai.agent.connection_taken` («El chatbot «X» ya atiende esa conexión»):
+  `AiUnitOfWork` deshace todo el guardado y el agente queda sin conexión; sólo se ve en los logs del pod (`ApiExceptionHandler`),
+  porque los requests exitosos no se loguean. (2) Un entrante sin disparo no deja rastro: pregunta si la conversación de prueba
+  ya estaba abierta. Desde `e51b5d06` (2026-11-18) cualquier entrante de una conversación abierta y sin asesor arranca al agente
+  (`AiInboxProcessor.TriggerAppliesAsync`); las pausas `Manual` y `Handoff` las sigue frenando `Conversation.StartAutomation`. El
+  `validation.failed` de `to` en `/api/v1/external/whatsapp/messages` que aparece cada minuto es otro tema (un integrador con el
+  número mal formado).

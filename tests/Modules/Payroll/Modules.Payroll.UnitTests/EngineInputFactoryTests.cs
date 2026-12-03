@@ -47,7 +47,10 @@ public sealed class EngineInputFactoryTests
         new(new DateOnly(2025, 1, 1), "Analista", "Principal", "Bodega", riskClass, highRisk, null);
 
     private static HrEmployeeSource Employee(
-        IReadOnlyList<HrSalarySource>? salaries = null, DateOnly? endedOn = null, HrAssignmentSource? assignment = null) =>
+        IReadOnlyList<HrSalarySource>? salaries = null,
+        DateOnly? endedOn = null,
+        HrAssignmentSource? assignment = null,
+        DateOnly? startedOn = null) =>
         new(
             EmployeeId,
             "Ana",
@@ -61,7 +64,7 @@ public sealed class EngineInputFactoryTests
                     Guid.NewGuid(),
                     "Employee",
                     "Monthly",
-                    new DateOnly(2025, 1, 1),
+                    startedOn ?? new DateOnly(2025, 1, 1),
                     endedOn,
                     salaries ?? [new HrSalarySource(new DateOnly(2025, 1, 1), 2_500_000m, false)],
                     [assignment ?? Assignment()]),
@@ -76,8 +79,17 @@ public sealed class EngineInputFactoryTests
     }
 
     private static RecurringConcept Recurring(
-        Guid conceptId, RecurringMode mode = RecurringMode.Fixed, decimal amount = 100_000m, bool? constitutive = false, decimal? cap = null) =>
-        RecurringConcept.Create(RecurringConceptId.New(), Tenant, Company, EmployeeId, conceptId, mode, amount, constitutive, cap, Now);
+        Guid conceptId,
+        RecurringMode mode = RecurringMode.Fixed,
+        decimal amount = 100_000m,
+        bool? constitutive = false,
+        decimal? cap = null,
+        RecurringFrequency frequency = RecurringFrequency.EveryHalf,
+        RecurringConceptId? id = null) =>
+        RecurringConcept.Create(
+            id ?? RecurringConceptId.New(), Tenant, Company, EmployeeId, conceptId, mode, amount, constitutive, cap, frequency, Now);
+
+    private static readonly PeriodInfo SecondPeriod = new(new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 30), PayrollHalf.Second);
 
     private static EngineInput Build(
         HrEmployeeSource employee,
@@ -86,11 +98,14 @@ public sealed class EngineInputFactoryTests
         IReadOnlyList<RecurringConcept>? recurring = null,
         IReadOnlyDictionary<Guid, decimal>? applied = null,
         IReadOnlySet<Guid>? retired = null,
-        IReadOnlyList<VacationInput>? vacations = null) =>
+        IReadOnlyList<VacationInput>? vacations = null,
+        PeriodInfo? period = null,
+        MonthAccumulators? prior = null,
+        IReadOnlyList<AbsenceInput>? absences = null) =>
         EngineInputFactory.Build(
             employee,
-            PayrollEligibility.Evaluate(employee, Period.Start, Period.End, EngineTestData.Smmlv),
-            Period,
+            PayrollEligibility.Evaluate(employee, (period ?? Period).Start, (period ?? Period).End, EngineTestData.Smmlv),
+            period ?? Period,
             Settings,
             Legal,
             catalog,
@@ -98,8 +113,154 @@ public sealed class EngineInputFactoryTests
             recurring ?? [],
             applied ?? new Dictionary<Guid, decimal>(),
             retired ?? new HashSet<Guid>(),
-            MonthAccumulators.Empty,
-            vacations ?? []);
+            prior ?? MonthAccumulators.Empty,
+            vacations ?? [],
+            absences ?? []);
+
+    public static TheoryData<RecurringFrequency, PayrollHalf, bool> FrequencyByHalf { get; } = new()
+    {
+        { RecurringFrequency.EveryHalf, PayrollHalf.First, true },
+        { RecurringFrequency.EveryHalf, PayrollHalf.Second, true },
+        { RecurringFrequency.FirstHalf, PayrollHalf.First, true },
+        { RecurringFrequency.FirstHalf, PayrollHalf.Second, false },
+        { RecurringFrequency.SecondHalf, PayrollHalf.First, false },
+        { RecurringFrequency.SecondHalf, PayrollHalf.Second, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(FrequencyByHalf))]
+    public async Task ARecurringEntersOnlyInTheHalvesItsFrequencyCovers(RecurringFrequency frequency, PayrollHalf half, bool enters)
+    {
+        var item = Recurring(OtherIncome, frequency: frequency);
+
+        var input = Build(Employee(), await CatalogAsync(), recurring: [item], period: half == PayrollHalf.First ? Period : SecondPeriod);
+
+        Assert.Equal(enters ? [item.Id.Value] : [], input.Recurring.Select(line => line.RecurringId));
+    }
+
+    [Fact]
+    public async Task TheFrequencyAddsToInactiveExhaustedAndRetiredNotInsteadOfThem()
+    {
+        var bonus = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Income, "Bono", false, null, Now);
+        var catalog = await CatalogAsync(bonus);
+        var kept = Recurring(OtherIncome, frequency: RecurringFrequency.SecondHalf);
+        var inactive = Recurring(OtherIncome, frequency: RecurringFrequency.SecondHalf);
+        inactive.Deactivate(Now);
+        var exhausted = Recurring(OtherIncome, cap: 500_000m, frequency: RecurringFrequency.SecondHalf);
+        var retired = Recurring(bonus.Id.Value, frequency: RecurringFrequency.SecondHalf);
+        var otherHalf = Recurring(OtherIncome, frequency: RecurringFrequency.FirstHalf);
+        var applied = new Dictionary<Guid, decimal> { [exhausted.Id.Value] = 500_000m };
+
+        var input = Build(
+            Employee(),
+            catalog,
+            recurring: [kept, inactive, exhausted, retired, otherHalf],
+            applied: applied,
+            retired: new HashSet<Guid> { bonus.Id.Value },
+            period: SecondPeriod);
+
+        Assert.Equal([kept.Id.Value], input.Recurring.Select(line => line.RecurringId));
+    }
+
+    // Spec «Huellas»: EveryHalf deja el EngineInput idéntico, así que ninguna huella guardada cambia.
+    [Fact]
+    public async Task TheFingerprintOfASecondHalfRecurringIsTheOneOfAnEveryHalfInTheSecondAndOfNoneInTheFirst()
+    {
+        var catalog = await CatalogAsync();
+        var id = RecurringConceptId.New();
+        var everyHalf = Recurring(OtherIncome, amount: 800_000m, id: id);
+        var secondHalf = Recurring(OtherIncome, amount: 800_000m, frequency: RecurringFrequency.SecondHalf, id: id);
+        EngineInput With(RecurringConcept item, PeriodInfo period) => Build(Employee(), catalog, recurring: [item], period: period);
+        EngineInput Without(PeriodInfo period) => Build(Employee(), catalog, period: period);
+
+        Assert.Equal(InputFingerprint.Of(With(everyHalf, SecondPeriod)), InputFingerprint.Of(With(secondHalf, SecondPeriod)));
+        Assert.Equal(InputFingerprint.Of(Without(Period)), InputFingerprint.Of(With(secondHalf, Period)));
+        Assert.NotEqual(InputFingerprint.Of(Without(SecondPeriod)), InputFingerprint.Of(With(secondHalf, SecondPeriod)));
+    }
+
+    // Spec «Efectos», ejemplo: salario 2.000.000, mes completo, recurrente fijo no constitutivo.
+    private static (EmployeeLiquidation First, EmployeeLiquidation Second) LiquidateMonth(ConceptCatalogSnapshot catalog, RecurringConcept item)
+    {
+        var employee = Employee([new HrSalarySource(new DateOnly(2025, 1, 1), 2_000_000m, false)]);
+        var first = PayrollEngine.Liquidate(Build(employee, catalog, recurring: [item]));
+        var second = PayrollEngine.Liquidate(Build(employee, catalog, recurring: [item], period: SecondPeriod, prior: first.Month));
+        return (first, second);
+    }
+
+    [Fact]
+    public async Task TheSpecExampleMovesTheWithholdingBetweenHalvesButNotTheMonth()
+    {
+        var catalog = await CatalogAsync();
+
+        var (everyFirst, everySecond) = LiquidateMonth(catalog, Recurring(OtherIncome, amount: 800_000m));
+        var (secondFirst, secondSecond) = LiquidateMonth(
+            catalog, Recurring(OtherIncome, amount: 1_600_000m, frequency: RecurringFrequency.SecondHalf));
+        var (firstFirst, firstSecond) = LiquidateMonth(
+            catalog, Recurring(OtherIncome, amount: 1_600_000m, frequency: RecurringFrequency.FirstHalf));
+
+        Assert.Equal([43_200m, 43_200m], [everyFirst.Summary.HealthEmployee, everySecond.Summary.HealthEmployee]);
+        Assert.Equal([40_000m, 46_400m], [secondFirst.Summary.HealthEmployee, secondSecond.Summary.HealthEmployee]);
+        Assert.Equal([62_400m, 24_000m], [firstFirst.Summary.HealthEmployee, firstSecond.Summary.HealthEmployee]);
+        Assert.Equal(86_400m, everySecond.Month.HealthEmployee);
+        Assert.Equal(86_400m, secondSecond.Month.HealthEmployee);
+        Assert.Equal(86_400m, firstSecond.Month.HealthEmployee);
+        // «amount» es lo que se paga cada vez: la quincena que no aplica no deja línea.
+        Assert.DoesNotContain(secondFirst.Lines, line => line.Code.StartsWith("recurring:", StringComparison.Ordinal));
+        Assert.DoesNotContain(firstSecond.Lines, line => line.Code.StartsWith("recurring:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ACapOfASecondHalfRecurringLastsTwiceAsLongAndNeverPaysInTheFirst()
+    {
+        var catalog = await CatalogAsync();
+        var item = Recurring(OtherIncome, cap: 250_000m, frequency: RecurringFrequency.SecondHalf);
+        var employee = Employee();
+
+        EngineInput At(PeriodInfo period, decimal alreadyApplied) => Build(
+            employee, catalog, recurring: [item], applied: new Dictionary<Guid, decimal> { [item.Id.Value] = alreadyApplied }, period: period);
+        decimal PaidIn(PeriodInfo period, decimal alreadyApplied) => PayrollEngine
+            .Liquidate(At(period, alreadyApplied))
+            .Lines.Where(line => line.Code == $"recurring:{item.Id.Value}").Sum(line => line.Amount);
+
+        Assert.Equal(0m, PaidIn(Period, 0m));
+        Assert.Equal(100_000m, PaidIn(SecondPeriod, 0m));
+        Assert.Equal(0m, PaidIn(Period, 100_000m));
+        Assert.Equal(100_000m, PaidIn(SecondPeriod, 100_000m));
+        Assert.Equal(50_000m, PaidIn(SecondPeriod, 200_000m));
+        // Reached the cap: it leaves the input, as before.
+        Assert.Empty(At(SecondPeriod, 250_000m).Recurring);
+    }
+
+    [Fact]
+    public async Task AProportionalSecondHalfRecurringUsesTheDaysOfTheHalfThatPays()
+    {
+        var catalog = await CatalogAsync();
+        var employee = Employee([new HrSalarySource(new DateOnly(2026, 11, 20), 2_500_000m, false)], startedOn: new DateOnly(2026, 11, 20));
+        var proportional = Recurring(OtherIncome, RecurringMode.Proportional, 150_000m, frequency: RecurringFrequency.SecondHalf);
+        var fixedOne = Recurring(OtherIncome, RecurringMode.Fixed, 150_000m, frequency: RecurringFrequency.SecondHalf);
+
+        var result = PayrollEngine.Liquidate(Build(employee, catalog, recurring: [proportional, fixedOne], period: SecondPeriod));
+
+        Assert.Equal(11, result.WorkedDays);
+        Assert.Equal(110_000m, result.Lines.Single(line => line.Code == $"recurring:{proportional.Id.Value}").Amount);
+        Assert.Equal(150_000m, result.Lines.Single(line => line.Code == $"recurring:{fixedOne.Id.Value}").Amount);
+    }
+
+    // D-4: un SecondHalf no se aplica si el contrato termina en la primera quincena; se captura a mano.
+    [Fact]
+    public async Task ASecondHalfRecurringIsNotAppliedWhenTheContractEndsInTheFirstHalf()
+    {
+        var catalog = await CatalogAsync();
+        var employee = Employee(endedOn: new DateOnly(2026, 11, 10));
+        var item = Recurring(OtherDeduction, constitutive: null, frequency: RecurringFrequency.SecondHalf);
+
+        var input = Build(employee, catalog, recurring: [item]);
+        var result = PayrollEngine.Liquidate(input);
+
+        Assert.Empty(input.Recurring);
+        Assert.True(result.FinalSettlementPending);
+        Assert.DoesNotContain(result.Lines, line => line.Code.StartsWith("recurring:", StringComparison.Ordinal));
+    }
 
     [Fact]
     public async Task ARecurringOfARetiredConceptIsLeftOut()
@@ -139,6 +300,20 @@ public sealed class EngineInputFactoryTests
         Assert.Equal(Period, input.Period);
         Assert.Equal(Settings, input.Settings);
         Assert.Same(Legal, input.Legal);
+    }
+
+    [Fact]
+    public async Task TheOccasionalMarkReachesTheEngineAndAlreadyPaidDoesNot()
+    {
+        var catalog = await CatalogAsync();
+        EngineInput With(bool occasional, bool alreadyPaid) => Build(
+            Employee(), catalog, Inputs(new PeriodInputDraft(OtherIncome, ConceptKind.Income, null, 100_000m, false, occasional, alreadyPaid)));
+
+        Assert.True(Assert.Single(With(true, false).Incomes).Occasional);
+        Assert.False(Assert.Single(With(false, true).Incomes).Occasional);
+        Assert.Equal(InputFingerprint.Of(With(false, false)), InputFingerprint.Of(With(false, true)));
+        Assert.Equal(InputFingerprint.Of(With(true, false)), InputFingerprint.Of(With(true, true)));
+        Assert.NotEqual(InputFingerprint.Of(With(false, false)), InputFingerprint.Of(With(true, false)));
     }
 
     [Fact]
@@ -249,5 +424,21 @@ public sealed class EngineInputFactoryTests
         Assert.Equal([vacation], withVacation.Vacations);
         Assert.Empty(without.Vacations);
         Assert.NotEqual(InputFingerprint.Of(without), InputFingerprint.Of(withVacation));
+    }
+
+    [Fact]
+    public async Task TheAbsencesTravelAndChangeTheFingerprint()
+    {
+        var catalog = await CatalogAsync();
+        var absence = EngineTestData.Absence("2026-11-03", "2026-11-06");
+
+        var withAbsence = Build(Employee(), catalog, absences: [absence]);
+        var without = Build(Employee(), catalog);
+
+        Assert.Equal([absence], withAbsence.Absences);
+        Assert.Empty(without.Absences);
+        Assert.NotEqual(InputFingerprint.Of(without), InputFingerprint.Of(withAbsence));
+        Assert.NotEqual(
+            InputFingerprint.Of(withAbsence), InputFingerprint.Of(withAbsence with { Absences = [absence with { FirstDayNumber = 2 }] }));
     }
 }

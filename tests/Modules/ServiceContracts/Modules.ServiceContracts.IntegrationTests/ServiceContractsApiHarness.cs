@@ -12,6 +12,7 @@ using Modules.ServiceContracts.Infrastructure.Reminders;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 namespace Modules.ServiceContracts.IntegrationTests;
@@ -32,6 +33,19 @@ internal static class ServiceContractsApiHarness
         $"/api/v1/tenants/{tenantId}/billing";
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
+    {
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas que migran sólo este módulo hasta una versión vieja y siembran por SQL: la
+    /// imagen migrada ya trae la última versión.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")

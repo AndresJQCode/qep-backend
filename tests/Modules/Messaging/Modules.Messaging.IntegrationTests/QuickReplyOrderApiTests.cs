@@ -25,7 +25,7 @@ public sealed class QuickReplyOrderApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         return new Fixture(factory, connectionString, tenant, CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, AdminPermissions));
@@ -56,7 +56,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task AnAdvisorWithOnlyReadSavesTheirOrderAndGetsTheListOrderedBack()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var aDomicilio = await CreateAsync(f, "a-domicilio");
@@ -81,7 +82,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task TheOrderIsPersonalAndOthersKeepTheShortcutOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "a-domicilio");
@@ -102,7 +104,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task SavingReplacesThePreviousOrderAndAnEmptyListResetsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var aDomicilio = await CreateAsync(f, "a-domicilio");
@@ -124,7 +127,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task ForeignUnknownAndRepeatedIdsAreIgnoredAndNotStored()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "a-domicilio");
@@ -147,7 +151,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task ADeletedReplyIsSkippedFromTheSavedOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await CreateAsync(f, "a-domicilio");
@@ -163,7 +168,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task AMissingBodyOrListIs422OnQuickReplyIdsAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var url = OrderUrl(f.Tenant.TenantId);
@@ -187,7 +193,8 @@ public sealed class QuickReplyOrderApiTests
     [Fact]
     public async Task WithoutReadFromAnotherTenantWithoutMembershipOrWithTheModuleOffIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var noRead = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, MessagingPermissions.QuickReplyManage);

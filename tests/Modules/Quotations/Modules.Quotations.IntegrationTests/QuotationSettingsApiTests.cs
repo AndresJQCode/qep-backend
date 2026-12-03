@@ -150,8 +150,9 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task APutRacingAnotherFirstSaveWaitsAndReplacesItsWholeDocument()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
         using var _ = client;
         var cancellationToken = TestContext.Current.CancellationToken;

@@ -26,7 +26,7 @@ public sealed class SiigoCallFailuresApiTests
     private static async Task<(WebApplicationFactory<Program> Factory, RegisteredTenant Tenant, string ConnectionString)> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableSiigoAsync(connectionString, tenant.TenantId);
         return (factory, tenant, connectionString);
@@ -58,7 +58,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task TheListShowsTheFailuresWithoutTheCurlOrTheResponse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         await SeedAsync(connectionString, tenant.TenantId);
@@ -80,7 +81,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task TheDetailCarriesTheCurlAndTheResponse()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         var id = await SeedAsync(connectionString, tenant.TenantId);
@@ -99,7 +101,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task TheListFiltersByOperationStatusAndDates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         await SeedAsync(connectionString, tenant.TenantId, "InvoiceCreate", 400, minutesAgo: 10);
@@ -125,7 +128,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task TheListIsNewestFirstAndPaged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         var oldest = await SeedAsync(connectionString, tenant.TenantId, minutesAgo: 30);
@@ -145,7 +149,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task AHugePageIsClampedAndComesBackEmpty()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         await SeedAsync(connectionString, tenant.TenantId);
@@ -169,7 +174,8 @@ public sealed class SiigoCallFailuresApiTests
     [InlineData("pageSize=x", "pageSize")]
     public async Task AnUnreadableFilterIs422WithItsField(string query, string field)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, _) = await ArrangeAsync(database);
         using var __ = factory;
         using var client = Reader(factory, tenant);
@@ -184,7 +190,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task ADateWithoutTimeIsReadAsUtcMidnight()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         await SeedAsync(connectionString, tenant.TenantId, minutesAgo: 10);
@@ -200,7 +207,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task AMemberWithoutThePermissionGets403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         var id = await SeedAsync(connectionString, tenant.TenantId);
@@ -213,7 +221,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task AnotherTenantsRouteGets403AndNeverLeaksItsRows()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         var other = await RegisterTenantAsync(factory);
@@ -231,7 +240,8 @@ public sealed class SiigoCallFailuresApiTests
     [Fact]
     public async Task ADetailIdOfAnotherTenantIs404WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, tenant, connectionString) = await ArrangeAsync(database);
         using var _ = factory;
         var other = await RegisterTenantAsync(factory);

@@ -88,6 +88,11 @@ public static class MultiReplicaInventory
             "Modules/Pipeline/Modules.Pipeline.Infrastructure/Persistence/PipelineInbox.cs:50-55 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
         new("Modules.Purchases.Infrastructure.Messaging.WholesaleOrderEventsWorker", WorkerClassification.Claimed,
             "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
+        new("Modules.Purchases.Infrastructure.Messaging.WmsInboundEventsWorker", WorkerClassification.Claimed,
+            "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer (WmsInboundEventsProcessor.cs:28), reclamo en el inbox con claimed_until; consumidor purchases.wms-inbound-events"),
+        // Spec WMS T7 §5.6 y §11.8 (autorizado por el owner, 2026-12-02): el primer consumidor del outbox de Quotations.
+        new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
+            "Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs:34-43 — ClaimedOutboxConsumer (QuotationsWmsEventsProcessor.cs:26), reclamo en el inbox con claimed_until; consumidor quotations.wms-events"),
         new("Modules.Wholesale.Infrastructure.Messaging.InvitationNoticeWorker", WorkerClassification.Claimed,
             "Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleInbox.cs:37-42 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
         new("Modules.Shopify.Infrastructure.Workers.CitySynonymEventsWorker", WorkerClassification.Claimed,
@@ -96,6 +101,8 @@ public static class MultiReplicaInventory
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyInbox.cs:49-54 — ShopifyClaimedOutboxConsumer, reclamo en el inbox con claimed_until; dos réplicas encolando a la vez sobre la misma fila chocan con IX_order_pushes_mirror_pending y se reintenta"),
         new("Modules.Messaging.Infrastructure.CustomerDeletion.CustomerMediaPurgeWorker", WorkerClassification.Claimed,
             "Modules/Messaging/Modules.Messaging.Infrastructure/CustomerDeletion/CustomerMediaPurgeProcessor.cs:34 — ClaimedOutboxConsumer (MessagingInbox.cs:50)"),
+        new("Modules.Storage.Infrastructure.HrDocuments.HrDocumentReleaseWorker", WorkerClassification.Claimed,
+            "Modules/Storage/Modules.Storage.Infrastructure/HrDocuments/HrDocumentReleaseProcessor.cs:34 — ClaimedOutboxConsumer (StorageInboxClaims.cs:20-28); cada archivo bajo FOR UPDATE (HrDocumentPurgeStore.cs:43)"),
         new("Modules.Messaging.Infrastructure.Coexistence.CoexistenceEventsWorker", WorkerClassification.Claimed,
             "Modules/Messaging/Modules.Messaging.Infrastructure/HistorySync/CoexistenceEventsProcessor.cs:28 — ClaimedOutboxConsumer; el alta además con ON CONFLICT (connection_id) DO NOTHING (:61)"),
         new("Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker", WorkerClassification.Claimed,
@@ -128,16 +135,39 @@ public static class MultiReplicaInventory
             "Modules/Messaging/Modules.Messaging.Infrastructure/Persistence/AutomationInbox.cs:45 — FOR UPDATE SKIP LOCKED con lease, filas bot_kind = 2 (adaptador Bootstrapper/AiConversations.cs:194); los barridos cierran cada sesión bajo pg_try_advisory_xact_lock(ConversationBotLock) y FOR UPDATE de la sesión (Modules/Ai/Modules.Ai.Application/AiSessionSweeper.cs:60-66), así que el segundo pod no encuentra nada; el de delegaciones huérfanas (spec 2026-11-17 §6.5) es una sola sentencia: UPDATE con FOR UPDATE SKIP LOCKED y status = 'Live', que en la misma encola la señal ReleaseRun de cada interrumpida (Bootstrapper/AiDelegationSweep.cs:26-55); la retención del copiloto (CopilotRetentionSweeper) borra cada hilo con DELETE … RETURNING y FOR UPDATE SKIP LOCKED y audita sólo lo que borró, y el registro de preguntas con un DELETE por corte (Modules/Ai/Modules.Ai.Infrastructure/Persistence/CopilotRepository.cs, DeleteThreadAsync y DeleteQuestionsBeforeAsync)"),
         new("Modules.Ai.Infrastructure.AiModelWorker", WorkerClassification.Claimed,
             "Modules/Ai/Modules.Ai.Infrastructure/Persistence/AiRunPersistence.cs:64-75 — FOR UPDATE SKIP LOCKED y lease_until (LeaseMinutes, mayor que el tope de 120 s del trabajo)"),
-        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes.
-        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed, OutboxDelivery),
+        new("Modules.Wms.Infrastructure.Workers.BalanceChangePublisher", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/BalanceChangeQueue.cs:39-56 — FOR UPDATE SKIP LOCKED y DELETE … RETURNING en la misma transacción que escribe el evento en el outbox"),
+        new("Modules.Wms.Infrastructure.Messaging.WmsInventoryEventsWorker", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
+        // Spec WMS 2026-12-01 §4.9: desde que la app no late, el barrido renueva el reclamo de quien está conectado al hub. Mismo requisito de
+        // Valkey:Areas:Presence que el barrido de señal: sin ella vencería el reclamo de un operario conectado a otro pod mientras trabaja.
+        new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WarehouseTaskRepository.cs (LockRenewableAsync) — toma las tareas en curso que vencen dentro del margen con FOR UPDATE SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas, el dominio no hace nada si el lease ya no está vencido (ExpireLease) ni lo acorta al renovar (ExtendLeaseTo); «conectado» depende de la presencia compartida (Valkey:Areas:Presence) con más de una réplica"),
+        // Spec WMS 2026-11-30 §6.3 (R3): el barrido de «Sin señal». La presencia que consulta es compartida sólo con Valkey:Areas:Presence (mismo
+        // requisito que el push, ver SharedStateSwitches): sin ella un operario conectado a otro pod se marcaría sin señal. Spec WMS 2026-12-01 §5.1
+        // (S2, D-7): segundo paso, el cierre automático de los turnos vencidos, que no depende de la presencia.
+        new("Modules.Wms.Infrastructure.Workers.OperatorSignalSweeper", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/OperatorAvailabilityRepository.cs (LockSignalSweepAsync) — toma las filas vencidas con FOR UPDATE OF a SKIP LOCKED en la transacción de la pasada; dos réplicas reparten filas distintas y el dominio (LoseSignal) no hace nada si ya estaba sin señal o fuera de turno. Segundo paso, el cierre de turnos (Modules/Wms/Modules.Wms.Application/Shifts/ShiftCloser.cs): lista los vencidos sin candados y cierra cada uno bajo task-member → FOR UPDATE de la fila de disponibilidad → FOR UPDATE del turno, revalidando que siga abierto y vencido, así que dos réplicas que listan el mismo turno lo cierran una sola vez"),
+        // Spec WMS 2026-11-30 §5.4 (R4): el motor de asignación automática. Mismo requisito de Valkey:Areas:Presence que el barrido de señal, para
+        // saber quién es alcanzable.
+        new("Modules.Wms.Infrastructure.Workers.WmsAssignmentWorker", WorkerClassification.Claimed,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/AutoAssignmentStore.cs (ClaimWakeupsAsync) — toma las bodegas pedidas con FOR UPDATE SKIP LOCKED y una marca claimed_until de 60 s, así que dos réplicas no corren la misma bodega; cada oferta y cada retiro se revalida bajo el candado del operario (task-member) y FOR UPDATE de la tarea (Workers/AutoAssignmentEngine.cs), así que aunque coincidieran no ofrecen dos veces ni retiran lo que otro ya cambió"),
+        // Un solo hosted drena en secuencia los trece consumidores de correo (spec 2026-11-13, D-7); cada uno reclama igual que antes. Desde el
+        // spec WMS 2026-11-28 §4.6 también drena las entregas de push (PushDeliveryProcessor), reclamadas con SKIP LOCKED.
+        new("Modules.Notifications.Infrastructure.Messaging.NotificationsDeliveryWorker", WorkerClassification.Claimed,
+            OutboxDelivery + "; las entregas de push: Modules/Notifications/Modules.Notifications.Infrastructure/Push/PushDeliveryProcessor.cs:102-111 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min (renovado justo antes de enviar), intento contado al reclamar"),
         new("Modules.Notifications.Infrastructure.TaskNotices.TaskNoticeEscalationWorker", WorkerClassification.Claimed,
             "Modules/Notifications/Modules.Notifications.Infrastructure/TaskNotices/TaskNoticeEscalationProcessor.cs:89-92 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la escalada)"),
+        new("Modules.Notifications.Infrastructure.HrBirthdays.HrBirthdayDeliveryWorker", WorkerClassification.Claimed,
+            "Modules/Notifications/Modules.Notifications.Infrastructure/HrBirthdays/HrBirthdayDeliveryProcessor.cs:88-92 — FOR UPDATE SKIP LOCKED + claimed_until de 2 min; el WhatsApp es idempotente por ClientId (el id de la entrega)"),
 
         // --- AdvisoryLock. ---
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyTokenRefreshWorker", WorkerClassification.AdvisoryLock,
             "Modules/Integrations/Modules.Integrations.Infrastructure/Persistence/IntegrationsUnitOfWork.cs:33 — pg_try_advisory_xact_lock(ShopifyTokenLock.Namespace, hashtext(id)) por conexión"),
         new("Modules.Integrations.Infrastructure.Meta.InstagramTokenRefreshWorker", WorkerClassification.AdvisoryLock,
             "Modules/Integrations/Modules.Integrations.Infrastructure/Persistence/IntegrationsUnitOfWork.cs:43 — pg_try_advisory_xact_lock(InstagramTokenLock.Namespace, hashtext(id)) por conexión (owner, 2026-11-14)"),
+        new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker", WorkerClassification.AdvisoryLock,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/BalanceReconciliation.cs:73-79 — pg_advisory_xact_lock(WmsLockNamespace, hashtext('balance-check:{bodega}')) en su propia sentencia antes de cada tanda y en la misma transacción READ COMMITTED que el INSERT con NOT EXISTS (:128): el segundo pod espera, ve la fila ya confirmada y no la duplica (los dos recorren y miden; no corrigen saldos). Lo amarra BalanceReconciliationTests.TwoConcurrentReconciliationsRecordOneCheckPerDriftKey"),
 
         // --- Idempotent: el segundo pod no encuentra nada que hacer. ---
         new("Modules.Integrations.Infrastructure.SecretProtection.ConnectionSecretRekeyWorker", WorkerClassification.Idempotent,
@@ -165,7 +195,12 @@ public static class MultiReplicaInventory
         new("Bootstrapper.Valkey.LegalParameters.LegalParameterCacheStartupBump", WorkerClassification.Idempotent,
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheStartupBump.cs — sube qep:legalparams:ver una vez al arrancar, sólo con Valkey:Areas:LegalParameters; cada pod que arranca invalida una vez más y el INCR no daña a otro pod"),
 
+        new("Modules.Wms.Infrastructure.Workers.WmsHousekeepingWorker", WorkerClassification.Idempotent,
+            "Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs:74-89 — DELETE por corte de recibos y previews vencidos, y de saldos en cero"),
+
         // --- Noisy: el segundo choca con el inbox o con Version y sólo deja log o un tick perdido. ---
+        new("Modules.Wms.Infrastructure.Workers.PartitionMaintenanceWorker", WorkerClassification.Noisy,
+            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/InventoryLedgerSql.cs:47-58 — ensure_movement_partition crea sólo si falta; el pod que pierde la carrera falla el CREATE TABLE, lo deja en log (Workers/PartitionMaintenanceWorker.cs) y ve la partición del otro"),
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker", WorkerClassification.Noisy,
             "Modules/Support/Modules.Support.Application/AutoClose/SupportAutoCloser.cs — relee el ticket y cierra con su Version (token de concurrencia): dos réplicas en el mismo tick, la segunda pierde con RequestConcurrencyException y salta el ticket; TicketClosed va en la misma transacción"),
         new("Modules.Audit.Infrastructure.Messaging.AuditProjectionWorker", WorkerClassification.Noisy,
@@ -276,6 +311,12 @@ public static class MultiReplicaInventory
             "Modules/Messaging/Modules.Messaging.Infrastructure/Webhook/MarketingOptOutButtons.cs:13 — textos de la configuración, inmutables; igual en cada pod"),
         new("Modules.Support.Infrastructure.Legal.CachingSupportHtmlSanitizer", StateClassification.PerPodByDesign,
             "Modules/Support/Modules.Support.Infrastructure/Legal/CachingSupportHtmlSanitizer.cs:24 — MemoryCache acotado por caracteres, con clave SHA-256 de la entrada de una función pura; igual en cada pod"),
+        new("Modules.Wms.Infrastructure.WmsMetrics", StateClassification.PerPodByDesign,
+            "Modules/Wms/Modules.Wms.Infrastructure/WmsMetrics.cs:15-17 — la última lectura de cada gauge en el pod, sin etiqueta de tenant; el dashboard agrega con max"),
+        new("Modules.Wms.Infrastructure.Workers.BalanceReconciliationWorker", StateClassification.PerPodByDesign,
+            "Modules/Wms/Modules.Wms.Infrastructure/Workers/BalanceReconciliationWorker.cs:21-22 — la marca de «hoy ya corrió» es de cada pod; lo que dos pods harían doble lo cubre su entrada AdvisoryLock de Workers"),
+        new("Modules.Wms.Infrastructure.Realtime.WmsWarehouseNoticeCoalescer", StateClassification.PerPodByDesign,
+            "Modules/Wms/Modules.Wms.Infrastructure/Realtime/WmsWarehouseNoticeCoalescer.cs:23-26 — la ventana de ráfaga (1 s) de cada bodega es del pod que commiteó; con N pods el peor caso son N eventos por ventana y wmsWarehouseTasksChanged es idempotente (la pantalla vuelve a pedir el tablero), spec WMS 2026-11-28 §4.3"),
     ];
 
     /// <summary>
@@ -309,6 +350,9 @@ public static class MultiReplicaInventory
         new("Modules.Messaging.Infrastructure.CustomerDeletion.ICustomerMediaPurgeProcessor",
             "Modules.Messaging.Infrastructure.CustomerDeletion.CustomerMediaPurgeProcessor",
             "Modules/Messaging/Modules.Messaging.Infrastructure/MessagingInfrastructureExtensions.cs:147 — reenvía al singleton concreto"),
+        new("Modules.Storage.Infrastructure.HrDocuments.IHrDocumentReleaseProcessor",
+            "Modules.Storage.Infrastructure.HrDocuments.HrDocumentReleaseProcessor",
+            "Modules/Storage/Modules.Storage.Infrastructure/StorageInfrastructureExtensions.cs:93 — reenvía al singleton concreto"),
         new("Modules.Notifications.Application.IEmailChannel", "Modules.Notifications.Infrastructure.Channels.InfobipEmailChannel",
             "Modules/Notifications/Modules.Notifications.Infrastructure/NotificationsInfrastructureExtensions.cs:71 — sólo con Notifications:EmailProvider = infobip"),
         new("BuildingBlocks.Application.Realtime.IRealtimePublisher", "Bootstrapper.Realtime.PgRealtimePublisher",

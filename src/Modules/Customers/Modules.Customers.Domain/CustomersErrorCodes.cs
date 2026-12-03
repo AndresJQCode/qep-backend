@@ -25,8 +25,17 @@ public static class CustomersErrorCodes
     /// <summary>Spec 2026-10-26: una jurídica colombiana se identifica con NIT.</summary>
     public const string PersonTypeRequiresNit = "customers.customer.person_type_requires_nit";
 
+    /// <summary>Spec 2026-11-28: una jurídica de Costa Rica se identifica con CED_JUR, como la colombiana con NIT.</summary>
+    public const string PersonTypeRequiresCedJur = "customers.customer.person_type_requires_ced_jur";
+
+    /// <summary>Spec 2026-11-28: la cédula jurídica (CED_JUR) es de personas jurídicas; una persona natural no la usa.</summary>
+    public const string CedJurRequiresJuridica = "customers.customer.ced_jur_requires_juridica";
+
     /// <summary>El tipo de documento no está en la lista del país del cliente.</summary>
     public const string DocumentTypeNotAllowed = "customers.customer.document_type_not_allowed";
+
+    /// <summary>NIT, CC y CE solo admiten dígitos y separadores en el número de documento.</summary>
+    public const string IdentificationNumberNotNumeric = "customers.customer.identification_number_not_numeric";
 
     /// <summary>Spec 2026-10-26: el tenant exige el tipo de persona y el cliente no lo trae.</summary>
     public const string PersonTypeRequired = "customers.customer.person_type_required";
@@ -42,4 +51,8 @@ public static class CustomersErrorCodes
 
     /// <summary>Politica de campos del cliente: el tenant exige la ciudad escrita de un cliente de afuera.</summary>
     public const string CityNameRequired = "customers.customer.city_name_required";
+
+    /// <summary>Spec 2026-11-29: <c>regionId</c> y <c>regionName</c> llegan a la vez; son excluyentes. El mismo código para el cliente,
+    /// la dirección y el perfil.</summary>
+    public const string RegionAmbiguous = "customers.region.ambiguous";
 }

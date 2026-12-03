@@ -37,6 +37,9 @@ public interface ICustomerWriteCommand
     /// <summary>La region (provincia) del domicilio; solo para un pais con catalogo distinto de Colombia.</summary>
     Guid? RegionId { get; }
 
+    /// <summary>La region escrita de un pais sin catalogo de regiones (spec 2026-11-29); excluyente con <see cref="RegionId"/>.</summary>
+    string? RegionName { get; }
+
     Guid? ClassificationId { get; }
 
     /// <summary>Spec 2026-10-26: <c>"Natural"</c> o <c>"Juridica"</c>; en blanco es «sin tipo».</summary>
@@ -106,6 +109,14 @@ internal sealed class CustomerWriteRules : AbstractValidator<ICustomerWriteComma
                 && command.Country is { Length: CustomerContactInfo.CountryLength } country
                 && country.All(char.IsAsciiLetter));
 
+        // NIT, CC y CE solo llevan dígitos. Corre cuando el tipo ya es conocido y el número no está vacío (que falte
+        // lo dice el dominio); marca el número para que el 422 lleve el mapa errors con la clave del input.
+        RuleFor(command => command.IdentificationNumber)
+            .Must((command, number) => DocumentNumberFormat.IsValidFor(command.IdentificationType, number))
+            .WithMessage(DocumentNumberFormat.NumericTypesMessage)
+            .When(command => DocumentTypesByCountry.IsKnown(command.IdentificationType)
+                && !string.IsNullOrWhiteSpace(command.IdentificationNumber));
+
         // Spec 2026-10-26: el tipo de persona es opcional, pero uno que no se reconoce se rechaza aca para que el 422
         // lleve el mapa errors con la clave PersonType. Se comprueba contra la misma tabla que el dominio
         // (PersonTypeParser), por lo mismo que el tipo de documento.
@@ -147,6 +158,12 @@ internal sealed class CustomerWriteRules : AbstractValidator<ICustomerWriteComma
             .WithMessage("A Colombian customer takes its region from the city, not from a region id.")
             .When(IsColombian);
         RuleFor(command => command.RegionId).NotEqual(Guid.Empty);
+        // Spec 2026-11-29: la región escrita de un país sin catálogo; mismo carril que RegionId (nunca con CO).
+        CustomerRegionRules.AddShapeRules(
+            this,
+            command => command.RegionName,
+            IsColombian,
+            "A Colombian customer takes its region from the city, not from a region name.");
 
         // El correo es opcional (CustomerContactInfo): vacio no es error, y el When() evita que un
         // correo vacio se reporte como "no es una direccion valida".

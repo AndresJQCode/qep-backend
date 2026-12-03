@@ -26,10 +26,30 @@ Decisión del owner, 2026-11-26. Los agentes de este repo **no hacen tareas de `
 escriben archivos, specs ni planes allá, no crean ramas ni worktrees, no commitean y no lanzan subagentes para hacerlo.
 **Leer** el otro repo para verificar un contrato sí se puede.
 
-Cuando un trabajo cruza repos, terminas la parte del backend y **le entregas al owner un prompt** para la sesión del otro
-repo. El prompt se entiende sin esta conversación: qué se pide y por qué, el contrato (rutas, campos, permisos y códigos
-de error verificados en el código), la ruta del spec del backend, la rama y el commit donde está, si ya se mergeó o
-desplegó, y las decisiones pendientes.
+Cuando un trabajo cruza repos, terminas la parte del backend y **creas la tarjeta `[frontend]`** en «Por hacer» con la
+skill `qcode-dev-ai:entregar-al-otro-repo` (decisión del owner, 2026-11-28; reemplaza el «prompt al owner»). La tarjeta se
+entiende sola: qué se pide y por qué, el contrato verificado en el código, el spec, la rama o el merge y
+`Estado: rama | develop | desplegado`, y las decisiones pendientes.
+
+## Flujo de trabajo: plugin `qcode-dev-ai`
+
+Decisión del owner, 2026-11-28. El flujo con agentes vive en el plugin de Claude Code `qcode-dev-ai`
+(<https://github.com/AndresJQCode/qcode-dev-ai>, privado), que sirve para cualquier proyecto. Este repo declara sus valores
+en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json`; cada persona lo instala una vez:
+`claude plugin install qcode-dev-ai@qcode-dev-ai`.
+
+- **Tablero:** Trello **Lulo CRM** (<https://trello.com/b/hhjA716M/lulo-crm>), tarjetas `[backend]`. Tomar, bloquear,
+  devolver y cerrar se hace con la skill `qcode-dev-ai:tarjeta`. Las decisiones del owner viven en la tarjeta
+  (`APROBADO`, `CAMBIAR:`, `RECHAZADO`); un spec pide aprobación sólo si cambia un contrato o la arquitectura.
+- **Cerrar una rama:** skill `qcode-dev-ai:cerrar-rama`, con las excepciones de la regla «Una rama terminada se cierra
+  sola» de abajo.
+- **Implementar:** el agente `qcode-dev-ai:implementador`, con el encargo, el spec y los trailers de commit.
+- **Proceso:** superpowers (specs y planes en `docs/superpowers/`). No se usa ODD ni `odd/tasks/`, ni copia en Engram,
+  aunque un `CLAUDE.md` global lo pida. Se conserva la línea `Risk:` al cerrar un cambio y la copia literal del pedido
+  en el spec.
+- **Dónde va cada dato:** Trello dice qué se está haciendo; `docs/estado.md` dice qué existe; las lecciones van a
+  `.claude/rules/` o a este archivo. La memoria local del agente es sólo para lo efímero: no viaja a otro PC.
+- **Prohibido usar la API de Claude** para desarrollar: sólo la suscripción del equipo (`/login`).
 
 ## Reglas duras
 
@@ -65,6 +85,12 @@ desplegó, y las decisiones pendientes.
   resuelve el `clientId` por el hash de la clave, así que compartirla mezclaría las pruebas de
   un desarrollador con el tráfico real en sus logs, y rotarla obligaría a tocar producción.
 
+- **IMPORTANTE: una migración nunca borra datos** (decisión del owner, 2026-12-02: «no se puede eliminar datos en
+  migraciones»). Si parece necesario, **no se escribe: se alerta al owner** con la tabla y lo que se perdería, y se espera
+  su respuesta. Cuenta como borrar `DELETE`, `TRUNCATE`, quitar una tabla o columna, acortar o convertir una columna con
+  pérdida y un `UPDATE` que pise un valor guardado. También frena los `DROP` de «Migraciones de contrato pendientes» de
+  `docs/estado.md`. **Antes de cada merge con migraciones y de cada despliegue** se revisan todas las nuevas y se le
+  informa el resultado al owner, aunque ninguna borre.
 - **TDD obligatorio.** RED antes que GREEN, con evidencia literal de ambos.
 - **No inventar.** Campos, estados, rutas, permisos, roles y códigos de error deben existir en
   el código. Lo que falte se registra explícitamente como decisión pendiente, no se asume.
@@ -79,9 +105,18 @@ desplegó, y las decisiones pendientes.
   Co-Authored-By: Claude <modelo que escribió el cambio> <noreply@anthropic.com>
   ```
 
-  El nombre sale de la primera línea de `ListAgents` («This session is …»). Un subagente no lo
-  deduce: quien lo lanza le pasa las dos líneas en el encargo. El autor de Git no se cambia. Los
-  commits ya hechos no se reescriben.
+  El nombre de la sesión es el título que el owner ve en su pestaña. Se lee **justo antes de cada
+  commit**, porque puede cambiar; el título puesto a mano gana sobre el automático. En Bash:
+
+  ```bash
+  t=$(cat "$HOME"/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl)
+  { grep '^{"type":"custom-title"' <<<"$t" | tail -1; grep '^{"type":"ai-title"' <<<"$t" | tail -1; } |
+    head -1 | sed -E 's/.*"(customTitle|aiTitle)":"(([^"\\]|\\.)*)".*/\2/'
+  ```
+
+  Si no devuelve nada, se usa el nombre de la primera línea de `ListAgents` («This session is …»).
+  Un subagente no lo deduce: quien lo lanza le pasa las líneas `Session:` y `Co-Authored-By:` en el
+  encargo. El autor de Git no se cambia. Los commits ya hechos no se reescriben.
 - **Antes de commitear se comprueba la rama, y si es la por defecto (`main`) se crea una
   primero.** La comprobación es `git branch --show-current` **en ese momento**, no lo que se
   haya leído al abrir la sesión: el 2026-09-05 el snapshot del arranque decía `main` mientras
@@ -92,6 +127,20 @@ desplegó, y las decisiones pendientes.
 - **Prohibido mergear a `main`** (decisión del owner, 2026-10-10). Los merges de un agente
   terminan en `develop`; llevar `develop` a `main` lo hace el owner, nunca un agente. Un pedido de
   "mergear" o "publicar" sin destino significa `develop`.
+- **Una rama terminada se cierra sola, sin que el owner lo pida** (decisión del owner, 2026-11-28: «siempre pido al agente
+  que merge a develop, que borre su rama y su worktree … no quiero estar repitiendo siempre la misma instrucción»). Cuando
+  `.\scripts\test-feature.ps1` queda en verde, o con rojas que no son de la rama (demostrado corriéndolas aparte o porque
+  la rama no toca ese código), el agente hace todo esto sin preguntar:
+  1. trae `develop` a la rama si avanzó, y vuelve a correr el gate si el merge trajo cambios del mismo módulo;
+  2. desde el checkout principal, en `develop` y limpio, `git merge --no-ff` de la rama y build de `src/Api`;
+  3. fila de `docs/estado.md` y entrada del registro, en un commit `docs:` aparte;
+  4. borra el worktree y la rama local (`git worktree remove` y `git branch -D`, después de comprobar con
+     `git merge-base --is-ancestor` que está en `develop`);
+  5. comenta en la tarjeta la rama, el merge, qué se probó y qué no, la mueve a «Code Review» y, si habilita al otro
+     repo, crea su tarjeta con el contrato.
+
+  **Sigue pidiendo la decisión del owner** cuando hay un aviso «Requiere autorización del owner», un contrato HTTP sin
+  spec aprobado o una desviación del spec aprobado. Nunca hace push ni toca `main`.
 - **Un cambio de arquitectura lo autoriza el owner antes del merge** (decisión del owner, 2026-11-25). Es cambio de
   arquitectura cualquier aviso «Requiere autorización del owner» de `.\scripts\test-feature.ps1` (una prueba de
   `tests/ArchitectureTests/` modificada o una referencia nueva entre módulos) y, aunque el script no lo vea, un contrato
@@ -106,6 +155,14 @@ desplegó, y las decisiones pendientes.
   merge o en un commit `docs:` inmediatamente después. **Las ramas de feature no lo tocan:** si cada rama lo
   edita, dos ramas en paralelo chocan ahí en cada merge. Nada pasa a «Construido» sin evidencia en el código:
   la clase, la ruta o el commit.
+
+  **El Registro va aparte y las entradas son cortas** (decisión del owner, 2026-11-27). `estado.md` llegó a 444 KB —la
+  mitad, Registro— y ningún agente lo podía leer entero. Ahora `estado.md` dice sólo cómo están las cosas hoy, y el
+  Registro vive en `docs/estado/registro-<AAAA-MM>.md`, la entrada nueva arriba del archivo del mes en curso. Una entrada
+  tiene **dos líneas como máximo**: fecha, qué cambió y por qué importa, más el commit o merge y la tarjeta de Trello. El
+  detalle (pruebas, archivos, decisiones menores) ya vive en el commit y en la tarjeta, y no se repite. Lo que se cumple
+  (un ítem que llegó a `main`, una prueba manual hecha, un trabajo cerrado) **sale** de `estado.md` en el mismo commit
+  que lo registra: si no se poda, el archivo vuelve a crecer.
 
 ## Entorno de desarrollo
 
@@ -190,7 +247,7 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
   `Modules.<Modulo>.Application` no referencia EF Core ni Npgsql, y `ArchitectureTests` lo
   verifica. Discriminar por **nombre de índice**, no sólo por `SqlState 23505`: hay varios
   índices únicos y devolver el código equivocado manda a corregir el campo equivocado
-  (precedente: `catalog.product.code_taken`).
+  (precedente: `catalog.product.code_taken`). Una FK `OnDelete(Restrict)` responde `23001 restrict_violation`, **no** `23503`: acepta `ForeignKeyViolation or RestrictViolation` (`CatalogUnitOfWork`), o el borrado que choca sale como 500; y una prueba que pasa por la consulta previa del handler no ejercita la FK, hay que saltarla.
 - **Auditoría y outbox en la misma transacción.** Dos caminos: el atómico (`IAuditRecorder`,
   atado al `DbContext` del productor) y el de outbox (`I<Modulo>AuditPublisher`), para
   operaciones operativas. Una prueba que verifica sólo el status HTTP deja pasar el efecto que
@@ -200,7 +257,58 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
 
 - **`Api.exe` corriendo bloquea todo.** `dotnet build`, `dotnet test` y los comandos `ef`
   fallan por archivo bloqueado. Detener el proceso primero. El nombre es `Api.exe` porque
-  `src/Api/Api.csproj` no declara `AssemblyName`.
+  `src/Api/Api.csproj` no declara `AssemblyName`. Desde el debugger de VS Code la API corre como
+  `dotnet.exe` ejecutando `src/Api/bin/Debug/net10.0/Api.dll`, **no** como `Api.exe`: `tasklist` no
+  la ve y `dotnet build` muere con `MSB3021` sobre esos DLL (verificado 2026-09-21). Búscala por
+  línea de comando antes de atribuir el bloqueo a OneDrive o a algo transitorio, y si no la
+  lanzaste tú, avisa en vez de detenerla:
+
+  ```powershell
+  Get-CimInstance Win32_Process -Filter "Name='dotnet.exe'" |
+    Select-Object ProcessId, CommandLine |
+    Where-Object { $_.CommandLine -match 'Api\.dll' }
+  ```
+
+  Las pruebas unitarias y las de arquitectura sí corren con la API levantada; sólo se traban las
+  que referencian `src/Api` (integración con `QepApiFactory`).
+- **`dotnet build ... | tail` devuelve el exit code de `tail`, siempre `0`:** un build con 54 errores se reportó «verde» así. Captura
+  `${PIPESTATUS[0]}` en Bash, o corre el build sin pipe y filtra después. Si falla, clasifica antes de concluir: `MSB3021` y
+  `MSB3027` son un proceso bloqueando la copia (el código sí compila); cualquier `CS****` es un error real.
+- **`dotnet format --verify-no-changes` no sirve como gate.** El `.editorconfig` pide `end_of_line = lf` y `charset = utf-8`
+  (sin BOM), pero `core.autocrlf=true` deja CRLF en disco y no hay `.gitattributes` que lo arbitre: el baseline da ~90 000
+  errores `ENDOFLINE` (medido con `git stash` el 2026-09-21), más los `CHARSET` de los ~350 archivos que traen BOM. Ni contar
+  (`grep -c error`) ni mirar `tail -20` alcanza: clasifica con
+  `dotnet format --verify-no-changes 2>&1 | grep -oE 'error [A-Z]+' | sort | uniq -c` y filtra por tus archivos con
+  `grep -v ENDOFLINE`. Para normalizar sólo lo que tocaste: `dotnet format <proyecto>.csproj --no-restore --include <ruta1> <ruta2>`,
+  en su propio commit `style:`, nunca mezclado con uno funcional. Quitar el BOM puede dejar mojibake en los literales acentuados
+  (`"Facturación"`, `DisplayName` visibles) que ningún test de status HTTP detecta: compruébalo contra el binario. Las señales
+  utilizables son `dotnet build` y `dotnet test`.
+- **Edita los `.cs` con la herramienta de edición, nunca con `Get-Content`/`Set-Content`/`Out-File` de PowerShell 5.1:** lee
+  sin BOM como ANSI y escribe con BOM, y deja el archivo con doble UTF-8 (mojibake en las tildes). Compila y `dotnet format` lo deja pasar
+  (2026-10-09: un implementador lo commiteó y sólo lo vio el revisor leyendo bytes). Si hace falta un script, escribe UTF-8 sin
+  BOM y conserva el salto de línea del archivo (en disco es CRLF por `autocrlf`; si `git diff --numstat` avisa «LF will be
+  replaced by CRLF», quedó en LF). Antes de commitear: `git diff --cached` sin mojibake en las tildes (la letra A con tilde seguida de otro símbolo).
+- **Un subagente en un worktree arranca con el cwd en el checkout principal.** Con una ruta relativa escribe allá: `.cs` de 0
+  bytes sin trackear que abortan el merge (2026-10-07), o un script que mutó `OrdersExportProcessor.cs` en `develop`
+  mientras el «revert» se hacía sólo en el worktree (2026-10-25). El encargo lleva rutas absolutas del worktree y
+  `Set-Location <worktree>` al inicio de cada llamada de PowerShell, y tras cada tarea se corre `git status --short` también en
+  el checkout principal. Las corridas largas no se le dejan al subagente: cualquier llamada de más de 10 min pasa sola a
+  segundo plano y nada lo despierta (pasó tres veces el 2026-09-13). El implementador corre sólo las pruebas de su módulo, y
+  quien coordina corre la suite con su propio Bash en segundo plano. Si al retomar un plan aparece el aviso «esta sesión corre en
+  otra ventana» sin ventana visible, es un `claude.exe` huérfano del host de VS Code que sigue escribiendo (2026-11-14): antes de
+  despachar, `git status` y `git log` del worktree, y búscalo con `Get-CimInstance Win32_Process` (mismo `ParentProcessId`,
+  `CreationDate` anterior).
+- **`git worktree remove` falla en Windows por causas que se suman.** (1) `Invalid argument`: un `codegraph serve --mcp` tiene
+  abierto el `.codegraph/codegraph.db`; búscalo por línea de comando
+  (`Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match [regex]::Escape('<carpeta>') }`), o por Restart
+  Manager (`rstrtmgr.dll`, `RmGetList` sobre el `.db`) si el dueño es un servidor huérfano que apunta a otro checkout. (2)
+  `Filename too long`: `bin/obj` pasa el límite de rutas (~13 000 archivos); se termina con
+  `Remove-Item -LiteralPath ('\\?\' + $ruta) -Recurse -Force`. (3) `Permission denied`: shells de un subagente colgados con el
+  cwd dentro del worktree; sus hijos (`python3.exe`, `conhost.exe`) no llevan la ruta en la línea de comando y se buscan por
+  `ParentProcessId`. (4) Un remove a medias deja el worktree registrado con `git status` mostrando sólo `D .atl/...` y
+  `D .claude/...`: no es trabajo perdido; confirma con `git merge-base --is-ancestor HEAD origin/develop` y termina el remove.
+  Detener un proceso que no lanzaste, sólo con el OK del developer. Si encadenaste con `&&`, la rama quedó sin borrar:
+  `git branch -d` funciona igual.
 
 ## Reglas por módulo
 
@@ -228,9 +336,12 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`mayorista-compras`](.claude/rules/mayorista-compras.md) | Mayorista, Compras y Proveedores: invitaciones, órdenes vinculadas, eventos de vuelta, productos creados por Compras |
 | [`buyers-store`](.claude/rules/buyers-store.md) | Compradores y tienda pública: sesión del comprador, enlace pedido-cuenta, nota del comprador, anulación, paridad con Store |
 | [`infra-valkey-sesiones`](.claude/rules/infra-valkey-sesiones.md) | Valkey, sesiones, permisos, timbres y tiempo real: limitadores, ACL, cachés de sesión y permisos, colas con timbre, listener y presencia |
+| [`storage-r2`](.claude/rules/storage-r2.md) | Storage y Cloudflare R2: AWSSDK v4, CORS del bucket privado, `AccessDenied` por la IP del token, URLs prefirmadas (`AbsoluteUri`, escapado en HTML) |
 | [`tenancy-y-servicios`](.claude/rules/tenancy-y-servicios.md) | Tenancy, Identidad, contratos de servicio y API externa: registro de tenant, roles asignables, módulo billing, claves de API |
 | [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): registro legal de facturas, DIAN apagado por defecto, retenciones, `error_detail`, bloqueo de marca manual y anulación |
 | [`coordinadora`](.claude/rules/coordinadora.md) | Coordinadora (guías de un pedido): contrato legacy sin verificar (V-1 a V-5), sin reenvío de guías, una cuenta por tenant, probador sin credenciales, recaudo apagado |
+| [`wms`](.claude/rules/wms.md) | WMS (bodegas, ledger y saldos): ledger inmutable, clave de `stock_balances`, particiones, ventana de `occurredAt`, idempotencia |
+| [`rrhh`](.claude/rules/rrhh.md) | RRHH (empleados, contratos y sus PDF): tablas con `document_file_id` en `IHrDocumentUsage`, `HrDocument` sólo `Deleted` por la purga, caminos que sueltan un PDF |
 
 Una regla nueva va al archivo de su módulo, no acá. Si lee o escribe columnas o tablas de otro
 módulo por nombre, va en `sql-entre-modulos`: sus paths (Bootstrapper y migraciones) la cargan
@@ -241,8 +352,33 @@ justo cuando alguien renombra una columna o toca el adaptador.
 Los comandos (`restore` / `format` / `build` / `test`) están en
 [README § Verificación](README.md#verificación). Las pruebas van en dos niveles (decisión del owner, 2026-11-24):
 
-- **Para mergear a `develop`** basta `.\scripts\test-feature.ps1` en verde, **leyendo sus avisos**. No se corre el
-  proyecto de integración completo de cada módulo tocado.
-- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre de noche o antes de llevar `develop` a `main`.
+- **El implementador hace TDD rápido y nunca corre el gate** (decisión del owner, 2026-11-28). RED y GREEN con el build,
+  las unitarias y la integración **filtrada por el nombre de sus pruebas**. El contenedor de Postgres **no** se comparte
+  entre clases: se prioriza el aislamiento sobre la velocidad.
+- **Para mergear a `develop`** basta `.\scripts\test-feature.ps1` en verde, **leyendo sus avisos**. Lo corre la sesión
+  que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
+  integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
+  para esperar turno, `scripts\turno.ps1` del plugin.
+- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, de noche o antes
+  de llevar `develop` a `main` (decisión del owner, 2026-12-01). **No se lanza en el PC de desarrollo en horas de
+  trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la tarjeta de estado de las
+  pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7
+  (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai`
+  (`turno.ps1`, `tablero-pruebas.ps1`).
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
+
+## Ejecución de planes: por bloques
+
+Decisión del owner, 2026-12-01. **Manda sobre el proceso por tarea de las skills de ejecución de planes**
+(`subagent-driven-development`, `executing-plans`): si la skill pide un agente, una revisión, un gate o un comentario por
+tarea o por rebanada, se aplica lo de acá. El motivo es medido: las corridas de pruebas y los trámites alrededor
+costaban más que escribir el código.
+
+- **Un plan se ejecuta en bloques** (unas 6 tareas chicas, en 2 o 3 bloques), cada uno con un solo implementador. Las
+  tareas encadenadas sobre los mismos archivos van en el mismo bloque; cada tarea conserva su commit.
+- **Una revisión por bloque,** no por tarea; la revisión fuerte de toda la rama corre una sola vez, al final.
+- **Un gate por rama o por lote de ramas** (`.\scripts\test-feature.ps1`), no por bloque ni por rebanada. Lo corre la
+  sesión que cierra la rama, nunca el implementador (§ Verificación).
+- **La documentación y los comentarios de tarjeta se hacen una vez por bloque:** `docs/estado.md` y su registro (en
+  `develop`, al mergear) y el comentario de avance en Trello, no uno por rebanada.

@@ -49,6 +49,15 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-02: el interruptor de creación de workspaces, con el mismo permiso que los módulos y los proveedores.
+        group.MapPost("/tenants/{targetTenantId:guid}/workspace-creation/changes", ChangeWorkspaceCreationAsync)
+            .RequireAuthorization(OperatorPermissions.ModulesManage)
+            .Accepts<ChangeWorkspaceCreationRequest>("application/json")
+            .Produces<OperatorTenantDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/tenants/{targetTenantId:guid}/status", ChangeStatusAsync)
             .RequireAuthorization(OperatorPermissions.TenantsManage)
             .Accepts<ChangeTenantStatusRequest>("application/json")
@@ -73,6 +82,12 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Colas de la plataforma (spec 2026-11-27): sólo lectura, con permiso propio.
+        group.MapGet("/queues", GetQueuesAsync)
+            .RequireAuthorization(OperatorPermissions.QueuesRead)
+            .Produces<OperatorQueuesDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         return endpoints;
     }
 
@@ -83,6 +98,15 @@ public static class OperatorEndpoints
         string? period = null)
     {
         var result = await dispatcher.QueryAsync(new GetPlatformUsageQuery(new TenantId(tenantId), period), cancellationToken);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> GetQueuesAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.QueryAsync(new GetOperatorQueuesQuery(new TenantId(tenantId)), cancellationToken);
         return Results.Ok(result);
     }
 
@@ -154,6 +178,20 @@ public static class OperatorEndpoints
         return Results.Ok(result);
     }
 
+    private static async Task<IResult> ChangeWorkspaceCreationAsync(
+        Guid tenantId,
+        Guid targetTenantId,
+        ChangeWorkspaceCreationRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.SendAsync(
+            new ChangeWorkspaceCreationCommand(
+                new TenantId(tenantId), new TenantId(targetTenantId), request.Status, request.Reason, request.Note),
+            cancellationToken);
+        return Results.Ok(result);
+    }
+
     private static async Task<IResult> ChangeStatusAsync(
         Guid tenantId,
         Guid targetTenantId,
@@ -184,6 +222,10 @@ public sealed record ChangeTenantModulesRequest(
 /// <c>active</c> o <c>inactive</c>. Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>:
 /// lo ausente o desconocido es 422 del validador, no 400 del binder.</summary>
 public sealed record ChangeTenantProviderRequest(string? Provider, string? Status, string? Reason, string? Note);
+
+/// <summary>Spec 2026-12-02: <c>status</c> es <c>active</c> o <c>inactive</c>. Todo nullable por la misma razón que
+/// <see cref="ChangeTenantModulesRequest"/>.</summary>
+public sealed record ChangeWorkspaceCreationRequest(string? Status, string? Reason, string? Note);
 
 /// <summary>Spec 2026-10-08 §5: <c>status</c> es <c>inactive</c> o <c>active</c> (decisión P12 del plan); la
 /// versión viaja en el <c>If-Match</c>, no en el cuerpo.</summary>

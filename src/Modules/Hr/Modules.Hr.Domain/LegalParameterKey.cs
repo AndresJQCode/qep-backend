@@ -94,4 +94,10 @@ public enum LegalParameterKey
 
     /// <summary>Recargo nocturno (fracción).</summary>
     NightSurchargeRate,
+
+    /// <summary>Auxilio de incapacidad común de los días 1 a 90 (fracción; CST art. 227, spec 2026-12-03).</summary>
+    GeneralIllnessFirst90DaysRate,
+
+    /// <summary>Auxilio de incapacidad común de los días 91 a 180 (fracción; CST art. 227, spec 2026-12-03).</summary>
+    GeneralIllnessAfter90DaysRate,
 }

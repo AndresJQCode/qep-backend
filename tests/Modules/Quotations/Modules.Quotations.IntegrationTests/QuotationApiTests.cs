@@ -115,7 +115,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
             parties: new QuotationPartiesRequest(
                 new QuotationPartyRequest(
                     "Sede administrativa", "900123456-1", null, null, null, null, null,
-                    PersonType: "Juridica", IdentificationType: "NIT"),
+                    PersonType: "Juridica", IdentificationType: "NIT", Country: "CO"),
                 new QuotationPartyRequest(
                     "Bodega Fontibon", null, null, null, "Zona Franca", null, null,
                     PersonType: "Natural", IdentificationType: "CC")));
@@ -146,7 +146,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
                 new QuotationPartiesRequest(
                     new QuotationPartyRequest(
                         "Sede administrativa", "1020304050", null, null, null, null, null,
-                        PersonType: "Juridica", IdentificationType: "CC"),
+                        PersonType: "Juridica", IdentificationType: "CC", Country: "CO"),
                     null),
                 null),
             TestContext.Current.CancellationToken);
@@ -158,13 +158,39 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
         Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Parties.Billing.IdentificationType", out var field));
     }
 
+    // La regla NIT mira el país de la parte, no el del tenant: con el tenant colombiano de la prueba, una jurídica de Costa
+    // Rica se factura con CED_JUR (Costa Rica no admite NIT ni TAX_ID). Con el país del tenant no se podía guardar con ningún documento.
+    [Fact]
+    public async Task AForeignJuridicaBillsWithACedJurOnAColombianTenant()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+
+        var response = await client.PostAsJsonAsync(
+            QuotationsUrl(tenantId),
+            new CreateQuotationRequest(
+                clientId, TodayInBogota().AddDays(30), null, null,
+                new QuotationPartiesRequest(
+                    new QuotationPartyRequest(
+                        "Distribuidora Tica S.A.", "3101123456", null, null, null, null, null,
+                        PersonType: "Juridica", IdentificationType: "CED_JUR", Country: "CR", CityName: "San José"),
+                    null),
+                null),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
     // Spec 2026-10-26: con OnCustomerSave una fila de facturación sin tipo de persona no se envía. La cotización se
     // crea con el ajuste en Never (si no, crear ya la frenaría) y el ajuste se prende después.
     [Fact]
     public async Task SendingWithOnCustomerSaveAndABillingRowWithoutPersonTypeIsA422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
@@ -177,7 +203,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
             parties: new QuotationPartiesRequest(
                 new QuotationPartyRequest(
                     "Sede administrativa", "1020304050", null, null, null, null, null,
-                    IdentificationType: "CC"),
+                    IdentificationType: "CC", Country: "CO"),
                 null));
 
         await using (var scope = factory.Services.CreateAsyncScope())

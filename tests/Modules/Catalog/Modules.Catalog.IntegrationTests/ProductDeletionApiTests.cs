@@ -1,12 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -21,7 +21,6 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     private const string SubjectId = "01900000-0000-7000-8000-000000000012";
     private string OtherTenantId { get; } = Guid.CreateVersion7().ToString();
     private const string OtherSubjectId = "01900000-0000-7000-8000-0000000000ed";
-    private const string PublicBaseUrl = "https://cdn.qep.test";
     private const string ImagesReleased = "catalog.product.images-released.v1";
 
     private static readonly string[] All =
@@ -50,7 +49,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteWithoutIfMatchIs428()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var product = await CreatePlainAsync(client, "VS-001");
 
@@ -63,7 +62,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteWithAStaleVersionIs412()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var product = await CreatePlainAsync(client, "VS-001");
 
@@ -77,7 +76,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteOfAnUnknownProductOrOneOfAnotherTenantIs404()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, All);
         var foreign = await CreatePlainAsync(other, "AJ-001", OtherTenantId);
@@ -93,7 +92,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteUnderAnotherTenantRouteIs403()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, All);
         var foreign = await CreatePlainAsync(other, "AJ-001", OtherTenantId);
@@ -107,7 +106,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteWithoutManagePermissionIs403()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = CreateClient(factory, SubjectId, TenantId, All);
         using var reader = CreateClient(factory, SubjectId, TenantId, CatalogPermissions.ProductRead);
         var product = await CreatePlainAsync(manager, "VS-001");
@@ -121,7 +120,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteRemovesTheProductAndEverythingHangingFromIt()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var (product, _) = await CreateFullAsync(client, database);
@@ -148,7 +147,7 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteAcceptsAWeakEtag()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var product = await CreatePlainAsync(client, "VS-001");
 
@@ -160,8 +159,9 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteWritesTheImagesReleasedEventWithTheGalleryFileIds()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var (product, photos) = await CreateFullAsync(client, database);
 
@@ -178,8 +178,9 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeletingAnUnusedProductWithoutImagesWritesNoImageEvent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var product = await CreatePlainAsync(client, "VS-001");
 
@@ -192,8 +193,9 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeleteIsAudited()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var product = await CreatePlainAsync(client, "VS-001");
 
@@ -369,34 +371,10 @@ public sealed class ProductDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     private static HttpClient CreateClient(
         QepApiFactory factory, string subjectId, string tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
-            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

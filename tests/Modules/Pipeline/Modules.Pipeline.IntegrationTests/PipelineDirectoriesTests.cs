@@ -13,9 +13,10 @@ public sealed class PipelineDirectoriesTests
     [Fact]
     public async Task ConversationsAreReadFromMessagingWithoutCrossingTenants()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var (customerId, _) = await SeedCustomerAsync(factory, tenantId, "Laura");
         var now = DateTimeOffset.UtcNow;
@@ -42,8 +43,9 @@ public sealed class PipelineDirectoriesTests
     [Fact]
     public async Task CustomersAreReadFromCustomersWithTheirCompleteness()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var (customerId, name) = await SeedCustomerAsync(factory, tenantId, "Laura");
 
@@ -60,9 +62,10 @@ public sealed class PipelineDirectoriesTests
     [Fact]
     public async Task ResolveSurvivorReturnsTheSurvivorOrTheSameId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var (survivor, _) = await SeedCustomerAsync(factory, tenantId, "Laura");
         var (merged, _) = await SeedCustomerAsync(factory, tenantId, "Laura G");
@@ -81,9 +84,10 @@ public sealed class PipelineDirectoriesTests
     [Fact]
     public async Task MemberNamesAreTheTenantsOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         var (memberId, _) = await SeedMemberAsync(connectionString, tenant.TenantId, "Laura Gómez");
@@ -101,9 +105,10 @@ public sealed class PipelineDirectoriesTests
     [Fact]
     public async Task ListActiveReturnsOnlyTheTenantsActiveMemberships()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         var owner = await OwnerMembershipIdAsync(connectionString, tenant);

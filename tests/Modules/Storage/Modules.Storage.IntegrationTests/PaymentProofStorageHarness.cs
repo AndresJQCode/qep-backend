@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Storage.Application;
 using Modules.Storage.Infrastructure.ChatbotMedia;
+using Modules.Storage.Infrastructure.HrDocuments;
 using Modules.Storage.Infrastructure.ObjectStorage;
 using Modules.Storage.Infrastructure.PaymentProofs;
 using Modules.Storage.Infrastructure.Persistence;
@@ -19,6 +20,7 @@ using Modules.Storage.Infrastructure.ProductImages;
 using Modules.Storage.Infrastructure.TemplateImages;
 using Modules.Storage.Infrastructure.UnreferencedFiles;
 using Npgsql;
+using Qep.Testing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Testcontainers.PostgreSql;
@@ -44,6 +46,19 @@ internal static class PaymentProofStorageHarness
     public static string FilesUrl { get; } = $"/api/v1/tenants/{TenantId}/files";
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
+    {
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new StorageApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Un Postgres sin migrar, para las pruebas que bajan y suben migraciones con datos propios: la imagen migrada trae filas
+    /// de su arranque que esas pruebas no esperan.</summary>
+    public static async Task<PostgreSqlContainer> StartEmptyDatabaseAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")
@@ -541,6 +556,16 @@ internal sealed class StorageApiFactory(string connectionString, bool orphanClea
                     && descriptor.ImplementationType == typeof(ChatbotMediaReleaseWorker))
                 .ToList();
             foreach (var descriptor in chatbotMediaReleaseWorkers)
+            {
+                services.Remove(descriptor);
+            }
+
+            // Y el de los PDF que Hr soltó (spec 2026-11-26): HrDocumentReleaseTests corre el lote a mano, y cuenta reclamos e intentos.
+            var hrDocumentReleaseWorkers = services
+                .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                    && descriptor.ImplementationType == typeof(HrDocumentReleaseWorker))
+                .ToList();
+            foreach (var descriptor in hrDocumentReleaseWorkers)
             {
                 services.Remove(descriptor);
             }

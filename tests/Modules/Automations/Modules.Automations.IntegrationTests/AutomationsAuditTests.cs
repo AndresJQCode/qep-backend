@@ -62,9 +62,10 @@ public sealed class AutomationsAuditTests
     [Fact]
     public async Task CreateUpdatePublishPauseAndDeleteAreAudited()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var editor = await CreateAsync(setup);
@@ -107,6 +108,7 @@ public sealed class AutomationsAuditTests
     [Fact]
     public async Task DraftSavesAreAuditedAtMostOncePerMinute()
     {
+        // Host propio, fuera del pool: fija el reloj del host (TestClock).
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var clock = new TestClock();
@@ -135,6 +137,7 @@ public sealed class AutomationsAuditTests
     [Fact]
     public async Task TheFirstDraftSaveAfterCreateIsAudited()
     {
+        // Host propio, fuera del pool: fija el reloj del host (TestClock).
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString, null, new TestClock());

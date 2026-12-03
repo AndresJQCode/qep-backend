@@ -66,9 +66,10 @@ public sealed class ShopifySetupCompanyApiTests
     [Fact]
     public async Task PostCreatesTheCompanyWithTheAccountAndAssignsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         var version = await StoreVersionAsync(client, world);
@@ -92,9 +93,10 @@ public sealed class ShopifySetupCompanyApiTests
     [Fact]
     public async Task PostWithoutIfMatchIs428()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
 
@@ -107,9 +109,10 @@ public sealed class ShopifySetupCompanyApiTests
     [Fact]
     public async Task ACompaniesValidationErrorComesBackWithItsKeys()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         var version = await StoreVersionAsync(client, world);
@@ -128,9 +131,10 @@ public sealed class ShopifySetupCompanyApiTests
     [Fact]
     public async Task WithoutCompanyManageTheCreationIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world, companyManage: false);
         var version = await StoreVersionAsync(client, world);
@@ -146,9 +150,10 @@ public sealed class ShopifySetupCompanyApiTests
     [Fact]
     public async Task AfterAssigningTheCompanyStepIsDone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         var version = await StoreVersionAsync(client, world);

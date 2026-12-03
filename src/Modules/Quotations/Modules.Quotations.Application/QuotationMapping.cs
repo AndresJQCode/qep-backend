@@ -55,7 +55,9 @@ internal static class QuotationMapping
         quotation.IsRetail,
         quotation.OperationCityId,
         [.. quotation.WithholdingVerdicts.Select(ToDto)],
-        quotation.RequiresShipping);
+        quotation.RequiresShipping,
+        quotation.Kind.ToString(),
+        ProjectScopeDto.From(quotation.ProjectScope, quotation.Currency));
 
     /// <summary>El veredicto de una tasa tal como viaja (spec retenciones por UVT §6); el motivo, con el nombre del enum. La
     /// usa también el pedido.</summary>
@@ -140,7 +142,9 @@ internal static class QuotationMapping
         party.CityId,
         party.PersonType?.ToWireValue(),
         party.IdentificationType?.ToWireValue(),
-        party.Country ?? QuotationPartyDetails.ColombiaCountryCode,
+        // Sólo una facturación pendiente (con nombre, sin país ni ciudad; spec 2026-11-27) viaja con null. Lo demás es el
+        // país efectivo, y sin país es Colombia, como siempre: una fila sin nombre no es pendiente.
+        party.IsCountryPending ? null : party.EffectiveCountry ?? QuotationPartyDetails.ColombiaCountryCode,
         party.CityName,
         party.RegionId,
         party.PostalCode);
@@ -169,11 +173,15 @@ internal static class QuotationMapping
         quotation.Currency,
         quotation.Total,
         quotation.CanBeSent,
-        hasItems && quotation.ValidUntil is not null && quotation.BillingAccount is not null,
+        // Un proyecto sin precio tiene su línea en 0: cuenta como línea, pero el envío lo rechaza.
+        hasItems && quotation.ValidUntil is not null && quotation.BillingAccount is not null
+            && (quotation.Kind != QuotationKind.Project || quotation.ProjectScope is { IsComplete: true }),
         order?.Id.Value,
         order?.Status.ToString(),
         quotation.ShippingDtoOf(),
-        requiresShipping);
+        requiresShipping,
+        quotation.Kind.ToString(),
+        quotation.ProjectPricingMode?.ToString());
 
     private static QuotationItemDto ToDto(QuotationItem item, PriceRounding rounding) => new(
         item.Id.Value,

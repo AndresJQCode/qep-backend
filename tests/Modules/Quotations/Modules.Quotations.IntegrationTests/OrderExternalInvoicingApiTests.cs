@@ -57,6 +57,7 @@ public sealed class OrderExternalInvoicingApiTests(SharedQuotationsHost sharedHo
     [Fact]
     public async Task ManualInvoicingWithAnOpenSiigoInvoiceIs409()
     {
+        // Host propio, fuera del pool: la prueba sustituye un servicio con WithWebHostBuilder, y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, ownerUserId, setupClient) = await RegisterTenantAsync(factory, InvoicerPermissions);
@@ -87,6 +88,7 @@ public sealed class OrderExternalInvoicingApiTests(SharedQuotationsHost sharedHo
     [Fact]
     public async Task CancellingAnOrderWithAnOpenExternalInvoiceIs409AndLeavesItOpen()
     {
+        // Host propio, fuera del pool: la prueba sustituye un servicio con WithWebHostBuilder, y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         string[] permissions = [.. InvoicerPermissions, OrdersPermissions.OrderCancel];

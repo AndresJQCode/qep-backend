@@ -11,7 +11,7 @@ public sealed class InboundEventsTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -31,7 +31,8 @@ public sealed class InboundEventsTests
     [Fact]
     public async Task ANewPersonGetsAnIncompleteCustomerAndACustomerCreatedEventJustBeforeTheMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -50,7 +51,8 @@ public sealed class InboundEventsTests
     [Fact]
     public async Task AnExistingCustomerByPhoneIsLinked()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, name: "Droguería Central", phone: "300 123 4567");
@@ -66,7 +68,8 @@ public sealed class InboundEventsTests
     [Fact]
     public async Task EventsDoNotTouchCountersNorTheSnapshotNorRepeatOnAResend()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var json = MetaPayloads.Inbound("111", "CO.1", null, "wamid.1", 1760000000, "hola");
@@ -85,7 +88,8 @@ public sealed class InboundEventsTests
     [Fact]
     public async Task AnInboundOnAResolvedConversationReopensItWithAReopenedEventWithoutActor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await IngestAsync(f, MetaPayloads.Inbound("111", "CO.1", null, "wamid.1", 1760000000, "hola"));
@@ -104,7 +108,8 @@ public sealed class InboundEventsTests
     [InlineData("billing", false)]
     public async Task ANewConversationOfACustomerInheritsTheAssigneeOnlyIfTheyCanReply(string role, bool inherits)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "222");
@@ -136,7 +141,8 @@ public sealed class InboundEventsTests
     [Fact]
     public async Task AnInboundQuotingOurOutboundResolvesItAndAnUnknownQuoteKeepsOnlyTheWamid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await IngestAsync(f, MetaPayloads.Inbound("111", "CO.1", null, "wamid.1", 1760000000, "hola"));

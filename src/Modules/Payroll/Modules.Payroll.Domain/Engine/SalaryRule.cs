@@ -23,8 +23,10 @@ public static class SalaryRule
     public static SalaryOutcome Compute(EngineInput input, WorkedDays worked) =>
         Compute(input, worked, VacationDaysOutcome.None);
 
-    public static SalaryOutcome Compute(EngineInput input, WorkedDays worked, VacationDaysOutcome vacations)
+    public static SalaryOutcome Compute(
+        EngineInput input, WorkedDays worked, VacationDaysOutcome vacations, AbsenceDaysOutcome? absences = null)
     {
+        absences ??= AbsenceDaysOutcome.None;
         var records = input.Salaries.OrderBy(record => record.EffectiveDate).ToList();
         if (records.Count == 0 || worked.Days <= 0)
         {
@@ -48,9 +50,10 @@ public static class SalaryRule
             }
         }
 
-        // Vacation days are paid by the vacation line, so the segments are cut on the days actually worked.
-        var workedPieces = pieces.SelectMany(piece => CutOut(piece, vacations.Ranges)).ToList();
-        var workedDays = worked.Days - vacations.Days;
+        // Vacation and absence days are paid by their own lines, so the segments are cut on the days actually worked.
+        var away = vacations.Ranges.Concat(absences.Ranges).OrderBy(range => range.From).ToList();
+        var workedPieces = pieces.SelectMany(piece => CutOut(piece, away)).ToList();
+        var workedDays = worked.Days - vacations.Days - absences.Days;
 
         // Each segment counts its real days and the last one absorbs the difference, so the segments always add up to the worked days.
         var segments = new List<SalarySegment>(workedPieces.Count);
@@ -74,6 +77,11 @@ public static class SalaryRule
         if (vacations.Days > 0)
         {
             inputs.Add(new TraceInput("Días de vacaciones", vacations.Days));
+        }
+
+        if (absences.Days > 0)
+        {
+            inputs.Add(new TraceInput("Días de ausencia", absences.Days));
         }
 
         inputs.AddRange(segments.Select((segment, position) => new TraceInput($"Tramo {position + 1}", segment)));

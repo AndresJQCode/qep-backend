@@ -5,6 +5,8 @@ paths:
   - "src/Bootstrapper/SiigoOpenInvoiceCheck.cs"
   - "src/Bootstrapper/SiigoInvoiceWhatsApp.cs"
   - "src/Bootstrapper/SiigoOrderSource.cs"
+  - "src/Bootstrapper/SiigoGeographyLookup.cs"
+  - "src/Bootstrapper/SiigoForeignCityInbox.cs"
 ---
 
 # Siigo (facturación de pedidos)
@@ -233,3 +235,29 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`partner_id_missing`). Un motivo nuevo que alimente `RecordAsync` aparece solo; uno que deba sembrarse en cero para que su alerta dispare
   desde el primer evento (`increase()` toma la primera muestra como base) entra en la lista fija de `SiigoMetrics`. El log del cliente HTTP
   sigue apagado: contar no agrega líneas de log (`SiigoNoLeakTests`).
+
+- **Ciudades del exterior: resolver es lectura, anotar es escritura, y sólo la vista previa y la emisión escriben** (spec 2026-11-26).
+  `SiigoOrderSource` resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el
+  departamento y la ciudad, o un `SiigoUnlinkedCity` con el faltante `customer_city_unlinked` (sin `reference` ni `label`: el texto es
+  del cliente y no se imprime). Anotar en la bandeja del operador es `ISiigoForeignCityInbox`, en otra clase, y lo llaman **sólo**
+  `PreviewSiigoInvoiceHandler` y `IssueSiigoInvoiceHandler.BuildNewAsync` (a través de `SiigoForeignCityAnnotation`). Por eso la vista
+  previa **ya no es de sólo lectura**: escribe en Geography. `SiigoInvoiceAvailabilityHandler` no recibe el puerto: si se lo das, mirar
+  la pantalla del pedido llena la bandeja con cada pedido visto. Un fallo al anotar deja un warning con **el tipo** de la excepción
+  (nunca el texto de la ciudad) y la facturación sigue; la anotación usa el `DbContext` de Geography, así que no entra en la
+  transacción de Siigo. `ResumeAsync` no carga el pedido ni anota. Un país que no está en el catálogo se factura como
+  `customer_city_unlinked` pero no se anota (`Reportable: false`). Lo amarran `SiigoForeignCityAnnotationTests`,
+  `SiigoOrderSourceTests` y `SiigoForeignCityInvoiceTests` (incluida `TheAvailabilityCheckNeverAnnotates`).
+- **`id_type` 50 (Tax ID) y 42 (NIF y NIE) no se probaron contra un Siigo real y falta que quien lleva la contabilidad los confirme.**
+  El documento de NIF, NIE y Tax ID viaja como el pasaporte (sólo letras y dígitos ASCII). Antes de emitir a la DIAN, factura una de
+  prueba con `send_to_dian` apagado y revisa en Siigo el país, el departamento, la ciudad y el teléfono del cliente creado. **Nunca
+  prendas `send_to_dian` para probar esto.** Ninguna prueba llama a Siigo: `FakeSiigoApi` sólo comprueba lo que QEP manda.
+- **El Excel de pedidos de QEP lo importa `ritual-botanico-backend` (repo aparte) para facturar en Siigo, y el acople es por
+  texto literal que no se ve desde aquí.** Su `SiigoService.GetPayment` hace `formaPago.ToUpper().Contains(clave)` contra un
+  diccionario por NIT y devuelve el ID de pago de Siigo; sin match lanza «Forma de pago no encontrada». Desde 2026-10-04
+  (commit `b48ee7a` en `main` de ese repo) el diccionario trae una clave por cada cuenta sembrada en QEP, con el texto exacto que
+  produce `OrdersExportProcessor.BankAndAccount` en mayúscula (`BANCOLOMBIA AHORROS <cuenta completa>` para Ritual, Raíces,
+  Hechizo, Armonía y Human). Además el importador (`AddShippingsCommandHandler`, NPOI `GetSheet`) exige que la hoja se llame
+  `MIGRACION 1`, sin tilde; con tilde rechaza el archivo. Antes de cambiar el nombre del banco, el número de cuenta de una empresa
+  o el formato de `bank_account`/`payment_method_N`, avisa que hay que actualizar las claves en ese repo; un push a su `main`
+  dispara el pipeline con `env=prod`. Sin cubrir: la cuenta de Panamá de Armonía (sin ID de Siigo) y Almaverde (no está en la
+  semilla de QEP).

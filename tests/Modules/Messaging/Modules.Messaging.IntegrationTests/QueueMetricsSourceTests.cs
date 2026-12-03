@@ -17,7 +17,7 @@ public sealed class QueueMetricsSourceTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var host = new QepApiFactory(connectionString);
+        var host = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Ventas", "111", "222");
@@ -103,7 +103,8 @@ public sealed class QueueMetricsSourceTests
     [InlineData(QueueNames.AiModel)]
     public async Task AnEmptyQueueReadsZero(string queue)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
 
         var reading = await ReadAsync(f, queue);
@@ -120,7 +121,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task TheAiModelQueueCountsPendingAndRunningJobs()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         await ExecuteAsync(f.ConnectionString, """
             INSERT INTO ai.model_jobs (id, tenant_id, session_id, up_to_seq, status, attempts, next_attempt_at, created_at)
@@ -139,7 +141,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task AQueueOutsideTheListIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ReadAsync(f, "nope"));
@@ -148,7 +151,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task WebhookAgeIgnoresRowsAlreadyRetried()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         await WebhookAsync(f, 3600, attempts: 3);
         await WebhookAsync(f, 60, attempts: 0);
@@ -164,7 +168,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task AutomationAgeSkipsRowsHeldByAnOlderPendingRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         var other = await SeedConversationAsync(f.Host, f.TenantId, f.ConnectionId, "573009998888");
         await InboxAsync(f, f.ConversationId, 600, attempts: 2);
@@ -186,7 +191,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task GivenUpMediaIsNotBacklog()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         var message = await MessageAsync(f, imported: false, secondsAgo: 120);
         await MediaAsync(f, message, "9999-01-01", attempts: 8);
@@ -200,7 +206,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task ImportedMediaCountsAsBacklogButNotAge()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         var message = await MessageAsync(f, imported: true, secondsAgo: 7200);
         await MediaAsync(f, message, "2000-01-01");
@@ -214,7 +221,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task LiveMediaAgeComesFromItsMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         var message = await MessageAsync(f, imported: false, secondsAgo: 90);
         await MediaAsync(f, message, "2000-01-01");
@@ -228,7 +236,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task CampaignCountsOnlySendingAndFrozen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         var unfrozen = await CampaignAsync(f, "Sending", frozen: false);
         await RecipientAsync(f, unfrozen, "Pending");
@@ -249,7 +258,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task OutboxAgeUsesOccurredAt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         await OutboxAsync(f, 45);
 
@@ -263,7 +273,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task TheSupportSurveyQueueIsMeasured()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         await SurveyAsync(f, "Pending", attempts: 0, secondsAgo: 75);
         await SurveyAsync(f, "Pending", attempts: 2, secondsAgo: 600);
@@ -290,7 +301,8 @@ public sealed class QueueMetricsSourceTests
     [Fact]
     public async Task ShopifyWebhookAgeUsesReceivedAt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         await ShopifyAsync(f, 75);
 

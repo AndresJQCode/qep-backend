@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -56,13 +57,13 @@ internal static class PurchasesApiHarness
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(Ct);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            Ct);
     }
 
     /// <summary>
@@ -154,7 +155,7 @@ internal static class PurchasesApiHarness
             {
                 ["name"] = name,
                 ["businessName"] = null,
-                ["identificationType"] = "NIT",
+                ["identificationType"] = "TAX_ID",
                 // El par tipo + número es único por tenant.
                 ["identificationNumber"] = $"9{Random.Shared.NextInt64(100_000_000, 999_999_999)}",
                 ["country"] = "US",
@@ -425,11 +426,12 @@ internal static class PurchasesApiHarness
                 // Mayorista fase 3 (revisión del bloque C, I1): el worker de los eventos del mayorista sondea solo y competiría
                 // con LinkedPurchasesHarness.ProcessEventsAsync, volviendo no deterministas las pruebas de eventos. Se saca el
                 // hosted service como en PipelineApiHarness; el procesador (singleton) sigue registrado. Es el único hosted
-                // service que consume quotations.order.wholesale-*; que esté registrado por tipo (y este filtro lo encuentre) lo
+                // service que consume quotations.order.wholesale-* (y, T3a, el de wms.inbound.closed.v1, que se saca igual); que esté registrado por tipo (y este filtro lo encuentre) lo
                 // amarra WholesaleOrderEventsProcessorTests.
                 var workers = services
                     .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
-                        && descriptor.ImplementationType == typeof(WholesaleOrderEventsWorker))
+                        && descriptor.ImplementationType is { } worker
+                        && (worker == typeof(WholesaleOrderEventsWorker) || worker == typeof(WmsInboundEventsWorker)))
                     .ToList();
                 foreach (var descriptor in workers)
                 {

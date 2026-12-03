@@ -16,6 +16,7 @@ public sealed class AddAssignmentHandler(
     ContractWrites writes,
     IHrSettingsRepository settings,
     IHrDocumentStore documents,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<AssignmentRequest> validator)
     : ICommandHandler<AddAssignmentCommand, EmployeeDetailDto>
 {
@@ -34,7 +35,7 @@ public sealed class AddAssignmentHandler(
         ContractRules.EnsureEffectiveDateWithinContract(contract, effectiveDate);
 
         var (position, area, workplace, site) = await AssignmentLookups.ResolveAsync(
-            settings, command.TenantId, request.PositionId!.Value, request.AreaId, request.WorkplaceId!.Value, Keys, cancellationToken);
+            settings, command.TenantId, request.PositionId!.Value, request.AreaId, request.WorkplaceId!.Value, Keys, null, cancellationToken);
         ContractRules.EnsureWorkplaceOfCompany(site, contract.CompanyId, Keys.Workplace);
         var document = await HrDocumentAttachment.ResolveAsync(documents, command.TenantId, request.DocumentFileId, cancellationToken);
 
@@ -46,7 +47,10 @@ public sealed class AddAssignmentHandler(
         ContractRules.Run(() => employee.AddAssignment(
             contract.Id, id, new AssignmentEntry(effectiveDate, position.Id, area?.Id, site.Id, workplace.Id), document, calendar.UtcNow));
 
+        // El alta rige desde su fecha en adelante: si ese rango alcanza una nómina congelada, la cambia (spec 2026-11-28).
         var next = contract.Assignments.Single(record => record.Id == id);
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureAddedFree(frozen, contract, next);
         return await writes.CommitAsync(
             command.TenantId,
             employee,

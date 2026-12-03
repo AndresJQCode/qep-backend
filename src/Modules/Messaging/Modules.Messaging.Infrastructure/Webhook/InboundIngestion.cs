@@ -132,15 +132,21 @@ internal static class InboundIngestion
         // Spec 2026-10-15 §3.6: reabrir limpia el motivo vigente; el del evento `Resolved` viejo queda en su `details`.
         // Spec 2026-10-29: un entrante en vivo saca la conversación de la regla de la importación (history_managed): desde acá su
         // estado y sus no leídos los lleva el flujo en vivo, y una parte del historial que llegue después no los toca.
+        // Owner, 2026-12-02 (D-14 corregida del spec 2026-10-26): el entrante que reabre una resuelta suelta a su asesor, para que el bot la
+        // atienda. Va acá y no en Conversation.Resolve para que valga también para las ya resueltas, y reabrir a mano lo conserve. El
+        // RETURNING lee el asesor nuevo: de él salen ShouldEnqueue y a quién le suena el mensaje.
         var preview = Preview(message);
         var before = (await dbContext.Database.SqlQuery<PreviousState>(
             $"""
             WITH old AS (
-                SELECT status AS old_status, customer_id AS old_customer_id, last_inbound_at AS old_last_inbound_at
+                SELECT status AS old_status, customer_id AS old_customer_id, last_inbound_at AS old_last_inbound_at,
+                       assigned_member_id AS old_assigned_member_id
                 FROM messaging.conversations WHERE id = {conversationId} FOR NO KEY UPDATE)
             UPDATE messaging.conversations SET
                 unread_count       = unread_count + 1,
                 status             = 'Open',
+                assigned_member_id = CASE WHEN old.old_status = 'Resolved' THEN NULL ELSE assigned_member_id END,
+                assigned_at        = CASE WHEN old.old_status = 'Resolved' THEN NULL ELSE assigned_at END,
                 resolution_reason_id = NULL,
                 history_managed    = false,
                 profile_name       = COALESCE({message.ProfileName}, profile_name),
@@ -163,7 +169,8 @@ internal static class InboundIngestion
             WHERE id = {conversationId}
             RETURNING old.old_status AS "OldStatus", old.old_customer_id AS "OldCustomerId", assigned_member_id AS "AssignedMemberId",
                       automation_status AS "AutomationStatus", automation_pause_reason AS "AutomationPauseReason",
-                      old.old_last_inbound_at AS "OldLastInboundAt", automation_bot_kind AS "AutomationBotKind"
+                      old.old_last_inbound_at AS "OldLastInboundAt", automation_bot_kind AS "AutomationBotKind",
+                      old.old_assigned_member_id AS "OldAssignedMemberId"
             """).ToListAsync(cancellationToken)).Single();
 
         if (message.Media is { } media)
@@ -203,6 +210,12 @@ internal static class InboundIngestion
         {
             await ConversationEventRows.InsertAsync(dbContext, tenantId, connectionId, conversationId,
                 new ConversationEvent(ConversationEventType.Reopened), reopenedAt, now, cancellationToken);
+            if (before.OldAssignedMemberId is { } released)
+            {
+                // Sin actor: lo hizo el sistema. Un microsegundo después de Reopened, antes del evento de cliente.
+                await ConversationEventRows.InsertAsync(dbContext, tenantId, connectionId, conversationId,
+                    new ConversationEvent(ConversationEventType.Released, Previous: released), reopenedAt.AddMicroseconds(1), now, cancellationToken);
+            }
         }
 
         // §8.2: el evento lo decide la transición de customer_id de NULL a un valor. En una conversación recién creada el
@@ -406,8 +419,20 @@ internal static class InboundIngestion
                 return (adopted[0], false);
             }
 
-            // Otro request la adoptó, la cambió de cliente o el borrado se la llevó entre la lectura y el UPDATE: se reintenta la entrega,
-            // y la próxima vuelta lee lo que quedó.
+            // Otra entrega del mismo BSUID la adoptó entre la lectura y el UPDATE: el UPDATE esperó su candado y, al commitearse, la fila
+            // ya no estaba sin BSUID. No es un borrado: la conversación es esa, y este SELECT (sentencia aparte, READ COMMITTED) ya la ve.
+            // Si su cliente no es el del candado, EnsureAttachedIsHeld lo detecta afuera y la entrega se reintenta. Antes se reintentaba
+            // siempre, y el mensaje quedaba fuera hasta que venciera el lease (InboundRaceTests, P5).
+            var adoptedElsewhere = await dbContext.Database.SqlQuery<Guid>(
+                $"""SELECT id AS "Value" FROM messaging.conversations WHERE connection_id = {connectionId} AND user_id = {message.UserId}""")
+                .ToListAsync(cancellationToken);
+            if (adoptedElsewhere.Count == 1)
+            {
+                return (adoptedElsewhere[0], false);
+            }
+
+            // La cambió de cliente o el borrado se la llevó entre la lectura y el UPDATE: se reintenta la entrega, y la próxima vuelta lee
+            // lo que quedó.
             throw new CustomerVanishedException("The legacy conversation changed before the inbound could adopt it.");
         }
 
@@ -442,7 +467,7 @@ internal static class InboundIngestion
 
     private sealed record PreviousState(
         string OldStatus, Guid? OldCustomerId, Guid? AssignedMemberId, string AutomationStatus, string? AutomationPauseReason, DateTimeOffset? OldLastInboundAt,
-        short? AutomationBotKind);
+        short? AutomationBotKind, Guid? OldAssignedMemberId);
 
     private sealed record EchoState(Guid? AssignedMemberId, string AutomationStatus);
 }

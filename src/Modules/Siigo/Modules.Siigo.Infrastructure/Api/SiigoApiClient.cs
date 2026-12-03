@@ -368,7 +368,9 @@ internal sealed class SiigoApiClient(
     private async Task<IReadOnlyList<T>> CachedAsync<T>(
         SiigoCredentials credentials, string list, bool refresh, Func<Task<IReadOnlyList<T>>> read)
     {
-        var key = $"siigo:{credentials.ConnectionId}:{list}";
+        // La huella va en la llave: editar la conexión con las credenciales de otra cuenta deja el mismo connectionId, y sin ella se
+        // servían 5 minutos las listas de la cuenta anterior.
+        var key = $"siigo:{credentials.ConnectionId}:{SiigoTokenCache.Fingerprint(credentials)}:{list}";
         if (!refresh && cache.TryGetValue(key, out IReadOnlyList<T>? cached) && cached is not null)
         {
             return cached;
@@ -550,7 +552,7 @@ internal sealed class SiigoApiClient(
 
         for (var attempt = 0; ; attempt++)
         {
-            var token = tokens.TryGet(credentials.ConnectionId);
+            var token = tokens.TryGet(credentials);
             if (token is null)
             {
                 var authentication = await AuthenticateAsync(credentials, cancellationToken);
@@ -569,7 +571,7 @@ internal sealed class SiigoApiClient(
             }
 
             // 401: el token pudo vencer o revocarse. Se olvida (si sigue siendo ése), se reautentica una vez y se repite lo mismo.
-            tokens.Invalidate(credentials.ConnectionId, token);
+            tokens.Invalidate(credentials, token);
             if (attempt > 0)
             {
                 return Reply.Rejected(reply.Capture);
@@ -601,7 +603,7 @@ internal sealed class SiigoApiClient(
         }
 
         var seconds = SiigoJson.Decimal(document!.RootElement, "expires_in");
-        tokens.Set(credentials.ConnectionId, token, seconds is > 0 ? TimeSpan.FromSeconds((double)seconds.Value) : DefaultTokenLifetime);
+        tokens.Set(credentials, token, seconds is > 0 ? TimeSpan.FromSeconds((double)seconds.Value) : DefaultTokenLifetime);
         return (token, null);
     }
 

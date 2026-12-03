@@ -101,6 +101,13 @@ public sealed class Tenant
     public string Language { get; private set; } = SupportedLanguages.Default;
 
     /// <summary>
+    /// Si cualquier miembro activo puede crear un workspace desde éste (spec 2026-12-02). Nace apagado. Lo mueve sólo la consola de
+    /// operador, con un <c>UPDATE</c> de esta columna y sin subir <see cref="Version"/> (como los módulos y los proveedores), así
+    /// que el agregado no tiene un método para cambiarlo.
+    /// </summary>
+    public bool AllowMemberWorkspaceCreation { get; private set; }
+
+    /// <summary>
     /// El archivo del logo en Storage, o null sin logo. La URL pública **no** se guarda acá: se
     /// arma al leer con <see cref="LogoPublicKey"/> y la base pública configurada (decisión 3 del
     /// spec 2026-09-19) — igual que <c>FileResourceDto.PublicUrl</c>. `Tenant` no conoce
@@ -281,6 +288,65 @@ public sealed class Tenant
 
         return true;
     }
+
+    /// <summary>
+    /// La card «Identidad» de <c>/settings</c> (spec 2026-11-30): sólo el nombre. Las demás secciones pasan con lo
+    /// guardado, así que el evento y la auditoría llevan sólo <c>displayName</c>. `false` sin cambios.
+    /// </summary>
+    public bool UpdateIdentity(string displayName, DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            displayName,
+            DefaultCulture,
+            TimeZone,
+            DateFormat,
+            DefaultCurrency,
+            NumberFormat,
+            Country,
+            PersonTypeRequirement,
+            occurredAt);
+
+    /// <summary>
+    /// La card «Región y formato» (spec 2026-11-30). <paramref name="language"/> nulo conserva el guardado.
+    /// <c>DefaultCulture</c> no es de ninguna sección: conserva su valor.
+    /// </summary>
+    public bool UpdateRegional(
+        string country,
+        string timeZone,
+        string dateFormat,
+        string defaultCurrency,
+        string numberFormat,
+        string? language,
+        DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            DisplayName,
+            DefaultCulture,
+            timeZone,
+            dateFormat,
+            defaultCurrency,
+            numberFormat,
+            country,
+            PersonTypeRequirement,
+            occurredAt,
+            language: language);
+
+    /// <summary>
+    /// La card «Clientes» (spec 2026-11-30). Cada valor nulo conserva el guardado.
+    /// </summary>
+    public bool UpdateCustomerRequirements(
+        PersonTypeRequirement? personTypeRequirement,
+        CustomerFieldPolicy? customerFieldPolicy,
+        DateTimeOffset occurredAt) =>
+        UpdateSettings(
+            DisplayName,
+            DefaultCulture,
+            TimeZone,
+            DateFormat,
+            DefaultCurrency,
+            NumberFormat,
+            Country,
+            personTypeRequirement ?? PersonTypeRequirement,
+            occurredAt,
+            customerFieldPolicy);
 
     /// <summary>
     /// Asigna el logo. `false` sin cambios (mismo `fileId` ya vigente) — el caller no sube

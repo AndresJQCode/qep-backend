@@ -37,7 +37,7 @@ public sealed class CampaignDispatchTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, int messagesPerSecond = 20, ITenantClock? tenantClock = null)
     {
         var connectionString = database.GetConnectionString();
-        var pod = new QepApiFactory(connectionString);
+        var pod = FactoryFor(connectionString);
         var host = pod.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Messaging:Campaigns:MessagesPerSecond", messagesPerSecond.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -119,6 +119,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AGreetingVariableReachesMetaWorkedOutByTheWorker()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -185,6 +186,7 @@ public sealed class CampaignDispatchTests
     public async Task ARetryThatCrossesIntoAnotherGreetingStoresWhatItActuallySent()
     {
         var clock = new MovableTenantClock(Morning);
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, tenantClock: clock);
         using var pod = f.Pod;
@@ -217,6 +219,7 @@ public sealed class CampaignDispatchTests
     public async Task AManualRetryThatFailsKeepsThePreviewOfTheMessageItRewrote()
     {
         var clock = new MovableTenantClock(Morning);
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, tenantClock: clock);
         using var pod = f.Pod;
@@ -251,6 +254,7 @@ public sealed class CampaignDispatchTests
     public async Task AWorkerThatLostTheRecipientDoesNotRewriteItsMessage()
     {
         var clock = new MovableTenantClock(Morning);
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, tenantClock: clock);
         using var pod = f.Pod;
@@ -279,6 +283,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ALaunchedCampaignFreezesItsAudienceSendsTheTemplateAndCompletes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -330,6 +335,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ACampaignNeverTouchesTheUnreadMark()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -351,6 +357,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AnUtilityTemplateReachesWhoOptedOutOfPromotions()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -369,6 +376,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ARetriableErrorBacksOffAndTheRetryReusesTheSameMessage()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -406,6 +414,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task A5xxIsUnknownOutcomeAndIsNeverResent()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -428,6 +437,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AMarketingOptOutFromMetaFailsTheRecipientAndMarksTheCustomerWithoutStoppingTheCampaign()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -447,6 +457,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AFailureMetaReportsAfterAcceptingFailsTheRecipientWithItsReasonAndMakesItRetriable()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -476,6 +487,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AnAccountBlockReportedByWebhookStopsTheCampaignAndSkipsWhatWasPending()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -520,6 +532,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ARecipientFailureReportedByWebhookDoesNotStopTheCampaign()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -542,6 +555,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task APausedTemplateStopsTheCampaignAndSkipsWhatWasPending()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         // Dos por segundo: el worker reclama 4 por tick, así que de 6 clientes quedan 2 pendientes cuando la campaña se detiene.
         var f = await ArrangeAsync(database, messagesPerSecond: 2);
@@ -576,6 +590,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task RejectedCredentialsStopTheCampaignAndFlagTheConnection()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -595,6 +610,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ACancelledCampaignSendsNothingMore()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -613,6 +629,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ARecipientClaimedJustBeforeACancelIsSkippedNotSent()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -636,6 +653,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AScheduledCampaignStartsWhenItsTimeComes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -655,6 +673,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AnExpiredLeaseWithAMessageFailsAsUnknownOutcomeWithoutResendingAndOneWithoutGoesBackToPending()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -686,6 +705,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task TheCompletionAndItsAuditCommitTogetherOrNotAtAll()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -718,6 +738,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task TwoPodsDrainingTheSameCampaignNeverSendTheSameRecipientTwice()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var firstPod = f.Pod;
@@ -751,6 +772,7 @@ public sealed class CampaignDispatchTests
     {
         // R1: el worker A reclamó, se frenó (GC, red) y su lease venció; la recuperación lo devolvió a Pending y B lo reclamó. Cuando A
         // despierta ya no es el dueño: no inserta mensaje ni llama a Meta.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -785,6 +807,7 @@ public sealed class CampaignDispatchTests
     public async Task ALateSettleFromAWorkerThatLostTheRecipientChangesNothing()
     {
         // R1: ni Settle ni Skip ni Retry pisan a quien ya es de otro: el token de intento no coincide.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -813,6 +836,7 @@ public sealed class CampaignDispatchTests
     public async Task ADeferredRecipientGivesTheAttemptBackAndWaits()
     {
         // R4: DeferAsync reprograma sin consumir el intento que sumó el reclamo.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -835,6 +859,7 @@ public sealed class CampaignDispatchTests
     public async Task AnExpiredLeaseWithoutAMessageAndNoAttemptsLeftFailsAsNotSentInsteadOfLoopingForever()
     {
         // R2: sin esto, un destinatario cuyo worker muere siempre antes de insertar el mensaje vuelve a Pending sin tope.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -859,6 +884,7 @@ public sealed class CampaignDispatchTests
     public async Task OneCampaignWithUnreadableParametersFailsAloneAndDoesNotTakeTheWholeBatchDown()
     {
         // R2: antes, un JSON de parámetros roto hacía lanzar a ClaimAsync entero: cada tick reclamaba, fallaba y dejaba a todos en Sending.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -884,6 +910,7 @@ public sealed class CampaignDispatchTests
     {
         // R5: dos campañas en la misma conexión; la grande tiene los destinatarios más viejos. Con un reclamo de 2, el orden estricto por
         // fecha le daría los dos cupos a la grande; el reparto por turnos le da uno a cada una.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -908,6 +935,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task TheConnectionsAlsoTakeTurns()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -933,6 +961,7 @@ public sealed class CampaignDispatchTests
     public async Task ARecipientWhoOptedOutAfterTheFreezeIsSkippedBeforeAnythingIsSent()
     {
         // R6: el congelado miró el consentimiento hace horas; al enviar se vuelve a mirar.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -956,6 +985,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AMarketingCampaignSkipsTheWholeNumberWhenOneOfItsCustomersOptedOut()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -973,6 +1003,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task AnUtilityCampaignStillReachesANumberWithAnOptOut()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -992,6 +1023,7 @@ public sealed class CampaignDispatchTests
     public async Task AnOptOutOnTheNumberAfterTheFreezeSkipsTheOtherCustomerBeforeSending()
     {
         // R6/R7 con el opt-out por número (desvío A6): la bandera va en A y el destinatario que se re-verifica es B.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1015,6 +1047,7 @@ public sealed class CampaignDispatchTests
     public async Task ACampaignCancelledWhileItsAudienceIsBeingWrittenGetsNoNewPendingRecipients()
     {
         // R9: el INSERT de cada lote sólo corre mientras la campaña sigue Sending.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1037,6 +1070,7 @@ public sealed class CampaignDispatchTests
     [InlineData("Failed", "campaign_failed")]
     public async Task IfTheCampaignEndedWhileFreezingTheStragglersAreSkippedWithItsTerminalReason(string campaignStatus, string expectedCode)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1055,6 +1089,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task MarkingTheAudienceFrozenOnACampaignThatIsStillSendingLeavesItsPendingRecipientsAlone()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1072,6 +1107,7 @@ public sealed class CampaignDispatchTests
     {
         // A9: otro pod escribe lotes de 500 que ya son Pending mientras congela; reclamar antes dejaría salir a un destinatario que el
         // desduplicado del final todavía puede descartar. Nada se reclama hasta que audience_frozen_at esté puesto.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1127,6 +1163,7 @@ public sealed class CampaignDispatchTests
     {
         // Spec 2026-10-24 §4.4: sin conversación gana el más viejo por fecha de alta. Ana tiene el id mayor (se creó después) pero la fecha
         // más vieja: si el desempate fuera por id, ganaría Beto.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1149,6 +1186,7 @@ public sealed class CampaignDispatchTests
     public async Task TheConversationCustomerWinsOverTheOldest()
     {
         // §4.4 regla 1: el cliente principal de la conversación de ese contacto en la conexión de la campaña gana aunque sea el más nuevo.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1170,6 +1208,7 @@ public sealed class CampaignDispatchTests
     {
         // El congelado escribe lotes por id y un INSERT no ve las filas de otra sentencia: el ganador (el más viejo) llega en el segundo
         // lote y el perdedor ya quedó Pending en el primero. Lo decide el UPDATE de MarkFrozenAsync.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1191,6 +1230,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task RepeatingTheFreezeChangesNothing()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1220,6 +1260,7 @@ public sealed class CampaignDispatchTests
     public async Task AnInactiveCustomerDoesNotTakeTheSendFromTheOther()
     {
         // Las filas omitidas por otro motivo no cuentan: Ana es la más vieja, pero inactiva no le quita el envío a Beto.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1238,6 +1279,7 @@ public sealed class CampaignDispatchTests
     public async Task ACancelledCampaignIsNotDeduplicated()
     {
         // Cancelada a mitad del congelado: los rezagados quedan con el motivo terminal (R9), no con duplicate_contact.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1261,6 +1303,7 @@ public sealed class CampaignDispatchTests
     {
         // Fallida a mitad del congelado: el perdedor queda duplicate_contact (que el reintento manual no reencola) y el ganador
         // campaign_failed (que sí). Si los dos quedaran campaign_failed, el reintento volvería a dejar a los dos Pending.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1283,6 +1326,7 @@ public sealed class CampaignDispatchTests
     public async Task ABatchWrittenAfterTheMarkInsertsNothing()
     {
         // Ruling de CD-11: un segundo congelado (otro pod) que llega tarde no puede dejar un Pending que el desduplicado ya no ve.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1305,6 +1349,7 @@ public sealed class CampaignDispatchTests
     {
         // La carrera: este pod tiene la campaña bloqueada en MarkFrozenAsync (simulado con la misma secuencia en otra conexión) y el lote del
         // otro pod espera el FOR SHARE. Al confirmar, la campaña ya está congelada y el lote no inserta nada.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1338,6 +1383,7 @@ public sealed class CampaignDispatchTests
     {
         // La carrera al revés: el lote de otro pod ya tomó la campaña con FOR SHARE y no confirmó. MarkFrozenAsync espera con FOR UPDATE
         // antes de desduplicar, así que ve ese lote: si desduplicara primero, Beto quedaría Pending y recibiría la misma plantilla.
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;
@@ -1395,6 +1441,7 @@ public sealed class CampaignDispatchTests
     [Fact]
     public async Task ACampaignOfAnImageTemplateSendsTheStoredLink()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var pod = f.Pod;

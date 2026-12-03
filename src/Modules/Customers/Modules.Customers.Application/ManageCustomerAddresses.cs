@@ -25,7 +25,8 @@ public sealed record AddCustomerAddressCommand(
     bool IsPrincipal,
     string? Country = null,
     string? CityName = null,
-    Guid? RegionId = null) : ICommand<CustomerDto>, ICustomerAddressWriteCommand;
+    Guid? RegionId = null,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerAddressWriteCommand;
 
 public sealed record UpdateCustomerAddressCommand(
     Guid TenantId,
@@ -38,7 +39,8 @@ public sealed record UpdateCustomerAddressCommand(
     bool IsPrincipal,
     string? Country = null,
     string? CityName = null,
-    Guid? RegionId = null) : ICommand<CustomerDto>, ICustomerAddressWriteCommand;
+    Guid? RegionId = null,
+    string? RegionName = null) : ICommand<CustomerDto>, ICustomerAddressWriteCommand;
 
 public sealed record RemoveCustomerAddressCommand(
     Guid TenantId,
@@ -107,6 +109,12 @@ public sealed class CustomerAddressWriteRules : AbstractValidator<ICustomerAddre
             .WithMessage("A Colombian address takes its region from the city, not from a region id.")
             .When(IsColombian);
         RuleFor(command => command.RegionId).NotEqual(Guid.Empty);
+        // Spec 2026-11-29: la región escrita de un país sin catálogo; mismo carril que RegionId (nunca con CO).
+        CustomerRegionRules.AddShapeRules(
+            this,
+            command => command.RegionName,
+            IsColombian,
+            "A Colombian address takes its region from the city, not from a region name.");
     }
 
     private static bool IsColombian(ICustomerAddressWriteCommand command) =>
@@ -130,6 +138,8 @@ public interface ICustomerAddressWriteCommand
     string? CityName { get; }
 
     Guid? RegionId { get; }
+
+    string? RegionName { get; }
 
     string? Phone { get; }
 }
@@ -167,7 +177,7 @@ public sealed class AddCustomerAddressHandler(
             executionContext, command.TenantId, CustomersPermissions.CustomerManage);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.AddressRegionInvalid, cancellationToken);
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.Address, cancellationToken);
 
         var customer = await CustomerAddressWorkflow.LoadAsync(
             repository, geographyLookup, executionContext,
@@ -184,6 +194,7 @@ public sealed class AddCustomerAddressHandler(
                 CityId = command.CityId,
                 CityName = command.CityName,
                 RegionId = command.RegionId,
+                RegionName = command.RegionName,
                 Phone = command.Phone
             },
             command.IsPrincipal,
@@ -217,7 +228,7 @@ public sealed class UpdateCustomerAddressHandler(
             executionContext, command.TenantId, CustomersPermissions.CustomerManage);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         _ = await CustomerRegionRules.ResolveRegionAsync(
-            geographyLookup, command.Country, command.RegionId, CustomerRegionRules.AddressRegionInvalid, cancellationToken);
+            geographyLookup, command.Country, command.RegionId, command.RegionName, CustomerRegionRules.Address, cancellationToken);
 
         var customer = await CustomerAddressWorkflow.LoadAsync(
             repository, geographyLookup, executionContext,
@@ -235,6 +246,7 @@ public sealed class UpdateCustomerAddressHandler(
                 CityId = command.CityId,
                 CityName = command.CityName,
                 RegionId = command.RegionId,
+                RegionName = command.RegionName,
                 Phone = command.Phone
             },
             command.IsPrincipal,
@@ -320,15 +332,21 @@ internal static class CustomerAddressWorkflow
             tenantId, new CustomerId(customerId), cancellationToken)
             ?? throw CustomerNotFound.For(customerId);
 
-        // La FK de base garantiza la ciudad, pero recién en el SaveChanges: comprobarla acá deja
-        // un 422 con código de dominio en vez de una violación de FK que no dice qué corregir.
+        await EnsureCityAsync(geographyLookup, cityId, cancellationToken);
+
+        return customer;
+    }
+
+    // La FK de base garantiza la ciudad, pero recién en el SaveChanges: comprobarla acá deja
+    // un 422 con código de dominio en vez de una violación de FK que no dice qué corregir.
+    public static async Task EnsureCityAsync(
+        ICustomerGeographyLookup geographyLookup, Guid? cityId, CancellationToken cancellationToken)
+    {
         if (cityId is { } city)
         {
             _ = await geographyLookup.FindCityAsync(city, cancellationToken)
                 ?? throw new CustomersDomainException(
                     "customers.customer.city_not_found", "The city was not found.");
         }
-
-        return customer;
     }
 }

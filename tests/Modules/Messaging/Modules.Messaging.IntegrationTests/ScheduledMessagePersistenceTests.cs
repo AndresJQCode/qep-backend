@@ -19,7 +19,7 @@ public sealed class ScheduledMessagePersistenceTests
         TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var conversationId = await SeedConversationAsync(factory, tenantId, connectionId, "573001234567");
@@ -42,7 +42,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task ASecondActiveRowInTheConversationIsAlreadyExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, _, tenantId, _, conversationId) = await SeedAsync(database);
         using var host = factory;
         await AddAsync(factory, NewText(tenantId, conversationId));
@@ -55,7 +56,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task ACancelledRowDoesNotCountAsActive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, _, conversationId) = await SeedAsync(database);
         using var host = factory;
         var first = NewText(tenantId, conversationId);
@@ -70,7 +72,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task AFailedRowStillCountsAsActive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, _, conversationId) = await SeedAsync(database);
         using var host = factory;
         var first = NewText(tenantId, conversationId);
@@ -85,7 +88,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task TheSameClientIdTwiceIsAlreadyExists()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, _, conversationId) = await SeedAsync(database);
         using var host = factory;
         var clientId = Guid.CreateVersion7();
@@ -106,7 +110,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task TheShapeChecksRejectATextWithMedia()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, _, conversationId) = await SeedAsync(database);
         using var host = factory;
 
@@ -124,7 +129,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task RetryDisabledDefaultsToFalseOnExistingMessages()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, connectionId, conversationId) = await SeedAsync(database);
         using var host = factory;
         var messageId = await SeedOutboundAsync(connectionString, conversationId, tenantId, connectionId, "wamid.1");
@@ -137,7 +143,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task LockSeesTheRowAndCommitDiscardBurnsTheFailedMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, connectionId, conversationId) = await SeedAsync(database);
         using var host = factory;
         var scheduled = NewText(tenantId, conversationId);
@@ -170,7 +177,8 @@ public sealed class ScheduledMessagePersistenceTests
     [Fact]
     public async Task RetryDisabledRoundTripsThroughTheClientIdLookupTheClaimAndTheThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (factory, connectionString, tenantId, connectionId, conversationId) = await SeedAsync(database);
         using var host = factory;
         var clientId = Guid.CreateVersion7();

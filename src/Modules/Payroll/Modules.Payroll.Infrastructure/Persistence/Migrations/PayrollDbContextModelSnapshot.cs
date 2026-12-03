@@ -92,6 +92,83 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.Absence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<Guid?>("ExtensionOf")
+                        .HasColumnType("uuid")
+                        .HasColumnName("extension_of");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<decimal?>("PreviousMonthIbc")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("previous_month_ibc");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExtensionOf")
+                        .IsUnique()
+                        .HasDatabaseName("UX_absences_extension_of")
+                        .HasFilter("extension_of IS NOT NULL");
+
+                    b.HasIndex("TenantId", "CompanyId", "EmployeeId", "StartDate")
+                        .HasDatabaseName("IX_absences_tenant_company_employee_start");
+
+                    b.ToTable("absences", "payroll", t =>
+                        {
+                            t.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+
+                            t.HasCheckConstraint("CK_absences_type", "type IN ('GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Payroll.Domain.CompanyPayrollSettings", b =>
                 {
                     b.Property<Guid>("Id")
@@ -178,6 +255,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<bool>("DefaultOccasional")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("default_occasional");
 
                     b.Property<bool?>("DefaultSalaryConstitutive")
                         .HasColumnType("boolean")
@@ -431,6 +514,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AlreadyPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("already_paid");
+
                     b.Property<decimal?>("Amount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -455,6 +544,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
+                    b.Property<bool>("Occasional")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("occasional");
+
                     b.Property<Guid>("PeriodId")
                         .HasColumnType("uuid")
                         .HasColumnName("period_id");
@@ -475,7 +570,30 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.ToTable("period_inputs", "payroll", t =>
                         {
                             t.HasCheckConstraint("CK_period_inputs_kind", "kind IN ('Overtime','Income','Deduction')");
+
+                            t.HasCheckConstraint("CK_period_inputs_marks", "(kind = 'Income' OR (NOT occasional AND NOT already_paid)) AND (NOT occasional OR salary_constitutive IS FALSE)");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.PeriodNote", b =>
+                {
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("period_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text");
+
+                    b.HasKey("PeriodId", "EmployeeId");
+
+                    b.ToTable("period_notes", "payroll");
                 });
 
             modelBuilder.Entity("Modules.Payroll.Domain.RecurringConcept", b =>
@@ -514,6 +632,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
 
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("EveryHalf")
+                        .HasColumnName("frequency");
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -544,6 +670,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("recurring_concepts", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_recurring_concepts_frequency", "frequency IN ('EveryHalf','FirstHalf','SecondHalf')");
+
                             t.HasCheckConstraint("CK_recurring_concepts_mode", "mode IN ('Fixed','Proportional')");
                         });
                 });
@@ -629,6 +757,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<int>("AbsenceDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("absence_days");
 
                     b.Property<string>("DocumentNumber")
                         .IsRequired()
@@ -732,6 +866,15 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.ToTable("employee_results", "payroll");
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.Absence", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.Absence", null)
+                        .WithMany()
+                        .HasForeignKey("ExtensionOf")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_absences_absences_extension_of");
+                });
+
             modelBuilder.Entity("Modules.Payroll.Domain.PeriodEvent", b =>
                 {
                     b.HasOne("Modules.Payroll.Domain.PayrollPeriod", null)
@@ -745,6 +888,15 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("Modules.Payroll.Domain.PayrollPeriod", null)
                         .WithMany("Inputs")
+                        .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.PeriodNote", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.PayrollPeriod", null)
+                        .WithMany("Notes")
                         .HasForeignKey("PeriodId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -764,6 +916,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Navigation("Events");
 
                     b.Navigation("Inputs");
+
+                    b.Navigation("Notes");
                 });
 #pragma warning restore 612, 618
         }

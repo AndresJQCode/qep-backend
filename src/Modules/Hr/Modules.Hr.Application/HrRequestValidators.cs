@@ -51,6 +51,14 @@ public sealed partial class EmployeeRequestValidator : HrValidator<EmployeeReque
             .Must(number => number is null || number.Trim().Length <= 30).WithMessage("El número de documento no puede pasar de 30 caracteres.")
             .Must(number => number is null || !number.Trim().Any(char.IsWhiteSpace))
             .WithMessage("El número de documento no puede tener espacios.");
+        // Con el tipo ya válido y el número escrito; los espacios ya tienen su propio mensaje. Bloquea también un número
+        // viejo reenviado sin cambios.
+        RuleFor(request => request.DocumentNumber)
+            .Must((request, number) => !HrEnums.TryParse<HrDocumentType>(request.DocumentType, out var type)
+                || HrDocumentNumberRules.IsValidFor(type, number))
+            .WithMessage(HrDocumentNumberRules.NumericTypesMessage)
+            .When(request => !string.IsNullOrWhiteSpace(request.DocumentNumber)
+                && !request.DocumentNumber.Trim().Any(char.IsWhiteSpace));
         RuleFor(request => request.Country)
             .Must(country => country is null || CountryShape().IsMatch(country.Trim()))
             .WithMessage("El país es un código de dos letras, por ejemplo CO.");
@@ -218,6 +226,18 @@ public sealed class SalaryRewriteRequestValidator : HrValidator<SalaryRewriteReq
 public sealed class AssignmentRequestValidator : HrValidator<AssignmentRequest>
 {
     public AssignmentRequestValidator()
+    {
+        RuleFor(request => request.EffectiveDate).NotNull().WithMessage("Escribe la fecha desde la que rige.");
+        RuleFor(request => request.PositionId).MustBeAnId("Elige un cargo.");
+        RuleFor(request => request.WorkplaceId).MustBeAnId("Elige un centro de trabajo.");
+    }
+}
+
+// Las mismas reglas que el alta de un registro. `confirmRewrite` no se valida acá: su ausencia es el código de dominio
+// hr.assignment.rewrite_unconfirmed, para que el frontend abra la confirmación en vez de marcar un campo.
+public sealed class AssignmentRewriteRequestValidator : HrValidator<AssignmentRewriteRequest>
+{
+    public AssignmentRewriteRequestValidator()
     {
         RuleFor(request => request.EffectiveDate).NotNull().WithMessage("Escribe la fecha desde la que rige.");
         RuleFor(request => request.PositionId).MustBeAnId("Elige un cargo.");

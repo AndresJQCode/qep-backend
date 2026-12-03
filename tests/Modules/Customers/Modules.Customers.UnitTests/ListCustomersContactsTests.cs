@@ -17,6 +17,8 @@ public sealed class ListCustomersContactsTests
         public Task<CustomerCityRef?> FindCityAsync(Guid cityId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
+
         public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
             IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(new Dictionary<Guid, CustomerRegionRef>());
@@ -68,7 +70,7 @@ public sealed class ListCustomersContactsTests
     private static Customer Complete(string name, string? businessName = null) =>
         Customer.Create(
             CustomerId.New(), CustomerWriteDoubles.Tenant, "CLI08000001", name, businessName, null,
-            new CustomerIdentification { Type = IdentificationType.Nit, Number = "900" + Guid.NewGuid().ToString("N")[..6] },
+            new CustomerIdentification { Type = IdentificationType.Nit, Number = "900" + Random.Shared.Next(100000, 999999) },
             null,
             new CustomerContactInfo { Phone = "3000000000", Email = "v@verde.co", Address = "Calle 1", Country = "CO", CityId = CityId },
             new CustomerCommercialInfo { ClassificationId = Classification.Id },

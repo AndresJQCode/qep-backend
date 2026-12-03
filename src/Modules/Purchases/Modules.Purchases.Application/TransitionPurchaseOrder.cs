@@ -31,9 +31,11 @@ public sealed class TransitionPurchaseOrderHandler(
     IPurchaseOrderRepository orders,
     IPurchasesUnitOfWork unitOfWork,
     IPurchasesAuditPublisher auditPublisher,
+    IPurchaseOrderEventPublisher events,
     PurchaseOrderComposer composer,
     IWholesaleOrderIntake wholesaleOrders,
-    PurchaseOrderEmailDelivery emailDelivery)
+    PurchaseOrderEmailDelivery emailDelivery,
+    IReceivingModeReader receivingMode)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -57,6 +59,14 @@ public sealed class TransitionPurchaseOrderHandler(
         PurchasesConflicts.EnsureVersion(order, command.ExpectedVersion);
         PurchasesConflicts.EnsureAllowed(order, command.Action);
 
+        // Spec T3a §5.6.1: con el WMS recibiendo, la orden se recibe contando en la bodega (el cierre del documento la marca).
+        if (command.Action == PurchaseOrderAction.Receive
+            && await receivingMode.IsReceivingEnabledAsync(command.TenantId, cancellationToken))
+        {
+            throw new PurchasesDomainException(
+                PurchasesErrorCodes.ReceiveByWms, "Este tenant recibe con el WMS: la orden se recibe contando en la bodega.");
+        }
+
         PurchasesSupplierRef? supplier = null;
         if (command.Action == PurchaseOrderAction.Send)
         {
@@ -66,6 +76,9 @@ public sealed class TransitionPurchaseOrderHandler(
                 throw PurchaseOrderLineBuilder.SupplierInactive();
             }
         }
+
+        // Una sola lectura del reloj: la orden, su evento y la auditoría llevan la misma hora.
+        var now = clock.UtcNow;
 
         switch (command.Action)
         {
@@ -89,7 +102,9 @@ public sealed class TransitionPurchaseOrderHandler(
                 order.Send(memberId, clock.UtcNow);
                 break;
             case PurchaseOrderAction.Receive:
-                order.Receive(memberId, clock.UtcNow);
+                order.Receive(memberId, now);
+                // Justo después de la mutación: la versión del evento es la que dejó Receive. Sale en el mismo SaveChanges.
+                events.PublishReceived(order, PurchaseOrderEventOrigins.Manual, now);
                 break;
             default:
                 // D-12 en Sent; en Draft (revisión del bloque B, M1) el envío pudo dejar un pedido sin que la orden lo supiera.
@@ -103,8 +118,6 @@ public sealed class TransitionPurchaseOrderHandler(
                 order.Cancel(memberId, clock.UtcNow);
                 break;
         }
-
-        var now = clock.UtcNow;
 
         // Sin correo del proveedor no hay intento: el «sin correo» se conoce antes de guardar y queda en el mismo guardado.
         var sendsEmail = supplier is { Email: { } address } && !string.IsNullOrWhiteSpace(address);

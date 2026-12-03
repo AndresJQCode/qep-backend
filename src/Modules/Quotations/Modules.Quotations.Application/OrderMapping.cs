@@ -80,7 +80,9 @@ internal static class OrderMapping
         WholesaleOf(order),
         order.InvoiceProvider,
         order.InvoiceNumber,
-        order.IsEditable);
+        order.IsEditable,
+        order.Kind.ToString(),
+        ProjectScopeDto.From(order.ProjectScope, order.Currency));
 
     /// <summary>Mayorista fase 3: el vínculo del pedido con la orden del distribuidor; null fuera de un pedido mayorista.</summary>
     public static OrderWholesaleState? WholesaleOf(Order order) =>
@@ -138,7 +140,8 @@ internal static class OrderMapping
         order.ShippingDtoOf(),
         order.OrderDate,
         requiresShipping,
-        WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null);
+        WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
+        order.Kind.ToString());
 
     public static OrderHistoryEntryDto ToDto(this OrderHistoryEntry entry) => new(
         entry.Id.Value,
@@ -159,7 +162,9 @@ internal static class OrderMapping
         party.CityId,
         party.PersonType?.ToWireValue(),
         party.IdentificationType?.ToWireValue(),
-        party.Country ?? QuotationPartyDetails.ColombiaCountryCode,
+        // Sólo una facturación pendiente (con nombre, sin país ni ciudad; spec 2026-11-27) viaja con null. Lo demás es el
+        // país efectivo, y sin país es Colombia, como siempre: una fila sin nombre no es pendiente.
+        party.IsCountryPending ? null : party.EffectiveCountry ?? QuotationPartyDetails.ColombiaCountryCode,
         party.CityName,
         party.RegionId,
         party.PostalCode);

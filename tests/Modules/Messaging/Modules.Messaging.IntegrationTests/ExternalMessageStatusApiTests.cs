@@ -35,7 +35,7 @@ public sealed class ExternalMessageStatusApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool metaAccepts = true)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -90,7 +90,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AnAcceptedSendReadsSentThenFailedAfterTheWebhook()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var messageId = await SendAsync(f.Client, f.ConnectionId);
@@ -112,7 +113,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AnUnconfirmedSendReadsUnconfirmed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, metaAccepts: false);
         using var host = f.Factory;
         await f.Client.PostAsJsonAsync(ExternalMessagesUrl, Body(f.ConnectionId), Ct);
@@ -128,7 +130,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AMessageOfAnotherTenantIsA404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var tenantB = await RegisterTenantAsync(f.Factory);
@@ -149,7 +152,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AMessageOnAConnectionTheKeyCannotUseIsA404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var other = await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Soporte", "333", "444");
@@ -168,7 +172,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AMessageSentByAMemberIsA404()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var messageId = await SendAsync(f.Client, f.ConnectionId);
@@ -184,7 +189,8 @@ public sealed class ExternalMessageStatusApiTests
     [Fact]
     public async Task AKeyWithoutTheScopeIsA403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var messageId = await SendAsync(f.Client, f.ConnectionId);

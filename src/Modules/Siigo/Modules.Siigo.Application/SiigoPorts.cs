@@ -87,6 +87,10 @@ public interface ISiigoSettingsRepository
     /// </summary>
     Task<SiigoSettings?> FindOrCreateAsync(Guid tenantId, Guid connectionId, bool withVariantLinks, CancellationToken cancellationToken);
 
+    /// <summary>Como <see cref="FindOrCreateAsync"/>, pero sin crear: <c>null</c> si la conexión todavía no tiene fila (o es de otro
+    /// tenant). Para quien sólo necesita saber qué hay guardado.</summary>
+    Task<SiigoSettings?> FindAsync(Guid tenantId, Guid connectionId, bool withVariantLinks, CancellationToken cancellationToken);
+
     /// <summary>
     /// La configuración de la conexión que factura con esa empresa (<c>IX_settings_tenant_company</c>: una por tenant), o <c>null</c> si
     /// ninguna la eligió. Trae los vínculos de impuestos, retenciones y cuentas, y los de productos <b>sólo de
@@ -171,6 +175,14 @@ public interface ISiigoVariantCatalog
 
 /// <summary>El número de un pedido y el nombre de su cliente, como los muestra <c>/orders</c>.</summary>
 public sealed record SiigoOrderLabel(string OrderNumber, string? CustomerName);
+
+/// <summary>Geography. Anota en la bandeja del operador una ciudad del exterior que no se pudo vincular (spec 2026-11-26). Escribe y
+/// puede fallar: quien llama no deja que eso tumbe la facturación. Lo llaman sólo la vista previa y la emisión; la disponibilidad no lo
+/// recibe.</summary>
+public interface ISiigoForeignCityInbox
+{
+    Task ReportAsync(Guid tenantId, Guid orderId, Invoicing.SiigoUnlinkedCity city, CancellationToken cancellationToken);
+}
 
 /// <summary>
 /// Quotations. El pedido tal como el armador de la factura lo necesita, y la marca de «facturado» una vez que Siigo la creó (spec

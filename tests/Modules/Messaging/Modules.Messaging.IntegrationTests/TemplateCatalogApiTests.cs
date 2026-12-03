@@ -17,7 +17,7 @@ public sealed class TemplateCatalogApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -41,7 +41,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task TheConnectionsAreTheActiveWhatsAppOnesByNameWithTheirNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedWhatsAppConnectionAsync(f.Factory, f.Tenant.TenantId, "Atención", "333", "444");
@@ -59,7 +60,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task AnotherTenantOrNoPermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var anotherTenant = CreateClient(f.Factory, f.Tenant.OwnerUserId, Guid.CreateVersion7(), ReadPermissions);
@@ -72,7 +74,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task OnlyTheApprovedTemplatesComeBackNormalizedAndMetaSeesTheRightRequest()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, TemplatesPage);
@@ -107,7 +110,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task TheSecondReadComesFromTheMirrorAndRefreshAsksMetaAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, TemplatesPage);
@@ -126,7 +130,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task OnceMirroredMetaBeingDownDoesNotEmptyTheCatalog()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, TemplatesPage);
@@ -147,7 +152,8 @@ public sealed class TemplateCatalogApiTests
     public async Task ARefreshWithOnlyTheReadPermissionIs403AndNeverReachesMeta()
     {
         // R8: refresh sincroniza el espejo contra Meta; leer el catálogo del espejo sigue siendo de lectura.
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, TemplatesPage);
@@ -164,7 +170,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs422ConnectionUnavailableAndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -178,7 +185,8 @@ public sealed class TemplateCatalogApiTests
     [Fact]
     public async Task AListMetaDoesNotAnswerIs422TemplatesUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.BadGateway, "{}");

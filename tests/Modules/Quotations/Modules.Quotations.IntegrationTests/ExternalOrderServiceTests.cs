@@ -225,12 +225,38 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
         Assert.Single(await OutboxMessagesAsync(factory, "quotations.order.cancelled.v1"));
     }
 
+    // Inventario básico: la anulación de la plataforma marca fromPlatform (el stock ya descontado no vuelve solo) y lleva la
+    // versión que dejó la mutación.
+    [Fact]
+    public async Task PlatformCancelSetsFromPlatform()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await ArrangeAsync(factory);
+        using var _ = setup.Client;
+        var order = await CreateAsync(factory, Draft(setup, "#4003"));
+        await PostOrderActionAsync(setup, order.OrderId, "prepare");
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>().CancelAsync(
+                setup.TenantId, order.OrderId, setup.AdvisorId, "Cancelado en Shopify", TestContext.Current.CancellationToken);
+        }
+
+        var detail = await setup.Client.GetFromJsonAsync<OrderDetailResponse>(
+            $"{OrdersUrl(setup.TenantId)}/{order.OrderId}", TestContext.Current.CancellationToken);
+        var messages = await OutboxMessagesAsync(factory, "quotations.order.cancelled.v1");
+        using var json = JsonDocument.Parse(Assert.Single(messages).PayloadJson);
+        Assert.True(json.RootElement.GetProperty("fromPlatform").GetBoolean());
+        Assert.Equal(detail!.Order.Version, json.RootElement.GetProperty("version").GetInt64());
+    }
+
     // Facturado sigue frenando la anulación de la plataforma: ShopifyOrderWriter lo traduce a AlreadyInvoiced.
     [Fact]
     public async Task ShopifyCancelStillStopsAtTheInvoice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#4002"));
@@ -528,7 +554,7 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
             party.Name, null, party.Phone, party.Email, party.Address, party.DepartmentId, party.CityId));
 
     private static async Task<(string? Phone, Guid? CityId, string? Notes)> ReadShippingAsync(
-        TestDatabase database, Guid orderId)
+        PooledDatabase database, Guid orderId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -548,8 +574,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingPersistsThePartyAndTheNotes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(
@@ -583,8 +610,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task FindShippingStateReadsTheStatusThePickupFlagThePartyAndTheNotes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var notes = $"Shopify #3013\n{RawAddressPrefix} Cra 5, CALLI";
@@ -609,8 +637,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingOnAnApprovedOrderIsNotPending()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3002", notes: $"{RawAddressPrefix} Cra 5"));
@@ -637,8 +666,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task CorrectShippingCityRespectsAPartyEditedBySql()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3003", parties: PartiesRequest(Party())));
@@ -680,8 +710,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingOnAStorePickupOrderIsStorePickup()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3011", notes: $"{RawAddressPrefix} Cra 5"));
@@ -696,8 +727,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingOverAnotherPartyIsShippingPresent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var other = Party() with { Phone = "3009998877" };
@@ -715,8 +747,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingRetriedWithAnotherCityReturnsThePartyAsPersisted()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3016", notes: $"{RawAddressPrefix} Cra 5"));
@@ -732,8 +765,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task OurPartyInACityNobodyRequestedIsLeftAsItIs()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3017", parties: PartiesRequest(Party(CityB))));
@@ -756,8 +790,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingWithAnIncompletePartyIsPartyIncomplete()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3013", notes: $"{RawAddressPrefix} Cra 5"));
@@ -773,8 +808,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingOnANonExternalOrderIsNotExternal()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3014", notes: $"{RawAddressPrefix} Cra 5"));
@@ -792,8 +828,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
     [Fact]
     public async Task AttachShippingLosingTheRaceForTheShippingPartyIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
         var order = await CreateAsync(factory, Draft(setup, "#3015"));
@@ -835,7 +872,7 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
             .FindShippingStateAsync(tenantId, orderId, TestContext.Current.CancellationToken);
     }
 
-    private static async Task ExecuteOnOrderAsync(TestDatabase database, string sql, Guid orderId)
+    private static async Task ExecuteOnOrderAsync(PooledDatabase database, string sql, Guid orderId)
     {
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);

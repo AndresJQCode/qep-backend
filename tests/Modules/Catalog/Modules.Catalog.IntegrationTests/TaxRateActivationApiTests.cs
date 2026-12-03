@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -43,7 +43,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateBringsAnInactiveTaxRateBackAndPersistsIt()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
@@ -66,7 +66,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateRejectsATaxRateThatIsAlreadyActive()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var id = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -83,7 +83,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateReopensEditing()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var id = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -107,7 +107,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateDoesNotReachAcrossTenants()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var owner = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
         using var intruder = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
@@ -128,7 +128,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateReturnsNotFoundForAnUnknownId()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var response = await ActivateAsync(client, TenantId, Guid.CreateVersion7());
@@ -141,8 +141,9 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateRequiresTheManagePermission()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var reader = CreateClient(factory, SubjectId, TenantId, ReadOnlyPermissions);
 
@@ -169,8 +170,9 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateRecordsOneAuditEventAndTheRejectionRecordsNone()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var id = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -191,7 +193,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateAdvancesVersionAndUpdatedAt()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
@@ -213,7 +215,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task AnInactiveTaxRateNeverReleasedItsName()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var id = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -246,7 +248,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ActivateRescuesAnInactiveTaxRateThatCannotBeDeletedBecauseAProductUsesIt()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var id = await CreateTaxRateAsync(client, TenantId, "IVA general", 19);
@@ -289,7 +291,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task DeactivatingARateAssignedToACustomerIs422()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var customers = CreateClient(
@@ -313,7 +315,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task ARateAssignedOnlyToACompanyCannotBeDeactivated()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var companies = CreateClient(
@@ -337,7 +339,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
     [Fact]
     public async Task DeactivatingARateAssignedOnlyToAMergedCustomerIsAllowed()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var customers = CreateClient(
@@ -491,7 +493,7 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -500,28 +502,5 @@ public sealed class TaxRateActivationApiTests(SharedCatalogHost sharedHost) : IC
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

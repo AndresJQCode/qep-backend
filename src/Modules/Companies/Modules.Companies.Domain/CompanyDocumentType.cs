@@ -2,9 +2,10 @@ namespace Modules.Companies.Domain;
 
 /// <summary>
 /// Los tipos de documento que el producto acepta para una empresa. Viajan al contrato HTTP en
-/// mayúsculas y en español (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID); la traducción vive en
-/// <see cref="CompanyDocumentTypes"/>. <see cref="TaxId"/> es la «Identificación tributaria»
-/// genérica, para países sin un documento propio en el catálogo.
+/// mayúsculas y en español (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX, CED_JUR); la traducción
+/// vive en <see cref="CompanyDocumentTypes"/>. <see cref="TaxId"/> es la «Identificación tributaria»
+/// genérica, para países sin un documento propio en el catálogo. <see cref="CedFis"/>, <see cref="Dimex"/> y
+/// <see cref="CedJur"/> son los de Costa Rica (spec 2026-11-28).
 /// </summary>
 public enum CompanyDocumentType
 {
@@ -14,7 +15,10 @@ public enum CompanyDocumentType
     Pasaporte,
     Nif,
     Nie,
-    TaxId
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur
 }
 
 public static class CompanyDocumentTypes
@@ -28,7 +32,10 @@ public static class CompanyDocumentTypes
             ["PASAPORTE"] = CompanyDocumentType.Pasaporte,
             ["NIF"] = CompanyDocumentType.Nif,
             ["NIE"] = CompanyDocumentType.Nie,
-            ["TAX_ID"] = CompanyDocumentType.TaxId
+            ["TAX_ID"] = CompanyDocumentType.TaxId,
+            ["CED_FIS"] = CompanyDocumentType.CedFis,
+            ["DIMEX"] = CompanyDocumentType.Dimex,
+            ["CED_JUR"] = CompanyDocumentType.CedJur
         };
 
     private static readonly IReadOnlySet<CompanyDocumentType> Colombia = new HashSet<CompanyDocumentType>
@@ -39,6 +46,11 @@ public static class CompanyDocumentTypes
     private static readonly IReadOnlySet<CompanyDocumentType> Spain = new HashSet<CompanyDocumentType>
     {
         CompanyDocumentType.Nif, CompanyDocumentType.Nie, CompanyDocumentType.Pasaporte
+    };
+
+    private static readonly IReadOnlySet<CompanyDocumentType> CostaRica = new HashSet<CompanyDocumentType>
+    {
+        CompanyDocumentType.CedFis, CompanyDocumentType.Dimex, CompanyDocumentType.CedJur, CompanyDocumentType.Pasaporte
     };
 
     private static readonly IReadOnlySet<CompanyDocumentType> Other = new HashSet<CompanyDocumentType>
@@ -56,6 +68,9 @@ public static class CompanyDocumentTypes
         CompanyDocumentType.Nif => "NIF",
         CompanyDocumentType.Nie => "NIE",
         CompanyDocumentType.TaxId => "TAX_ID",
+        CompanyDocumentType.CedFis => "CED_FIS",
+        CompanyDocumentType.Dimex => "DIMEX",
+        CompanyDocumentType.CedJur => "CED_JUR",
         _ => throw InvalidType()
     };
 
@@ -75,7 +90,7 @@ public static class CompanyDocumentTypes
 
     /// <summary>
     /// Los tipos de documento que admite un país (código ISO alfa-2). Es la única definición de
-    /// D2 en el backend: Colombia, España y, para el resto, identificación tributaria o pasaporte.
+    /// D2 en el backend: Colombia, España, Costa Rica y, para el resto, identificación tributaria o pasaporte.
     /// Recorta y pasa a mayúsculas el país que recibes, así que no hace falta normalizarlo antes.
     /// </summary>
     public static IReadOnlySet<CompanyDocumentType> AllowedFor(string country) =>
@@ -83,10 +98,11 @@ public static class CompanyDocumentTypes
         {
             "CO" => Colombia,
             "ES" => Spain,
+            "CR" => CostaRica,
             _ => Other
         };
 
     private static CompaniesDomainException InvalidType() => new(
         "companies.company.document_type_invalid",
-        "The document type must be one of NIT, CC, CE, PASAPORTE, NIF, NIE or TAX_ID.");
+        "The document type must be one of NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX or CED_JUR.");
 }

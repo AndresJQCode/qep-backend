@@ -25,6 +25,7 @@ public static class PayrollEndpoints
         MapPeriods(group);
         MapRecurring(group);
         MapVacations(group);
+        MapAbsences(group);
 
         return endpoints;
     }
@@ -127,6 +128,104 @@ public static class PayrollEndpoints
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new PreviewVacationQuery(tenantId, companyId, employeeId, request), cancellationToken));
+
+    // Absences of an employee (registered, counted and, for the open types, liquidated). Same permissions and `If-Match` rules as the vacations.
+    private static void MapAbsences(RouteGroupBuilder group)
+    {
+        const string route = "/companies/{companyId:guid}/employees/{employeeId:guid}/absences";
+
+        group.MapGet(route, ListAbsencesAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodRead)
+            .Produces<IReadOnlyList<AbsenceDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost(route + "/preview", PreviewAbsenceAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodManage)
+            .Accepts<AbsencePreviewRequest>("application/json")
+            .Produces<AbsencePreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost(route, CreateAbsenceAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodManage)
+            .Accepts<AbsenceRequest>("application/json")
+            .Produces<IReadOnlyList<AbsenceDto>>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut(route + "/{absenceId:guid}", UpdateAbsenceAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodManage)
+            .Accepts<AbsenceRequest>("application/json")
+            .Produces<IReadOnlyList<AbsenceDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapDelete(route + "/{absenceId:guid}", DeleteAbsenceAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodManage)
+            .Produces<IReadOnlyList<AbsenceDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+    }
+
+    private static async Task<IResult> CreateAbsenceAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        AbsenceRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var list = await dispatcher.SendAsync(new CreateAbsenceCommand(tenantId, companyId, employeeId, request), cancellationToken);
+
+        return Results.Created($"/api/v1/tenants/{tenantId}/payroll/companies/{companyId}/employees/{employeeId}/absences", list);
+    }
+
+    private static async Task<IResult> UpdateAbsenceAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        Guid absenceId,
+        AbsenceRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateAbsenceCommand(tenantId, companyId, employeeId, absenceId, request, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> DeleteAbsenceAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        Guid absenceId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new DeleteAbsenceCommand(tenantId, companyId, employeeId, absenceId, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> ListAbsencesAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListAbsencesQuery(tenantId, companyId, employeeId), cancellationToken));
+
+    private static async Task<IResult> PreviewAbsenceAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        AbsencePreviewRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewAbsenceQuery(tenantId, companyId, employeeId, request), cancellationToken));
 
     // Períodos. `ensure-current` abre las quincenas que faltan: es de quien administra (I-6) y el handler exige también `read`;
     // quien sólo lee usa `GET periods`, que no crea nada.

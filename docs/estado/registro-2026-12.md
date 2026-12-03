@@ -1,0 +1,38 @@
+# Registro de `qep-backend` — 2026-12
+
+Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
+`estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
+
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R2** (el motor paga incapacidad común, accidente y licencia remunerada); motor
+  `2026.12.3`, dos migraciones aditivas, porcentajes por consola tras el rollout (rama `feature/payroll-ausencias-r2`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, días de vacaciones sobre lo que cubre el contrato** (antes daba días trabajados negativos o de más);
+  motor `2026.12.2`, reliquidar los Liquidados afectados (rama `fix/payroll-dias-vacaciones-contrato`, tarjeta `b7aafozN`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **un JPEG dañado ya no lanza `NullReferenceException`** en el compresor de mensajería ni en
+  Storage; se trata como imagen inválida (rama `fix/messaging-jpeg-danado`, tarjeta `mcHLyuuh`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R1** (registro, días, prórrogas y freno de liquidación); migración aditiva.
+  No se despliega sin el primer tipo de R2 (rama `feature/payroll-ausencias`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **reporte de mensajería `summary` más rápido**, con índice nuevo y candado de arranque que
+  sondea; la migración no toca datos (rama `fix/reporte-mensajeria-summary-lento`, tarjeta `DXMhoHyY`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, frecuencia de los conceptos recurrentes y nota por empleado y quincena**; migración
+  aditiva (rama `feature/payroll-frecuencia-nota`, tarjeta `YwKCLis0`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **textos automáticos de Soporte (apertura con PIN y aviso de encuesta) ya no cuentan como
+  respuesta humana** en los dos reportes de mensajería; marca en `messages.details` y migración de datos que marca lo ya guardado (rama
+  `feature/reportes-textos-automaticos-soporte`, tarjeta `as2US1vM`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **pruebas de Valkey intermitentes**: tope de 100 ms con carga y reloj de Docker que salta
+  ~18,8 s; sólo pruebas (rama `fix/tests-valkey-intermitentes`, tarjeta `ceR0u6VL`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS, productividad de los operarios para el supervisor**, con permiso nuevo y consultas
+  auditadas (rama `feature/wms-productividad-supervisor`, tarjeta `RMW035rv`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **nómina, sale «Día Familia Aux Transporte» del catálogo de fábrica** (43 conceptos), porque el
+  owner dice que el día de la familia ya no aplica (rama `fix/payroll-sin-dia-familia`, tarjeta `912zFsvs`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **nómina, catálogo de conceptos de fábrica** (44, con 32 nuevos en código y sin migración)
+  (rama `feature/payroll-catalogo-conceptos`, tarjeta `912zFsvs`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **nómina, ingresos ocasionales y marca «Ya pagado»**; lo ocasional no entra en el IBC, la ARL ni
+  el 40 % (rama `feature/payroll-ocasionales`, tarjeta `aMuVTujS`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **crear un workspace desde la sesión**, con interruptor por tenant en la consola de operador y
+  quien lo crea como dueño y único miembro (rama `feature/tenancy-crear-workspace`, tarjeta `ilM5iNZr`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **regla IMPORTANTE, una migración nunca borra datos** y se alerta al owner (`CLAUDE.md`
+  § Reglas duras, rama `docs/regla-migraciones`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-02 — Mergeado a `develop`, sin push: **vuelve `RollingUpdate`**, por decisión del owner: no hay WMS en uso en producción
+  (rama `docs/migraciones-no-borran-datos`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-02 — Mergeado a `develop`, sin push: **manifiestos del próximo despliegue**, `Recreate` por el corte de WMS T6 y T7 y
+  `Wms__InventoryEvents__StartAt`, sin el cual la API no arranca (rama `chore/despliegue-con-corte`, sin tarjeta: pedido del owner en el chat).

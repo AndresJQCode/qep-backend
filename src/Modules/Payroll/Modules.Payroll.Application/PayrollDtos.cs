@@ -10,6 +10,7 @@ public sealed record PayrollCompanyDto(Guid Id, string Name, string TaxId, bool 
 /// <param name="DefaultSalaryConstitutive">Sólo <c>Income</c>; nulo en los demás (y en un ingreso sin sugerencia).</param>
 /// <param name="Multiplier">Sólo un <c>Overtime</c> propio; los del sistema salen de la tabla legal (nulo).</param>
 /// <param name="Version">Nulo en los del sistema: no se editan.</param>
+/// <param name="DefaultOccasional">La sugerencia de «ocasional» para la pantalla de captura, que manda lo elegido. Sólo en un <c>Income</c> no constitutivo.</param>
 public sealed record PayrollConceptDto(
     Guid Id,
     string Kind,
@@ -19,7 +20,8 @@ public sealed record PayrollConceptDto(
     bool? DefaultSalaryConstitutive,
     decimal? Multiplier,
     bool Archived,
-    long? Version);
+    long? Version,
+    bool DefaultOccasional);
 
 /// <param name="Version">0 = nunca guardada: son los valores por defecto (R-17).</param>
 /// <param name="Concepts">El catálogo: los del sistema primero en el orden de la tabla, luego los propios por tipo y nombre.</param>
@@ -63,14 +65,15 @@ public sealed record PayrollTotalsDto(
     decimal SeveranceInterest,
     decimal Premium,
     decimal Vacation,
-    decimal EmployerCost)
+    decimal EmployerCost,
+    decimal AbsencePay)
 {
     public static PayrollTotalsDto From(Modules.Payroll.Domain.Engine.PayrollSummary summary) => new(
         summary.Salary, summary.VacationPay, summary.TransportAllowance, summary.Overtime, summary.OtherSalaryIncome, summary.NonSalaryIncome,
         summary.TotalEarned, summary.HealthEmployee, summary.PensionEmployee, summary.SolidarityFund, summary.OtherDeductions,
         summary.TotalDeductions, summary.Net, summary.HealthEmployer, summary.PensionEmployer, summary.Arl,
         summary.CompensationFund, summary.Icbf, summary.Sena, summary.Severance, summary.SeveranceInterest, summary.Premium,
-        summary.Vacation, summary.EmployerCost);
+        summary.Vacation, summary.EmployerCost, summary.AbsencePay);
 }
 
 /// <summary>Qué ofrecer: ya cruza el estado, los permisos de quien llama y el doble control.</summary>
@@ -106,6 +109,7 @@ public sealed record PayrollPeriodDto(
 
 /// <param name="WorkedDays">Nulo hasta liquidar.</param>
 /// <param name="VacationDays">Los días de nómina de vacaciones de esta quincena, del resultado como <c>WorkedDays</c>: nulo hasta liquidar.</param>
+/// <param name="AbsenceDays">Los de ausencia, igual: del resultado y nulo hasta liquidar.</param>
 /// <param name="HasInputs">Tiene horas, ingresos o deducciones capturados en la quincena.</param>
 /// <param name="FinalSettlementPending">El contrato termina dentro de la quincena.</param>
 /// <param name="Summary">Nulo si no está liquidado (o entró a la quincena después de liquidar).</param>
@@ -121,7 +125,8 @@ public sealed record PayrollEmployeeRowDto(
     bool FinalSettlementPending,
     bool NegativeNet,
     PayrollTotalsDto? Summary,
-    int? VacationDays);
+    int? VacationDays,
+    int? AbsenceDays);
 
 public sealed record ExcludedEmployeeDto(Guid EmployeeId, string DocumentType, string DocumentNumber, string FullName, string Reason);
 
@@ -139,13 +144,15 @@ public sealed record PeriodEventDto(
     bool? AbsencesConfirmed);
 
 /// <param name="Vacations">Las que tocan la quincena (la pagan o tienen días en ella), para el diálogo de liquidar: los días son los de nómina en esta quincena.</param>
+/// <param name="Absences">Las ausencias que tocan la quincena (también las de los excluidos), sin notas: los días son los de nómina en esta quincena.</param>
 public sealed record PayrollPeriodDetailDto(
     PayrollPeriodDto Period,
     IReadOnlyList<PayrollEmployeeRowDto> Employees,
     IReadOnlyList<ExcludedEmployeeDto> Excluded,
     IReadOnlyList<BlockedEmployeeDto> Blocked,
     IReadOnlyList<PeriodEventDto> History,
-    IReadOnlyList<PeriodVacationDto> Vacations);
+    IReadOnlyList<PeriodVacationDto> Vacations,
+    IReadOnlyList<PeriodAbsenceDto> Absences);
 
 /// <param name="CurrentPeriodId">El período que contiene el día del tenant; nulo si no existe. La pantalla aterriza en él, no en uno abierto por adelantado.</param>
 /// <param name="NextPeriodStartsOn">Inicio de la quincena siguiente a la actual mientras no exista; nulo si ya existe.</param>
@@ -162,13 +169,30 @@ public sealed record PayrollPeriodListDto(
 /// <param name="Hours">Sólo <c>Overtime</c>.</param>
 /// <param name="Amount">Sólo <c>Income</c> y <c>Deduction</c>.</param>
 /// <param name="SalaryConstitutive">Sólo <c>Income</c>.</param>
+/// <param name="Occasional">Nunca nulo, para que la pantalla lo reenvíe tal cual: falso en horas y deducciones.</param>
+/// <param name="AlreadyPaid">Igual. No resta del neto: la pantalla lo advierte junto a la marca hasta que exista el archivo de banco.</param>
 public sealed record InputLineDto(
-    Guid ConceptId, string ConceptName, string Kind, decimal? Hours, decimal? Amount, bool? SalaryConstitutive);
+    Guid ConceptId,
+    string ConceptName,
+    string Kind,
+    decimal? Hours,
+    decimal? Amount,
+    bool? SalaryConstitutive,
+    bool Occasional,
+    bool AlreadyPaid);
 
+/// <param name="Notes">
+/// La observación guardada del empleado en la quincena; nulo si no hay. Texto libre que puede traer datos de salud: sólo viaja en el
+/// detalle del empleado (quien tiene <c>payroll.period.read</c>), nunca en la lista de empleados ni de períodos. Un excluido llega
+/// con <c>Empty</c> (nulo) aunque la nota siga guardada, igual que sus capturas.
+/// </param>
 public sealed record EmployeeInputsDto(
-    IReadOnlyList<InputLineDto> Overtime, IReadOnlyList<InputLineDto> Incomes, IReadOnlyList<InputLineDto> Deductions)
+    IReadOnlyList<InputLineDto> Overtime,
+    IReadOnlyList<InputLineDto> Incomes,
+    IReadOnlyList<InputLineDto> Deductions,
+    string? Notes)
 {
-    public static EmployeeInputsDto Empty { get; } = new([], [], []);
+    public static EmployeeInputsDto Empty { get; } = new([], [], [], null);
 }
 
 public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
@@ -176,6 +200,7 @@ public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
 /// <param name="SalaryConstitutive">Nulo en una deducción.</param>
 /// <param name="Accumulated">Lo aplicado en las últimas fotos de los períodos anteriores que no son Borrador (R-12).</param>
 /// <param name="Remaining">Lo que queda del tope; nulo sin tope.</param>
+/// <param name="Frequency">Nunca nulo: el nombre del <c>RecurringFrequency</c>, para que la pantalla lo reenvíe tal cual al editar.</param>
 public sealed record RecurringConceptDto(
     Guid Id,
     Guid EmployeeId,
@@ -187,7 +212,8 @@ public sealed record RecurringConceptDto(
     decimal Accumulated,
     decimal? Remaining,
     string Status,
-    long Version);
+    long Version,
+    string Frequency);
 
 /// <param name="Value">Un número o un texto, tal como lo leyó la regla.</param>
 public sealed record TraceInputDto(string Name, object Value);
@@ -209,10 +235,12 @@ public sealed record EmployeeResultDto(
 
 /// <param name="Result">Nulo hasta liquidar y para un excluido.</param>
 /// <param name="Vacations">Las vacaciones del empleado que tocan la quincena: la pagan o tienen días en ella.</param>
+/// <param name="Absences">Las ausencias del empleado que tocan la quincena, con sus notas: sólo las lee quien tiene <c>payroll.period.read</c>.</param>
 public sealed record PayrollEmployeeDetailDto(
     PayrollPeriodDto Period,
     PayrollEmployeeRowDto Employee,
     EmployeeInputsDto Inputs,
     IReadOnlyList<RecurringConceptDto> Recurring,
     EmployeeResultDto? Result,
-    IReadOnlyList<VacationDto> Vacations);
+    IReadOnlyList<VacationDto> Vacations,
+    IReadOnlyList<AbsenceDto> Absences);

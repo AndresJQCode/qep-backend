@@ -130,6 +130,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AnAcceptedSendWritesOneRowWithItsMessage()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -150,6 +151,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task TheRowCarriesNoneOfTheCallData()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -174,6 +176,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AnUnconfirmedRepeatKeepsTheMessageOnTheRow()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, HttpStatusCode.InternalServerError, "{}");
         using var host = f.Factory;
@@ -196,6 +199,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AValidationFailureHasItsCodeAndNoMessage()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -212,6 +216,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AMissingScopeIsRecorded()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -230,6 +235,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task ARevokedKeyIsRecordedWithItsTenant()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -250,6 +256,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AnExpiredKeyIsRecordedWithItsTenant()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -270,6 +277,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AWrongSecretAndAnInventedKeyWriteNothing()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -291,6 +299,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task AThrowingLogIsLoggedAndTheWriterKeepsWriting()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -316,6 +325,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task ABlockedLogWriteDoesNotDelayTheNextCall()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -368,6 +378,7 @@ public sealed class ExternalApiRequestLogTests
     [Fact]
     public async Task TheRowTraceIdIsTheOneTheClientGot()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;

@@ -79,6 +79,12 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         tenant.Property(value => value.NumberFormat).HasColumnName("number_format").HasMaxLength(10).IsRequired();
         tenant.Property(value => value.Country).HasColumnName("country").HasMaxLength(2).IsRequired();
         tenant.Property(value => value.Language).HasColumnName("language").HasMaxLength(10).IsRequired();
+        // Spec 2026-12-02: apagado por defecto. El DEFAULT queda en la columna porque durante el rollout un pod viejo inserta
+        // tenants sin nombrarla.
+        tenant.Property(value => value.AllowMemberWorkspaceCreation)
+            .HasColumnName("allow_member_workspace_creation")
+            .IsRequired()
+            .HasDefaultValue(false);
         tenant.Property(value => value.PersonTypeRequirement)
             .HasColumnName("person_type_requirement")
             .HasMaxLength(20)
@@ -149,7 +155,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         {
             table.HasCheckConstraint(
                 "CK_tenant_modules_module_key",
-                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','coordinadora')");
+                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','wms','projects','coordinadora')");
             table.HasCheckConstraint(
                 "CK_tenant_modules_source",
                 "source IN ('backfill','signup','seed','manual','operator','invitation')");
@@ -232,7 +238,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         var change = modelBuilder.Entity<TenantChange>();
         change.ToTable("tenant_changes", "tenancy", table =>
         {
-            table.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider')");
+            table.HasCheckConstraint(
+                "CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspaces')");
             // Plan 2026-10-21: cada clave va en su tipo de fila y sólo ahí. La forma de antes nombraba
             // tenant_status y rechazaba toda fila de proveedor.
             table.HasCheckConstraint("CK_tenant_changes_module_key", "(kind = 'module') = (module_key IS NOT NULL)");
@@ -396,6 +403,9 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         // Lo usan los consumidores de cada módulo: filtran por event_name y ordenan por occurred_at; su "pendiente" es el
         // anti-join contra su inbox, no processed_at, así que el índice no puede ser parcial por processed_at.
         message.HasIndex(value => new { value.EventName, value.OccurredAt });
+        // El consumidor de inventario básico del WMS ordena los mensajes de un mismo documento (misma correlation_id) y busca si hay uno
+        // más viejo sin procesar. Migración normal (decisión del owner): las escrituras del outbox esperan mientras se construye.
+        message.HasIndex(value => new { value.CorrelationId, value.OccurredAt }, "IX_outbox_messages_correlation_occurred");
     }
 
     private static void ConfigureInbox(ModelBuilder modelBuilder)

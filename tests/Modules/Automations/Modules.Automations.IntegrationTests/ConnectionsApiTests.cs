@@ -21,9 +21,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ListsTheTenantConnectionsWithServedByAndBusinessHours()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var whatsApp = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Servicio", Digits(), Digits());
@@ -53,9 +54,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task AConnectionHeldByAnAgentShowsTheAgent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var whatsApp = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Servicio", Digits(), Digits());
@@ -78,9 +80,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task TheEditorListsTheSameConnections()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var whatsApp = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Servicio", Digits(), Digits());
@@ -102,9 +105,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ReadingRequiresThePermission()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, "something.else");
@@ -115,9 +119,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ListsTheTenantExternalApis()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
@@ -132,9 +137,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task ExternalApisNeedChatbotRead()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString, FakeExternalApis.WithAnnexA());
+        using var factory = FactoryFor(connectionString, FakeExternalApis.WithAnnexA());
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, "something.else");
@@ -146,9 +152,10 @@ public sealed class ConnectionsApiTests
     [Fact]
     public async Task TheEditorListsTheExternalApiConnections()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var whatsApp = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Servicio", Digits(), Digits());

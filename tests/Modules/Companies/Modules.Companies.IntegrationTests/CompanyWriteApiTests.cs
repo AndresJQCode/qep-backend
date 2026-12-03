@@ -749,6 +749,54 @@ public sealed class CompanyWriteApiTests
         Assert.Equal(JsonValueKind.Null, json.RootElement.GetProperty("department").ValueKind);
     }
 
+    // Spec 2026-11-28: CED_JUR pasa por CK_companies_document_type, que la migración amplió; sin ella la base rechaza el insert.
+    [Theory]
+    [InlineData("CED_JUR", "3101123456")]
+    [InlineData("CED_FIS", "102340567")]
+    [InlineData("DIMEX", "155812345678")]
+    public async Task PostCostaRicanCompanyWithItsLocalDocument(string documentType, string taxId)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+
+        var response = await PostRawAsync(client, new
+        {
+            name = "Distribuidora Tica S.A.",
+            bankAccounts = new[] { BankAccount("CR-000123") },
+            taxId,
+            country = "CR",
+            documentType,
+            cityName = "San José"
+        });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        using var json = await ReadJsonAsync(response);
+        Assert.Equal("CR", json.RootElement.GetProperty("country").GetString());
+        Assert.Equal(documentType, json.RootElement.GetProperty("documentType").GetString());
+    }
+
+    [Fact]
+    public async Task PostCostaRicanCompanyWithTaxIdIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+
+        var response = await PostRawAsync(client, new
+        {
+            name = "Distribuidora Tica S.A.",
+            bankAccounts = new[] { BankAccount("CR-000123") },
+            taxId = "3101123456",
+            country = "CR",
+            documentType = "TAX_ID",
+            cityName = "San José"
+        });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("DocumentType", await ValidationFieldsAsync(response));
+    }
+
     [Fact]
     public async Task PostColombiaWithoutCityId()
     {
@@ -780,7 +828,7 @@ public sealed class CompanyWriteApiTests
         {
             name = "Iberia S.L.",
             bankAccounts = new[] { BankAccount("ES-000123") },
-            taxId = "B12345678",
+            taxId = "123456789",
             country = "ES",
             documentType = "NIT",
             cityName = "Madrid"

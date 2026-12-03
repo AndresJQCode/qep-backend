@@ -380,6 +380,10 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
 
+    public Task<QuotationKind?> FindKindAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult<QuotationKind?>(quotation.Kind);
+
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
         IReadOnlyCollection<QuotationId> quotationIds,
@@ -420,6 +424,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -434,6 +439,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken) =>
@@ -448,6 +454,7 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
@@ -642,7 +649,8 @@ internal sealed record RecordedExportSearch(
     QuotationStatus? Status,
     DateTimeOffset? CreatedFrom,
     DateTimeOffset? CreatedBefore,
-    string? QuotationNumber);
+    string? QuotationNumber,
+    QuotationKindFilter Kind = QuotationKindFilter.Standard);
 
 /// <summary>Varias cotizaciones para el listado — <see cref="StubQuotationRepository"/> devuelve
 /// siempre una sola, y lo que verifica <c>ListQuotationsHandlerTests</c> es justamente cómo se
@@ -658,6 +666,10 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotations.FirstOrDefault());
 
+    public Task<QuotationKind?> FindKindAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult<QuotationKind?>(quotations.FirstOrDefault()?.Kind);
+
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,
         Guid? clientId,
@@ -667,6 +679,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         int page,
         int pageSize,
         CancellationToken cancellationToken) =>
@@ -697,6 +710,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         QuotationExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
@@ -704,7 +718,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         ExportCalls++;
         ExportCursors.Add(after);
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
         IReadOnlyList<Quotation> rows = (clientIds is null
                 ? quotations
                 : quotations.Where(quotation => clientIds.Contains(quotation.ClientId)))
@@ -733,11 +747,12 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         DateTimeOffset? createdFrom,
         DateTimeOffset? createdBefore,
         string? quotationNumber,
+        QuotationKindFilter kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
         LastExportSearch = new RecordedExportSearch(
-            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber);
+            clientId, clientIds, advisorId, status, createdFrom, createdBefore, quotationNumber, kind);
         return Task.FromResult(clientIds is null
             ? quotations.Length > 0
             : quotations.Any(quotation => clientIds.Contains(quotation.ClientId)));
@@ -1168,6 +1183,7 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
+        QuotationKind? kind,
         bool? wholesaleApproved,
         int page,
         int pageSize,
@@ -1195,6 +1211,7 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
+        QuotationKind? kind,
         CancellationToken cancellationToken) =>
         Task.FromResult(rows.Count(row => row.IsAwaitingWholesaleApproval));
 
@@ -1267,6 +1284,7 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
+        QuotationKind? kind,
         CancellationToken cancellationToken)
     {
         AnyCalls++;
@@ -1289,6 +1307,7 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         DateOnly? orderDateTo,
         string? orderNumber,
         OrderSource? source,
+        QuotationKind? kind,
         OrderExportCursor? after,
         int limit,
         CancellationToken cancellationToken)
@@ -1645,6 +1664,12 @@ internal static class OrderBuilders
             orderDate: DateOnly.FromDateTime(now.UtcDateTime));
 }
 
+internal sealed record StockEventRecord(string Name, long Version, string? Origin, bool IsPrepared, int Lines)
+{
+    public static StockEventRecord Of(string name, Order order, string? origin) =>
+        new(name, order.Version, origin, order.IsPrepared, order.Items.Count);
+}
+
 /// <summary>Spec 2026-10-13 §4.5: anota qué eventos del ciclo pidió el handler, sin outbox.</summary>
 internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLifecycleEventPublisher
 {
@@ -1660,8 +1685,33 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
         Published.Add(("order.created", order.Id.Value, order.Total, order.Currency));
 
     // El pedido puede no tener cotización (spec 2026-10-15): la clave es el pedido.
-    public void PublishOrderCancelled(Order order, DateTimeOffset occurredAt) =>
+    public List<(Guid OrderId, bool FromPlatform)> Cancelled { get; } = [];
+
+    /// <summary>Los eventos de inventario (edited, prepared, unprepared, archived, unarchived), con lo que el pedido decía al
+    /// publicarlos: la versión que dejó la mutación y las marcas. Aparte de <see cref="Published"/> para no mover las pruebas
+    /// que ya cuentan esa lista.</summary>
+    public List<StockEventRecord> StockEvents { get; } = [];
+
+    public void PublishOrderEdited(Order order, DateTimeOffset occurredAt) =>
+        StockEvents.Add(StockEventRecord.Of("edited", order, null));
+
+    public void PublishOrderPrepared(Order order, string origin, DateTimeOffset occurredAt) =>
+        StockEvents.Add(StockEventRecord.Of("prepared", order, origin));
+
+    public void PublishOrderUnprepared(Order order, DateTimeOffset occurredAt) =>
+        StockEvents.Add(StockEventRecord.Of("unprepared", order, null));
+
+    public void PublishOrderArchived(Order order, DateTimeOffset occurredAt) =>
+        StockEvents.Add(StockEventRecord.Of("archived", order, null));
+
+    public void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt) =>
+        StockEvents.Add(StockEventRecord.Of("unarchived", order, null));
+
+    public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
+    {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));
+        Cancelled.Add((order.Id.Value, fromPlatform));
+    }
 
     public void PublishShippingPartyChanged(Order order, DateTimeOffset occurredAt) =>
         Published.Add(("order.shipping_party_changed", order.Id.Value, order.Total, order.Currency));

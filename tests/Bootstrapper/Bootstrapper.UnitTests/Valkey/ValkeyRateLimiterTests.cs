@@ -90,7 +90,7 @@ public sealed class ValkeyRateLimiterTests(ValkeyPlainServer server) : IClassFix
         var key = ValkeyKeys.RateLimit(policy, Partition, clock.GetUtcNow().ToUnixTimeSeconds());
         var ttl = await pod.Database.KeyTimeToLiveAsync(key);
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(61));
+        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(61) + ValkeyTestServer.ClockSkew);
     }
 
     // Ningún camino de seguridad falla abierto: sin Valkey cuenta el limitador de memoria del pod.
@@ -221,7 +221,7 @@ public sealed class ValkeyRateLimiterTests(ValkeyPlainServer server) : IClassFix
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { RateLimiting = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { RateLimiting = true } });
 
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new FallbackCounter(factory);

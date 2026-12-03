@@ -1,21 +1,22 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
 public sealed class AuthSessionApiTests
 {
-    private const string SeededTenantId = "01900000-0000-7000-8000-000000000001";
+    // Fijo entre pruebas: el pool lo declara (TenancyTestPool.FixedTenants).
+    internal const string SeededTenantId = "01900000-0000-7000-8000-000000000001";
     private const string AdminSubjectId = "01900000-0000-7000-8000-000000000002";
     private const string CustomRoleKey = "supervisor-ventas";
     private static readonly string[] DefaultRoles = ["advisor"];
@@ -23,8 +24,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task FirstLoginLinksActivatesAndAcceptsInvitedMembership()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
         var googleSubject = Guid.CreateVersion7().ToString();
@@ -75,8 +77,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task LoginWithUninvitedEmailIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
 
         using var client = CreateLoginClient(
@@ -95,8 +98,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task LoginWithUnverifiedEmailIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
 
@@ -121,8 +125,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task RepeatedLoginIsIdempotent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
         var googleSubject = Guid.CreateVersion7().ToString();
@@ -152,8 +157,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task LoginListsActiveTenantsWithDisplayNamesAndExcludesSuspendedMembership()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
         var googleSubject = Guid.CreateVersion7().ToString();
@@ -288,8 +294,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task SessionCarriesTheTenantCountryAndEffectivePersonTypeRequirement()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         await StoreSettingsAsync(factory, "CO", PersonTypeRequirement.OnCustomerSave);
 
@@ -304,8 +311,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task SessionCarriesTheEffectiveLanguageOfEachTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
 
         var before = await LoginAndGetSeededTenantAsync(factory);
@@ -320,8 +328,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task ANonColombianTenantPublishesTheStoredRequirement()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         await StoreSettingsAsync(factory, "ES", PersonTypeRequirement.OnOrderApproval);
 
@@ -338,8 +347,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task TheSessionCarriesThePriceRoundingOfEveryCurrency()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
         using (var admin = CreateAdminClient(factory))
@@ -387,8 +397,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task TheSessionCarriesTheDefaultCustomerFieldPolicy()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
 
         var tenant = await LoginAndGetSeededTenantAsync(factory);
@@ -403,8 +414,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task TheSessionCarriesTheStoredCustomerFieldPolicyToACashier()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -487,8 +499,9 @@ public sealed class AuthSessionApiTests
     [Fact]
     public async Task SessionListsRolesPerTenantWithCatalogDisplayNamesInStoredOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
         var email = NewEmail();
         var googleSubject = Guid.CreateVersion7().ToString();
@@ -667,7 +680,7 @@ public sealed class AuthSessionApiTests
 
     private static HttpClient CreateAdminClientForTenant(QepApiFactory factory, string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", AdminSubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -679,7 +692,7 @@ public sealed class AuthSessionApiTests
         string email,
         bool verified)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         // X-Subject-Id lleva el subject del proveedor; X-Tenant-Id es un dummy que exige
         // el stub de auth de desarrollo. El login en sí es agnóstico del tenant.
         client.DefaultRequestHeaders.Add("X-Subject-Id", googleSubject);
@@ -703,33 +716,4 @@ public sealed class AuthSessionApiTests
         IReadOnlyList<SessionRolePayload>? Roles);
 
     private sealed record SessionRolePayload(string Role, string DisplayName);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra. Con "infobip" y las claves de Infobip ausentes —CI,
-            // un clon nuevo— NotificationsOptionsValidator falla al arrancar y todas las pruebas
-            // del archivo mueren antes de llegar a su aserción.
-            // El canal de log es el default de desarrollo (SDD-CT-03). SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-            // Pinned, never inherited: with Seed:Enabled=true in the developer's user-secrets the host seeds the development and
-            // operator tenants, and Tenants.Single() sees three.
-            builder.UseSetting("Seed:Enabled", "false");
-        }
-    }
 }

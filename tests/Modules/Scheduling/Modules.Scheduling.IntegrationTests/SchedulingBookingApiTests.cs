@@ -173,8 +173,14 @@ public sealed class SchedulingBookingApiTests(SchedulingApiWorld world) : IClass
 
             if (!booked)
             {
-                Assert.Equal(HttpStatusCode.Conflict, booking.StatusCode);
-                Assert.Equal("scheduling.appointment.slot_taken", CodeOf(await JsonOfAsync(booking)));
+                // Two correct refusals, by who got ahead of the booking's pre-lock rules read (AppointmentStarts.RulesCandidates, closures
+                // are rules): a closure committed before that read makes the start «outside_rules» (422); one that commits after it is
+                // seen under the locks and the seat is gone (409 slot_taken). Anything else is a failure.
+                var code = CodeOf(await JsonOfAsync(booking));
+                Assert.True(
+                    (booking.StatusCode, code) is (HttpStatusCode.Conflict, "scheduling.appointment.slot_taken")
+                        or (HttpStatusCode.UnprocessableEntity, "scheduling.appointment.outside_rules"),
+                    $"Unexpected refusal of the booking: {(int)booking.StatusCode} {code}.");
             }
         }
 

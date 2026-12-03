@@ -190,6 +190,41 @@ public sealed class CustomerBillingProfileTests
         Assert.Contains("IdentificationType", error.FieldErrors.Keys);
     }
 
+    [Theory]
+    [InlineData("NIT", "ACME SAS")]
+    [InlineData("CC", "JUAN PEREZ")]
+    [InlineData("CE", "123456A")]
+    public void LettersInANumericDocumentTypeAreRejected(string type, string number)
+    {
+        var error = Assert.Throws<CustomersDomainException>(() => NewCustomer().EnsureBillingProfile(
+            Colombian() with { PersonType = null, IdentificationType = type, IdentificationNumber = number },
+            false,
+            Later));
+
+        Assert.Equal("customers.billing_profile.identification_number_not_numeric", error.Code);
+        Assert.Contains("IdentificationNumber", error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void ANitWithDotsAndHyphenIsAccepted()
+    {
+        var (profile, _) = NewCustomer().EnsureBillingProfile(
+            Colombian() with { IdentificationNumber = "900.123.456-7" }, false, Later);
+
+        Assert.Equal("900.123.456-7", profile.IdentificationNumber);
+    }
+
+    [Fact]
+    public void APassportWithLettersIsAccepted()
+    {
+        var (profile, _) = NewCustomer().EnsureBillingProfile(
+            Colombian() with { PersonType = null, IdentificationType = "PASAPORTE", IdentificationNumber = "AB123456" },
+            false,
+            Later);
+
+        Assert.Equal("AB123456", profile.IdentificationNumber);
+    }
+
     [Fact]
     public void JuridicaWithCcInColombiaRequiresNit()
     {
@@ -198,6 +233,59 @@ public sealed class CustomerBillingProfileTests
 
         Assert.Equal("customers.billing_profile.person_type_requires_nit", error.Code);
         Assert.Contains("IdentificationType", error.FieldErrors.Keys);
+    }
+
+    private static CustomerBillingProfileDetails CostaRican(string type, string personType) =>
+        new()
+        {
+            Name = "Distribuidora Tica S.A.",
+            PersonType = personType,
+            IdentificationType = type,
+            IdentificationNumber = "3101123456",
+            Address = "Avenida Central 100",
+            Country = "CR",
+            CityName = "San José"
+        };
+
+    [Theory]
+    [InlineData("CED_FIS")]
+    [InlineData("DIMEX")]
+    [InlineData("PASAPORTE")]
+    public void JuridicaInCostaRicaRequiresCedJur(string type)
+    {
+        var error = Assert.Throws<CustomersDomainException>(() => NewCustomer().EnsureBillingProfile(
+            CostaRican(type, "Juridica"), false, Later));
+
+        Assert.Equal("customers.billing_profile.person_type_requires_ced_jur", error.Code);
+        Assert.Contains("IdentificationType", error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void JuridicaWithCedJurInCostaRicaIsAllowed()
+    {
+        var (profile, added) = NewCustomer().EnsureBillingProfile(CostaRican("CED_JUR", "Juridica"), false, Later);
+
+        Assert.True(added);
+        Assert.Equal("CED_JUR", profile.IdentificationType);
+    }
+
+    [Fact]
+    public void NaturalCannotUseCedJur()
+    {
+        var error = Assert.Throws<CustomersDomainException>(() => NewCustomer().EnsureBillingProfile(
+            CostaRican("CED_JUR", "Natural"), false, Later));
+
+        Assert.Equal("customers.billing_profile.ced_jur_requires_juridica", error.Code);
+        Assert.Contains("IdentificationType", error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void NaturalWithCedFisInCostaRicaIsAllowed()
+    {
+        var (profile, added) = NewCustomer().EnsureBillingProfile(CostaRican("CED_FIS", "Natural"), false, Later);
+
+        Assert.True(added);
+        Assert.Equal("CED_FIS", profile.IdentificationType);
     }
 
     [Fact]

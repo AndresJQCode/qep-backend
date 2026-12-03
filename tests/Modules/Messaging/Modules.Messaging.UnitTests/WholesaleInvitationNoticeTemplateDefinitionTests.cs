@@ -172,7 +172,8 @@ public sealed class WholesaleInvitationNoticeTemplateDefinitionTests
             ("messaging.template.wholesale_invitation_notice_exists", "messaging.template.wholesale_invitation_notice_conflict"),
             (MessagingErrorCodes.TemplateWholesaleInvitationNoticeExists, MessagingErrorCodes.TemplateWholesaleInvitationNoticeConflict));
 
+    // La posición se cuenta desde el principio: una plantilla nueva al final no la mueve, insertar una antes sí.
     [Fact]
     public void TheKindIsStoredByNameAtTheEnd() =>
-        Assert.Equal(MessageTemplateKind.WholesaleInvitationNotice, Enum.GetValues<MessageTemplateKind>()[^4]);
+        Assert.Equal(9, Array.IndexOf(Enum.GetValues<MessageTemplateKind>(), MessageTemplateKind.WholesaleInvitationNotice));
 }

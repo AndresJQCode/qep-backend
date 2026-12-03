@@ -1,0 +1,244 @@
+using BuildingBlocks.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Control;
+using Modules.Wms.IntegrationTests.Incidents;
+using Modules.Wms.IntegrationTests.Tasks;
+using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
+using static Modules.Wms.IntegrationTests.WmsApiHarness;
+using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
+
+namespace Modules.Wms.IntegrationTests;
+
+/// <summary>
+/// La sonda con la que WMS retiene a un usuario mientras el libro lo nombre, contra Postgres y resuelta del contenedor real,
+/// como la consulta la limpieza de usuarios huérfanos. <c>stock_movements.actor_id</c> guarda el id de la <b>membresía</b>
+/// (<c>WmsCaller.RequireAsync</c>); <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el id del <b>usuario</b>
+/// (<c>SubjectId</c>): cada columna se prueba con su id.
+/// </summary>
+public sealed class WmsUserReferenceProbeTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<bool> HasReferencesAsync(QepApiFactory factory, Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var probe = Assert.Single(scope.ServiceProvider.GetServices<IUserReferenceProbe>(), candidate => candidate.Source == "wms");
+        return await probe.HasReferencesAsync(userId, Ct);
+    }
+
+    [Fact]
+    public async Task AMovementActorRetainsTheUserThroughTheMembershipAndNotByTheMembershipIdAsAUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        await PostedAsync(s.Manager, s, s.BinA, 2m);
+        var membershipId = await ScalarAsync<Guid>(database, "SELECT actor_id FROM wms.stock_movements LIMIT 1");
+
+        // Los tres sellos del ajuste apuntan a otro: sólo el movimiento nombra al dueño.
+        await ExecuteAsync(
+            database,
+            "UPDATE wms.adjustments SET proposed_by = @stranger, approved_by = @stranger, rejected_by = NULL",
+            ("stranger", Guid.CreateVersion7()));
+
+        Assert.True(await HasReferencesAsync(factory, user));
+        Assert.False(await HasReferencesAsync(factory, Guid.CreateVersion7()));
+
+        // actor_id es una membresía: ese mismo valor, leído como id de usuario, no retiene a nadie.
+        Assert.NotEqual(user, membershipId);
+        Assert.False(await HasReferencesAsync(factory, membershipId));
+    }
+
+    [Fact]
+    public async Task EachAdjustmentStampRetainsTheUserEvenWithoutAnyMovement()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        var stranger = Guid.CreateVersion7();
+        await ProposeAsync(s.Manager, Body(s, [Line(s.BinA, s.VariantId, 3m)]));
+        Assert.Equal(0, await ScalarAsync<int>(database, "SELECT count(*)::int FROM wms.stock_movements"));
+
+        async Task<bool> WithStampsAsync(string proposedBy, string approvedBy, string rejectedBy)
+        {
+            await ExecuteAsync(
+                database,
+                $"UPDATE wms.adjustments SET proposed_by = {proposedBy}, approved_by = {approvedBy}, rejected_by = {rejectedBy}",
+                ("user", user),
+                ("stranger", stranger));
+            return await HasReferencesAsync(factory, user);
+        }
+
+        Assert.Equal(
+            (true, true, true, false),
+            (
+                await WithStampsAsync("@user", "NULL", "NULL"),
+                await WithStampsAsync("@stranger", "@user", "NULL"),
+                await WithStampsAsync("@stranger", "NULL", "@user"),
+                await WithStampsAsync("@stranger", "NULL", "NULL")));
+    }
+
+    // Las cuatro columnas del motor de tareas guardan la membresía, como actor_id.
+    [Fact]
+    public async Task AMemberNamedByATaskRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        Guid membership;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IMembershipDirectory>();
+            membership = Assert.Single(await directory.ListMembershipIdsByUserAsync(user, Ct));
+        }
+
+        var stranger = Guid.CreateVersion7();
+        var destination = await TaskTestSupport.CreateDestinationAsync(s);
+        await TaskTestSupport.SaveAsync(factory, TaskTestSupport.NewMove(s, s.BinA, destination, createdBy: stranger));
+
+        // Deja todo a nombre de un extraño y, si se pide, una sola columna con la membresía.
+        async Task<bool> WithMemberInAsync(string? update)
+        {
+            await ExecuteAsync(
+                database,
+                "UPDATE wms.tasks SET created_by = @stranger, assigned_member_id = NULL, claimed_by_member_id = NULL; "
+                + "UPDATE wms.task_events SET member_id = @stranger; "
+                + update,
+                ("stranger", stranger),
+                ("member", membership));
+            return await HasReferencesAsync(factory, user);
+        }
+
+        Assert.Equal(
+            (true, true, true, true, false),
+            (
+                await WithMemberInAsync("UPDATE wms.tasks SET created_by = @member"),
+                await WithMemberInAsync("UPDATE wms.tasks SET assigned_member_id = @member"),
+                await WithMemberInAsync("UPDATE wms.tasks SET claimed_by_member_id = @member"),
+                await WithMemberInAsync("UPDATE wms.task_events SET member_id = @member"),
+                await WithMemberInAsync(null)));
+    }
+
+    // Las columnas de novedades que nombran a una membresía: quien la reportó, quien la resolvió y los hechos de su historia.
+    [Fact]
+    public async Task AMemberWhoOnlyReportedAnIncidentRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        Guid membership;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IMembershipDirectory>();
+            membership = Assert.Single(await directory.ListMembershipIdsByUserAsync(user, Ct));
+        }
+
+        Assert.False(await HasReferencesAsync(factory, user));
+        var stranger = Guid.CreateVersion7();
+        await IncidentTestSupport.SaveAsync(
+            factory, IncidentTestSupport.NewIncident(s, "NOV-PROBE-1", IncidentType.UnreadableLabel, reportedBy: stranger));
+
+        async Task<bool> WithMemberInAsync(string? update)
+        {
+            await ExecuteAsync(
+                database,
+                "UPDATE wms.incidents SET reported_by = @stranger, resolved_by = NULL; "
+                + "UPDATE wms.incident_events SET member_id = @stranger; "
+                + update,
+                ("stranger", stranger),
+                ("member", membership));
+            return await HasReferencesAsync(factory, user);
+        }
+
+        Assert.Equal(
+            (true, true, true, false),
+            (
+                await WithMemberInAsync("UPDATE wms.incidents SET reported_by = @member"),
+                await WithMemberInAsync("UPDATE wms.incidents SET resolved_by = @member"),
+                await WithMemberInAsync("UPDATE wms.incident_events SET member_id = @member"),
+                await WithMemberInAsync(null)));
+    }
+
+    // Spec 2026-11-30 §4.3 (D-10): el historial de disponibilidad es historia inmutable. Un operario que sólo marcó turno y pausa, sin
+    // tocar una tarea, retiene a su usuario; la fila de estado no hace falta (cada una nace con su evento).
+    [Fact]
+    public async Task AMemberWhoOnlyMarkedTheShiftRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+
+        Assert.False(await HasReferencesAsync(factory, user));
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Paused", warehouse.Id, "Meal");
+        await Availability.AvailabilityApiSupport.PutAsync(client, "OffShift", null);
+        // Sólo el historial: la fila de estado se quita para que la prueba no dependa de ella.
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
+    // Spec 2026-12-01 §4.8 (S2): el turno del operario también es historia y retiene al usuario, aunque se quite su historial de disponibilidad.
+    [Fact]
+    public async Task AMemberWithOnlyAnOperatorShiftRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability_events");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts"));
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+
+    // Spec 2026-12-01 §4.8 (S3): la extensión del turno nombra a quien la pidió y también lo retiene. El turno se reasigna a otra membresía
+    // (no se puede borrar: la FK en cascada se llevaría la extensión) para que sólo quede la extensión.
+    [Fact]
+    public async Task AMemberWithOnlyAShiftExtensionRetainsTheUser()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        await SeedCallerMembershipAsync(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var (_, client) = await TaskApiSupport.SeedOperatorAsync(factory);
+        var user = Guid.Parse(TaskApiSupport.OperatorSubject);
+        await Availability.AvailabilityApiSupport.PutAsync(client, "Available", warehouse.Id);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.operator_shift_extensions
+                (id, tenant_id, member_id, operator_shift_id, occurred_at, minutes, previous_ends_at, new_ends_at, device_id)
+            SELECT gen_random_uuid(), tenant_id, member_id, id, now(), 60, ends_at, ends_at + interval '60 minutes', 'zebra-01'
+            FROM wms.operator_shifts
+            """);
+        await ExecuteAsync(database, "UPDATE wms.operator_shifts SET member_id = gen_random_uuid()");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability_events");
+        await ExecuteAsync(database, "DELETE FROM wms.operator_availability");
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shift_extensions"));
+        Assert.True(await HasReferencesAsync(factory, user));
+    }
+}

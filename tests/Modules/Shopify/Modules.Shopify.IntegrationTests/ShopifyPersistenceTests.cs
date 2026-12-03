@@ -71,9 +71,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task StoreMirrorAndAuditRoundTripInOneSave()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var row = NewRow(tenantId, connectionId);
@@ -117,8 +118,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task MirrorFindsTheLatestCustomerSeenForAShopifyCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var (older, newer) = (Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -146,8 +148,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ConfiguredStoreRoundTrips()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var store = ShopifyStore.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), Now);
         var (advisor, classification, company) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         store.Configure(
@@ -184,9 +187,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task AStoreRowWithoutEditFieldsGetsTheColumnDefaults()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var store = ShopifyStore.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), Now);
         using (var scope = factory.Services.CreateScope())
         {
@@ -215,9 +219,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task HistoryDaysOutOfRangeIsRejectedByTheDatabase()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var store = ShopifyStore.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), Now);
         using (var scope = factory.Services.CreateScope())
         {
@@ -237,6 +242,7 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task AddStoreHistoryDaysMigratesDownAndUp()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -276,8 +282,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task TheSameOrderTwiceForOneConnectionIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
 
@@ -300,9 +307,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task TwoWritersOnTheSameRowTheSecondIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var row = NewRow(Guid.CreateVersion7(), Guid.CreateVersion7());
         using (var seed = factory.Services.CreateScope())
         {
@@ -334,9 +342,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ASecondCorrectionForTheSameTargetIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (tenantId, synonymId, orderId, mirrorId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var party = new ShopifyShippingFingerprint("Laura Gómez", "+573001112233", null, "Cra 5 # 10-20", Guid.CreateVersion7(), Guid.CreateVersion7());
         ShopifyCityCorrection NewCorrection() =>
@@ -374,8 +383,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ListBySynonymSeesTheCorrectionsOfEveryTenantAndOrigin()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (synonymId, departmentId, cityId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var party = new ShopifyShippingFingerprint("Laura Gómez", "+573001112233", "laura@verde.co", "Cra 5 # 10-20", departmentId, cityId);
         var order = ShopifyCityCorrection.ForOrder(
@@ -407,8 +417,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task TheStoreCreatedTwiceAtOnceIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
 
@@ -435,8 +446,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ASecondLiveImportOfTheStoreIs409ImportRunning()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SaveImportAsync(factory, NewImport(tenantId, connectionId));
@@ -450,8 +462,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ADoneImportDoesNotBlockANewOne()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var done = NewImport(tenantId, connectionId);
@@ -470,8 +483,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task TheSameShopifyVariantLinkedTwiceIsAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SaveLinkAsync(factory, NewLink(tenantId, connectionId, 10L, 100L));
@@ -490,8 +504,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ProductsSyncedAtRoundTrips()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var connectionId = Guid.CreateVersion7();
         var store = ShopifyStore.Create(connectionId, Guid.CreateVersion7(), Now);
         store.MarkProductsSynced(Now.AddHours(2));
@@ -511,8 +526,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task ImportIssuesRoundTripInCreationOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var import = NewImport(Guid.CreateVersion7(), Guid.CreateVersion7());
         await SaveImportAsync(factory, import);
 
@@ -582,9 +598,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task OrderEditRoundTripsWithTheContractColumns()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var row = NewRow(Guid.CreateVersion7(), Guid.CreateVersion7());
         row.MarkImported(Guid.CreateVersion7(), Guid.CreateVersion7(), 0m, null, Now);
         var edit = await SaveEditAsync(factory, row);
@@ -635,9 +652,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task DeletingTheMirrorRowDeletesItsEdits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var row = NewRow(Guid.CreateVersion7(), Guid.CreateVersion7());
         row.MarkImported(Guid.CreateVersion7(), Guid.CreateVersion7(), 0m, null, Now);
         await SaveEditAsync(factory, row);
@@ -651,9 +669,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task CustomLineMappingRoundTripsWithTheContractColumns()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var mapping = NewMapping(Guid.CreateVersion7(), Guid.CreateVersion7(), CustomTitle);
 
         await SaveAsync(factory, mapping);
@@ -693,8 +712,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task DuplicateTitleOnTheSameConnectionIsAlreadyMapped()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await SaveAsync(factory, NewMapping(tenantId, connectionId, "Garantía🚛"));
@@ -712,8 +732,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task FindVariantIdsByTitlesOnlyReadsItsConnection()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var storeA = Guid.CreateVersion7();
         var storeB = Guid.CreateVersion7();
@@ -735,8 +756,9 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task FindVariantIdsByTitlesTrimsTheRequestedTitles()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var variantId = Guid.CreateVersion7();
@@ -755,9 +777,10 @@ public sealed class ShopifyPersistenceTests
     [Fact]
     public async Task TheSetupStateRoundTrips()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var coverage = new ShopifyProductsCoverage(

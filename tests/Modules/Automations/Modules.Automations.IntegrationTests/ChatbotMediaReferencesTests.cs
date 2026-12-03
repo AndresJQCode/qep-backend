@@ -25,9 +25,10 @@ public sealed class ChatbotMediaReferencesTests
     [Fact]
     public async Task AFileInADraftIsReferenced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await TenantAsync(factory, connectionString);
         var fileId = Guid.CreateVersion7();
         var chatbotId = await BlankChatbotAsync(factory, tenant);
@@ -40,9 +41,10 @@ public sealed class ChatbotMediaReferencesTests
     [Fact]
     public async Task AFileOnlyInAPublishedVersionIsReferenced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await TenantAsync(factory, connectionString);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Servicio", Digits(), Digits());
         var fileId = await UploadedFileAsync(factory, tenant.TenantId);
@@ -60,9 +62,10 @@ public sealed class ChatbotMediaReferencesTests
     [Fact]
     public async Task AFileInASavedTemplateIsReferenced()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await TenantAsync(factory, connectionString);
         var fileId = Guid.CreateVersion7();
         await ExecuteAsync(connectionString,
@@ -79,9 +82,10 @@ public sealed class ChatbotMediaReferencesTests
     [Fact]
     public async Task AnotherTenantsReferenceDoesNotCount()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantA = await TenantAsync(factory, connectionString);
         var tenantB = await TenantAsync(factory, connectionString);
         var fileId = Guid.CreateVersion7();
@@ -96,9 +100,10 @@ public sealed class ChatbotMediaReferencesTests
     [Fact]
     public async Task AnUnreferencedFileIsNotReturned()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await TenantAsync(factory, connectionString);
         var used = Guid.CreateVersion7();
         var unused = Guid.CreateVersion7();

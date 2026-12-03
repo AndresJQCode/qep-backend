@@ -14,9 +14,20 @@ public sealed class TenantRegistrationService(
     IOutboxWriter outboxWriter,
     IClock clock,
     ITenantSlugAvailability slugAvailability,
-    IEnumerable<INewTenantProvisioning> provisioning)
+    IEnumerable<INewTenantProvisioning> provisioning,
+    ITenantSlugDirectory slugDirectory,
+    ITenantWorkspaceCreation workspaceCreation,
+    ITenantAccessVersion tenantAccessVersion,
+    INewTenantProvisioningLog provisioningLog)
     : ITenantRegistration
 {
+    /// <summary>D-6 del spec 2026-12-02: cuántos workspaces crea una persona en <see cref="WorkspaceLimitWindow"/>.</summary>
+    private const int DailyWorkspaceLimit = 5;
+    private static readonly TimeSpan WorkspaceLimitWindow = TimeSpan.FromHours(24);
+
+    /// <summary>Hasta cuándo el mismo pedido repetido devuelve el workspace que ya creó, en vez de <c>slug.taken</c>.</summary>
+    private static readonly TimeSpan WorkspaceRetryWindow = TimeSpan.FromMinutes(10);
+
     private static readonly string[] AdminRoles = [Membership.AdminRole];
     private const string Origin = Membership.RegistrationOrigin;
 
@@ -124,9 +135,135 @@ public sealed class TenantRegistrationService(
             throw new InvalidOperationException($"The reserved tenant {tenantId} already exists with another owner.");
         }
 
+        AddOwnedTenant(tenantId, ownerUserId, data, modules, TenantModuleSources.Invitation, correlationId, clock.UtcNow);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+        await ProvisionAsync(tenantId, cancellationToken);
+        return true;
+    }
+
+    public async Task<Guid> RegisterMemberWorkspaceAsync(
+        TenantId originTenantId,
+        Guid userId,
+        string userEmail,
+        TenantRegistrationData data,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        // El candado de la persona serializa el doble clic y las dos pestañas, hace exacto el tope de 24 horas y evita que
+        // OrphanUserCleanupWorker borre al usuario antes del INSERT: no hay FK entre esquemas.
+        await using var scope = await unitOfWork.BeginUserLifecycleScopeAsync(userEmail, cancellationToken);
+
+        // La resolución de permisos pudo dejar la membresía en el seguimiento de este mismo scope, y EF devolvería esa
+        // instancia vieja en vez de la fila.
+        unitOfWork.DiscardPendingChanges();
+        await EnsureCanCreateWorkspaceAsync(originTenantId, userId, cancellationToken);
+
+        var slug = Tenant.EnsureValidRegistration(
+            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
         var now = clock.UtcNow;
+        if (await slugDirectory.FindIdBySlugAsync(slug, cancellationToken) is { } takenBy)
+        {
+            return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
+                ? takenBy.Value
+                : throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+        }
+
+        await EnsureWithinDailyLimitAsync(userId, now, cancellationToken);
+
+        var tenantId = TenantId.New();
+        AddOwnedTenant(
+            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, TenantModuleSources.Signup, correlationId, now);
+        // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
+        auditRecorder.Record(
+            originTenantId.Value,
+            userId,
+            "tenancy.workspace.created",
+            "tenant",
+            tenantId.ToString(),
+            "success",
+            [],
+            now);
+
+        await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await scope.CommitAsync(cancellationToken);
+
+        // Desde acá el workspace existe: nada lo deshace, y cerrar la pestaña no lo deja a medias.
+        await tenantAccessVersion.BumpAsync(tenantId.Value, CancellationToken.None);
+        await ProvisionWithoutFailingAsync(tenantId);
+        return tenantId.Value;
+    }
+
+    /// <summary>§ 6.1, paso 4: todo desde la base, sin fiarse de la caché de permisos ni de lo que diga la SPA.</summary>
+    private async Task EnsureCanCreateWorkspaceAsync(TenantId originTenantId, Guid userId, CancellationToken cancellationToken)
+    {
+        var origin = await workspaceCreation.FindAsync(originTenantId, cancellationToken);
+        var membership = await membershipRepository.FindByUserAndTenantAsync(userId, originTenantId, cancellationToken);
+        // Un tenant ajeno, uno inactivo y uno que no existe responden lo mismo: 403, nunca 404.
+        if (origin is not { Status: TenantStatus.Active } || membership is not { State: MembershipState.Active })
+        {
+            throw new RequestForbiddenException(
+                "authorization.denied",
+                "The subject is not an active member of an active tenant.");
+        }
+
+        if (!origin.Allowed)
+        {
+            throw new RequestForbiddenException(
+                "tenancy.workspace_creation.disabled",
+                "This tenant does not let its members create workspaces.");
+        }
+    }
+
+    /// <summary>
+    /// § 6.1, paso 6: el tenant que ya tiene el slug es el que esta misma persona acaba de crear con los mismos datos. Sólo
+    /// confirma un tenant propio, así que no revela nada.
+    /// </summary>
+    private async Task<bool> IsSameRequestAsync(
+        TenantId existingId, Guid userId, string displayName, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var existing = await tenantRepository.GetAsync(existingId, cancellationToken);
+        if (existing is not { Status: TenantStatus.Active }
+            || now - existing.CreatedAt > WorkspaceRetryWindow
+            || !string.Equals(existing.DisplayName, displayName.Trim(), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var membership = await membershipRepository.FindByUserAndTenantAsync(userId, existingId, cancellationToken);
+        return membership is not null && existing.IsOwner(membership.Id);
+    }
+
+    /// <summary>D-6. El registro público no tiene cupo, así que puede haber más creaciones que el tope: hay sitio cuando sale de
+    /// la ventana la <see cref="DailyWorkspaceLimit"/>-ésima más reciente.</summary>
+    private async Task EnsureWithinDailyLimitAsync(Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var creations = await workspaceCreation.ListOwnedCreationsSinceAsync(
+            userId, now - WorkspaceLimitWindow, cancellationToken);
+        if (creations.Count >= DailyWorkspaceLimit)
+        {
+            throw new RequestRateLimitedException(
+                "tenancy.workspace_creation.limit_reached",
+                $"A person can create up to {DailyWorkspaceLimit} workspaces every 24 hours.",
+                creations[DailyWorkspaceLimit - 1] + WorkspaceLimitWindow - now);
+        }
+    }
+
+    /// <summary>El tenant, sus módulos, la membresía dueña, la auditoría y el outbox, sin guardar: lo común a las dos altas que
+    /// corren bajo un candado.</summary>
+    private void AddOwnedTenant(
+        TenantId tenantId,
+        Guid ownerUserId,
+        TenantRegistrationData data,
+        IReadOnlyCollection<TenantModuleKey> modules,
+        string moduleSource,
+        string correlationId,
+        DateTimeOffset now)
+    {
         var membershipId = MembershipId.New();
-        var tenant = Tenant.Create(
+        tenantRepository.Add(Tenant.Create(
             tenantId,
             data.Slug,
             data.DisplayName,
@@ -136,23 +273,22 @@ public sealed class TenantRegistrationService(
             membershipId,
             now,
             data.Country,
-            data.Language);
-        tenantRepository.Add(tenant);
+            data.Language));
 
         foreach (var key in modules)
         {
-            tenantModuleRepository.Add(TenantModule.Create(tenantId, key, TenantModuleSources.Invitation, now, note: null));
+            tenantModuleRepository.Add(TenantModule.Create(tenantId, key, moduleSource, now, note: null));
         }
 
         var owner = Membership.CreateActive(membershipId, ownerUserId, tenantId, AdminRoles, Origin, now);
         membershipRepository.Add(owner);
 
         auditRecorder.Record(
-            tenant.Id.Value,
+            tenantId.Value,
             ownerUserId,
             "tenancy.tenant.registered",
             "tenant",
-            tenant.Id.ToString(),
+            tenantId.ToString(),
             "success",
             [],
             now);
@@ -161,11 +297,27 @@ public sealed class TenantRegistrationService(
         {
             outboxWriter.Add(domainEvent, correlationId);
         }
+    }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await scope.CommitAsync(cancellationToken);
-        await ProvisionAsync(tenant.Id, cancellationToken);
-        return true;
+    /// <summary>
+    /// § 6.4: un 500 acá invitaría a reintentar un workspace que ya existe. Cada paso falla solo, queda en el log con el id del
+    /// tenant y no corta los que siguen.
+    /// </summary>
+    private async Task ProvisionWithoutFailingAsync(TenantId tenantId)
+    {
+        foreach (var step in provisioning)
+        {
+            try
+            {
+                await step.ProvisionAsync(tenantId, CancellationToken.None);
+            }
+#pragma warning disable CA1031 // Cualquier fallo: el tenant ya está confirmado y no hay a quién devolvérselo.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                provisioningLog.Failed(tenantId, step.GetType().Name, exception);
+            }
+        }
     }
 
     /// <summary>En orden de registro y uno por vez: lo que uno deje subir corta los que siguen.</summary>

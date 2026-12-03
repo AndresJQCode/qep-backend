@@ -58,6 +58,54 @@ public sealed class CustomerPersonTypeTests
         Assert.Equal(PersonType.Juridica, customer.PersonType);
     }
 
+    [Theory]
+    [InlineData(IdentificationType.CedFis)]
+    [InlineData(IdentificationType.Dimex)]
+    [InlineData(IdentificationType.Pasaporte)]
+    public void ACostaRicanJuridicaWithoutCedJurIsRejected(IdentificationType document)
+    {
+        var exception = Fails(() => Create(document, PersonType.Juridica, CostaRican()));
+
+        Assert.Equal("customers.customer.person_type_requires_ced_jur", exception.Code);
+        Assert.Equal(["IdentificationType"], exception.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void ACostaRicanJuridicaWithCedJurIsAccepted()
+    {
+        var customer = Create(IdentificationType.CedJur, PersonType.Juridica, CostaRican());
+
+        Assert.Equal(PersonType.Juridica, customer.PersonType);
+    }
+
+    [Fact]
+    public void ANaturalPersonCannotUseCedJur()
+    {
+        var exception = Fails(() => Create(IdentificationType.CedJur, PersonType.Natural, CostaRican()));
+
+        Assert.Equal("customers.customer.ced_jur_requires_juridica", exception.Code);
+        Assert.Equal(["IdentificationType"], exception.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(IdentificationType.CedFis)]
+    [InlineData(IdentificationType.Dimex)]
+    [InlineData(IdentificationType.CedJur)]
+    public void ACostaRicanCustomerWithoutPersonTypeKeepsItsDocument(IdentificationType document)
+    {
+        var customer = Create(document, null, CostaRican());
+
+        Assert.Equal(document, customer.IdentificationType);
+    }
+
+    [Fact]
+    public void ANaturalCostaRicanWithCedFisIsAccepted()
+    {
+        var customer = Create(IdentificationType.CedFis, PersonType.Natural, CostaRican());
+
+        Assert.Equal(PersonType.Natural, customer.PersonType);
+    }
+
     [Fact]
     public void UpdateWithJuridicaAndCcThrowsAndLeavesTheCustomerUntouched()
     {

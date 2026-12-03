@@ -39,7 +39,7 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
 
     /// <summary>
     /// La importación es colombiana: ofrece y acepta sólo los códigos de <c>CO</c>, aunque Customers ya conozca
-    /// los siete. Un NIF o un NIE se da de alta a mano, donde se ve el país.
+    /// los diez. Un NIF, un NIE o un documento de Costa Rica se da de alta a mano, donde se ve el país.
     /// </summary>
     public static IReadOnlyList<string> IdentificationTypes => DocumentTypesByCountry.AllowedFor("CO");
 
@@ -117,6 +117,16 @@ public sealed class ExcelCustomerRowRules : AbstractValidator<ExcelCustomerRow>
                 .WithMessage(
                     "The identification number cannot exceed " +
                     $"{CustomerIdentification.NumberMaxLength} characters.");
+
+        // NIT, CC y CE solo llevan digitos (con punto, guion y espacio). Regla aparte de las anteriores, por lo mismo
+        // que arriba: corre solo con el tipo reconocido y el numero presente, y no tapa la causa de otro rechazo.
+        RuleFor(row => row.IdentificationNumber)
+            .Must(_ => false)
+                .WithErrorCode("customers.import.row.identification_number_not_numeric")
+                .WithMessage(DocumentNumberFormat.NumericTypesMessage)
+            .When(row => IsSupportedIdentificationType(row.IdentificationType)
+                && !IsBlank(row.IdentificationNumber)
+                && !DocumentNumberFormat.IsValidFor(row.IdentificationType, row.IdentificationNumber));
 
         // El telefono es obligatorio (CustomerContactInfo). Se rechaza como fila, con su codigo,
         // por la misma razon que la direccion: si llegara vacio al dominio, la
@@ -773,6 +783,22 @@ public sealed class ImportCustomersHandler(
                 continue;
             }
 
+            // Documento vacío en la fila = conserva el guardado, y Update lo vuelve a validar. Un NIT/CC/CE con letras guardado
+            // antes de la regla numérica lo rechazaría y, sin try/catch por fila, tumbaría el archivo entero sin decir qué fila.
+            // Se adelanta para reportar sólo esa fila: la persona no envió el número, así que el error nombra la fila.
+            if (ToIdentification(candidate) is null
+                && customer is { IdentificationType: { } storedType, IdentificationNumber: { } storedNumber }
+                && !DocumentNumberFormat.IsValidFor(storedType.ToWireValue(), storedNumber))
+            {
+                errors.Add(new ImportRowError(
+                    candidate.RowNumber,
+                    "customers.import.row.identification_number_not_numeric",
+                    DocumentNumberFormat.NumericTypesMessage,
+                    nameof(ExcelCustomerRow.IdentificationNumber),
+                    ToRowData(candidate.SourceRow)));
+                continue;
+            }
+
             // Una jurídica se identifica con NIT: Update lanzaría la excepción de dominio y, como arriba,
             // no hay try/catch por fila — se adelanta para reportar sólo esa fila (spec 2026-10-26).
             if (customer.PersonType == PersonType.Juridica && (candidate.Type ?? customer.IdentificationType) is { } rowType && rowType != IdentificationType.Nit)
@@ -868,7 +894,8 @@ public sealed class ImportCustomersHandler(
                         CityName = candidate.City is null ? customer.CityName : null,
                         // La region va con el CityName: si la fila no trae ciudad se conserva el carril entero, y con ciudad (siempre
                         // colombiana aqui) la region se descarta.
-                        RegionId = candidate.City is null ? customer.RegionId : null
+                        RegionId = candidate.City is null ? customer.RegionId : null,
+                        RegionName = candidate.City is null ? customer.RegionName : null
                     },
                     new CustomerCommercialInfo
                     {

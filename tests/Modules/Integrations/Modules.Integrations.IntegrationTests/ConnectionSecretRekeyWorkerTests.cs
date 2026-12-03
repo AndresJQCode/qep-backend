@@ -18,6 +18,7 @@ namespace Modules.Integrations.IntegrationTests;
 /// afirmaciones negativas van después de esperar <see cref="ConnectionSecretRekeyWorker.FirstRunCompletion"/>:
 /// un sondeo no distingue "no cambió" de "todavía no cambió".
 /// </summary>
+// Host propio, fuera del pool: cada prueba deriva el host con otra llave (WithSecretProtection) y espera o corre el ConnectionSecretRekeyWorker registrado, y los hosts del pool no corren workers.
 public sealed class ConnectionSecretRekeyWorkerTests
 {
     private static readonly string OldKey =

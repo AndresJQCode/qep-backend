@@ -81,6 +81,31 @@ public sealed class EmployeeInputsRequestValidatorTests
             FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null)])));
 
     [Fact]
+    public void AnOccasionalIncomeIsNeverSalary()
+    {
+        var both = Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false), new IncomeInputRequest(Commissions, 1_000m, true, true)]);
+
+        Assert.Equal(["incomes[1].occasional"], FailedInputs(both));
+        var failure = Assert.Throws<ValidationException>(() => new EmployeeInputsRequestValidator().ValidateAndThrow(both)).Errors.Single();
+        Assert.Equal("Un ingreso ocasional no constituye salario.", failure.ErrorMessage);
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false, true)])));
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, true, false)])));
+    }
+
+    [Fact]
+    public void TheOccasionalMarkDoesNotReplaceTheClassification() =>
+        Assert.Equal(
+            ["incomes[0].salaryConstitutive"],
+            FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null, true)])));
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AnyIncomeCanBeAlreadyPaid(bool salaryConstitutive, bool occasional) =>
+        Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, salaryConstitutive, occasional, true)])));
+
+    [Fact]
     public void EveryLineNeedsItsConcept() =>
         Assert.Equal(
             ["deductions[0].conceptId"],
@@ -105,6 +130,39 @@ public sealed class EmployeeInputsRequestValidatorTests
     public void ABodyWithoutTheListsFails() =>
         Assert.Equal(["deductions", "incomes", "overtime"], FailedInputs(new EmployeeInputsRequest(null, null, null)));
 
+    private static EmployeeInputsRequest WithNote(string? notes) => new([], [], [], notes);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Horas extras hasta el 8 de noviembre")]
+    [InlineData("Primera línea\r\nsegunda línea")]
+    public void ANoteThatIsAbsentBlankOrShortPasses(string? notes) => Assert.Empty(FailedInputs(WithNote(notes)));
+
+    [Fact]
+    public void TheLimitIs500CharactersAfterTrimming()
+    {
+        Assert.Empty(FailedInputs(WithNote(new string('a', 500))));
+        Assert.Empty(FailedInputs(WithNote($"  {new string('a', 500)}  ")));
+        Assert.Empty(FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 500)))));
+        Assert.Equal(["notes"], FailedInputs(WithNote(new string('a', 501))));
+        Assert.Equal(["notes"], FailedInputs(WithNote($"  {new string('a', 501)}")));
+        Assert.Equal(["notes"], FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 501)))));
+    }
+
+    [Fact]
+    public void ANoteTooLongOrWithTheNullCharacterSaysSoOnItsField()
+    {
+        static string MessageOf(string notes) => Assert.Single(
+            Assert.Throws<ValidationException>(() => new EmployeeInputsRequestValidator().ValidateAndThrow(WithNote(notes))).Errors).ErrorMessage;
+
+        Assert.Equal("La nota no puede pasar de 500 caracteres.", MessageOf(new string('a', 501)));
+        Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("Hola\u0000mundo"));
+        Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("\u0000"));
+        Assert.Equal(["notes"], FailedInputs(WithNote("Hola\u0000mundo")));
+    }
+
     private static string[] FailedRecurring(RecurringConceptRequest request) =>
         Failed(new RecurringConceptRequestValidator(), request);
 
@@ -122,5 +180,27 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Equal(["amount"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 0m, false, null)));
         Assert.Equal(["cap"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, 99m)));
         Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(null, "Fixed", 100m, false, null)));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("EveryHalf")]
+    [InlineData("FirstHalf")]
+    [InlineData("SecondHalf")]
+    public void AKnownOrAbsentFrequencyPasses(string? frequency) =>
+        Assert.Empty(FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency)));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("secondHalf")]
+    [InlineData("1")]
+    [InlineData("Monthly")]
+    public void AnUnknownFrequencyFailsOnItsField(string frequency)
+    {
+        var request = new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency);
+
+        Assert.Equal(["frequency"], FailedRecurring(request));
+        var failure = Assert.Single(Assert.Throws<ValidationException>(() => new RecurringConceptRequestValidator().ValidateAndThrow(request)).Errors);
+        Assert.Equal("Elige una frecuencia válida (EveryHalf, FirstHalf o SecondHalf).", failure.ErrorMessage);
     }
 }

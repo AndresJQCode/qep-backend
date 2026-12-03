@@ -127,6 +127,11 @@ internal static class InAppNotificationMapper
         InAppNotificationKind.SupportTaskAssigned or InAppNotificationKind.SupportTicketAssigned => ["ticketId", "ticketNumber", "resolution"],
         InAppNotificationKind.HrMedicalExamsDue => ["pendingCount", "runDate"],
         InAppNotificationKind.HrExitExamRequired => ["employeeId", "employeeName", "dueDate"],
+        InAppNotificationKind.HrBirthdays => ["runDate", "today", "todayTotal", "upcoming", "upcomingTotal", "upcomingDate"],
+        InAppNotificationKind.WmsInventoryEventStopped => ["stopId", "documentType", "documentId"],
+        // El número es inmutable y quien ve la campana ya puede leer la tarea por HTTP; cantidades, productos y ubicaciones no viajan.
+        InAppNotificationKind.WmsTaskAssigned or InAppNotificationKind.WmsTaskUnassigned or InAppNotificationKind.WmsTaskUrgent =>
+            ["taskId", "taskNumber", "warehouseId"],
         _ => [],
     };
 

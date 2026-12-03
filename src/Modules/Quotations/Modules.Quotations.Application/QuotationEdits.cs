@@ -72,6 +72,10 @@ public interface IQuotationEdits : IQuotationHeaderEdits
 
     /// <summary>Los tipos municipales con «Sin retención» (owner 2026-11-13); null o vacío = sin marca.</summary>
     IReadOnlyList<string>? ClearedWithholdingTypes { get; }
+
+    /// <summary>El alcance y el precio de una cotización de proyecto (spec 2026-11-26 §6.3): reemplaza el bloque entero;
+    /// null conserva el guardado. Null por defecto, como <see cref="BillingCompanyId"/>.</summary>
+    ProjectScopeRequest? Project => null;
 }
 
 /// <summary>
@@ -133,6 +137,15 @@ internal sealed class QuotationPartiesRequestValidator : AbstractValidator<Quota
                 && !parties.BillsToFinalConsumer
                 && !string.IsNullOrWhiteSpace(parties.Billing?.Name));
 
+        // El país de quien se factura no se asume (spec 2026-11-27): se elige. Sólo al guardar, como el documento.
+        RuleFor(parties => parties.Billing!.Country)
+            .NotEmpty()
+            .WithMessage("The country is required when billing to someone else.")
+            .When(parties =>
+                requireBillingIdentification
+                && !parties.BillsToFinalConsumer
+                && !string.IsNullOrWhiteSpace(parties.Billing?.Name));
+
         // Un valor fuera de la lista es un error de campo y no una excepción de dominio: así el formulario
         // marca el input. Vale también para el cálculo previo, que no exige el campo pero no lo acepta mal escrito.
         RuleFor(parties => parties.Billing!.IdentificationType)
@@ -154,6 +167,14 @@ internal sealed class QuotationPartiesRequestValidator : AbstractValidator<Quota
                 .Contains(type!.Trim(), StringComparer.OrdinalIgnoreCase))
             .WithMessage("The person type must be one of Natural or Juridica.")
             .When(parties => !string.IsNullOrWhiteSpace(parties.Billing?.PersonType));
+
+        // (Nombre completo: Application ya tiene un DocumentNumberFormat de numeración.)
+        // NIT, CC y CE solo admiten dígitos y separadores. Aparte de la regla del tipo: un tipo desconocido no
+        // tiene regla de número. También en el cálculo previo, y también para un número viejo reenviado igual.
+        RuleFor(parties => parties.Billing!.IdentificationNumber)
+            .Must((parties, number) => BuildingBlocks.Domain.Identification.DocumentNumberFormat.IsValidFor(parties.Billing!.IdentificationType, number))
+            .WithMessage(BuildingBlocks.Domain.Identification.DocumentNumberFormat.NumericTypesMessage)
+            .When(parties => !string.IsNullOrWhiteSpace(parties.Billing?.IdentificationNumber));
 
         // Contra el valor recortado, que es lo que el dominio guarda y compara.
         RuleFor(parties => parties.Billing!.IdentificationNumber)
@@ -188,6 +209,11 @@ public abstract class QuotationEditsValidator<TEdits> : AbstractValidator<TEdits
         RuleFor(edits => edits.Shipping!)
             .SetValidator(new ShippingRequestValidator())
             .When(edits => edits.Shipping is not null);
+
+        // Con SetValidator sobre la propiedad, los errores salen como `Project.…`, que es lo que pinta la pantalla.
+        RuleFor(edits => edits.Project!)
+            .SetValidator(new ProjectScopeRequestValidator())
+            .When(edits => edits.Project is not null);
 
         RuleForEach(edits => edits.Items).ChildRules(item =>
         {
@@ -225,4 +251,22 @@ internal static class QuotationEditable
             "quotation.quotation.not_editable",
             "The quotation cannot be edited in its current status.");
     }
+}
+
+/// <summary>
+/// Una cotización de proyecto ignora el envío del cuerpo (spec 2026-11-26 §6.5), así que tampoco lo valida: el guardado y
+/// su cálculo previo lo quitan antes de validar. El tipo no viene en el cuerpo, y sólo se consulta cuando el bloque no
+/// pasaría: un envío bien escrito llega igual a la edición, que en un proyecto no lo aplica.
+/// </summary>
+internal static class ProjectIgnoredShipping
+{
+    public static async Task<bool> WouldFailAsync(
+        IQuotationRepository repository,
+        ShippingRequest? shipping,
+        Guid tenantId,
+        Guid quotationId,
+        CancellationToken cancellationToken) =>
+        !ShippingRequestValidator.Accepts(shipping)
+        && await repository.FindKindAsync(tenantId, new QuotationId(quotationId), cancellationToken)
+            == QuotationKind.Project;
 }

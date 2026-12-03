@@ -40,6 +40,8 @@ public static class LegalBasis
             ["ExtraDayRate"] = ("Hora extra diurna", "CST, Ley 2466/2025"),
             ["ExtraNightRate"] = ("Hora extra nocturna", "CST, Ley 2466/2025"),
             ["NightSurchargeRate"] = ("Recargo nocturno", "CST, Ley 2466/2025"),
+            ["GeneralIllnessFirst90DaysRate"] = ("Incapacidad común, días 1 a 90", "CST art. 227; Decreto 780/2016 art. 2.2.3.3.1"),
+            ["GeneralIllnessAfter90DaysRate"] = ("Incapacidad común, días 91 a 180", "CST art. 227; Decreto 780/2016 art. 2.2.3.3.1"),
             ["SolidarityFund"] = ("Fondo de solidaridad pensional", "Ley 100/1993 art. 27"),
         };
 

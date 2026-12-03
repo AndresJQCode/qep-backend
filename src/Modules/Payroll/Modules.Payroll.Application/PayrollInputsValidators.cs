@@ -12,6 +12,9 @@ public static class InputLimits
 
     public const int MaxDeductionLines = 50;
 
+    /// <summary>La nota por empleado y quincena, ya recortada: es el <c>varchar(500)</c> de <c>payroll.period_notes</c>.</summary>
+    public const int MaxNoteLength = 500;
+
     public const decimal MaxHours = 360m;
 
     /// <summary>Exclusivo: un monto es menor que 10 000 000 000 000 000.</summary>
@@ -39,6 +42,7 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
             AddListFailure(context, "Overtime", request.Overtime, InputLimits.MaxOvertimeLines);
             AddListFailure(context, "Incomes", request.Incomes, InputLimits.MaxIncomeLines);
             AddListFailure(context, "Deductions", request.Deductions, InputLimits.MaxDeductionLines);
+            AddNoteFailure(context, request.Notes);
 
             var seen = new HashSet<Guid>();
             for (var index = 0; index < (request.Overtime?.Count ?? 0); index++)
@@ -78,6 +82,10 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
                 {
                     context.AddFailure($"Incomes[{index}].SalaryConstitutive", "Indica si el ingreso constituye salario.");
                 }
+                else if (line.SalaryConstitutive == true && line.Occasional == true)
+                {
+                    context.AddFailure($"Incomes[{index}].Occasional", "Un ingreso ocasional no constituye salario.");
+                }
             }
 
             for (var index = 0; index < (request.Deductions?.Count ?? 0); index++)
@@ -93,6 +101,25 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
                 AmountRule(context, $"Deductions[{index}]", line.Amount);
             }
         });
+
+    // El carácter nulo va primero: PostgreSQL no lo guarda en un texto y sería un 500. El largo se cuenta ya recortado y en caracteres
+    // (puntos de código, como varchar(500)), no en unidades UTF-16.
+    private static void AddNoteFailure(ValidationContext<EmployeeInputsRequest> context, string? notes)
+    {
+        if (notes is null)
+        {
+            return;
+        }
+
+        if (notes.Contains('\0', StringComparison.Ordinal))
+        {
+            context.AddFailure("Notes", "La nota tiene un carácter no permitido.");
+        }
+        else if (notes.Trim().EnumerateRunes().Count() > InputLimits.MaxNoteLength)
+        {
+            context.AddFailure("Notes", $"La nota no puede pasar de {InputLimits.MaxNoteLength} caracteres.");
+        }
+    }
 
     private static void AddListFailure<T>(ValidationContext<EmployeeInputsRequest> context, string name, IReadOnlyList<T>? list, int max)
     {
@@ -131,6 +158,10 @@ public sealed class RecurringConceptRequestValidator : PayrollValidator<Recurrin
             .Must(value => value is { } id && id != Guid.Empty).WithMessage("Elige un concepto.");
         RuleFor(request => request.Mode)
             .Must(value => EnumNames.TryParse<RecurringMode>(value, out _)).WithMessage("Elige un modo válido (Fixed o Proportional).");
+        RuleFor(request => request.Frequency)
+            .Must(value => EnumNames.TryParse<RecurringFrequency>(value, out _))
+            .WithMessage("Elige una frecuencia válida (EveryHalf, FirstHalf o SecondHalf).")
+            .When(request => request.Frequency is not null);
         RuleFor(request => request.Amount)
             .Must(InputLimits.IsValidAmount).WithMessage("El valor debe ser mayor que 0 y con máximo 2 decimales.");
         RuleFor(request => request.Cap)

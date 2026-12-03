@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Identification;
+
 namespace Modules.Quotations.Domain;
 
 /// <summary>
@@ -19,7 +21,7 @@ public sealed record QuotationPartyDetails
     /// <see cref="QuotationParty"/> lo descarta en la de entrega.</summary>
     public PartyPersonType? PersonType { get; init; }
 
-    /// <summary>Uno de los siete códigos (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID; qué país acepta cuáles lo dice <c>DocumentTypesByCountry</c>): el tipo del <see cref="IdentificationNumber"/>. Misma
+    /// <summary>Uno de los diez códigos (NIT, CC, CE, PASAPORTE, NIF, NIE, TAX_ID, CED_FIS, DIMEX, CED_JUR; qué país acepta cuáles lo dice <c>DocumentTypesByCountry</c>): el tipo del <see cref="IdentificationNumber"/>. Misma
     /// suerte que el número: sólo existe en facturación y se exige donde el número se exige.</summary>
     public PartyIdentificationType? IdentificationType { get; init; }
 
@@ -33,8 +35,9 @@ public sealed record QuotationPartyDetails
 
     public Guid? CityId { get; init; }
 
-    /// <summary>País ISO 3166-1 alfa-2. <c>null</c> es Colombia (<c>CO</c>), que es lo que tienen todas las
-    /// filas guardadas antes de la columna y lo que sigue mandando Shopify. Un país distinto trae la
+    /// <summary>País ISO 3166-1 alfa-2. En el envío, <c>null</c> es Colombia (<c>CO</c>), que es lo que tienen todas las
+    /// filas guardadas antes de la columna y lo que sigue mandando Shopify. En la facturación <c>CO</c> se guarda literal
+    /// y <c>null</c> es «sin país» (spec 2026-11-27; lo viejo se lee con <see cref="QuotationParty.EffectiveCountry"/>). Un país distinto trae la
     /// ciudad escrita (<see cref="CityName"/>) y ningún id de DIVIPOLA.</summary>
     public string? Country { get; init; }
 
@@ -74,6 +77,11 @@ public sealed record QuotationPartyDetails
     // el dominio de Customers; si allá cambia, cambia acá también.
     public const int IdentificationNumberMaxLength = 32;
 
+    /// <summary>Si la parte es de Costa Rica (spec 2026-11-28). A diferencia de <see cref="IsColombian"/>, un país en blanco no lo es.</summary>
+    public bool IsCostaRican =>
+        !string.IsNullOrWhiteSpace(Country)
+        && string.Equals(Country.Trim(), DocumentTypesByCountry.CostaRicaCountryCode, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Colombia por omisión: <c>null</c>, vacío y <c>CO</c> son la misma parte.</summary>
     public bool IsColombian =>
         string.IsNullOrWhiteSpace(Country)
@@ -85,12 +93,15 @@ public sealed record QuotationPartyDetails
         ? DepartmentId is not null && CityId is not null
         : !string.IsNullOrWhiteSpace(CityName);
 
-    internal QuotationPartyDetails Normalized(string fieldPrefix)
+    /// <param name="keepColombia">Sólo la facturación (spec 2026-11-27): guarda <c>CO</c> literal, para distinguir una
+    /// parte colombiana de una sin país. El envío sigue guardando Colombia como <c>null</c>.</param>
+    internal QuotationPartyDetails Normalized(string fieldPrefix, bool keepColombia = false)
     {
-        var country = NormalizeCountry(Country);
+        var country = NormalizeCountry(Country, keepColombia);
         var normalized = this with { Country = country };
         normalized.EnsureLane(fieldPrefix);
         normalized.EnsureDocumentTypeAllowed(fieldPrefix);
+        normalized.EnsureDocumentNumberIsNumeric(fieldPrefix);
         normalized.EnsurePostalCodeFits(fieldPrefix);
         return normalized.NormalizedFields(country);
     }
@@ -153,13 +164,33 @@ public sealed record QuotationPartyDetails
         }
     }
 
+    // Siempre se comprueba al escribir, también con un número viejo reenviado sin cambios: sólo se lee sin pasar por acá.
+    // Un número vacío no se toca (que falte lo dice otra regla) y los tipos no numéricos pasan siempre.
+    private void EnsureDocumentNumberIsNumeric(string fieldPrefix)
+    {
+        if (IdentificationType is { } type
+            && !string.IsNullOrWhiteSpace(IdentificationNumber)
+            && !DocumentNumberFormat.IsValidFor(type.ToWireValue(), IdentificationNumber))
+        {
+            var message = DocumentNumberFormat.NumericTypesMessage;
+            throw new QuotationsDomainException(
+                "quotations.party.identification_number_not_numeric",
+                message,
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    [$"{fieldPrefix}.IdentificationNumber"] = [message]
+                });
+        }
+    }
+
     private static QuotationsDomainException LaneInvalid(string field, string message) =>
         new("quotations.party.city_lane_invalid", message,
             new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
 
-    // CO se guarda como null: una sola forma para Colombia, así las filas nuevas son iguales a las viejas y
-    // la igualdad de registros (Shopify compara partes) no depende de cómo se escribió el país.
-    private static string? NormalizeCountry(string? value)
+    // En el envío, CO se guarda como null: una sola forma para Colombia, así las filas nuevas son iguales a las viejas y
+    // la igualdad de registros (Shopify compara partes) no depende de cómo se escribió el país. En la facturación se
+    // guarda CO literal (keepColombia), porque ahí null significa «sin país».
+    private static string? NormalizeCountry(string? value, bool keepColombia)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -174,7 +205,7 @@ public sealed record QuotationPartyDetails
                 "The party country must be an ISO 3166-1 alpha-2 code.");
         }
 
-        return code == ColombiaCountryCode ? null : code;
+        return code == ColombiaCountryCode && !keepColombia ? null : code;
     }
 
     private QuotationPartyDetails NormalizedFields(string? country) => new()

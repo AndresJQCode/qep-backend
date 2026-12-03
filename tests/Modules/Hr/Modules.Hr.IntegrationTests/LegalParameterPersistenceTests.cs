@@ -15,6 +15,9 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Las pruebas que escriben usan vigencias desde 2090 para no chocar con las filas sembradas por la migración.
+    private static readonly DateOnly WrittenByTheseTests = new(2090, 1, 1);
+
     private readonly World _world;
 
     public LegalParameterPersistenceTests(World world) => _world = world;
@@ -58,10 +61,14 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
     [Fact]
     public async Task TheMigrationKeepsSeededRowsWithoutAuthor()
     {
+        // La base es de toda la clase y las otras pruebas escriben filas con autor desde 2090: sólo se miran las sembradas, o el
+        // resultado depende del orden en que corran (falló así en la suite del 2026-11-29).
         var (values, brackets) = await InScopeAsync(async provider =>
         {
             var repository = provider.GetRequiredService<ILegalParameterRepository>();
-            return (await repository.ListValuesAsync(Ct), await repository.ListBracketsAsync(Ct));
+            return (
+                (await repository.ListValuesAsync(Ct)).Where(row => row.EffectiveFrom < WrittenByTheseTests).ToList(),
+                (await repository.ListBracketsAsync(Ct)).Where(row => row.EffectiveFrom < WrittenByTheseTests).ToList());
         });
 
         Assert.NotEmpty(values);
@@ -79,6 +86,12 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
         Assert.Equal(
             1_750_905m,
             values.Single(row => row.Key == LegalParameterKey.Smmlv && row.EffectiveFrom == new DateOnly(2026, 1, 1)).Value);
+
+        // R-1 (spec 2026-12-03, ausencias): AddGeneralIllnessRates sólo amplía el CHECK. Una fila sembrada por la migración la leería
+        // un pod viejo, que no conoce la clave y responde 500; las dos las carga el operador por la consola.
+        Assert.DoesNotContain(
+            values,
+            row => row.Key is LegalParameterKey.GeneralIllnessFirst90DaysRate or LegalParameterKey.GeneralIllnessAfter90DaysRate);
     }
 
     [Fact]

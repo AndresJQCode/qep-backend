@@ -16,8 +16,9 @@ namespace Modules.Tenancy.IntegrationTests;
 /// stub sobre un tenant con fila y el endpoint <c>/modules</c>. Corre con el stub de desarrollo; la
 /// cookie real va en <c>RealAuthenticationApiTests</c>.
 /// </summary>
-public sealed class TenantModulesApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
+public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
+    // OwnTenancyHost y no el pool: esta fábrica fija operador y stub de auth, y un par del pool tiene un solo host.
     // Es la prueba de que EF ordena el INSERT de tenants antes que el de tenant_modules: los dos
     // salen del mismo SaveChangesAsync de TenantRegistrationService, y sin la FK en el modelo el
     // orden no estaría garantizado (23503).
@@ -99,15 +100,15 @@ public sealed class TenantModulesApiTests(SharedTenancyHost host) : IClassFixtur
         Assert.Equal(tenantId, modules.TenantId);
         // Spec 2026-10-09 §6.2 y spec 2026-10-13 D3: messaging y pipeline van al final y, como pos, no vienen con el signup.
         Assert.Equal(
-            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "coordinadora"],
+            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora"],
             modules.Modules.Select(module => module.Key));
-        Assert.All(modules.Modules.Where(module => module.Key is not ("pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "coordinadora")), module =>
+        Assert.All(modules.Modules.Where(module => module.Key is not ("pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "wms" or "projects" or "coordinadora")), module =>
         {
             Assert.True(module.Enabled);
             Assert.True(module.Contracted);
             Assert.Empty(module.MissingDependencies);
         });
-        Assert.All(modules.Modules.Where(module => module.Key is "pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "coordinadora"), module =>
+        Assert.All(modules.Modules.Where(module => module.Key is "pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "wms" or "projects" or "coordinadora"), module =>
         {
             Assert.False(module.Enabled);
             Assert.False(module.Contracted);
@@ -143,7 +144,7 @@ public sealed class TenantModulesApiTests(SharedTenancyHost host) : IClassFixtur
 
         var modules = await ModulesAsync(client, tenantId);
 
-        Assert.Equal(25, modules.Modules.Count);
+        Assert.Equal(27, modules.Modules.Count);
         Assert.All(modules.Modules, module =>
         {
             Assert.True(module.Enabled);

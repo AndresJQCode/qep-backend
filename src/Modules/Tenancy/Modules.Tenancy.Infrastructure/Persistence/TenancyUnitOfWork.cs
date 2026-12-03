@@ -69,6 +69,10 @@ internal sealed class TenancyUnitOfWork(TenancyDbContext dbContext) : ITenancyUn
         public ValueTask DisposeAsync() => transaction.DisposeAsync();
     }
 
+    // La auditoría (TenancyAuditRecorder) y el outbox (OutboxWriter) se agregan a este mismo DbContext: limpiar
+    // el seguimiento los descarta junto con el agregado, así que un reintento no los duplica.
+    public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         try

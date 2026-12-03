@@ -21,9 +21,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersDefaultStateWaiting()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var waiting = await ShopifyInboxSeed.WaitingAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_201L);
         var ignored = await ShopifyInboxSeed.IgnoredAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_202L);
@@ -51,9 +52,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersFilterByConnectionAndRejectUnknownState()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ShopifyInboxSeed.WaitingAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_211L);
         using var client = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, OrdersPermissions.OrderRead);
@@ -72,9 +74,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersOtherTenantReturns403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var owner = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var row = await ShopifyInboxSeed.WaitingAsync(factory, owner.TenantId, owner.ConnectionId, 5_550_000_000_221L);
         var intruder = await RegisterTenantAsync(factory);
@@ -101,9 +104,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersWithoutPermissionOrModuleReturn403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var row = await ShopifyInboxSeed.WaitingAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_231L);
         using var reader = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, OrdersPermissions.OrderRead);
@@ -129,9 +133,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task SummaryEmptyTenantAllZeros()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, tenant.TenantId);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, OrdersPermissions.OrderRead);
@@ -148,9 +153,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task SummaryCountsEachBucket()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ShopifyInboxSeed.WaitingAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_241L);
         await ShopifyInboxSeed.ImportedAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_242L, """[{"code":"total_difference","detail":null}]""");
@@ -172,9 +178,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task RetryResolvedProductImports()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await world.ConfigureStoreAsync(factory);
         var snapshot = await ShopifyInboxSeed.SnapshotAsync(factory, 5_550_000_000_251L);
@@ -211,9 +218,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task ReviewClearsFromWithWarnings()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var flagged = await ShopifyInboxSeed.ImportedAsync(
             factory, world.TenantId, world.ConnectionId, 5_550_000_000_261L, """[{"code":"shipping_address_unresolved","detail":null}]""");
@@ -271,9 +279,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersWithWarningsWithoutStateIgnoresTheDefaultState()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var flagged = await ShopifyInboxSeed.ImportedAsync(
             factory, world.TenantId, world.ConnectionId, 5_550_000_000_281L, """[{"code":"total_difference","detail":null}]""");
@@ -294,9 +303,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersCancelledAfterInvoiceCloseWithTheSummary()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var invoiced = await ShopifyInboxSeed.CancelledAfterInvoiceAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_301L);
         await ShopifyInboxSeed.CancelledAsync(factory, world.TenantId, world.ConnectionId, 5_550_000_000_302L);
@@ -328,9 +338,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersCancelledAfterInvoiceWithAnotherStateReturns422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, tenant.TenantId);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, OrdersPermissions.OrderRead);
@@ -351,9 +362,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersCarryNormalizedLastErrorCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var rejected = await ShopifyInboxSeed.ImportedWithErrorAsync(
             factory, world.TenantId, world.ConnectionId, 5_550_000_000_291L, "order.order.not_pending; Ignored; order.order.not_pending");
@@ -372,9 +384,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task OrdersPageBeyondTheCapReturns422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, tenant.TenantId);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, OrdersPermissions.OrderRead);
@@ -389,9 +402,10 @@ public sealed class ShopifyInboxApiTests
     [Fact]
     public async Task SummaryAlwaysCarriesChangesToReview()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, tenant.TenantId);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, OrdersPermissions.OrderRead);

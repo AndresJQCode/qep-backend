@@ -37,13 +37,21 @@ internal static class VacationWrites
     /// El solapamiento con las demás del empleado en la empresa, ignorando <paramref name="ignored"/> (la que se edita). La base lo
     /// frena también (<c>EX_vacations_no_overlap</c>) para dos registros simultáneos que esta lectura no ve.
     /// </summary>
-    public static void EnsureNoOverlap(IEnumerable<Vacation> others, VacationId? ignored, DateOnly start, DateOnly end) =>
+    public static void EnsureNoOverlap(
+        IEnumerable<Vacation> others, IEnumerable<Absence> absences, VacationId? ignored, DateOnly start, DateOnly end) =>
         PayrollConflicts.Run(() =>
         {
+            // An absence in the same days is the same conflict for the screen: the days cannot be vacation and absence at once.
             if (others.Any(other => other.Id != ignored && other.Overlaps(start, end)))
             {
                 throw new PayrollDomainException(
                     PayrollErrorCodes.VacationOverlap, "The employee already has vacations that overlap those dates.");
+            }
+
+            if (absences.Any(absence => absence.Overlaps(start, end)))
+            {
+                throw new PayrollDomainException(
+                    PayrollErrorCodes.VacationOverlap, "The employee already has an absence that overlaps those dates.");
             }
         });
 }
@@ -54,6 +62,7 @@ public sealed class CreateVacationHandler(
     ITenantClock tenantClock,
     VacationRules rules,
     IVacationRepository vacations,
+    IAbsenceRepository absences,
     VacationLocks locks,
     VacationComposer composer,
     PeriodActors actors,
@@ -77,7 +86,8 @@ public sealed class CreateVacationHandler(
             command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken);
 
         var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        VacationWrites.EnsureNoOverlap(today, null, start, end);
+        VacationWrites.EnsureNoOverlap(
+            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), null, start, end);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var created = Vacation.Create(
@@ -107,6 +117,7 @@ public sealed class UpdateVacationHandler(
     ITenantClock tenantClock,
     VacationRules rules,
     IVacationRepository vacations,
+    IAbsenceRepository absences,
     VacationLocks locks,
     VacationComposer composer,
     PeriodActors actors,
@@ -140,7 +151,8 @@ public sealed class UpdateVacationHandler(
             command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken);
 
         var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        VacationWrites.EnsureNoOverlap(today, found.Id, start, end);
+        VacationWrites.EnsureNoOverlap(
+            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), found.Id, start, end);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var businessDays = VacationWrites.BusinessDaysOf(origin, request, facts);

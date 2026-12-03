@@ -14,6 +14,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- El arranque con reintento del Valkey de prueba, compartido con los *.IntegrationTests (el ValkeyTestServer con ACL es el propio de este proyecto). -->
+    <Compile Include="..\..\Shared\ValkeyStartup.cs" Link="Shared\ValkeyStartup.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Los adaptadores entre módulos y los validadores de opciones del composition root son
          internal (InternalsVisibleTo en Bootstrapper.csproj). Los módulos llegan transitivos por
          esta referencia. -->

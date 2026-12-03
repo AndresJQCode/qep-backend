@@ -1,5 +1,3 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Npgsql;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
@@ -15,12 +13,8 @@ public sealed class OutboxPollingIndexTests
     [Fact]
     public async Task TheConsumerPollingQueryUsesTheEventNameIndex()
     {
-        await using var database = await StartDatabaseAsync();
-        var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-
-        // Crear un cliente arranca el host, que aplica las migraciones.
-        using var client = factory.CreateClient();
+        await using var lease = await RentAsync();
+        var connectionString = lease.ConnectionString;
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -49,27 +43,5 @@ public sealed class OutboxPollingIndexTests
         }
 
         Assert.Contains(plan, line => line.Contains(IndexName, StringComparison.Ordinal));
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

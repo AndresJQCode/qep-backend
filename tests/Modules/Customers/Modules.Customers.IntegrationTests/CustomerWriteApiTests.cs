@@ -11,8 +11,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateReturnsCreatedWithTheLocationOfTheNewCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -67,8 +68,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateEmitsASequentialCucPerTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client, "Mediano", "CLI");
@@ -88,8 +90,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithoutClassificationEmitsACucWithoutPrefix()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
 
@@ -105,8 +108,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateCanRemoveAndAssignTheClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client, "Mediano", "CLI");
@@ -145,8 +149,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task TheCucSequenceIsSharedAcrossDifferentClassificationsOfTheSameTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var retail = await CreateClassificationAsync(client, "Minorista", "MIN");
@@ -167,8 +172,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task TheCucSequenceIsIsolatedPerTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateClient(
             factory,
@@ -203,8 +209,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithAnUnknownCityIsRejectedWithItsDomainCode()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -242,8 +249,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithAnotherTenantsClassificationIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateClient(
             factory,
@@ -268,8 +276,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateRejectsADuplicateIdentification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -297,8 +306,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateRejectsADuplicateThatOnlyDiffersInSurroundingWhitespace()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -322,8 +332,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateAllowsTheSameNumberWithAnotherIdentificationType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -392,8 +403,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithoutAnAddressIsACompleteCustomerWithAnEmptyBook()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -432,8 +444,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithAnAddressTooLongMarksTheAddressField()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -454,8 +467,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithoutPhoneMarksOnlyThePhone()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -486,8 +500,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateWithoutTheManagePermissionIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var manager = CreateManager(factory);
         var city = await EnsureCityAsync(manager);
         var classification = await CreateClassificationAsync(manager);
@@ -540,8 +555,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateRejectsABlankPhoneClearsABlankEmailAndReplacesThemWhenGiven()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -607,8 +623,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateAndUpdateRoundTripVatSurplus()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -640,8 +657,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateKeepsTheCucWhenTheClassificationDoesNotChange()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -675,8 +693,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateAnUnknownCustomerIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -694,8 +713,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateKeepingItsOwnIdentificationIsAllowed()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -720,8 +740,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateCanChangeTheCityAndTheClassification()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client, "Mediano", "CLI");
@@ -753,8 +774,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task MakingAnotherAddressPrincipalKeepsTheCustomerAddressAndCity()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -785,8 +807,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateChangesTheCustomerAddressWithoutTouchingTheAddressBook()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var cities = await EnsureCitiesAsync(client, 2);
         var classification = await CreateClassificationAsync(client);
@@ -818,8 +841,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateClearingTheAddressKeepsTheAddressBook()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -847,8 +871,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateACustomerOfAnotherTenantIsForbidden()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var mine = CreateManager(factory);
         using var theirs = CreateClient(
             factory, OtherSubjectId, OtherTenantId, CustomersPermissions.CustomerManage);
@@ -873,8 +898,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task CreateAForeignCustomerStoresTheHandwrittenCityAndNoDivipolaCity()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         // La ciudad existe igual: el punto es que un cliente de afuera no la usa.
         await EnsureCityAsync(client);
@@ -898,8 +924,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ASpanishNifRoundTripsThroughPostGetAndPut()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
         var body = NewForeignCustomerBody(classification.Id, identificationNumber: "12345678Z");
@@ -921,17 +948,60 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal("NIF", saved?.IdentificationType);
     }
 
+    // Spec 2026-11-28: Costa Rica tiene sus propios documentos; un cliente de allá guarda CED_FIS y lo devuelve igual.
+    [Fact]
+    public async Task ACostaRicanCedFisRoundTripsThroughPostAndGet()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var body = NewForeignCustomerBody(
+            classification.Id, country: "CR", cityName: "San José", name: "Verde Esencial S.A.",
+            identificationType: "CED_FIS", identificationNumber: "102340567", address: "Avenida Central 100",
+            phone: "+506 2222 3333", email: "compras@verde.cr");
+
+        var created = await client.PostAsJsonAsync(CustomersUrl(), body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var customer = await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(customer);
+        var read = await client.GetFromJsonAsync<CustomerResponse>(
+            $"{CustomersUrl()}/{customer.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal("CED_FIS", read?.IdentificationType);
+        Assert.Equal("CR", read?.Country);
+    }
+
+    [Fact]
+    public async Task ATaxIdForACostaRicanCustomerIsA422OnIdentificationType()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var body = NewForeignCustomerBody(
+            classification.Id, country: "CR", cityName: "San José", identificationType: "TAX_ID",
+            identificationNumber: "102340567", phone: "+506 2222 3333");
+
+        var response = await client.PostAsJsonAsync(CustomersUrl(), body, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
     [Fact]
     public async Task AColombianTypeForASpanishCustomerIsA422OnIdentificationType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
         var response = await client.PostAsJsonAsync(
             CustomersUrl(),
-            NewForeignCustomerBody(classification.Id, identificationType: "CC"),
+            NewForeignCustomerBody(classification.Id, identificationType: "CC", identificationNumber: "12345678"),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -960,7 +1030,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         var rejected = await client.PutAsJsonAsync(
             $"{CustomersUrl()}/{customer.Id}",
-            NewForeignCustomerBody(classification.Id, identificationType: "CC"),
+            NewForeignCustomerBody(classification.Id, identificationType: "CC", identificationNumber: "12345678"),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
@@ -970,6 +1040,54 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             $"{CustomersUrl()}/{customer.Id}", NewForeignCustomerBody(classification.Id), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, fixedUp.StatusCode);
+    }
+
+    // NIT, CC y CE solo admiten dígitos y separadores: el rechazo llega como validation.failed con la clave del campo.
+    [Fact]
+    public async Task CreatingACustomerWithALetteredNitIsRejectedOnTheNumber()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(),
+            NewCustomerBody(city.CityId, classification.Id, identificationNumber: "ACME SAS"),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await ProblemCodeAsync(response));
+        Assert.Contains("IdentificationNumber", await ValidationFieldsAsync(response));
+    }
+
+    // Una fila guardada antes de la regla se sigue leyendo: la regla solo bloquea al escribir.
+    [Fact]
+    public async Task AStoredLetteredNitIsStillReadable()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var customer = await CreateCustomerAsync(client, city.CityId, classification.Id);
+        await using (var connection = new Npgsql.NpgsqlConnection(connectionString))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE customers.customers SET identification_number = 'ACME SAS' WHERE id = @id";
+            command.Parameters.AddWithValue("id", customer.Id);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        var read = await client.GetAsync($"{CustomersUrl()}/{customer.Id}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var stored = await read.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
+        Assert.Equal("ACME SAS", stored?.IdentificationNumber);
     }
 
     /// <summary>
@@ -982,8 +1100,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task AForeignCustomerGetsAZeroedDepartmentInItsCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -1007,8 +1126,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task AForeignCustomerIsCreatedWithoutAnAddressBookRow()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -1032,8 +1152,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task AForeignCustomerWithoutACityNameMarksThatField()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -1053,8 +1174,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task AColombianCustomerWithoutACityIdMarksThatField()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -1083,8 +1205,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ACountryThatIsNotTwoLettersIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
 
@@ -1106,8 +1229,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdateMovingACustomerAbroadDropsItsDivipolaCity()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -1133,8 +1257,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task PersonTypeRoundTripsThroughPostGetAndPut()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -1177,8 +1302,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task JuridicaWithCcIsA422OnIdentificationType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -1212,8 +1338,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task OnCustomerSaveIsA422OnPersonType()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantPersonTypeRequirementAsync(factory, "OnCustomerSave");
 
@@ -1252,8 +1379,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ACustomerWithoutDocumentGetsACucWhenThePolicyAllowsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var client = CreateManager(factory);
@@ -1273,8 +1401,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task TwoCustomersWithoutDocumentCoexist()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var client = CreateManager(factory);
@@ -1294,8 +1423,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ATypeWithoutNumberIsA422OnTheNumber()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var client = CreateManager(factory);
@@ -1313,8 +1443,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task TheDefaultPolicyStillRequiresTheDocument()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -1332,8 +1463,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ReenablingThePolicyDoesNotBlockEditingAnOldCustomer()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, false, true, false, true);
         using var client = CreateManager(factory);
@@ -1386,8 +1518,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ForeignCustomerRoundTripsRegion()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
         var madrid = await MadridRegionIdAsync(client);
@@ -1407,8 +1540,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task UpdatingWithoutRegionClearsIt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
         var madrid = await MadridRegionIdAsync(client);
@@ -1430,8 +1564,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task ColombianCustomerWithRegionIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
@@ -1460,8 +1595,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
     [Fact]
     public async Task RegionOfAnotherCountryIs422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         var classification = await CreateClassificationAsync(client);
         var madrid = await MadridRegionIdAsync(client);
@@ -1473,5 +1609,146 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.region_invalid", body, StringComparison.Ordinal);
         Assert.Contains("RegionId", body, StringComparison.Ordinal);
+    }
+
+    // ---- Region escrita (regionName, spec 2026-11-29) ------------------------------------------
+    //
+    // Como la region guardada: toda lectura sale del JSON de la respuesta HTTP, no del DTO.
+
+    private static object ForeignBodyWithRegionName(
+        Guid classificationId, string? regionName, string country = "FR", Guid? regionId = null) =>
+        new
+        {
+            name = "Verde Esencial SARL",
+            identificationType = "PASAPORTE",
+            identificationNumber = "X1234567",
+            phone = "+33 1 00 00 00 00",
+            email = "compras@verde.fr",
+            address = "Rue de Rivoli 1",
+            country,
+            cityName = "Paris",
+            regionId,
+            regionName,
+            classificationId,
+            vatSurplus = false
+        };
+
+    [Fact]
+    public async Task RegionNameOfACountryWithoutCatalogRoundTripsTrimmed()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+
+        var created = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "  Île-de-France "), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
+        var json = await client.GetFromJsonAsync<JsonElement>(
+            $"{CustomersUrl()}/{customerId}", TestContext.Current.CancellationToken);
+        Assert.Equal("Île-de-France", json.GetProperty("regionName").GetString());
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("region").ValueKind);
+
+        var address = await client.PostAsJsonAsync(
+            $"{CustomersUrl()}/{customerId}/addresses",
+            new { name = "Sede", address = "Rue 2", country = "FR", cityName = "Lyon", regionName = "Auvergne", isPrincipal = false },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, address.StatusCode);
+        var withAddress = await address.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Contains(
+            withAddress.GetProperty("addresses").EnumerateArray(),
+            entry => entry.GetProperty("regionName").ValueKind == JsonValueKind.String
+                && entry.GetProperty("regionName").GetString() == "Auvergne");
+    }
+
+    [Fact]
+    public async Task UpdatingWithoutRegionNameClearsIt()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var created = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Bretagne"), TestContext.Current.CancellationToken);
+        var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
+
+        var updated = await client.PutAsJsonAsync(
+            $"{CustomersUrl()}/{customerId}", ForeignBodyWithRegionName(classification.Id, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var json = await client.GetFromJsonAsync<JsonElement>(
+            $"{CustomersUrl()}/{customerId}", TestContext.Current.CancellationToken);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("regionName").ValueKind);
+    }
+
+    [Fact]
+    public async Task RegionNameOfACountryWithCatalogIs422OnRegionName()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Madrid", country: "ES"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("customers.customer.region_name_not_allowed", body, StringComparison.Ordinal);
+        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RegionNameTogetherWithRegionIdIs422Ambiguous()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var classification = await CreateClassificationAsync(client);
+        var madrid = await MadridRegionIdAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Madrid", country: "ES", regionId: madrid), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("customers.region.ambiguous", body, StringComparison.Ordinal);
+        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ColombianCustomerWithRegionNameIs422OnRegionName()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+
+        var response = await client.PostAsJsonAsync(
+            CustomersUrl(),
+            new
+            {
+                name = "Verde Esencial S.A.S.",
+                identificationType = "NIT",
+                identificationNumber = "900.123.456-1",
+                phone = "310 935 2187",
+                address = "Calle 10 # 45-12",
+                country = "CO",
+                cityId = city.CityId,
+                regionName = "Antioquia",
+                classificationId = classification.Id
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("RegionName", await ValidationFieldsAsync(response));
     }
 }

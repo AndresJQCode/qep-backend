@@ -43,6 +43,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task WithoutAnOccupantTheInboundIsNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, occupant: null);
 
@@ -54,6 +55,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnAgentOccupantRoutesTheRowToTheAgentAndTheChatbotEngineDoesNotClaimIt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, occupant: 2);
 
@@ -109,6 +111,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnInboundToAnUnassignedConversationIsEnqueuedAsOpened()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -123,6 +126,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ASecondInboundIsEnqueuedAsNotOpened()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -137,6 +141,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AReopeningInboundIsEnqueuedAsOpened()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -152,6 +157,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnInboundToAnAssignedConversationIsNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -167,6 +173,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnInboundToAPausedAutomationIsNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -183,6 +190,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task MetaRedeliveryDoesNotEnqueueTwice()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -201,6 +209,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ALateInboundOlderThanTheLastOneIsNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -218,6 +227,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnInboundInTheSameSecondAsTheLastOneIsEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -231,6 +241,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task WithTheFlagOffNothingIsEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, enqueue: false);
         using var _ = f.Factory;
@@ -244,6 +255,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ClaimReturnsOnlyTheOldestPendingPerConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -275,6 +287,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AManualStartRowIsClaimedInOrderAndIsNoInbound()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -304,6 +317,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task PendingManualStartIgnoresInboundRowsAndClosedRows()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -331,6 +345,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ClaimCarriesTheKind()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -348,6 +363,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task PendingManualStartIgnoresReleaseRows()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -360,6 +376,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AReleaseRowHoldsBackALaterInboundOfItsConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -381,6 +398,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task OldRowsAreEngineAndTheCheckRejectsAnUnknownKind()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -400,6 +418,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ADelegatedRowGoesToTheAgentQueueAndAReturnedRowToTheChatbotQueue()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -436,6 +455,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task TheDelegationColumnIsOnlyForDelegationRowsAndOnePerKind()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -471,6 +491,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ReassigningMovesThePendingEngineRowsOfTheOtherBotExceptTheOneInProcess()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -503,6 +524,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnAgentReturnedRowQueuedBeforeTheMovedRowsIsClaimedFirst()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -544,6 +566,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ClaimLeasesAndRetryLaterFailsAtFiveAttempts()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -578,6 +601,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AWorkerWhoseLeaseWasReclaimedCannotCloseOrRescheduleTheRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -599,6 +623,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ReadInboundExtractsTheReplyId()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -619,6 +644,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ReadInboundCarriesTheWamid()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -636,6 +662,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ReadInboundCarriesTheQuotedMessageAndTheConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -659,6 +686,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ReadInboundReportsWhetherMediaIsStored()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -683,6 +711,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task FindLastInboundIdIgnoresOutboundsAndEvents()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -706,6 +735,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task TwoMessagesOfOneChangeAreClaimedInTheOrderMetaSentThem()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -726,6 +756,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task APoisonRowIsClosedAsFailedAfterFiveClaimsWithoutRetryLater()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -747,6 +778,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task PurgeProcessedBeforeDeletesOnlyOldProcessedRowsInBatches()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -778,6 +810,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task KindsTheEngineDoesNotReadAreNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -794,6 +827,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task ATapOnTheSurveyTemplateIsNotEnqueuedButATapOnAnotherTemplateIs()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -832,6 +866,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task AnInstagramDirectMessageIsNotEnqueued()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -850,6 +885,7 @@ public sealed class AutomationInboxTests
     [Fact]
     public async Task TwoInstagramMessagesOfOneDeliveryAreEnqueuedInOrderOneMicrosecondApart()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };

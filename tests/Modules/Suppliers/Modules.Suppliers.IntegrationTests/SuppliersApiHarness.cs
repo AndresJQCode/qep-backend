@@ -1,3 +1,4 @@
+using Qep.Testing;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
@@ -28,13 +29,13 @@ internal static class SuppliersApiHarness
 
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
-        var database = new PostgreSqlBuilder("postgres:18-alpine")
-            .WithDatabase("qep")
-            .WithUsername("qep")
-            .WithPassword("qep-integration")
-            .Build();
-        await database.StartAsync(TestContext.Current.CancellationToken);
-        return database;
+        return await MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -208,6 +209,14 @@ internal static class SuppliersApiHarness
             foreach (var (key, value) in overrides)
             {
                 body[key] = value;
+            }
+
+            // Spec 2026-11-28: el país decide qué tipos acepta. Una prueba que sólo cambia el país sigue con un tipo que
+            // ese país acepta (el pasaporte vale en todos); la que prueba el tipo lo pisa explícitamente.
+            if (overrides.ContainsKey("country") && !overrides.ContainsKey("identificationType")
+                && !string.Equals(body["country"] as string, "CO", StringComparison.OrdinalIgnoreCase))
+            {
+                body["identificationType"] = "PASAPORTE";
             }
         }
 

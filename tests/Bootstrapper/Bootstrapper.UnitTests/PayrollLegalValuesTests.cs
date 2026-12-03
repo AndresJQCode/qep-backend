@@ -180,6 +180,46 @@ public sealed class PayrollLegalValuesTests
         Assert.Null(copy.SolidarityRate(25.01m));
     }
 
+    // Spec 2026-12-03 (ausencias), «Períodos»: los dos porcentajes del CST 227 son anulables. Sin fila no frenan a una empresa que no
+    // tiene incapacidades; quien los necesita responde legal_parameter.missing al liquidar.
+    [Fact]
+    public async Task TheGeneralIllnessRatesAreNullWithoutTheirRows()
+    {
+        var set = await Adapter().ResolveAsync(new DateOnly(2026, 11, 1), Ct);
+
+        Assert.Null(set.GeneralIllnessFirst90DaysRate);
+        Assert.Null(set.GeneralIllnessAfter90DaysRate);
+    }
+
+    [Fact]
+    public async Task TheGeneralIllnessRatesResolveAcrossYears()
+    {
+        var values = SeededValues();
+        values.Add(new(LegalParameterKey.GeneralIllnessFirst90DaysRate, Y2025, 0.6667m));
+        values.Add(new(LegalParameterKey.GeneralIllnessAfter90DaysRate, Y2025, 0.5m));
+
+        var set = await Adapter(values).ResolveAsync(new DateOnly(2026, 11, 1), Ct);
+
+        Assert.Equal(new LegalValue("GeneralIllnessFirst90DaysRate", 0.6667m, Y2025), set.GeneralIllnessFirst90DaysRate);
+        Assert.Equal(new LegalValue("GeneralIllnessAfter90DaysRate", 0.5m, Y2025), set.GeneralIllnessAfter90DaysRate);
+    }
+
+    // Una foto guardada antes de R2 no trae los dos campos: se lee igual y quedan nulos.
+    [Fact]
+    public async Task AnOldLegalPhotoReadsTheNewRatesAsNull()
+    {
+        var set = await Adapter().ResolveAsync(new DateOnly(2026, 11, 1), Ct);
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(set))!.AsObject();
+        Assert.True(json.Remove("GeneralIllnessFirst90DaysRate"));
+        Assert.True(json.Remove("GeneralIllnessAfter90DaysRate"));
+
+        var old = System.Text.Json.JsonSerializer.Deserialize<LegalValueSet>(json.ToJsonString());
+
+        Assert.Null(old!.GeneralIllnessFirst90DaysRate);
+        Assert.Null(old.GeneralIllnessAfter90DaysRate);
+        Assert.Equal(set.Smmlv, old.Smmlv);
+    }
+
     [Fact]
     public async Task AYearWithoutItsOwnRowsIsLegalParameterMissing()
     {

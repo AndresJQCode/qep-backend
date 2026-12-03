@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Qep.Testing;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -72,7 +72,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task TheCatalogNamesTheOrderPermissions()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedRolesAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", "advisorship.read");
@@ -102,9 +102,10 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         Assert.Equal(
             expected,
             catalog.Permissions
-                // Los pedidos de venta; las órdenes de compra (`purchases.order.*`) son otro módulo.
+                // Los pedidos de venta; las órdenes de compra (`purchases.order.*` y `wms.purchase_order.*`) son de otros módulos.
                 .Where(permission => permission.Permission.Contains("order", StringComparison.Ordinal)
-                    && !permission.Permission.StartsWith("purchases.", StringComparison.Ordinal))
+                    && !permission.Permission.StartsWith("purchases.", StringComparison.Ordinal)
+                    && !permission.Permission.StartsWith("wms.", StringComparison.Ordinal))
                 .OrderBy(permission => permission.Permission, StringComparer.Ordinal));
         // Los únicos permisos de venta son los del punto de venta (spec 2026-10-07): la regla
         // sigue cuidando que ningún permiso de pedidos se llame "sale".
@@ -146,7 +147,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task TheCatalogNamesThePosPermissionsAndTheCashierRole()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         await SeedRolesAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", "advisorship.read");
@@ -195,7 +196,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task TheCatalogDescribesEntityAndActionOfEachPermission()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = CreateClient(factory, SubjectId, TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", "advisorship.read");
 
@@ -224,9 +225,10 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     private static string[] OrderPermissionsOf(CatalogPayload catalog, string role) =>
     [
         .. catalog.Roles.Single(item => item.Role == role).Permissions
-            // Pedidos de venta; las órdenes de compra (`purchases.order.*`) son otro módulo.
+            // Pedidos de venta; las órdenes de compra (`purchases.order.*` y `wms.purchase_order.*`) son de otros módulos.
             .Where(permission => permission.Contains("order", StringComparison.Ordinal)
-                && !permission.StartsWith("purchases.", StringComparison.Ordinal))
+                && !permission.StartsWith("purchases.", StringComparison.Ordinal)
+                && !permission.StartsWith("wms.", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal),
     ];
 
@@ -240,7 +242,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task EffectivePermissionsReturnsWhatTheCallerActuallyHas()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = CreateClient(factory, SubjectId, TenantId);
         client.DefaultRequestHeaders.Add(
             "X-Permissions",
@@ -268,7 +270,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task EffectivePermissionsNeedsNoPermissionOfItsOwn()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         using var client = CreateClient(factory, SubjectId, TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", "none.at.all");
 
@@ -287,7 +289,7 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task EffectivePermissionsRejectsAnotherTenant()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
 
         // Autenticado para OtherTenant, preguntando por el tenant sembrado.
         using var client = CreateClient(factory, OtherSubjectId, OtherTenantId);
@@ -302,8 +304,8 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     [Fact]
     public async Task EffectivePermissionsRejectsAnonymous()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
-        using var client = factory.CreateClient();
+        var factory = host.Factory();
+        using var client = factory.CreateUntrackedClient();
 
         var response = await client.GetAsync(
             $"/api/v1/tenants/{TenantId}/authorization/me",
@@ -317,37 +319,9 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         string subjectId,
         string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, no heredado: appsettings.json lleva el proveedor con el que se despliega el
-            // producto, y una suite de integración que depende de eso termina dependiendo de las
-            // credenciales de quien la corra. Con "infobip" y las claves de Infobip ausentes —CI,
-            // un clon nuevo— NotificationsOptionsValidator falla al arrancar y todas las pruebas
-            // del archivo mueren antes de llegar a su aserción.
-            // El canal de log es el default de desarrollo (SDD-CT-03). SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

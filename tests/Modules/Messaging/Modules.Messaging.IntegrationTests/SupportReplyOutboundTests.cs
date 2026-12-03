@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -15,7 +16,8 @@ namespace Modules.Messaging.IntegrationTests;
 /// Soporte fase 2 (plan E12 y E13): responder un ticket desde Soporte por el hilo (texto dentro de la ventana) o por la plantilla
 /// «Aviso de respuesta». Es el camino real de producción de <see cref="ISupportReplyOutbound"/>, resuelto de un scope como lo hará el
 /// adaptador de Soporte. No pasa por las guardas de la bandeja: no toma la conversación, no la reabre ni resta no leídos; sí liquida por
-/// la tabla de Meta, que apaga <c>history_managed</c>. Host propio por prueba: el doble de Meta anota llamadas.
+/// la tabla de Meta, que apaga <c>history_managed</c>. Un host por prueba (prestado del pool, o propio si lo deriva): el doble de Meta
+/// anota llamadas, y el pool lo deja vacío al devolver el par.
 /// </summary>
 public sealed class SupportReplyOutboundTests
 {
@@ -28,7 +30,7 @@ public sealed class SupportReplyOutboundTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -93,7 +95,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AThreadReplyInsideTheWindowIsSentAsTheAuthor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -116,9 +119,47 @@ public sealed class SupportReplyOutboundTests
     }
 
     [Fact]
+    public async Task AnAutomaticThreadTextIsMarkedButKeepsItsAuthor()
+    {
+        // Tarjeta as2US1vM: los textos automáticos de Soporte guardan su tipo en details para que el reporte no los cuente como respuesta.
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        var automatic = Assert.IsType<SupportReplySendResult.Sent>(
+            await SendThreadAsync(f, Thread(f) with { Automatic = OutboundAutomaticKind.SupportSurveyPrompt }));
+        // Otro wamid para el segundo envío: el índice único de (conexión, wamid) no deja guardar dos iguales.
+        f.Factory.MetaHandler.Reset();
+        f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.OK,
+            """{"messaging_product":"whatsapp","contacts":[{"input":"573001234567","wa_id":"573001234567"}],"messages":[{"id":"wamid.support.2"}]}""");
+        var reply = Assert.IsType<SupportReplySendResult.Sent>(await SendThreadAsync(f, Thread(f)));
+
+        const string Row =
+            "SELECT kind || '|' || sent_by_kind || '|' || sent_by_member_id || '|' || coalesce(details->>'automatic', '-') || '|' || (details IS NULL) " +
+            "FROM messaging.messages WHERE id = @id";
+        Assert.Equal($"1|1|{f.MemberId}|SupportSurveyPrompt|false", await ScalarAsync<string>(f.ConnectionString, Row, ("id", automatic.MessageId)));
+        Assert.Equal($"1|1|{f.MemberId}|-|true", await ScalarAsync<string>(f.ConnectionString, Row, ("id", reply.MessageId)));
+
+        // El hilo los pinta igual: la marca no cambia la forma del mensaje.
+        using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
+        var page = await client.GetFromJsonAsync<JsonElement>(MessagesUrl(f.Tenant.TenantId, f.ConversationId), Ct);
+        string Shape(Guid id)
+        {
+            var message = page.GetProperty("items").EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == id);
+            return string.Join(",", message.EnumerateObject()
+                .Where(p => p.Name is not ("id" or "clientId" or "at"))
+                .Select(p => $"{p.Name}={p.Value.GetRawText()}"));
+        }
+
+        Assert.Equal(Shape(reply.MessageId), Shape(automatic.MessageId));
+    }
+
+    [Fact]
     public async Task AThreadOfAnotherTenantIsNotFound()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await RegisterTenantAsync(f.Factory);
@@ -134,7 +175,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AThreadReplyOutsideTheWindowIsRejectedWithoutARow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET last_inbound_at = now() - interval '25 hours'");
@@ -149,7 +191,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ABlockedContactIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -172,7 +215,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task RetryingAReplyWithTheSameClientIdSendsOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var clientId = Guid.CreateVersion7();
@@ -193,7 +237,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ATemplateReplyToAConversationWithoutWaIdUsesItsUserId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -223,7 +268,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ATemplateReplyWithoutConversationOpensOneByPhone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -250,7 +296,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ATemplateReplyWithNewLinesIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -268,7 +315,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task WithoutAnApprovedTemplateTheTemplateReplyIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -281,7 +329,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task MetaRejectingTheReplyLeavesAFailedRowInTheThread()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Reset();
@@ -297,7 +346,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASupportReplyDoesNotTakeNorReopenTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET status = 'Resolved', unread_count = 2");
@@ -314,7 +364,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASupportReplyTurnsOffHistoryManaged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -335,9 +386,10 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnInstagramReplyOutsideTheWindowIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
@@ -415,7 +467,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task TwoRepliesInFlightWithTheSameClientIdSendOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Reset();
@@ -442,7 +495,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task RetryingATemplateReplyByPhoneReturnsTheSentMessageEvenIfTheTemplateOrConnectionChanged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -469,7 +523,8 @@ public sealed class SupportReplyOutboundTests
     [InlineData("Ana Pérez", "SOP-\r000127")]
     public async Task AnInvalidRecipientNameOrCaseNumberIsRecipientInvalid(string recipientName, string ticketNumber)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -489,7 +544,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AReplyThatOverflowsTheBodyWithTheBaseTextIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -506,7 +562,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AThreadTextOutsideTheAdvisorRuleIsTextInvalid()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -522,7 +579,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task MetaRejectingTheTemplateLeavesAFailedRowAndReturnsFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -541,7 +599,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AReplyToAConversationAssignedToAnotherMemberIsSentAndKeepsTheAssignment()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = (await SeedMemberAsync(f.ConnectionString, f.Tenant.TenantId, "Beto", "advisor")).MembershipId;
@@ -560,9 +619,10 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnInstagramReplyInsideTheWindowGoesThroughTheInstagramSender()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
@@ -607,7 +667,7 @@ public sealed class SupportReplyOutboundTests
     private static async Task<MediaFixture> ArrangeMediaAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeMessagingBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -653,6 +713,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AThreadReplyWithAnUploadSendsTheMedia()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -689,6 +750,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnUploadOfAnotherConversationIsRejected()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -708,6 +770,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnUploadOfAnotherMemberIsRejected()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -725,6 +788,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnUploadWithoutItsFileNameIsRejected()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -743,9 +807,10 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnUploadToAnInstagramConversationIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedInstagramConnectionAsync(factory, tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
@@ -830,6 +895,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalDocumentInsideTheWindowGoesAsOneDocumentWithCaption()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -862,6 +928,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalDocumentWithALongCaptionIsRejected()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -879,6 +946,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task RetryingAFormalDocumentWithTheSameClientIdsSendsOnce()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -902,6 +970,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnInstagramFormalReplySendsTheTextThenTheFile()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -956,6 +1025,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalTemplateCarriesTheDocumentHeader()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -993,6 +1063,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalTemplateWithoutApprovalIsRejected()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -1033,6 +1104,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalTemplateWhoseUploadFailsIsRejectedWithoutARowNorAConversation()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -1061,6 +1133,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalDocumentWhoseUploadFailsLeavesAFailedRowThatTheRetryReuses()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -1093,6 +1166,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AFormalTemplateRetriedOverAFailedRowSendsOnThatRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeMediaAsync(database);
         using var _ = f.Factory;
@@ -1131,6 +1205,7 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task AnInstagramFileFailingAfterTheTextIsFailedAndTheRetrySendsOnlyTheFile()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -1191,7 +1266,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASurveyTemplateGoesToTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedSurveyAsync(f.Factory.Services, f.Tenant.TenantId, f.ConnectionId, f.MemberId);
@@ -1220,7 +1296,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASurveyWithoutApprovalIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedTemplateAsync(f);
@@ -1235,7 +1312,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASurveyToABlockedContactIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedSurveyAsync(f.Factory.Services, f.Tenant.TenantId, f.ConnectionId, f.MemberId);
@@ -1254,7 +1332,8 @@ public sealed class SupportReplyOutboundTests
     [Fact]
     public async Task ASurveyDoesNotTakeNorReopenTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedApprovedSurveyAsync(f.Factory.Services, f.Tenant.TenantId, f.ConnectionId, f.MemberId);

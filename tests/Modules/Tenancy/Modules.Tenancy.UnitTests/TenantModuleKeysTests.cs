@@ -10,7 +10,7 @@ public sealed class TenantModuleKeysTests
     public void AllKeepsTheContractOrder()
     {
         Assert.Equal(
-            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "coordinadora"],
+            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora"],
             TenantModuleKeys.All.Select(key => key.Value));
     }
 
@@ -179,7 +179,7 @@ public sealed class TenantModuleKeysTests
     {
         Assert.Same(TenantModuleKeys.Coordinadora, TenantModuleKey.Parse("coordinadora"));
         Assert.Equal("coordinadora", TenantModuleKeys.All[^1].Value);
-        Assert.Equal(26, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Coordinadora, TenantModuleKeys.DefaultForNewTenants);
         Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Coordinadora));
     }
@@ -193,7 +193,7 @@ public sealed class TenantModuleKeysTests
     public void PayrollIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Payroll, TenantModuleKey.Parse("payroll"));
-        Assert.Equal(26, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Payroll, TenantModuleKeys.DefaultForNewTenants);
     }
 
@@ -201,18 +201,36 @@ public sealed class TenantModuleKeysTests
     public void PayrollDependsOnHr() =>
         Assert.Equal([TenantModuleKeys.Hr], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Payroll));
 
-    // Spec 2026-11-21 (Agenda): toda cita es de un cliente; se prende por tenant.
+    // Spec 2026-11-21 (Agenda): toda cita es de un cliente; se prende por tenant. Ya no es la última: wms va después.
     [Fact]
     public void SchedulingIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Scheduling, TenantModuleKey.Parse("scheduling"));
-        Assert.Equal(26, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Scheduling, TenantModuleKeys.DefaultForNewTenants);
     }
 
     [Fact]
     public void SchedulingDependsOnCustomers() =>
         Assert.Equal([TenantModuleKeys.Customers], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Scheduling));
+
+    // Spec WMS 2026-10-31 §1.1: inventario de variantes del catálogo; se prende por tenant. Ya no es la última: proyectos va
+    // después.
+    [Fact]
+    public void WmsDependsOnCatalogAndIsOffForNewTenants()
+    {
+        Assert.Equal([TenantModuleKeys.Catalog], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Wms));
+        Assert.DoesNotContain(TenantModuleKeys.Wms, TenantModuleKeys.DefaultForNewTenants);
+    }
+
+    // Spec 2026-11-26 (cotizaciones de proyecto): una cotización de proyecto se convierte en pedido; se prende por tenant. Ya no
+    // es la última: coordinadora va después.
+    [Fact]
+    public void ProjectsDependsOnQuotationsAndOrdersAndIsOffForNewTenants()
+    {
+        Assert.Equal([TenantModuleKeys.Quotations, TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Projects));
+        Assert.DoesNotContain(TenantModuleKeys.Projects, TenantModuleKeys.DefaultForNewTenants);
+    }
 
     [Fact]
     public void MessagingHasNoDependencies() =>

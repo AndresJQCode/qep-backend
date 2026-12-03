@@ -40,10 +40,25 @@ internal static class OrderStateAction
         OrderHistoryEventType eventType,
         string details,
         string auditAction,
+        DateTimeOffset now) =>
+        Record(repository, auditPublisher, executionContext.SubjectId, tenantId, order, actor, eventType, details, auditAction, now);
+
+    /// <summary>Como el de arriba, con el actor de la auditoría dado: lo usa un consumidor del outbox, que no tiene sujeto en la petición (el
+    /// empaque del WMS firma con la membresía que lo terminó, spec WMS T7 §5.6).</summary>
+    public static void Record(
+        IOrderRepository repository,
+        IQuotationAuditPublisher auditPublisher,
+        Guid auditActorId,
+        Guid tenantId,
+        Order order,
+        MemberId actor,
+        OrderHistoryEventType eventType,
+        string details,
+        string auditAction,
         DateTimeOffset now)
     {
         repository.AddHistoryEntry(OrderHistoryEntry.Create(
             OrderHistoryEntryId.New(), order.Id, eventType, actor, details, now));
-        auditPublisher.Publish(tenantId, executionContext.SubjectId, auditAction, order.Id.ToString(), "success", now);
+        auditPublisher.Publish(tenantId, auditActorId, auditAction, order.Id.ToString(), "success", now);
     }
 }

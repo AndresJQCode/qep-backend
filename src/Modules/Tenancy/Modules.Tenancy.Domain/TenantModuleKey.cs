@@ -123,13 +123,22 @@ public static class TenantModuleKeys
     /// funciona y sólo el recordatorio por WhatsApp no se ofrece.</summary>
     public static readonly TenantModuleKey Scheduling = TenantModuleKey.Define("scheduling");
 
+    /// <summary>Spec WMS 2026-10-31 §1.1: inventario de las variantes del catálogo. Depende de <see cref="Catalog"/> y queda
+    /// fuera de <see cref="DefaultForNewTenants"/>: se prende por tenant.</summary>
+    public static readonly TenantModuleKey Wms = TenantModuleKey.Define("wms");
+
+    /// <summary>Spec 2026-11-26 (cotizaciones de proyecto): «Gestión de proyectos». Depende de <see cref="Quotations"/> y
+    /// <see cref="Orders"/> (la cotización de proyecto se convierte en pedido) y queda fuera de
+    /// <see cref="DefaultForNewTenants"/>: se prende por tenant.</summary>
+    public static readonly TenantModuleKey Projects = TenantModuleKey.Define("projects");
+
     /// <summary>Spec 2026-11-21 (integración Coordinadora): cotizar, generar, imprimir, seguir y anular la guía de Coordinadora de un
     /// pedido. Depende de <see cref="Orders"/> (la guía es de un <c>Order</c>) y queda fuera de <see cref="DefaultForNewTenants"/>: se
     /// prende por tenant.</summary>
     public static readonly TenantModuleKey Coordinadora = TenantModuleKey.Define("coordinadora");
 
     public static readonly IReadOnlyList<TenantModuleKey> All =
-        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Siigo, Hr, Payroll, Scheduling, Coordinadora];
+        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Siigo, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora];
 
     /// <summary>Los seis base más <c>shopify</c>, sin <c>pos</c>, <c>messaging</c> ni <c>pipeline</c>: el signup con el interruptor prendido.</summary>
     public static readonly IReadOnlyList<TenantModuleKey> DefaultForNewTenants =
@@ -168,6 +177,10 @@ public static class TenantModuleKeys
         [Payroll] = [Hr],
         // Spec 2026-11-21 (Agenda): toda cita es de un cliente.
         [Scheduling] = [Customers],
+        // Spec WMS 2026-10-31 §1.1: el inventario es de variantes del catálogo.
+        [Wms] = [Catalog],
+        // Spec 2026-11-26: una cotización de proyecto se convierte en pedido.
+        [Projects] = [Quotations, Orders],
         // Spec 2026-11-21 (integración Coordinadora): la guía se genera para un pedido.
         [Coordinadora] = [Orders],
     };

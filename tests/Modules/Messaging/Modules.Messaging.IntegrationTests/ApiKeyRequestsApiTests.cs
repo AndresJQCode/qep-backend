@@ -35,7 +35,7 @@ public sealed class ApiKeyRequestsApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -112,6 +112,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task ALateFailureReadsAsFailureOnA201Row()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -137,6 +138,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task AFailureFilterWithoutFailedMessagesStillReturnsHttpFailures()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -156,6 +158,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task TheTotalMatchesTheFilterAcrossPages()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -179,6 +182,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task AKeyOfAnotherTenantReturnsNothing()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -195,6 +199,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task ARowsOfAnotherTenantAreNotListed()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
@@ -215,7 +220,8 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task WithoutThePermissionIsA403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var withoutPermission = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId);
@@ -228,9 +234,10 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task WithTheModuleOffIsA403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         using var admin = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage);
 
@@ -242,7 +249,8 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task AnUnknownResultIsA422WithItsField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -255,6 +263,7 @@ public sealed class ApiKeyRequestsApiTests
     [Fact]
     public async Task TheResponseCarriesNoStackTrace()
     {
+        // Host propio, fuera del pool: la prueba espera las filas que escribe ExternalApiCallLogWriter (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var host = f.Factory;

@@ -13,7 +13,8 @@ public sealed record UpdateEmployeeInputsCommand(
 
 /// <summary>
 /// Reemplaza las tres listas de un empleado en la quincena. Orden: autorizar, <c>If-Match</c>, forma del cuerpo, período del
-/// tenant, versión (412), estado editable, empleado en la quincena (404), liquidable (422), conceptos contra el catálogo (422).
+/// tenant, versión (412), estado editable, empleado en la quincena (404), liquidable (422), marcas que se perderían (422, D-2),
+/// conceptos contra el catálogo (422).
 /// </summary>
 public sealed class UpdateEmployeeInputsHandler(
     IExecutionContext executionContext,
@@ -54,6 +55,11 @@ public sealed class UpdateEmployeeInputsHandler(
                 PayrollErrorCodes.EmployeeNotLiquidable, "The employee is not liquidated in this period, so nothing can be captured.");
         }
 
+        if (SavedIncomeMarks.WouldBeLost(period.Inputs, command.EmployeeId, command.Request.Incomes!))
+        {
+            throw new ValidationException([new ValidationFailure(SavedIncomeMarks.Field, SavedIncomeMarks.Message)]);
+        }
+
         var concepts = await catalog.LoadAsync(command.TenantId, period.CompanyId, cancellationToken);
         var quota = ArchivedLineQuota.Of(period.Inputs, command.EmployeeId);
         var failures = new List<ValidationFailure>();
@@ -74,7 +80,9 @@ public sealed class UpdateEmployeeInputsHandler(
             var line = request.Incomes[index];
             if (CheckConcept(concepts, line.ConceptId!.Value, ConceptKind.Income, quota, $"incomes[{index}].conceptId", failures))
             {
-                drafts.Add(new PeriodInputDraft(line.ConceptId.Value, ConceptKind.Income, null, line.Amount, line.SalaryConstitutive));
+                drafts.Add(new PeriodInputDraft(
+                    line.ConceptId.Value, ConceptKind.Income, null, line.Amount, line.SalaryConstitutive,
+                    line.Occasional ?? false, line.AlreadyPaid ?? false));
             }
         }
 
@@ -94,12 +102,19 @@ public sealed class UpdateEmployeeInputsHandler(
 
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        period.ReplaceInputs(command.EmployeeId, drafts, actor, now);
+        var noteBefore = period.NoteOf(command.EmployeeId);
+        period.ReplaceInputs(command.EmployeeId, drafts, actor, now, request.Notes);
 
-        // Sólo nombres de campo, nunca valores (audit.entries).
+        // Sólo nombres de campo, nunca valores (audit.entries): «notes» sólo si cambió y jamás su texto, que puede traer datos de salud.
+        var changed = new List<string>(4) { "overtime", "incomes", "deductions" };
+        if (period.NoteOf(command.EmployeeId) != noteBefore)
+        {
+            changed.Add("notes");
+        }
+
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.InputsUpdated,
-            PayrollAuditActions.Resources.Period, period.Id.ToString(), ["overtime", "incomes", "deductions"], now);
+            PayrollAuditActions.Resources.Period, period.Id.ToString(), changed, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeEmployeeAsync(

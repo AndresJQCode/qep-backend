@@ -9,7 +9,7 @@ public sealed class PayrollLabelsTests
     public static TheoryData<string> EnumNames { get; } =
     [
         nameof(PayrollPeriodStatus), nameof(PayrollHalf), nameof(TransportFrequency), nameof(TransportCapBase), nameof(OvertimeBase),
-        nameof(ConceptKind), nameof(RecurringMode), nameof(RecurringStatus), nameof(PayrollLineGroup), nameof(ExclusionReason),
+        nameof(ConceptKind), nameof(RecurringMode), nameof(RecurringFrequency), nameof(RecurringStatus), nameof(PayrollLineGroup), nameof(ExclusionReason),
         nameof(BlockerReason), nameof(PeriodAction),
     ];
 
@@ -58,6 +58,12 @@ public sealed class PayrollLabelsTests
                     PayrollLabels.RecurringModes,
                     (RecurringMode.Fixed, "Fijo"), (RecurringMode.Proportional, "Proporcional a los días"));
                 break;
+            case nameof(RecurringFrequency):
+                Check(
+                    PayrollLabels.RecurringFrequencies,
+                    (RecurringFrequency.EveryHalf, "Todas las quincenas"), (RecurringFrequency.FirstHalf, "Primera quincena"),
+                    (RecurringFrequency.SecondHalf, "Segunda quincena"));
+                break;
             case nameof(RecurringStatus):
                 Check(
                     PayrollLabels.RecurringStatuses,
@@ -87,7 +93,10 @@ public sealed class PayrollLabelsTests
                     (BlockerReason.MissingSalary, "No tiene salario vigente en la quincena"),
                     (BlockerReason.MissingWorkplace, "No tiene centro de trabajo en la quincena"),
                     (BlockerReason.MissingRiskClass, "Su centro de trabajo no tiene clase de riesgo"),
-                    (BlockerReason.VacationOutsideContract, "Tiene vacaciones fuera de su contrato: corrígelas"));
+                    (BlockerReason.VacationOutsideContract, "Tiene vacaciones fuera de su contrato: corrígelas"),
+                    (BlockerReason.AbsenceNotSupported, "Tiene una ausencia que la nómina no liquida todavía"),
+                    (BlockerReason.AbsenceOutsideContract, "Tiene una ausencia fuera de su contrato: corrígela"),
+                    (BlockerReason.AbsenceOverlapsVacation, "Tiene una ausencia que se cruza con unas vacaciones: corrígelas"));
                 break;
             case nameof(PeriodAction):
                 Check(

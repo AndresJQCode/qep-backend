@@ -415,6 +415,85 @@ public sealed class MessagingReportAggregatorTests
     }
 
     [Fact]
+    public void TheAverageIsRoundedToTheSecondAndNullWithoutAnswers()
+    {
+        // Actual: primera 10 y 11 s → 10,5 → 11; asesor 100, 101 y 103 → 101,33 → 101. Anterior: primera 200 y 401 → 300,5 → 301; sin asesor.
+        var current = Data([
+            Session(Bog(10, 5), anyOutSeconds: 10, memberOutSeconds: 100, member: Laura),
+            Session(Bog(10, 6), anyOutSeconds: 11, memberOutSeconds: 101, member: Laura),
+            Session(Bog(10, 7), anyOutSeconds: 11, memberOutSeconds: 103, member: Laura),
+        ]);
+        var currentTwoFirst = Data([
+            Session(Bog(10, 5), anyOutSeconds: 10),
+            Session(Bog(10, 6), anyOutSeconds: 11),
+        ]);
+        var previous = Data([Session(Bog(9, 30), anyOutSeconds: 200), Session(Bog(10, 1), anyOutSeconds: 401)]);
+
+        Assert.Equal(11, Build(currentTwoFirst).FirstResponse.AverageSeconds);
+        var report = Build(current, previous: previous);
+        Assert.Equal(101, report.AdvisorResponse.AverageSeconds);
+        Assert.Equal(301, report.FirstResponse.Previous.AverageSeconds);
+        Assert.Null(report.AdvisorResponse.Previous.AverageSeconds);
+
+        var empty = Build(Data());
+        Assert.Null(empty.FirstResponse.AverageSeconds);
+        Assert.Null(empty.AdvisorResponse.AverageSeconds);
+        Assert.Null(empty.FirstResponse.Previous.AverageSeconds);
+    }
+
+    [Fact]
+    public void TheSeriesCarriesTheResponseMediansByTheLocalDayOfTheStartInbound()
+    {
+        // 03:00Z del 6 = 22:00 del 5 en Bogotá; la respuesta del asesor cae el 6 a la 01:00 local y la sesión sigue en el 5.
+        var late = new DateTimeOffset(2026, 10, 6, 3, 0, 0, TimeSpan.Zero);
+        var sessions = new[]
+        {
+            Session(late, anyOutSeconds: 60, memberOutSeconds: 7200, member: Laura),
+            Session(Bog(10, 5, 9), anyOutSeconds: 30, memberOutSeconds: 600, member: Laura),
+            Session(Bog(10, 5, 10), anyOutSeconds: 90),
+            Session(Bog(10, 7, 9), anyOutSeconds: 20, memberOutSeconds: 20, member: Pedro),
+            // Arranca el 6 (la abrió un asesor) y el contacto escribe el 7: la conversación va al 6 y el tiempo al 7.
+            new ReportSessionRow(
+                Guid.CreateVersion7(), Connection, ConversationChannel.WhatsApp, null, Bog(10, 6, 9), Bog(10, 7, 10),
+                Bog(10, 7, 10).AddSeconds(40), null, null, Bog(10, 7, 10)),
+            new ReportSessionRow(Guid.CreateVersion7(), Connection, ConversationChannel.WhatsApp, null, Bog(10, 8), null, null, null, null, null),
+        };
+
+        var series = Build(Data(sessions)).Series;
+
+        Assert.Equal([3, 1, 1, 1, 0, 0, 0], series.Select(p => p.Conversations));
+        Assert.Equal([2, 0, 1, 0, 0, 0, 0], series.Select(p => p.AdvisorAnsweredSessions));
+        Assert.Equal([600L, null, 20L, null, null, null, null], series.Select(p => p.AdvisorMedianSeconds));
+        Assert.Equal([60L, null, 20L, null, null, null, null], series.Select(p => p.FirstMedianSeconds));
+    }
+
+    [Fact]
+    public void TheSeriesResponseMediansFollowWeeksAndMonths()
+    {
+        var weekly = Build(
+            Data([
+                Session(Bog(10, 8), anyOutSeconds: 100, memberOutSeconds: 100, member: Laura),
+                Session(Bog(10, 9), anyOutSeconds: 300, memberOutSeconds: 300, member: Laura),
+                Session(Bog(10, 19), anyOutSeconds: 5),
+            ]),
+            new DateOnly(2026, 10, 7), new DateOnly(2026, 10, 20), ReportGrouping.Week).Series;
+
+        Assert.Equal([2, 0, 0], weekly.Select(p => p.AdvisorAnsweredSessions));
+        Assert.Equal([100L, null, null], weekly.Select(p => p.AdvisorMedianSeconds));
+        Assert.Equal([100L, null, 5L], weekly.Select(p => p.FirstMedianSeconds));
+
+        var monthly = Build(
+            Data([
+                Session(Bog(8, 20), anyOutSeconds: 50, memberOutSeconds: 50, member: Laura),
+                Session(Bog(10, 3), anyOutSeconds: 70, memberOutSeconds: 70, member: Laura),
+            ]),
+            new DateOnly(2026, 8, 15), new DateOnly(2026, 10, 20), ReportGrouping.Month).Series;
+
+        Assert.Equal([1, 0, 1], monthly.Select(p => p.AdvisorAnsweredSessions));
+        Assert.Equal([50L, null, 70L], monthly.Select(p => p.AdvisorMedianSeconds));
+    }
+
+    [Fact]
     public void ThePreviousPeriodFeedsTotalsAndTheResponseComparison()
     {
         // Periodo actual 5-11 de octubre; el anterior, 28 de septiembre al 4 de octubre.

@@ -1,28 +1,54 @@
 namespace Modules.Payroll.Domain.Engine;
 
-public sealed record IncomeOutcome(IReadOnlyList<PayrollLine> Lines, decimal SalaryIncome, decimal NonSalaryIncome);
+/// <param name="NonSalaryIncome">Lo no constitutivo <b>sin</b> lo ocasional: lo que se mide contra el 40 %.</param>
+/// <param name="OccasionalIncome">Lo ocasional o por mera liberalidad: devengado y neto, ninguna base.</param>
+public sealed record IncomeOutcome(
+    IReadOnlyList<PayrollLine> Lines, decimal SalaryIncome, decimal NonSalaryIncome, decimal OccasionalIncome);
 
-/// <summary>Paso 3 (parte capturada): cada ingreso capturado es una línea redondeada al peso, salarial o no según lo elegido.</summary>
+/// <summary>
+/// Paso 3 (parte capturada): cada ingreso capturado es una línea redondeada al peso, constitutiva, no constitutiva u ocasional según
+/// lo elegido.
+/// </summary>
 public static class IncomeRule
 {
     private const string Formula = "redondeo al peso(valor capturado)";
+
+    private const string OccasionalNote =
+        "Ocasional o por mera liberalidad (CST art. 128): no suma al IBC ni al total del 40 %. Depende de los hechos: si es habitual, la UGPP puede sumarlo";
 
     public static IncomeOutcome Compute(EngineInput input)
     {
         var lines = new List<PayrollLine>(input.Incomes.Count);
         var salaryIncome = 0m;
         var nonSalaryIncome = 0m;
+        var occasionalIncome = 0m;
         for (var position = 0; position < input.Incomes.Count; position++)
         {
             var income = input.Incomes[position];
             var amount = PayrollRounding.ToPeso(income.Amount);
+            var occasional = income.Occasional && !income.SalaryConstitutive;
             if (income.SalaryConstitutive)
             {
                 salaryIncome += amount;
             }
+            else if (occasional)
+            {
+                occasionalIncome += amount;
+            }
             else
             {
                 nonSalaryIncome += amount;
+            }
+
+            // The trace names the mark only when it is there: every other line stays identical to the previous engine's.
+            var inputs = new List<TraceInput>
+            {
+                new("Valor capturado", income.Amount),
+                new("Constitutivo de salario", income.SalaryConstitutive),
+            };
+            if (occasional)
+            {
+                inputs.Add(new TraceInput("Pago ocasional", true));
             }
 
             lines.Add(new PayrollLine(
@@ -31,13 +57,9 @@ public static class IncomeRule
                 income.ConceptName,
                 amount,
                 income.SalaryConstitutive,
-                new LineTrace(
-                    Formula,
-                    [new TraceInput("Valor capturado", income.Amount), new TraceInput("Constitutivo de salario", income.SalaryConstitutive)],
-                    [],
-                    null)));
+                new LineTrace(Formula, inputs, [], occasional ? OccasionalNote : null)));
         }
 
-        return new IncomeOutcome(lines, salaryIncome, nonSalaryIncome);
+        return new IncomeOutcome(lines, salaryIncome, nonSalaryIncome, occasionalIncome);
     }
 }

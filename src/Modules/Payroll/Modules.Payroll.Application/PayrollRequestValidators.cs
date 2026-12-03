@@ -54,6 +54,13 @@ public sealed class ConceptRequestValidator : PayrollValidator<ConceptRequest>
         RuleFor(request => request.DefaultSalaryConstitutive)
             .Null().WithMessage("Sólo los ingresos llevan una clasificación sugerida.")
             .When(request => IsKnownKind(request) && !IsKind(request, ConceptKind.Income));
+
+        RuleFor(request => request.DefaultOccasional)
+            .Must(occasional => occasional != true).WithMessage("Sólo los ingresos pueden ser ocasionales.")
+            .When(request => IsKnownKind(request) && !IsKind(request, ConceptKind.Income));
+        RuleFor(request => request.DefaultOccasional)
+            .Must(occasional => occasional != true).WithMessage("Un ingreso ocasional no constituye salario.")
+            .When(request => IsKind(request, ConceptKind.Income) && request.DefaultSalaryConstitutive != false);
     }
 
     private static bool IsKnownKind(ConceptRequest request) => EnumNames.TryParse<ConceptKind>(request.Kind, out _);

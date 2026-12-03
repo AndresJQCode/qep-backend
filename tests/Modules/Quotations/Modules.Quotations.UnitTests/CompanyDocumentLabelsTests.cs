@@ -12,6 +12,9 @@ public sealed class CompanyDocumentLabelsTests
     [InlineData("NIF", "NIF")]
     [InlineData("NIE", "NIE")]
     [InlineData("TAX_ID", "Identificación tributaria")]
+    [InlineData("CED_FIS", "Cédula física")]
+    [InlineData("DIMEX", "DIMEX")]
+    [InlineData("CED_JUR", "Cédula jurídica")]
     [InlineData(null, "NIT")]
     [InlineData("XYZ", "XYZ")]
     public void LabelsTheDocumentByItsWireCode(string? wire, string expected) =>

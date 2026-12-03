@@ -15,9 +15,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task FinishCreatesAnActiveConnectionWithTheMetaFieldsAndItsRoute()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappySignup(factory.MetaHandler);
         var tenant = await RegisterTenantAsync(factory);
         await EnableModuleAsync(connectionString, tenant.TenantId, "messaging");
@@ -52,9 +53,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task TheSameNumberInTwoTenantsIsNumberAlreadyConnected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappySignup(factory.MetaHandler);
         var first = await RegisterTenantAsync(factory);
         var second = await RegisterTenantAsync(factory);
@@ -74,8 +76,9 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task WithTheModuleOffItIsForbiddenWithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
 
@@ -93,9 +96,10 @@ public sealed class EmbeddedSignupApiTests
     [InlineData("/222/subscribed_apps", 403, 10, "integrations.whatsapp.registration_failed")]
     public async Task AGraphFailureAnswers422WithItsCodeAndSavesNothing(string path, int status, int code, string expected)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.MetaHandler.Respond(path, (HttpStatusCode)status, FakeMetaGraphHandler.GraphError(code));
         ScriptHappySignup(factory.MetaHandler);
         var tenant = await RegisterTenantAsync(factory);
@@ -113,9 +117,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task TheFormPinIsSentToMetaAndAMismatchMarksThePinField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.MetaHandler.Respond("/111/register", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(133005));
         ScriptHappySignup(factory.MetaHandler);
         var tenant = await RegisterTenantAsync(factory);
@@ -137,9 +142,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task ANumberAlreadyOnTheCloudApiIsNotRegisteredAgain()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.MetaHandler.Respond(
             "/111\\?fields=",
             HttpStatusCode.OK,
@@ -163,9 +169,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task CoexistenceDoesNotRegisterAndUsesTheOnlyNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.MetaHandler.Respond("/oauth/access_token", HttpStatusCode.OK, $$"""{"access_token":"{{SentinelMetaAccessToken}}"}""");
         factory.MetaHandler.Respond("/222/phone_numbers", HttpStatusCode.OK, """{"data":[{"id":"777","display_phone_number":"+57 7","verified_name":"Coex","quality_rating":"YELLOW"}]}""");
         factory.MetaHandler.Respond("/222/subscribed_apps", HttpStatusCode.OK, """{"success":true}""");
@@ -185,9 +192,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task CoexistenceAcceptsThePhoneNumberIdMetaNowSends()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptCoexistenceSignup(factory.MetaHandler);
         var tenant = await RegisterTenantAsync(factory);
         await EnableModuleAsync(connectionString, tenant.TenantId, "messaging");
@@ -204,9 +212,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task ACoexistenceSignupLeavesTheEventInTheOutbox()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.MetaHandler.Respond("/oauth/access_token", HttpStatusCode.OK, $$"""{"access_token":"{{SentinelMetaAccessToken}}"}""");
         factory.MetaHandler.Respond("/222/phone_numbers", HttpStatusCode.OK, """{"data":[{"id":"777","display_phone_number":"+57 7","verified_name":"Coex","quality_rating":"YELLOW"}]}""");
         factory.MetaHandler.Respond("/222/subscribed_apps", HttpStatusCode.OK, """{"success":true}""");
@@ -229,6 +238,7 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task TheConfiguredOverrideTravelsOnTheSubscribeOfACoexistenceSignup()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebhookOverride), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -252,9 +262,10 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task WithoutTheSettingTheSubscribeHasNoBody()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptCoexistenceSignup(factory.MetaHandler);
         var tenant = await RegisterTenantAsync(factory);
         await EnableModuleAsync(connectionString, tenant.TenantId, "messaging");
@@ -270,6 +281,7 @@ public sealed class EmbeddedSignupApiTests
     [Fact]
     public async Task ARejectedOverrideFailsTheSignupWithoutFallingBackNorLeavingTheEvent()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebhookOverride), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);

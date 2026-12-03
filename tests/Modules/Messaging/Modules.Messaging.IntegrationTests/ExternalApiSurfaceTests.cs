@@ -40,7 +40,7 @@ public sealed class ExternalApiSurfaceTests
         TestDatabase database, int? perKey = null, int? perIp = null, string? valkey = null)
     {
         var connectionString = database.GetConnectionString();
-        var seeding = new QepApiFactory(connectionString);
+        var seeding = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(seeding);
         await EnableDeveloperAsync(connectionString, tenant.TenantId);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -83,6 +83,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task AnExternalPostNeedsNoCsrfHeaderWithTheStubOff()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -98,6 +99,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task TheExemptionDidNotWidenToInternalRoutes()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -112,6 +114,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task TheKeyLimitAnswers429WithCodeAndRetryAfter()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perKey: 2);
         using var _ = f.Factory;
@@ -135,6 +138,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task TheKeyLimitIsPerKey()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perKey: 2);
         using var _ = f.Factory;
@@ -153,6 +157,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task TheIpLimitStopsInventedKeysWith429AndCode()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perIp: 3);
         using var _ = f.Factory;
@@ -177,6 +182,7 @@ public sealed class ExternalApiSurfaceTests
     public async Task TheKeyLimitIsSharedAcrossTwoHosts()
     {
         await using var valkey = await ValkeyTestServer.StartAsync(Ct);
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perKey: 2, valkey: ValkeyTestServer.ConnectionString(valkey));
         using var _ = f.Factory;
@@ -199,6 +205,7 @@ public sealed class ExternalApiSurfaceTests
     public async Task TheIpLimitIsSharedAcrossTwoHosts()
     {
         await using var valkey = await ValkeyTestServer.StartAsync(Ct);
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perIp: 2, valkey: ValkeyTestServer.ConnectionString(valkey));
         using var _ = f.Factory;
@@ -236,6 +243,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task A401AndA429OnTheExternalApiWriteNoFailureRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, perKey: 1, perIp: 4);
         using var _ = f.Factory;
@@ -255,6 +263,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task A403OnTheExternalApiWritesAFailureRow()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -277,6 +286,7 @@ public sealed class ExternalApiSurfaceTests
     [InlineData("/forbidden", HttpStatusCode.Forbidden, "Acceso denegado", ExternalApiErrorCodes.ScopeMissing)]
     public async Task TheCentralHandlerTitlesA401AndA403InSpanish(string path, HttpStatusCode status, string title, string code)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -294,6 +304,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task AnInternalRouteAnswersTheSameValidationText()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -312,6 +323,7 @@ public sealed class ExternalApiSurfaceTests
     [Fact]
     public async Task TheFailureLogKeepsTheRawValidationText()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que usa auth real (WithRealAuthentication) y sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

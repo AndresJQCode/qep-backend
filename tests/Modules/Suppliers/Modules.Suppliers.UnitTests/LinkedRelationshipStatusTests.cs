@@ -21,7 +21,7 @@ public sealed class LinkedRelationshipStatusTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static SupplierWriteData Data(string number) => new(
-        "Proveedor " + number, null, "NIT", number, "US", null, "Miami", null, null, null, 0, null, null, [], []);
+        "Proveedor " + number, null, "PASAPORTE", number, "US", null, "Miami", null, null, null, 0, null, null, [], []);
 
     private readonly FakeRepository _repository = new();
     private readonly FakeRelationships _relationships = new();

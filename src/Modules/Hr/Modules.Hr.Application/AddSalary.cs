@@ -15,6 +15,7 @@ public sealed class AddSalaryHandler(
     ContractWrites writes,
     IHrDocumentStore documents,
     SalaryRules salaryRules,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<SalaryRequest> validator)
     : ICommandHandler<AddSalaryCommand, EmployeeDetailDto>
 {
@@ -44,7 +45,10 @@ public sealed class AddSalaryHandler(
             document,
             calendar.UtcNow));
 
+        // El alta rige desde su fecha en adelante: si ese rango alcanza una nómina congelada, la cambia (spec 2026-11-28).
         var next = contract.Salaries.Single(record => record.Id == id);
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureAddedFree(frozen, contract, next);
         return await writes.CommitAsync(
             command.TenantId,
             employee,

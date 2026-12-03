@@ -46,7 +46,7 @@ public static class VacationDaysRule
 
         foreach (var vacation in input.Vacations)
         {
-            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate);
+            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, ContractOf(input));
             var month = quincenas.Where(item => item.Start.Year == start.Year && item.Start.Month == start.Month).ToList();
             var here = month.Where(item => item.Start == start).Sum(item => item.Days);
             var untilHere = month.Where(item => item.Start <= start).Sum(item => item.Days);
@@ -74,6 +74,9 @@ public static class VacationDaysRule
         return new VacationDaysOutcome(
             days, monthDays, ibcPart, parafiscal, service, new VacationAdvance(health, pension, fund), ranges.OrderBy(range => range.From).ToList());
     }
+
+    /// <summary>The contract that covers the quincena: the vacation days are counted over what it covers, like the worked days.</summary>
+    internal static AbsenceContract ContractOf(EngineInput input) => new(input.ContractStart, input.ContractEndedOn);
 
     // What Siigo paid for the month spreads over the month's payroll days; without it (and for Qep) a day is the salary of the start ÷ 30.
     private static decimal Value(VacationInput vacation, int days, int wholeMonth)

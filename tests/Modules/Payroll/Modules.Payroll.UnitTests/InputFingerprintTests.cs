@@ -32,6 +32,85 @@ public sealed class InputFingerprintTests
         Assert.Equal("125cf020cd4c40255e43dd04984d08a9dc7c1f2eb8884a6f0dc46c5738d258d4", InputFingerprint.Of(input));
     }
 
+    // The same trap as the vacations, for the occasional mark: both literals were taken from the code before IncomeInput gained
+    // Occasional and MonthAccumulators gained OccasionalIncome. A liquidated period must not turn «sourceChanged» at deploy time.
+    [Fact]
+    public void AnUnmarkedIncomeKeepsTodaysFingerprint()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes =
+            [
+                EngineTestData.Income(SystemConceptKey.Commissions, 500_000m, true),
+                EngineTestData.Income(SystemConceptKey.OtherIncome, 300_000.50m, false),
+            ],
+        };
+
+        Assert.Equal("39e8788499a961e750a1264aa02645d412db77e878c5ba308381e9e9e60740a1", InputFingerprint.Of(input));
+    }
+
+    [Fact]
+    public void ASecondHalfWithAPriorKeepsTodaysFingerprint()
+    {
+        var first = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 300_000m, false)],
+        });
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 2_500_000m) with { Prior = first.Month };
+
+        Assert.Equal(300_000m, input.Prior.NonSalaryIncome);
+        Assert.Equal("f68ffce65e122351e6b277b12cff585b0e880784e8deb75b977079be0acccf52", InputFingerprint.Of(input));
+    }
+
+    // R-2 (spec 2026-12-03): what the first half paid by absence is part of the prior, but a month without absences hashes as before the
+    // field existed, whether it was saved without it, with null or with an empty list.
+    [Fact]
+    public void AMonthWithoutAbsencesKeepsItsFingerprintAndOneWithThemChangesIt()
+    {
+        var first = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m));
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 2_500_000m) with { Prior = first.Month };
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(first.Month, PayrollJson.Options))!.AsObject();
+        Assert.True(json.Remove("absences"));
+        var old = System.Text.Json.JsonSerializer.Deserialize<MonthAccumulators>(json.ToJsonString(), PayrollJson.Options)!;
+
+        Assert.Null(first.Month.Absences);
+        Assert.Equal(first.Month, old);
+        Assert.Equal(InputFingerprint.Of(input), InputFingerprint.Of(input with { Prior = old with { Absences = [] } }));
+        Assert.NotEqual(
+            InputFingerprint.Of(input),
+            InputFingerprint.Of(input with { Prior = old with { Absences = [new MonthAbsence(Guid.Empty, 333_350m, 333_350m)] } }));
+    }
+
+    // The catalog of the system concepts does not enter the fingerprint (spec «catálogo de conceptos»): an employee with own homonyms of
+    // «Celular» and «Primas extralegales» keeps the fingerprint that the code gave before the 31 new concepts. The input names no
+    // system concept, so the literal does not depend on the catalog.
+    [Fact]
+    public void AnEmployeeWithOwnHomonymsKeepsTodaysFingerprint()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes = [new IncomeInput(Guid.Parse("0190aaaa-0000-7000-8000-000000000001"), "Primas extralegales", 400_000m, true)],
+            Deductions = [new DeductionInput(Guid.Parse("0190aaaa-0000-7000-8000-000000000002"), "Celular", 35_000m)],
+        };
+
+        Assert.Equal("f3ea57eb543ff54f6822444c0837cadaf6503c5cf4d807421eb37010ec382748", InputFingerprint.Of(input));
+    }
+
+    [Fact]
+    public void TheOccasionalMarkChangesIt()
+    {
+        var input = EngineTestData.Input(Day) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 100_000m, false)],
+        };
+        var occasional = input with { Incomes = [input.Incomes[0] with { Occasional = true }] };
+        var secondHalf = EngineTestData.Input(new DateOnly(2026, 11, 16));
+        var withOccasionalBefore = secondHalf with { Prior = secondHalf.Prior with { OccasionalIncome = 100_000m } };
+
+        Assert.NotEqual(InputFingerprint.Of(input), InputFingerprint.Of(occasional));
+        Assert.NotEqual(InputFingerprint.Of(secondHalf), InputFingerprint.Of(withOccasionalBefore));
+    }
+
     [Fact]
     public void AVacationChangesIt()
     {

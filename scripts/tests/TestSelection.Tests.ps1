@@ -170,5 +170,85 @@ Assert-Equal "Bootstrapper compone modulos: sin aviso" "" (Approvals $p)
 $p = DiffPlan $unit @((Ref "+" "Customers" "Application"))
 Assert-Equal "proyecto de pruebas: sin aviso" "" (Approvals $p)
 
+# Sólo bloquea la compilación la API que corre desde los bin de este checkout, no la de otro worktree.
+$here = "C:\repos\qep-backend"
+function Proc([string]$name, [string]$exe, [string]$cmd) { [pscustomobject]@{ Name = $name; ProcessId = 1; ExecutablePath = $exe; CommandLine = $cmd } }
+function Blocking($procs) { (@(Get-BlockingApiProcess -Processes $procs -Root $here) | ForEach-Object { $_.Name }) -join "," }
+
+Assert-Equal "Api.exe de este checkout: bloquea" "Api.exe" (Blocking @(Proc "Api.exe" "$here\src\Api\bin\Debug\net10.0\Api.exe" "`"$here\src\Api\bin\Debug\net10.0\Api.exe`""))
+Assert-Equal "Api.exe de otro worktree: no bloquea" "" (Blocking @(Proc "Api.exe" "C:\repos\qep-backend-worktrees\otra\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe de un checkout con nombre que empieza igual: no bloquea" "" (Blocking @(Proc "Api.exe" "C:\repos\qep-backend2\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe con ruta en otra capitalizacion: bloquea" "Api.exe" (Blocking @(Proc "Api.exe" "c:\REPOS\qep-backend\src\Api\bin\Debug\net10.0\Api.exe" ""))
+Assert-Equal "Api.exe sin ruta legible: bloquea por si acaso" "Api.exe" (Blocking @(Proc "Api.exe" $null $null))
+Assert-Equal "debugger con Api.dll de este checkout: bloquea" "dotnet.exe" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "`"C:\Program Files\dotnet\dotnet.exe`" $here\src\Api\bin\Debug\net10.0\Api.dll"))
+Assert-Equal "debugger con Api.dll de otro worktree: no bloquea" "" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "dotnet C:\repos\qep-backend-worktrees\otra\src\Api\bin\Debug\net10.0\Api.dll"))
+Assert-Equal "dotnet build de este checkout: no bloquea" "" (Blocking @(Proc "dotnet.exe" "C:\Program Files\dotnet\dotnet.exe" "dotnet build $here\src\Api\Api.csproj"))
+Assert-Equal "sin procesos: no bloquea" "" (Blocking @())
+
+# Las unitarias del gate corren en paralelo; la integración, el Bootstrapper (Valkey con contenedor) y lo desconocido, de una en una.
+function Step([string]$project, [string]$filter = "") { [pscustomobject]@{ Project = $project; Filter = $filter } }
+function Names2($steps) { (@($steps) | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Project) }) -join "," }
+$mixed = @((Step $arch), (Step $unit), (Step $int "FullyQualifiedName~.A."), (Step $boot), (Step "tests/Modules/Pipeline/Modules.Pipeline.UnitTests/Modules.Pipeline.UnitTests.csproj"))
+$groups = Split-TestSteps -Steps $mixed
+Assert-Equal "grupos: paralelo" "ArchitectureTests,Modules.Catalog.UnitTests,Modules.Pipeline.UnitTests" (Names2 $groups.Parallel)
+Assert-Equal "grupos: en fila" "Modules.Catalog.IntegrationTests,Bootstrapper.UnitTests" (Names2 $groups.Serial)
+$groups = Split-TestSteps -Steps @()
+Assert-Equal "grupos vacios: paralelo" 0 @($groups.Parallel).Count
+Assert-Equal "grupos vacios: en fila" 0 @($groups.Serial).Count
+
+Assert-Equal "tope: 8 procesadores" 4 (Get-ParallelLimit -ProcessorCount 8)
+Assert-Equal "tope: 1 procesador" 1 (Get-ParallelLimit -ProcessorCount 1)
+Assert-Equal "tope: 3 procesadores" 1 (Get-ParallelLimit -ProcessorCount 3)
+Assert-Equal "tope: 32 procesadores" 6 (Get-ParallelLimit -ProcessorCount 32)
+
+# Procesos reales: cada uno con su log y su código de salida, y de verdad a la vez.
+# Windows PowerShell 5.1 se llama «powershell»; pwsh 7 (el del Mac) se llama «pwsh».
+$shell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+$tmp = Join-Path ([IO.Path]::GetTempPath()) "gate-parallel-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory $tmp | Out-Null
+try {
+    $runs = @(
+        [pscustomobject]@{ Name = "a"; Arguments = @("-NoProfile", "-Command", "Start-Sleep 4; 'hola a'; exit 3"); LogPath = Join-Path $tmp "a.log" },
+        [pscustomobject]@{ Name = "b"; Arguments = @("-NoProfile", "-Command", "Start-Sleep 4; 'hola b'; exit 0"); LogPath = Join-Path $tmp "b.log" },
+        [pscustomobject]@{ Name = "c"; Arguments = @("-NoProfile", "-Command", "'hola c'; exit 5"); LogPath = Join-Path $tmp "c.log" })
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $results = Invoke-ParallelRuns -Runs $runs -FilePath $shell -Limit 3
+    $sw.Stop()
+    Assert-Equal "paralelo: salida de a" 3 $results["a"].ExitCode
+    Assert-Equal "paralelo: salida de b" 0 $results["b"].ExitCode
+    Assert-Equal "paralelo: salida de c" 5 $results["c"].ExitCode
+    Assert-Equal "paralelo: log de b" "hola b" ((Get-Content -LiteralPath (Join-Path $tmp "b.log")) -join "").Trim()
+    Assert-Equal "paralelo: duracion medida" $true ($results["a"].Seconds -ge 3)
+    Assert-Equal "paralelo: a la vez, no en fila (< 7 s, en fila serian >= 8 s)" $true ($sw.Elapsed.TotalSeconds -lt 7)
+
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $results = Invoke-ParallelRuns -Runs $runs[0..1] -FilePath $shell -Limit 1
+    $sw.Stop()
+    Assert-Equal "tope 1: en fila (>= 8 s)" $true ($sw.Elapsed.TotalSeconds -ge 8)
+    Assert-Equal "tope 1: salidas" "3,0" "$($results['a'].ExitCode),$($results['b'].ExitCode)"
+
+    # Si algo falla a mitad de camino, los procesos ya lanzados no quedan huérfanos.
+    $slow = [pscustomobject]@{ Name = "lento"; Arguments = @("-NoProfile", "-Command", "Start-Sleep 30"); LogPath = Join-Path $tmp "lento.log" }
+    $bad = [pscustomobject]@{ Name = "malo"; Arguments = @("-NoProfile"); LogPath = Join-Path $tmp "no-existe\malo.log" }
+    $before = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object Id)
+    try { $null = Invoke-ParallelRuns -Runs @($slow, $bad) -FilePath $shell -Limit 2 } catch { }
+    Start-Sleep -Milliseconds 500
+    $left = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id -and $_.ProcessName -match '^(powershell|pwsh)$' })
+    Assert-Equal "falla a mitad: no deja procesos vivos" 0 $left.Count
+    $left | Stop-Process -Force -ErrorAction SilentlyContinue
+}
+finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+
+# --- macOS (pwsh 7): rutas con «/» y procesos sin «.exe»
+$macRoot = "/Users/dev/qep-backend"
+$macApi = [pscustomobject]@{ Name = 'Api.exe'; ProcessId = 1; ExecutablePath = "$macRoot/src/Api/bin/Debug/net10.0/Api"; CommandLine = $null }
+$macOther = [pscustomobject]@{ Name = 'Api.exe'; ProcessId = 2; ExecutablePath = "/Users/dev/otro/src/Api/bin/Debug/net10.0/Api"; CommandLine = $null }
+Assert-Equal "mac: la API de este checkout bloquea" "1" ((@(Get-BlockingApiProcess -Processes @($macApi, $macOther) -Root $macRoot) | ForEach-Object ProcessId) -join ",")
+$live = @(Get-LiveProcesses -UseGetProcess)
+$me = $live | Where-Object ProcessId -eq $PID
+Assert-Equal "procesos portables: el actual aparece" $true ($null -ne $me)
+Assert-Equal "procesos portables: nombre con .exe como en Windows" $true ([string]$me.Name -like '*.exe')
+Assert-Equal "procesos portables: ruta y fecha" $true ([bool]$me.ExecutablePath -and $me.CreationDate -is [datetime])
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green

@@ -88,3 +88,11 @@ internal sealed class FakeMemberDirectory : IPurchasesMemberDirectory
         return Task.FromResult(found);
     }
 }
+
+/// <summary>Switch de recepción del WMS (spec T3a §5.6.1): apagado por defecto, como un tenant sin fila en <c>wms.settings</c>.</summary>
+internal sealed class FakeReceivingModeReader(bool enabled = false) : IReceivingModeReader
+{
+    public bool Enabled { get; set; } = enabled;
+
+    public Task<bool> IsReceivingEnabledAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(Enabled);
+}

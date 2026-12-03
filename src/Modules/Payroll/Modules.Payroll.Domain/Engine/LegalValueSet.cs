@@ -35,7 +35,12 @@ public sealed record LegalValueSet(
     LegalValue ExtraNightRate,
     LegalValue NightSurchargeRate,
     DateOnly? ConnectivityAllowanceSince,
-    IReadOnlyList<SolidarityBracket> SolidarityBrackets)
+    IReadOnlyList<SolidarityBracket> SolidarityBrackets,
+
+    // Los porcentajes del CST 227 van al final y son anulables (spec 2026-12-03, «Períodos»): una foto guardada antes de que
+    // existieran los lee nulos, y se resuelven a la fecha de esa foto sólo cuando el período tiene una incapacidad.
+    LegalValue? GeneralIllnessFirst90DaysRate = null,
+    LegalValue? GeneralIllnessAfter90DaysRate = null)
 {
     /// <summary>La tasa de ARL de la clase de riesgo del centro de trabajo.</summary>
     public LegalValue ArlRate(ArlClass riskClass) => riskClass switch

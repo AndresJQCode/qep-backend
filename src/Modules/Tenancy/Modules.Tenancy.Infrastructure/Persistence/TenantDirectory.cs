@@ -55,6 +55,7 @@ internal sealed class TenantDirectory(TenancyDbContext dbContext) : ITenantDirec
                 tenant.Country,
                 tenant.PersonTypeRequirement,
                 tenant.CustomerFieldPolicy,
-                tenant.Language))
+                tenant.Language,
+                tenant.AllowMemberWorkspaceCreation))
             .SingleOrDefaultAsync(cancellationToken);
 }

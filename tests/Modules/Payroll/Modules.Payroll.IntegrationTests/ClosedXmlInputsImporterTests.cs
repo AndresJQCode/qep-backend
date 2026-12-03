@@ -36,6 +36,40 @@ public sealed class ClosedXmlInputsImporterTests
         return stream;
     }
 
+    // The template before the marks: the six columns, in its order. The two new ones are optional, every other one still is not.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheMarkColumnsAreOptional(bool withMarks)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Novedades");
+        string[] headers = ["NÚMERO DE DOCUMENTO", "EMPLEADO", "CONCEPTO", "HORAS", "VALOR", "CONSTITUTIVO DE SALARIO"];
+        headers = withMarks ? [.. headers, "ocasional", "Ya pagado"] : headers;
+        for (var column = 0; column < headers.Length; column++)
+        {
+            sheet.Cell(1, column + 1).Value = headers[column];
+        }
+
+        sheet.Cell(2, 1).Value = "1001";
+        sheet.Cell(2, 3).Value = "Comisiones";
+        if (withMarks)
+        {
+            sheet.Cell(2, 7).Value = "Sí";
+            sheet.Cell(2, 8).Value = "No";
+        }
+
+        await using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+
+        var row = Assert.Single(await new ClosedXmlInputsImporter().ReadAsync(stream, Ct));
+
+        Assert.Equal("Comisiones", row.Cells[InputsImportColumns.Concept]);
+        Assert.Equal(withMarks ? "Sí" : null, row.Cells.GetValueOrDefault(InputsImportColumns.Occasional));
+        Assert.Equal(withMarks ? "No" : null, row.Cells.GetValueOrDefault(InputsImportColumns.AlreadyPaid));
+    }
+
     [Fact]
     public async Task ItStopsOneRowPastTheLimit()
     {

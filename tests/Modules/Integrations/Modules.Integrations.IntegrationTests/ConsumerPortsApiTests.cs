@@ -18,9 +18,10 @@ public sealed class ConsumerPortsApiTests
     [Fact]
     public async Task ThePortsNeverCrossTenants()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var owner = await RegisterZenviaTenantAsync(factory, connectionString);
         var other = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, owner.OwnerUserId, owner.TenantId, ManagePermissions);
@@ -55,9 +56,10 @@ public sealed class ConsumerPortsApiTests
     [Fact]
     public async Task ResolveAsyncCarriesBaseUrlAndTheKey()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterAutomationsTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var response = await SendAsync(client, HttpMethod.Post, ConnectionsUrl(tenant.TenantId), ExternalApiBody(authHeader: "X-Token"));
@@ -82,9 +84,10 @@ public sealed class ConsumerPortsApiTests
     [Fact]
     public async Task ThePortsSeeOnlyActiveVisibleConnectionsOfTheirTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterZenviaTenantAsync(factory, connectionString);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var active = await CreateConnectionAsync(client, tenant.TenantId, "Activa");

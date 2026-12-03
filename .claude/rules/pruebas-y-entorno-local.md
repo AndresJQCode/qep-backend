@@ -13,6 +13,38 @@ paths:
 Reglas de `qep-backend` que no se deducen leyendo el código. Se cargan solas al leer o editar un
 archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAUDE.md`](../../CLAUDE.md).
 
+- **La lógica nueva se prueba con pruebas unitarias o de contrato; un host con Postgres, sólo para lo que de verdad toca la
+  base, el HTTP o el hub** (decisión del owner, 2026-12-01). Una regla de dominio, un cálculo, un mapeo o un handler con
+  puertos dobles va en `*.UnitTests`: corre en milisegundos y el gate las lanza en paralelo. Cada prueba de integración
+  que se migra a unitaria ahorra el costo fijo de arrancar el host (y su base). **Aplica de aquí en adelante;** migrar lo
+  existente es trabajo aparte, no se mezcla con un cambio funcional.
+- **En los diez harness con plantilla compartida una prueba pide un par base + host prestado (`RentAsync()`), no crea
+  uno** (spec 2026-11-29, pool de host y base; `tests/Shared/TestHostPool`, opt-in con `<UsesTestHostPool>` en el csproj):
+  Customers, Quotations, Messaging, Catalog, Tenancy, Pipeline, Automations, Integrations, Shopify y Siigo. El costo no
+  estaba en la prueba sino en la contención: ~16 clases arrancando a la vez un host con sus 64 `IHostedService` contra
+  el mismo Postgres (142 `499` el 2026-11-29). Customers pasó de 1 h 47 min a 9 min; Automations, de 1 h 12 min a 3 min.
+  - El par vuelve limpio al devolverlo: Respawn sobre todo salvo lo sembrado, secuencias a su valor de plantilla,
+    cachés vaciadas, dobles de la fábrica reiniciados, `ITenantAccessVersion.BumpAsync` de los tenants fijos que el
+    harness declara, y sus conexiones soltadas.
+  - Al prestar se comprueba la línea base: filas, **hash de las filas sembradas** y **hash de las definiciones del
+    esquema** (columnas, triggers y su estado, funciones, restricciones, índices). Una prueba que edita una fila sembrada
+    (también por `DbContext`) o deja DDL hace fallar a la siguiente con el nombre de la tabla. Al terminar el ensamblado,
+    `TestHostPoolSentinelTests` falla si hubo más de 3 descartes.
+  - Los hosts del pool arrancan **sin workers**. Una prueba que espera el efecto de un worker, que deja DDL o que deriva
+    el host se queda con host propio, con un comentario de una línea del motivo. Un préstamo da un solo host: si un
+    ayudante ya lo tomó, la prueba lo reutiliza. Excepciones aceptadas: Automations cambia por préstamo cinco servicios
+    scoped (`Replace<T>`/`Decorate<T>`) y Siigo su doble (`CurrentSiigoHandler`), limpiados al devolver.
+  - Un fixture de clase pide su par con `RentForClassAsync`, fuera del cupo.
+  - El arranque del servidor compartido (`SharedServerStart`) reintenta los transitorios de Docker y **guarda** una
+    falla determinista: una migración rota falla al instante en todas las pruebas, no reintenta en cada una.
+  - Conexiones: cada harness declara su tope de hilos, el cupo del pool va atado a él y
+    `TheSharedServerFitsTheWorstCaseOfTheAssembly` comprueba que cupo × pool del host + hosts propios cabe en el
+    `max_connections` de su Postgres. Shopify dio 38 `53300` antes de esa cuenta (2026-11-30).
+  - Medir una fase: `$env:QEP_TEST_PHASE_TIMING = "1"` y `-- xUnit.DiagnosticMessages=true`.
+- **El Valkey de prueba arranca por `tests/Shared/ValkeyStartup.cs`**: 75 s por intento, un reintento con contenedor
+  nuevo y, si falla, el log del contenedor en el mensaje de la excepción. Una sola copia de `ValkeyTestServer` en
+  `tests/Shared`; `Bootstrapper.UnitTests` tiene la suya con ACL sobre el mismo arranque.
+
 - **El stub de desarrollo concede sólo los permisos de tenancy por defecto.** Una prueba que
   necesita un permiso de otro módulo tiene que pedirlo por `X-Permissions`, o su 403 va a
   venir del permiso faltante y no de lo que cree estar probando.
@@ -58,7 +90,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   D-2). Sólo `SeedStartupTests` la fija vacía; las demás factorías de integración corren en `Development` y cargan los
   user-secrets, y el candado de arranque (`StartupLockConnectionString`) y el listener de Messaging la usan en **cada** host
   de prueba. Con un valor inalcanzable, todo host falla al arrancar; con uno alcanzable, todos los hosts de prueba se
-  serializan en un solo advisory lock global (`pg_advisory_xact_lock(20261113, 1)`) de esa base, aunque cada uno tenga su
+  serializan en un solo advisory lock global (`(20261113, 1)`) de esa base, aunque cada uno tenga su
   propio contenedor. Si la necesitas en local, fíjala en el harness (vacía o al contenedor de la prueba).
 - **Las pruebas de integración comparten host por clase (`Shared<Modulo>Host`), y no todas pueden** (2026-11-14; Quotations
   bajó de 63 a 16 min). Una prueba nueva usa `sharedHost.StartTestAsync()` sólo si corre con la configuración por defecto y no
@@ -67,6 +99,94 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`StartDatabaseAsync` + `new QepApiFactory`); las de migración usan `StartEmptyDatabaseAsync`. Una prueba compartida que rompe
   la regla falla según el orden de las demás de su clase, y el síntoma no se parece a la causa. `OutboxMessagesAsync` ya
   descarta los eventos de las pruebas anteriores (`OutboxBaseline`).
+- **El `StartDatabaseAsync` de un harness que adoptó `MigratedPostgres` no da una base vacía** (spec 2026-11-29, arranque
+  rápido): da la que deja un primer arranque del host (migraciones y semillas de arranque de `Development`), desde la imagen
+  local `qep-postgres-migrada:<hash>`. Una prueba que necesita la base recién creada (migración, semilla, réplica a mano) usa
+  `StartEmptyDatabaseAsync` o `postgres:18-alpine` directo. `QEP_TEST_POSTGRES_MIGRATED=0` vuelve al camino viejo para
+  descartar la imagen ante una falla rara. Tres trampas de la receta (`tests/Shared/MigratedPostgres.cs`), medidas: `PGDATA`
+  va fuera del `VOLUME` de la imagen base o `docker commit` no guarda los datos; Postgres se apaga con `pg_ctl stop -m fast`
+  (con `docker stop` cada contenedor hace recuperación: 22 s en vez de 0,6 s), y ese `exec` sale con 137 porque se lleva el
+  contenedor; y `docker commit` copia las etiquetas de Testcontainers, así que sin pisarlas Ryuk borra la imagen al terminar la
+  corrida que la construyó.
+- **Un exportador OTLP sin endpoint cuesta 8 s por host de prueba.** Al apagarse, el SDK intenta enviar a `localhost:4317` y
+  espera; eran 8,2 de los ~25 s de cada prueba de integración (2026-11-29). Desde `bad5c3a05`, `QepObservability` sólo registra
+  los exportadores con `OpenTelemetry:Endpoint` u `OTEL_EXPORTER_OTLP_*`, y los harness lo fijan vacío. Si un host de prueba
+  vuelve a tardar segundos en el `Dispose`, mira primero si algo registró un exportador.
 - **Una prueba de migración que baja a una versión vieja tiene que volver a la última antes de llamar a la
   API.** El modelo de hoy pide las columnas de las migraciones posteriores (`AddFreight`); sin
   `MigrateAsync(null)` al final, el `POST` de la prueba da 500 (`QuotationSettingsMigrationTests`).
+- **Levantar la API local con el stub exige `--no-launch-profile`.** Los dos perfiles de `launchSettings.json` fijan
+  `Authentication__UseDevelopmentStub=false` y `applicationUrl` en `http://localhost:5000`, y `dotnet run` los aplica **por
+  encima** del entorno que exportaste: sin el flag la API arranca con auth real y todo header `X-Subject-Id`, `X-Tenant-Id` o
+  `X-Permissions` se ignora. El 401 en endpoints que deberían dar 200 parece un problema de permisos que no existe (verificado
+  2026-08-15). Confirma en el log de arranque que dice `Now listening on:` con el puerto que pediste.
+
+  ```powershell
+  docker start postgres18
+  $env:ASPNETCORE_ENVIRONMENT = "Development"
+  $env:ASPNETCORE_URLS = "http://localhost:5199"
+  $env:Authentication__UseDevelopmentStub = "true"
+  $env:Storage__R2__PublicBucket = "qep-public"
+  $env:Storage__R2__PublicBaseUrl = "https://cdn.qep.test"
+  dotnet run --project src/Api --no-launch-profile
+  ```
+
+  `Storage:R2:PublicBucket` y `PublicBaseUrl` van **de a dos**: con una sola el validador de opciones no arranca, y sin
+  ninguna `IsConfigured` es `false` y `imageUrl` viene `null` sin ningún error. El outbox de auditoría de `catalog` no vive en
+  el esquema `catalog`: está en `platform.outbox_messages` (`ExcludeFromMigrations`).
+- **Inspecciona la base local por `docker exec`, sin leer el connection string.** La base vive en el contenedor `postgres18`
+  (`5433->5432`), que no define `POSTGRES_USER`: el rol es `postgres` y desde dentro no pide clave
+  (`docker exec postgres18 psql -U postgres -d <base> -c "<sql>"`). La cadena de user-secrets lleva la contraseña, y leerla la
+  deja en el historial de la sesión. Para mandar SQL por heredoc hace falta `docker exec -i`: sin `-i`, psql no recibe stdin, no
+  ejecuta nada y no da error. Si necesitas saber a qué base apunta la app, extrae sólo las partes no sensibles:
+
+  ```powershell
+  $cs = (dotnet user-secrets list --project src/Api | Select-String '^ConnectionStrings:QepDatabase = ').ToString()
+  (($cs -replace '^ConnectionStrings:QepDatabase = ','') -split ';') | Where-Object { $_ -match '^\s*(Host|Port|Database|Username)\s*=' }
+  ```
+
+  Un `FATAL: role "x" does not exist` repetido a intervalo exacto en el log del contenedor suele ser su `healthcheck`, no una
+  app: mira `docker inspect <contenedor> --format '{{json .Config.Healthcheck}}'` antes que las cadenas del repo
+  (`pg_isready` da «healthy» aunque la autenticación falle; 2026-08-19).
+- **La semilla no deja rastro en la configuración local.** `Seed:Enabled` no está en ningún archivo (sólo en
+  `k8s/prod-configMap.yaml`); en local corre con `$env:Seed__Enabled = "true"`, que muere con la terminal. Para saber si
+  corrió, mira los datos: `qcode-demo` (`…0001`) lo crea cualquier arranque en `Development` sobre una base vacía, y
+  `origen-botanico` (`…0003`) **sólo** lo crea `RunQepSeedAsync`; si existe, la semilla corrió (tenant, usuario, membresía y
+  primer producto caen en el mismo segundo). Los productos sembrados quedan en `origen-botanico`, no en el tenant del stub
+  (`qcode-demo`): pide el sembrado en el header para verlos. Apagar el interruptor no borra nada, porque los seeders sólo crean.
+- **Una imagen de prueba tiene que decodificar.** `CompleteUpload` decodifica todo `image/*` con ImageSharp y pone en
+  cuarentena (`storage.image.invalid`) lo que no sale, así que subir `new byte[n]` como «imagen» nunca llega a `Available` y la
+  prueba falla en la subida, como si fuera un error del endpoint que pruebas (2026-09-19). Genera la imagen con ImageSharp
+  (`Image<Rgba32>` + `SaveAsPngAsync`) y declara `sizeBytes` con el largo real (`TenantLogoApiTests.cs`). Un endpoint que
+  publica al bucket público necesita además el doble configurado (`publicPaymentProofLinks: true` en la factoría de
+  Quotations) o responde 422 `storage.public.not_configured`.
+- **Lo que active una integración externa se fija en el harness; nunca se hereda de los user-secrets.** Las pruebas corren en
+  `Development` y `WebApplicationFactory` carga los secretos del developer. Precedente (2026-09-06): configurar las claves de
+  WhatsApp para depurar a mano hizo que las pruebas mandaran WhatsApps de verdad, con 12 de 59 fallas que mostraban un código
+  de otro módulo (`quotation.whatsapp.recipient_missing`); con las claves vaciadas en el harness quedaron 6. Sólo le pasa a
+  quien tiene el secreto: en CI y en un clon nuevo pasan, y el defecto no se reproduce donde se busca. Al sumar una
+  integración, fíjala en el harness antes de que alguien la configure para probar. Y mide la regresión de verdad: `git stash` y
+  la suite en HEAD, no contra lo que dice un documento (el «defecto conocido» de 5 fallas en `RealAuthenticationApiTests` no
+  existía el 2026-08-20, y una regresión real habría pasado por él).
+- **`ReportingApiHarness` siembra por los endpoints reales de Quotations y no se actualiza solo.** Si cambias la factoría o
+  los helpers de `QuotationsApiHarness` (stubs, `UseSetting`, permisos, siembra), replica el cambio en el de Reporting. El
+  2026-09-13 había 9 fallas «preexistentes» con una sola causa en capas que se tapaban entre sí: faltaban los stubs de
+  `IQuotationPdfRenderer` e `IQuotationPdfStorage` (sin el del renderer, las pruebas le pegaban al `qcode-pdf` real) y el
+  harness no creaba una empresa con cuenta de cobro (`quotation.billing.account_required`). «N fallas preexistentes» puede ser
+  una causa con capas: arreglar la primera deja ver la segunda. Para leer el código de un 422 dentro de un helper, pon
+  temporalmente `Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync())`: `EnsureSuccessStatusCode` no muestra
+  el cuerpo.
+- **Restaurar una base de otro equipo exige traer también su `Integrations:SecretProtection:Keys:k1`.** Con otra `k1`, los
+  secretos de las conexiones no descifran y `IIntegrationConnections.ResolveAsync` devuelve `null`: la falla es silenciosa (la
+  conexión sigue «Activa»; sólo el formulario dice «La clave guardada ya no se puede leer») y se ve como «el bot pasa todo a
+  asesor» o `messaging.connection_unavailable` (2026-10-24). Ante ese síntoma en local, prueba primero si los secretos
+  descifran (un script que imprima sólo OK o FAIL por llave) antes de mirar el flujo.
+- **Una corrida completa que se ve rota puede ser la máquina, no el código** (2026-10-31 y 2026-11-24). Centenares de
+  `Failed to connect to 127.0.0.1:<puerto>` (880 de 942 rojas, 711 en Messaging) son Windows sin puertos efímeros
+  (`Solo se permite un uso de cada dirección de socket`) o el contenedor compartido sin conexiones (`53300 too many clients`), y
+  miles de «errores» en segundos son Docker Desktop apagado. Corre por proyecto, uno a la vez, y repite por nombre lo que
+  quede (`--no-build --filter "FullyQualifiedName~X|FullyQualifiedName~Y"`). Tampoco una corrida lenta es un cuelgue:
+  `Modules.Automations.IntegrationTests` tarda ~72 min y `Modules.Customers.IntegrationTests` ~91 min, con el `.exe` de pruebas
+  (xunit v3) en ~17 GB de RAM mientras `testhost` se ve ocioso; el 2026-11-26 se detuvo Automations a los 67 min creyéndolo
+  colgado, se perdieron las últimas pruebas y se reportó mal la causa. Antes de declarar un cuelgue, compara con los segundos
+  por proyecto del `TestResults\report.md` anterior (o los `.trx`) y mira si la CPU avanza.

@@ -136,8 +136,9 @@ public sealed class ProductDeletionApiTests
     [Fact]
     public async Task DeletingAProductFreezesOldSentLinesAndRepricesDrafts()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var world = await ArrangeAsync(factory, database.GetConnectionString());
         var (version, code, name) = await ReadProductAsync(world.Client, world.TenantId, world.Deleted);
 
@@ -153,8 +154,9 @@ public sealed class ProductDeletionApiTests
     [Fact]
     public async Task AStaleVersionTouchesNothing()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var world = await ArrangeAsync(factory, database.GetConnectionString());
         var (version, _, _) = await ReadProductAsync(world.Client, world.TenantId, world.Deleted);
 
@@ -170,6 +172,7 @@ public sealed class ProductDeletionApiTests
     [Fact]
     public async Task AFailureAfterTheCleanupLeavesEverythingAsItWas()
     {
+        // Host propio, fuera del pool: la prueba crea un trigger y una función (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var world = await ArrangeAsync(factory, database.GetConnectionString());
@@ -216,8 +219,9 @@ public sealed class ProductDeletionApiTests
     [Fact]
     public async Task ADraftOpenInAnotherTabGets412()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var world = await ArrangeAsync(factory, database.GetConnectionString());
         var (version, _, _) = await ReadProductAsync(world.Client, world.TenantId, world.Deleted);
         Assert.Equal(
@@ -251,6 +255,7 @@ public sealed class ProductDeletionApiTests
     [InlineData("quotations.quotation_items", "40P01")]
     public async Task AConflictInsideTheCleanupIs412AndTouchesNothing(string table, string failure)
     {
+        // Host propio, fuera del pool: la prueba crea un trigger y una función (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var world = await ArrangeAsync(factory, database.GetConnectionString());

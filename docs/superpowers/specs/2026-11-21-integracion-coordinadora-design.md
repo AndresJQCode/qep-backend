@@ -274,8 +274,8 @@ Sin escrituras: el pedido no cambia por tener guía (§2). Es sólo lectura, as�
 ## 7. Datos y migraciones
 
 - `coordinadora.settings` y `coordinadora.shipments`: migración `InitialCoordinadora`, aditiva (esquema nuevo).
-- Tenancy `AddCoordinadoraModuleKey` e Integrations `AddCoordinadoraProvider`: sólo ensanchan un `CHECK`; su `Down` borra las
-  filas del módulo y del proveedor, como las de Siigo.
+- Tenancy `AddCoordinadoraModuleKey` e Integrations `AddCoordinadoraProvider`: sólo ensanchan un `CHECK`. El `Down` de Integrations
+  borra las conexiones del proveedor, como el de Siigo; el de Tenancy no borra filas: con filas de `coordinadora`, falla.
 - `coordinadora.shipments` no se purga: es el registro de un servicio que Coordinadora facturó.
 
 ## 8. Configuración

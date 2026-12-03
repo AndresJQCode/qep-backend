@@ -4,8 +4,8 @@ using Modules.Payroll.Application;
 namespace Modules.Payroll.Infrastructure.Excel;
 
 /// <summary>
-/// La plantilla de novedades con ClosedXML: la hoja <c>Novedades</c> con los seis encabezados y listas desplegables en
-/// <c>CONCEPTO</c> y <c>CONSTITUTIVO DE SALARIO</c>, la hoja <c>Empleados</c> con los que se pueden capturar y la hoja
+/// La plantilla de novedades con ClosedXML: la hoja <c>Novedades</c> con los ocho encabezados y listas desplegables en
+/// <c>CONCEPTO</c>, <c>CONSTITUTIVO DE SALARIO</c>, <c>OCASIONAL</c> y <c>YA PAGADO</c>, la hoja <c>Empleados</c> con los que se pueden capturar y la hoja
 /// <c>Valores válidos</c> con los conceptos vivos y Sí / No.
 /// </summary>
 internal sealed class ClosedXmlInputsImportTemplateBuilder : IInputsImportTemplateBuilder
@@ -66,11 +66,15 @@ internal sealed class ClosedXmlInputsImportTemplateBuilder : IInputsImportTempla
             concepts.IgnoreBlanks = true;
         }
 
-        var classification = sheet
-            .Range(2, ColumnOf(InputsImportColumns.SalaryConstitutive), ValidationRows + 1, ColumnOf(InputsImportColumns.SalaryConstitutive))
-            .CreateDataValidation();
-        classification.List($"'{InputsImportColumns.ValuesSheetName}'!$B$2:$B$3", true);
-        classification.IgnoreBlanks = true;
+        foreach (var header in new[]
+                 {
+                     InputsImportColumns.SalaryConstitutive, InputsImportColumns.Occasional, InputsImportColumns.AlreadyPaid,
+                 })
+        {
+            var yesNo = sheet.Range(2, ColumnOf(header), ValidationRows + 1, ColumnOf(header)).CreateDataValidation();
+            yesNo.List($"'{InputsImportColumns.ValuesSheetName}'!$B$2:$B$3", true);
+            yesNo.IgnoreBlanks = true;
+        }
 
         foreach (var worksheet in new[] { sheet, employees, values })
         {

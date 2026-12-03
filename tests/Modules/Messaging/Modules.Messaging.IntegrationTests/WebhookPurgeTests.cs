@@ -8,9 +8,10 @@ public sealed class WebhookPurgeTests
     [Fact]
     public async Task OnlyOldProcessedDeliveriesAreDeleted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         _ = factory.Services;
         await ExecuteAsync(connectionString, """
             INSERT INTO messaging.webhook_deliveries (body_sha256, payload, received_at, processed_at) VALUES
@@ -28,6 +29,7 @@ public sealed class WebhookPurgeTests
     [Fact]
     public async Task ADeliveryProcessedExactlyAtTheCutoffStays()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var clock = new TestClock { UtcNow = new DateTimeOffset(2026, 10, 9, 12, 0, 0, TimeSpan.Zero) };

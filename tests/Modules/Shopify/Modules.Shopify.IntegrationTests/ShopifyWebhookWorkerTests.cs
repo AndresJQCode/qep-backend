@@ -7,6 +7,7 @@ using Modules.Shopify.Application;
 using Modules.Shopify.Domain;
 using Modules.Shopify.Infrastructure;
 using Modules.Shopify.Infrastructure.Workers;
+using Qep.Testing;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 
 namespace Modules.Shopify.IntegrationTests;
@@ -29,7 +30,7 @@ public sealed class ShopifyWebhookWorkerTests
         using var factory = ports.Factory(connectionString);
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         ports.Directory.Connections[Shop] = new ShopifyConnectionRef(world.TenantId, world.ConnectionId, "954889", Shop, true, "shpat_sentinel_token");
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         var response = await PostWebhookAsync(client, "orders/create", "wh-1", OrderFixture("taxes-included"));
         await DrainAsync(factory);
@@ -54,12 +55,13 @@ public sealed class ShopifyWebhookWorkerTests
     [Fact]
     public async Task WorkerWithTheRealImporterCreatesTheOrderAndAttachesTheCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ConfigureStoreAsync(factory, world);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         await PostWebhookAsync(client, "orders/create", "wh-real", OrderFixture("taxes-included"));
         await DrainAsync(factory);
@@ -104,12 +106,13 @@ public sealed class ShopifyWebhookWorkerTests
     [Fact]
     public async Task ShopifyWebhookStillCreatesOrders()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ConfigureStoreAsync(factory, world);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         await PostWebhookAsync(client, "orders/create", "wh-taxes", OrderFixture("taxes-included"));
         await DrainAsync(factory);
@@ -126,16 +129,17 @@ public sealed class ShopifyWebhookWorkerTests
     [InlineData("ES", 0)]
     public async Task ExternalOrderCopiesOnlyCustomerRatesOfTheCompanyCountry(string companyCountry, int copied)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var retefuente = await CreateRetefuenteAsync(world);
         // El comprador del fixture (CC 1036000111) ya es cliente y tiene la Retefuente: el import lo encuentra por documento.
         await CreateBuyerWithRateAsync(factory, world, retefuente);
         var company = companyCountry == "CO" ? world.Company : await CreateSpanishCompanyAsync(world);
         await ConfigureStoreAsync(factory, world, company);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         await PostWebhookAsync(client, "orders/create", "wh-rates", OrderFixture("taxes-included"));
         await DrainAsync(factory);
@@ -235,12 +239,13 @@ public sealed class ShopifyWebhookWorkerTests
     [Fact]
     public async Task WorkerCancelledInShopifyCancelsTheImportedOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ConfigureStoreAsync(factory, world);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
         await PostWebhookAsync(client, "orders/create", "wh-create", OrderFixture("taxes-included"));
         await DrainAsync(factory);
         Assert.Equal("Imported|paid", await RowStateAsync(connectionString));
@@ -306,7 +311,7 @@ public sealed class ShopifyWebhookWorkerTests
         var connectionString = database.GetConnectionString();
         var ports = new Ports().WithShop(Guid.CreateVersion7(), Guid.CreateVersion7());
         using var factory = ports.Factory(connectionString);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         await PostWebhookAsync(client, "orders/create", "wh-bad", """{"id":5550000000001,"name":"#1001","updated_at":"ayer"}"""u8.ToArray());
         await DrainAsync(factory);
@@ -340,7 +345,7 @@ public sealed class ShopifyWebhookWorkerTests
             row.MarkWaiting(ShopifyWaitReasons.StoreNotConfigured, null, DateTimeOffset.UtcNow);
         };
         using var factory = ports.Factory(connectionString);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         await PostWebhookAsync(client, "orders/create", "wh-race", OrderFixture("taxes-included"));
         await DrainAsync(factory);
@@ -362,7 +367,7 @@ public sealed class ShopifyWebhookWorkerTests
         var connectionId = Guid.CreateVersion7();
         var ports = new Ports().WithShop(tenantId, connectionId, operational: false);
         using var factory = ports.Factory(connectionString);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
         await PostWebhookAsync(client, "orders/create", "wh-order", OrderFixture("taxes-included"));
         await PostWebhookAsync(client, "orders/create", "wh-other-shop", OrderFixture("taxes-included"), shop: "otra-tienda.myshopify.com");
         await DrainAsync(factory);
@@ -396,7 +401,7 @@ public sealed class ShopifyWebhookWorkerTests
         };
         ports.Reaction.FailuresLeft = 1;
         using var factory = ports.Factory(connectionString);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
         await PostWebhookAsync(client, "orders/create", "wh-create", OrderFixture("taxes-included"));
         await DrainAsync(factory);
         Assert.Equal("Imported|paid", await RowStateAsync(connectionString));
@@ -423,7 +428,7 @@ public sealed class ShopifyWebhookWorkerTests
         var connectionString = database.GetConnectionString();
         var ports = new Ports().WithShop(Guid.CreateVersion7(), Guid.CreateVersion7(), operational: false);
         using var factory = ports.Factory(connectionString);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
         await PostWebhookAsync(client, "orders/create", "wh-order", OrderFixture("taxes-included"));
         await DrainAsync(factory);
         Assert.Equal(1L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM shopify.orders"));
@@ -443,9 +448,10 @@ public sealed class ShopifyWebhookWorkerTests
     [Fact]
     public async Task DeleteDeactivatesAnImportedProduct()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString, "read_orders,read_customers,read_products");
         await world.ConfigureStoreAsync(factory);
         await ExecuteAsync(connectionString, "UPDATE shopify.stores SET products_synced_at = now() WHERE connection_id = @c", ("c", world.ConnectionId));
@@ -467,7 +473,7 @@ public sealed class ShopifyWebhookWorkerTests
             Assert.Equal(ShopifyProductOutcomeKind.Created, created.Kind);
         }
 
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
         await PostWebhookAsync(client, "products/delete", "wh-product-delete", System.Text.Encoding.UTF8.GetBytes("""{"id":7001}"""));
         await DrainAsync(factory);
 

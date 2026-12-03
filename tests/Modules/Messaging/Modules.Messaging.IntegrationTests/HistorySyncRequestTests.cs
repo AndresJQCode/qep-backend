@@ -30,7 +30,7 @@ public sealed class HistorySyncRequestTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, TestClock? clock = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         WebApplicationFactory<Program> host = clock is null ? factory : factory.WithTestClock(clock);
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -78,6 +78,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task APendingSyncRequestsContactsThenHistory()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -103,6 +104,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task ACommittedEventIsRequestedEvenIfNothingRanAfterTheCommit()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         Assert.Equal(1, await ExecuteAsync(
@@ -124,6 +126,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AGraphRejectionLeavesTheTypeFailedWithItsCode()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -137,6 +140,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AGraphRejectionWithoutCodeKeepsTheHttpStatus()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -152,6 +156,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AnUnconfirmedRequestStaysPendingAndIsRetried()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -180,6 +185,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task APausedConnectionStaysPendingWithoutCallingGraph()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -194,6 +200,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AnExpiredSyncIsNeverRequested()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-25));
@@ -209,6 +216,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AnOverlongRequestIdStillLeavesTheTypeRequested()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -228,6 +236,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AShutdownAfterGraphAcceptedStillSavesTheType()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -249,6 +258,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AnExpiredClaimDoesNotSendTheNextType()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -282,6 +292,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task AnAnswerThatArrivesAfterAnotherPassClaimedTheRowIsStillSaved()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -323,6 +334,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task ATypeRequestedByAnotherPassAfterTheRowWasReadIsNotSent()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -358,6 +370,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task OneDrainServesSeveralRowsEachWithItsOwnClaim()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -401,6 +414,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task ARetryDuringAPassIsRequestedWithoutWaitingForTheClaim()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var clock = new TestClock { UtcNow = DateTimeOffset.UtcNow };
         using var f = await ArrangeAsync(database, clock);
@@ -436,6 +450,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task APassThatLeavesAnUnconfirmedTypeKeepsItsClaim()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1));
@@ -461,6 +476,7 @@ public sealed class HistorySyncRequestTests
     [Fact]
     public async Task ARequestedTypeIsNeverRequestedAgain()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await InsertSyncAsync(f, DateTimeOffset.UtcNow.AddHours(-1), contactsState: "Requested", contactsRequestId: "R-C");

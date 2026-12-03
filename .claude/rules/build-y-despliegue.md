@@ -27,7 +27,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   clasificación lleva su evidencia (archivo, línea y mecanismo: `SKIP LOCKED`, lease, advisory lock, `DELETE` por corte…).
   `Unsafe` se puede listar, pero `MoreThanOneReplicaRequiresNoUnsafeEntry` bloquea `replicas > 1` mientras quede uno.
 - **Una inicialización nueva al arrancar va dentro del lambda de `RunUnderStartupLockAsync` en `Program.cs`, nunca
-  después.** Fuera del candado de arranque (`pg_advisory_xact_lock(20261113, 1)`, `StartupLock.cs`), dos pods la corren a
+  después.** Fuera del candado de arranque (advisory lock `(20261113, 1)`, tomado sondeando con `pg_try_advisory_xact_lock`, `StartupLock.cs`), dos pods la corren a
   la vez. Lo que dicen los logs 4108, 4109 y 4110 está en el mismo § del README.
 - **Las migraciones se generan con el factory de diseño, no con `--startup-project`.**
   `Api.csproj` no referencia `Microsoft.EntityFrameworkCore.Design`:
@@ -89,3 +89,46 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   claro); subir la versión en `Directory.Packages.props` con `dotnet restore --force-evaluate` de los lock files; quitar los
   `NuGetAuditSuppress` y su comentario; y verificar con un build `Release` local con la clave puesta. La 4.x es salto de mayor:
   revisar la API en Storage y en `ImageSharpMessagingImageCompressor`.
+- **Un log nuevo con argumento calculado rompe el build, no avisa:** `Directory.Build.props` trata los warnings como errores.
+  `CS9113` si el parámetro `ILogger` del primary constructor queda sin leer (no puedes agregar la dependencia en un paso y
+  usarla en el siguiente) y `CA1873` si el argumento del log es una llamada, **aunque esté dentro de
+  `if (logger.IsEnabled(...))`**: el analizador mira la forma del argumento, no el guard. Compila guard **más** variable
+  local (`var messageId = ReadMessageId(body); LogAccepted(logger, orderNumber, messageId);`). Costó dos iteraciones el
+  2026-09-06 en `ZenviaWhatsAppSender`. En un ciclo TDD, el RED de un log no puede ser «parámetro sin usar»: registra algo
+  incompleto y que falle el assert.
+- **`CREATE EXTENSION pg_trgm` sin `SCHEMA` falla con `3F000` en una base sin schema `public`.** Migrar Catalog
+  (`AddProductsTrigramIndexes`) muere con `no schema has been selected to create in`, y el mensaje no nombra `public` ni la
+  extensión, así que se lee como schemas de módulo faltantes (verificado 2026-09-21; los de los módulos sí estaban). Arreglo
+  local y aditivo: `CREATE SCHEMA IF NOT EXISTS public;` en esa base. No edites la migración: ya corrió en otros entornos, y
+  ponerle `SCHEMA catalog` sacaría `gin_trgm_ops` del `search_path` de los índices. Las migraciones se aplican al levantar la
+  API (`MigrateAsync` por módulo, en orden): cuando loguea `Now listening on`, ya terminaron.
+- **`libgssapi_krb5.so.2` en los logs de k8s es ruido de Npgsql, no una falla de conexión.** La imagen
+  `mcr.microsoft.com/dotnet/aspnet` no trae `libgssapi-krb5-2` y el shim nativo de .NET lo busca cuando Npgsql tantea
+  GSSAPI/Kerberos; Npgsql cae a contraseña y la conexión sigue. Un fallo real se ve como `NpgsqlException`, `28P01` o
+  `Connection string 'QepDatabase' is required`. Si quieres el log limpio, instala el paquete en la etapa `runtime` del
+  `Dockerfile` **antes** de `USER app`.
+- **Ninguna pipeline corre `dotnet test`.** Desde 2026-10-03 no hay GitHub Actions (se borró `ci.yml`, que corría
+  `restore --locked-mode`, `dotnet test` y la plantilla Typst) y `azure-pipelines.yml` sólo construye la imagen y despliega con
+  el push a `main`: una regresión o un `quotation.typ` roto llega a producción sin que nada lo frene. No asumas que algo «pasó
+  CI»: la evidencia es el reporte de `.\scripts\run-all-tests.ps1` (ver § Verificación de [`CLAUDE.md`](../../CLAUDE.md)). Si
+  se porta el stage de pruebas a Azure, necesita `CI=true`: `QuotationTemplateTests` la lee y Azure sólo define `TF_BUILD`.
+- **Un Secret con `stringData` sale siempre `configured` en `kubectl apply` o `diff`, aunque el valor no haya cambiado:**
+  `stringData` es de sólo escritura y el servidor nunca lo devuelve, así que el parche de tres vías no sale vacío (2026-08-11:
+  se leyó como que iba a pisar el PAT vivo del agente de Azure DevOps, y los hashes coincidían). Para saber si dos Secrets, o el
+  del manifiesto y el del clúster, difieren de verdad, compara el SHA-256 de su `.data` sin imprimir el valor: `describe` da
+  nombres y tamaños, que sólo permiten sospechar (`prod-qep-backend` y `qep-postgres` tenían las mismas seis claves con los
+  mismos tamaños y credenciales distintas). Hash igual = borrar no pierde nada; hash distinto = frena y pregunta, aunque ningún
+  Pod lo use.
+
+  ```powershell
+  function Get-SecretDataHash($name, $ns) {
+    $d = kubectl -n $ns get secret $name -o jsonpath='{.data}'   # el valor queda en la variable y no se imprime
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    -join ($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($d)) | ForEach-Object { $_.ToString('x2') })
+  }
+  ```
+- **No precalientes los `DbContext` al arrancar** (se implementó y se descartó el 2026-10-05; nunca se publicó). `Program.cs` ya
+  corre `MigrateAsync` por módulo antes de `RunAsync`, y eso construye el modelo de EF; lo que queda frío es la compilación de
+  cada consulta LINQ y el JIT, y calentarlo exige mantener a mano una lista de consultas que se pudre sin fallar, además de
+  atar el rollout a la base. El beneficio sería sólo la primera request tras cada despliegue (2 s contra 500 ms en
+  `GET /orders/{id}`). Si vuelve a molestar, mide primero.

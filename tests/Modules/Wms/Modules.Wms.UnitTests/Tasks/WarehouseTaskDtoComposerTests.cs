@@ -1,0 +1,196 @@
+using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Domain.Warehousing;
+
+namespace Modules.Wms.UnitTests.Tasks;
+
+public sealed class WarehouseTaskDtoComposerTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task TheDetailResolvesCodesNamesAndQuantities()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask(assignTo: TaskWorld.Member);
+
+        var dto = await world.Composer().ComposeAsync(task, null, withEvents: false, Ct);
+
+        Assert.Equal(("Move", "Assigned", 3, 3), (dto.Type, dto.Status, dto.Priority, dto.EffectivePriority));
+        Assert.Equal("Ana Operaria", dto.AssignedMemberName);
+        Assert.Equal((1, 1), (dto.LineCount, dto.OpenLineCount));
+        Assert.Equal("A-01-01", dto.FirstFromLocationCode);
+        var line = Assert.Single(dto.Lines);
+        Assert.Equal(("V1", "Café", "UND"), (line.VariantCode, line.ProductName, line.BaseUom));
+        Assert.Equal(("A-01-01", "A-01-02"), (line.FromLocationCode, line.ToLocationCode));
+        Assert.Equal((5m, 0m, 5m), (line.QuantityPlanned, line.QuantityConfirmed, line.QuantityRemaining));
+        Assert.Equal(("Open", "Available"), (line.LineStatus, line.StockStatus));
+        Assert.Empty(dto.Events);
+    }
+
+    // T6 §6.3: lo que hay en la mano lo calcula el servidor, por línea y en total; deliveryKind sólo existe en un Pick.
+    [Fact]
+    public async Task ThePickDetailShowsWhatIsInHandAndHowItIsDelivered()
+    {
+        var world = new TaskWorld();
+        var pick = world.AddPick(world.PickLine(4), world.PickLine(3));
+        pick.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        pick.TakeLine(TaskWorld.Member, pick.LeaseToken!.Value, TaskWorld.Device, pick.Lines[0].Id, 4, null, TaskWorld.Start);
+        pick.TakeLine(TaskWorld.Member, pick.LeaseToken!.Value, TaskWorld.Device, pick.Lines[1].Id, 1, null, TaskWorld.Start);
+        var move = world.AddTask();
+
+        var dto = await world.Composer().ComposeAsync(pick, TaskWorld.Member, withEvents: false, Ct);
+        var summary = (await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, [pick, move], Ct)).ToList();
+        var moveDto = await world.Composer().ComposeAsync(move, null, withEvents: false, Ct);
+
+        Assert.Equal((5m, "Packing"), (dto.QuantityInHand, dto.DeliveryKind));
+        Assert.Equal(
+            [(4m, 4m, 0m), (1m, 1m, 2m)],
+            dto.Lines.Select(line => (line.QuantityTaken, line.QuantityInHand, line.QuantityRemaining)));
+        Assert.Equal([5m, 0m], summary.Select(item => item.QuantityInHand));
+        Assert.Equal((0m, (string?)null), (moveDto.QuantityInHand, moveDto.DeliveryKind));
+        Assert.Equal((0m, 0m), (moveDto.Lines[0].QuantityTaken, moveDto.Lines[0].QuantityInHand));
+    }
+
+    // M4: la composición corre con la tarea y los saldos bloqueados: sólo lee las ubicaciones de sus líneas, sin la bodega entera.
+    [Fact]
+    public async Task TheDetailReadsOnlyTheLocationsOfItsLines()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+
+        var dto = await world.Composer().ComposeAsync(task, null, withEvents: false, Ct);
+
+        Assert.Equal(("A-01-01", "A-01-02"), (dto.Lines[0].FromLocationCode, dto.Lines[0].ToLocationCode));
+        // LocationId no es comparable: se compara como conjunto.
+        var read = Assert.Single(world.LocationReads);
+        Assert.Equal(2, read.Count);
+        Assert.True(new HashSet<LocationId> { world.From, world.To }.SetEquals(read));
+        Assert.DoesNotContain("warehouse-tree", world.Log);
+    }
+
+    [Fact]
+    public async Task SummariesReadOnlyTheFirstSourceOfEachTask()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask(lines: [world.Line(), WarehouseTaskLine.Create(
+            TaskWorld.Variant, null, StockStatus.Available, world.Spare, world.To, 1)]);
+
+        var dto = Assert.Single(await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, [task], Ct));
+
+        Assert.Equal("A-01-01", dto.FirstFromLocationCode);
+        Assert.Equal([world.From], Assert.Single(world.LocationReads).ToArray());
+        Assert.DoesNotContain("warehouse-tree", world.Log);
+    }
+
+    // B3: la historia sigue el orden del servidor; la confirmación tardía conserva su hora de escaneo.
+    [Fact]
+    public async Task ALateConfirmationComesAfterTheExpiryKeepingItsScanTime()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(1));
+        var token = task.LeaseToken!.Value;
+        task.ExpireLease(TaskWorld.Start.AddMinutes(20));
+        var scanned = TaskWorld.Start.AddMinutes(5);
+        task.ConfirmLine(TaskWorld.Member, token, TaskWorld.Device, task.Lines[0].Id, 5, TaskWorld.Start.AddMinutes(25), scanned);
+
+        var dto = await world.Composer().ComposeAsync(task, null, withEvents: true, Ct);
+
+        Assert.Equal(
+            ["Created", "Published", "Claimed", "LeaseExpired", "LeaseResumed", "LineConfirmed", "Completed"],
+            dto.Events.Select(value => value.Kind));
+        Assert.Equal(scanned, dto.Events[4].OccurredAt);
+    }
+
+    [Fact]
+    public async Task OnlyTheClaimerReceivesTheLeaseToken()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+
+        var mine = await world.Composer().ComposeAsync(task, TaskWorld.Member, withEvents: false, Ct);
+        var other = await world.Composer().ComposeAsync(task, TaskWorld.OtherMember, withEvents: false, Ct);
+        var nobody = await world.Composer().ComposeAsync(task, null, withEvents: false, Ct);
+
+        Assert.Equal(task.LeaseToken, mine.LeaseToken);
+        Assert.Null(other.LeaseToken);
+        Assert.Null(nobody.LeaseToken);
+        Assert.All([mine, other, nobody], dto =>
+        {
+            Assert.Equal(TaskWorld.Member, dto.ClaimedByMemberId);
+            Assert.Equal("Ana Operaria", dto.ClaimedByMemberName);
+            Assert.Equal(task.LeaseExpiresAt, dto.LeaseExpiresAt);
+        });
+    }
+
+    // Spec 2026-11-30 §7.5 (R4): la oferta del motor viaja con su plazo; la asignación de un supervisor, sin él.
+    [Fact]
+    public async Task AnAutomaticOfferCarriesItsExpiryAndAManualAssignmentDoesNot()
+    {
+        var world = new TaskWorld();
+        var offered = world.AddTask();
+        offered.OfferTo(TaskWorld.Member, TaskWorld.Start);
+        var assigned = world.AddTask(assignTo: TaskWorld.Member);
+
+        var offer = await world.Composer().ComposeAsync(offered, TaskWorld.Member, withEvents: false, Ct);
+        var manual = await world.Composer().ComposeAsync(assigned, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(TaskWorld.Start.AddMinutes(3), offer.OfferExpiresAt);
+        Assert.Null(manual.OfferExpiresAt);
+    }
+
+    // El barrido conserva en la fila quién reclamó y su token para la confirmación tardía: nada de eso se muestra.
+    [Fact]
+    public async Task AnExpiredClaimIsNotShownToAnyone()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start);
+        task.ExpireLease(TaskWorld.Start.AddMinutes(16));
+
+        var dto = await world.Composer().ComposeAsync(task, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.NotNull(task.LeaseToken);
+        Assert.Null(dto.LeaseToken);
+        Assert.Null(dto.LeaseExpiresAt);
+        Assert.Null(dto.ClaimedByMemberId);
+        Assert.Null(dto.ClaimedByMemberName);
+        var summary = Assert.Single(await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, [task], Ct));
+        Assert.Null(summary.ClaimedByMemberId);
+    }
+
+    // Los hechos de una transacción comparten fecha: se ordenan por fecha y, dentro de ella, en orden causal (el del enum).
+    [Fact]
+    public async Task TheEventsComeInCausalOrderWithTheirMemberNames()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+        task.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(1));
+        task.ConfirmLine(
+            TaskWorld.Member, task.LeaseToken!.Value, TaskWorld.Device, task.Lines[0].Id, 5, TaskWorld.Start.AddMinutes(2));
+
+        var dto = await world.Composer().ComposeAsync(task, null, withEvents: true, Ct);
+
+        Assert.Equal(
+            ["Created", "Published", "Claimed", "LineConfirmed", "Completed"], dto.Events.Select(value => value.Kind));
+        Assert.Equal("Sin nombre", dto.Events[0].MemberName);
+        Assert.Equal("Ana Operaria", dto.Events[2].MemberName);
+        Assert.Equal(5m, dto.Events[3].Quantity);
+    }
+
+    [Fact]
+    public async Task UrgencyShowsInTheEffectivePriority()
+    {
+        var world = new TaskWorld();
+        var task = world.AddTask();
+        task.ChangePriority(2, true, TaskWorld.OtherMember, TaskWorld.Start);
+        world.Now = TaskWorld.Start.AddMinutes(TaskPriority.AgingStepMinutes);
+
+        var dto = Assert.Single(await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, [task], Ct));
+
+        Assert.Equal(2 + TaskPriority.UrgentBonus + 1, dto.EffectivePriority);
+        Assert.Null(dto.AssignedMemberName);
+    }
+}

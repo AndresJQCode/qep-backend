@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure;
+using Modules.Notifications.Infrastructure.HrBirthdays;
 using Modules.Notifications.Infrastructure.InApp;
 using Modules.Notifications.Infrastructure.Messaging;
 using Modules.Notifications.Infrastructure.Persistence;
@@ -97,15 +98,16 @@ public sealed class NotificationsDeliveryWorkerTests
             .Build();
         var services = new ServiceCollection().AddNotificationsInfrastructure(configuration);
 
-        // One loop for every consumer (emails and the bell's); the only other hosted services are the bell's hourly retention and the task notice escalation (every minute).
+        // One loop for every consumer (emails and the bell's); the only other hosted services are the bell's hourly retention, the task notice escalation (every minute) and the HR birthday deliveries (every minute).
         var hosted = services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)).ToList();
         Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(NotificationsDeliveryWorker));
         Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(InAppNotificationRetentionWorker));
         Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(TaskNoticeEscalationWorker));
-        Assert.Equal(3, hosted.Count);
+        Assert.Single(hosted, descriptor => descriptor.ImplementationType == typeof(HrBirthdayDeliveryWorker));
+        Assert.Equal(4, hosted.Count);
         // 14 con la invitación de mayorista (spec 2026-11-17); 15 con el código de correo y 17 con los dos avisos de correo
-        // cambiado del distribuidor (spec 2026-11-19).
-        Assert.Equal(17, services.Count(descriptor => descriptor.ServiceType == typeof(OutboxDeliveryWorker)
+        // cambiado del distribuidor (spec 2026-11-19); 18 con el export de saldos de WMS.
+        Assert.Equal(18,services.Count(descriptor => descriptor.ServiceType == typeof(OutboxDeliveryWorker)
             && descriptor.Lifetime == ServiceLifetime.Singleton));
     }
 

@@ -336,7 +336,8 @@ public sealed class PayrollVacationLiquidationApiTests : IClassFixture<PayrollAp
         var (scene, first) = await ApprovedSecondWithTheFirstReopenedAsync();
 
         // A raise on the 5th changes the salary the vacation is paid with, so the photo the approved second half reads would change.
-        await RaiseSalaryAsync(scene, "2026-12-05");
+        // Written behind the guard: the Hr API refuses a raise that reaches the approved second half (dce30a861).
+        await InsertSalaryBehindTheGuardAsync(_fixture.Factory, scene.ContractId, "2026-12-05", 3_200_000m);
         var problem = await RejectedAsync(await TryLiquidateAsync(scene, first), "payroll.vacation.paid_period_locked");
 
         Assert.Contains("del 16 al 31 de diciembre de 2026", problem.GetProperty("detail").GetString(), StringComparison.Ordinal);

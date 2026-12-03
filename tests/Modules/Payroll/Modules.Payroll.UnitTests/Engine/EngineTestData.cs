@@ -71,7 +71,9 @@ internal static class EngineTestData
                 new SolidarityBracket(18m, 19m, 0.016m, year),
                 new SolidarityBracket(19m, 20m, 0.018m, year),
                 new SolidarityBracket(20m, 25m, 0.02m, year),
-            ]);
+            ],
+            Value("GeneralIllnessFirst90DaysRate", 0.6667m),
+            Value("GeneralIllnessAfter90DaysRate", 0.5m));
     }
 
     /// <summary>
@@ -95,8 +97,25 @@ internal static class EngineTestData
             [],
             [],
             MonthAccumulators.Empty,
-            Vacations: []);
+            Vacations: [],
+            Absences: []);
     }
+
+    /// <summary>
+    /// Una ausencia del empleado de prueba, como la arma la aplicación: recortada al mes de la quincena, con el ordinal de su primer
+    /// día y la base ya resuelta (IBC tecleado de un mes completo).
+    /// </summary>
+    public static AbsenceInput Absence(
+        string start, string end, int firstDay = 1, AbsenceType type = AbsenceType.GeneralIllness, decimal ibc = 3_000_000m) =>
+        new(
+            Guid.NewGuid(),
+            type,
+            DateOnly.ParseExact(start, "yyyy-MM-dd"),
+            DateOnly.ParseExact(end, "yyyy-MM-dd"),
+            firstDay,
+            ibc,
+            30,
+            VacationIbcSource.Typed);
 
     /// <summary>
     /// Unas vacaciones del empleado de prueba: 15 días hábiles, salario registrado desde 2025-01-01 y el IBC anterior tecleado.
@@ -137,6 +156,10 @@ internal static class EngineTestData
         return new IncomeInput(concept.Id, concept.Name, amount, salaryConstitutive);
     }
 
+    /// <summary>Un ingreso ocasional o por mera liberalidad (CST art. 128): nunca constituye salario.</summary>
+    public static IncomeInput Occasional(decimal amount) =>
+        Income(SystemConceptKey.OtherIncome, amount, false) with { Occasional = true };
+
     /// <summary>Corre los pasos 1 a 6 en el orden del motor y devuelve lo que las reglas siguientes consumen.</summary>
     public static EarningsChain Earnings(EngineInput input)
     {
@@ -148,7 +171,8 @@ internal static class EngineTestData
         var salaryIncome = incomes.SalaryIncome + recurring.SalaryIncome;
         var nonSalaryIncome = incomes.NonSalaryIncome + recurring.NonSalaryIncome;
         var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, input.Prior.SalaryIncome + salaryIncome);
-        var month = MonthIncomeRule.Compute(input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome);
+        var month = MonthIncomeRule.Compute(
+            input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
         var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations);
         return new EarningsChain(worked, vacations, salary, incomes, recurring, overtime, month, transport, salaryIncome, nonSalaryIncome);
     }

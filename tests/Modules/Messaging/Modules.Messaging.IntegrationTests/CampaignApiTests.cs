@@ -32,7 +32,7 @@ public sealed class CampaignApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -65,7 +65,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task CreatingStoresADraftWithTheCallersNameZeroCountsAndItsAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -93,7 +94,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task TheListIsNewestFirstAndPagedAndTheDetailMatches()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var first = await CreateAsync(f, Input(f, name: "Primera"));
@@ -111,7 +113,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task EveryRouteIs403ForAnotherTenantAndForWhoeverLacksThePermission()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var campaign = await CreateAsync(f);
@@ -140,7 +143,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task AnUnknownCampaignIs404WithItsCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -153,7 +157,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task ABadBodyIs422OnTheExactKeysTheFormReads()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var body = new
@@ -177,7 +182,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task ParametersThatAreNotExactlyTheTemplatesAndATemplateNotInTheCatalogAre422WithTheirCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var url = CampaignsUrl(f.Tenant.TenantId);
@@ -200,7 +206,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task AnImageHeaderTemplateIsStillNotAvailableForACampaign()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -213,7 +220,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task UpdatingADraftChangesItAndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var campaign = await CreateAsync(f);
@@ -232,7 +240,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task DeletingADraftIs204AndAFinishedOrLaunchedOneIs409NotEditable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var draft = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -254,7 +263,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task LaunchingWithoutADateStartsSendingAndAuditsItAndWithAFutureDateSchedulesIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var now = await CreateAsync(f);
@@ -274,7 +284,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task LaunchingWithAStaleVersionIs412AndRelaunchingIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -294,7 +305,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task CancellingSkipsThePendingAndKeepsWhatWasInFlightAndAuditsIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -319,7 +331,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task CancellingADraftIs409NotCancellable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -333,7 +346,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task RetryingRequeuesTheFailedButTheOptOutReopensTheCampaignAndNumbersTheRetry()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -381,7 +395,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task RetryingACampaignWhoseOnlyFailuresAreOptOutsIs409NothingToRetry()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -401,7 +416,8 @@ public sealed class CampaignApiTests
     public async Task ARecipientWithoutACustomerIsListedWithANullCustomerId()
     {
         // P10: al borrar el cliente se anula customer_id; el listado debe seguir mostrando la fila, no reventar con un 500.
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -420,7 +436,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task TheRecipientsComeFilteredWithTheirTextsAndTheMessageStatusOfWhatMetaAccepted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -452,7 +469,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task TheCountsFollowTheRecipientsAndTheRepliesCountAsReadAndAlwaysTravelComplete()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var id = (await CreateAsync(f)).GetProperty("id").GetGuid();
@@ -491,7 +509,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task TheAudienceOfADetailOmitsTheTagsAndCustomersThatNoLongerExistAndThePreviewCountsRealCustomers()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var laura = await CreateCustomerAsync(f.Factory, f.Tenant, "Laura Gómez", "300 123 4567");
@@ -518,7 +537,8 @@ public sealed class CampaignApiTests
     [Fact]
     public async Task ThePreviewCountsTheNumberOptOut()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var pair = await CreateCustomersAsync(f.Factory, f.Tenant, ("Laura Gómez", "300 123 4567"), ("Laura Segunda", "300 123 4567"));

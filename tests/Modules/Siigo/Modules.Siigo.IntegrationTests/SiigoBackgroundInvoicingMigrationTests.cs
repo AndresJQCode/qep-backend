@@ -6,6 +6,7 @@ namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>Spec 2026-11-24, «Datos y migraciones»: el SQL a mano de <c>AddSiigoBackgroundInvoicing</c>, corrido contra la base ya
 /// migrada.</summary>
+// Host propio, fuera del pool: las pruebas bajan migraciones y borran un índice (DDL), y la limpieza del pool no deshace DDL.
 public sealed class SiigoBackgroundInvoicingMigrationTests
 {
     [Fact]

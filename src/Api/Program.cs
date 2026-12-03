@@ -81,6 +81,8 @@ using Modules.Tenancy.Api;
 using Modules.Tenancy.Infrastructure;
 using Modules.Wholesale.Api;
 using Modules.Wholesale.Infrastructure;
+using Modules.Wms.Api;
+using Modules.Wms.Infrastructure;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -103,6 +105,8 @@ builder.Services.AddQepForwardedHeaders(builder.Configuration);
 builder.Services.AddQepCors(builder.Configuration);
 // Spec 2026-10-14 (Mensajería en tiempo real): SignalR y el sink que lleva al hub lo que Infrastructure escucha por NOTIFY.
 builder.Services.AddMessagingRealtime();
+// Spec WMS 2026-11-28 §4.3: quién puede escuchar el tópico de una bodega en el hub global (Bootstrapper no referencia Wms.Api).
+builder.Services.AddWmsRealtimeAuthorizer();
 
 // Superficies públicas/sin autenticar: ventana fija por IP del cliente —la que deja
 // UseForwardedHeaders detrás del ingress, no la del nodo—, generosa para tráfico real
@@ -349,6 +353,7 @@ app.MapVersionEndpoint();
 app.MapAuthSessionEndpoints();
 app.MapAuthPreferenceEndpoints();
 app.MapRegistrationEndpoints();
+app.MapMemberWorkspaceEndpoints();
 app.MapPasswordAuthEndpoints();
 app.MapAuthorizationCatalogEndpoints();
 app.MapWebTelemetryEndpoints();
@@ -372,6 +377,8 @@ app.MapCustomerEngagementEndpoints();
 app.MapGeographyEndpoints();
 // Spec 2026-10-26 §6: la consola de ciudades sin resolver y sinónimos del operador.
 app.MapCityOperatorEndpoints();
+// Spec 2026-11-26: la consola de ciudades del exterior (bandeja, sinónimos y catálogo de Siigo).
+app.MapForeignCityOperatorEndpoints();
 // Spec 2026-11-10: la consola de la unidad tributaria del operador.
 app.MapTaxUnitOperatorEndpoints();
 // Spec 2026-11-22: la consola de valores legales de nómina del operador.
@@ -447,11 +454,14 @@ app.MapPublicSupportEndpoints(
     RateLimiterPolicies.SupportPublicSubmit,
     RateLimiterPolicies.SupportPublicLookup,
     RateLimiterPolicies.SupportPublicUpload);
+// Spec WMS 2026-10-31: bodegas, ubicaciones, dueños, unidades y perfiles de variante.
+app.MapWmsEndpoints();
 
 // Spec 2026-10-29 (réplicas múltiples), D-2: con más de un pod, dos arranques a la vez migrarían y sembrarían a la vez.
-// Todo el bloque —las migraciones y la semilla— corre bajo pg_advisory_xact_lock(StartupLock.Namespace, StartupLock.Key),
-// tomado en una conexión directa (la regla del listener: QepDatabaseListener o QepDatabase) y sin pool. Es de transacción
-// y no de sesión: no hay unlock que olvidar, y si el pod muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
+// Todo el bloque —las migraciones y la semilla— corre bajo el advisory lock (StartupLock.Namespace, StartupLock.Key),
+// que se toma sondeando (pg_try_advisory_xact_lock, spec 2026-12-03) en una conexión directa (la regla del listener:
+// QepDatabaseListener o QepDatabase) y sin pool. Es de transacción y no de sesión: no hay unlock que olvidar, y si el pod
+// muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
 // Cada migración y la semilla siguen en sus propias conexiones: el candado es un semáforo, no una unidad de trabajo.
 await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) =>
 {
@@ -594,6 +604,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // ApiAccess (spec 2026-10-30 §4.1): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; tenant y
     // membresías son referencias blandas.
     await services.InitializeApiAccessDatabaseAsync(
+        cancellationToken);
+
+    // Wms (spec WMS 2026-10-31): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; variantes, ciudades y
+    // proveedores son referencias blandas.
+    await services.InitializeWmsDatabaseAsync(
         cancellationToken);
 
     // Después de todas las migraciones: la semilla escribe en las tablas de cuatro módulos y

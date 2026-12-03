@@ -48,6 +48,16 @@ public static class QepObservability
         // fallback local/de desarrollo, para no hardcodear el nombre en un entorno real.
         var serviceName = configuration["OTEL_SERVICE_NAME"] ?? ServiceName;
         var endpoint = configuration["OpenTelemetry:Endpoint"];
+        // Decisión del owner: OTLP sólo con un endpoint configurado. Sin ninguno, el exportador caía a localhost:4317 y cada
+        // host gastaba ~8 s de su Dispose intentando enviarle a nadie (un tercio de cada prueba de integración, spec 2026-11-29).
+        // En producción lo fija OTEL_EXPORTER_OTLP_ENDPOINT (k8s/prod-configMap.yaml); OpenTelemetry:Endpoint es el override.
+        var explicitEndpoint = Uri.TryCreate(endpoint, UriKind.Absolute, out _);
+        var exportTraces = explicitEndpoint
+            || HasValue(configuration, "OTEL_EXPORTER_OTLP_ENDPOINT")
+            || HasValue(configuration, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+        var exportMetrics = explicitEndpoint
+            || HasValue(configuration, "OTEL_EXPORTER_OTLP_ENDPOINT")
+            || HasValue(configuration, "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT");
 
         services.AddOpenTelemetry()
             .ConfigureResource(resource => resource
@@ -69,16 +79,18 @@ public static class QepObservability
                     .AddAspNetCoreInstrumentation(options => options.RecordException = true)
                     .AddHttpClientInstrumentation()
                     .AddNpgsql();
-                // OtlpExporterOptions cae a OTEL_EXPORTER_OTLP_ENDPOINT (o a su propio default)
-                // cuando no hay endpoint explícito seteado, así que el exportador siempre tiene
-                // que registrarse aunque "OpenTelemetry:Endpoint" no esté configurado.
-                tracing.AddOtlpExporter(options =>
+                // Sin "OpenTelemetry:Endpoint", OtlpExporterOptions toma OTEL_EXPORTER_OTLP_ENDPOINT (o la de la señal) por su
+                // cuenta: por eso basta con que exista una de ellas para registrar el exportador.
+                if (exportTraces)
                 {
-                    if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
+                    tracing.AddOtlpExporter(options =>
                     {
-                        options.Endpoint = uri;
-                    }
-                });
+                        if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
+                        {
+                            options.Endpoint = uri;
+                        }
+                    });
+                }
             })
             .WithMetrics(metrics =>
             {
@@ -93,17 +105,23 @@ public static class QepObservability
                     .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();
-                metrics.AddOtlpExporter(options =>
+                if (exportMetrics)
                 {
-                    if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
+                    metrics.AddOtlpExporter(options =>
                     {
-                        options.Endpoint = uri;
-                    }
-                });
+                        if (Uri.TryCreate(endpoint, UriKind.Absolute, out var uri))
+                        {
+                            options.Endpoint = uri;
+                        }
+                    });
+                }
             });
 
         return services;
     }
+
+    private static bool HasValue(IConfiguration configuration, string key) =>
+        !string.IsNullOrWhiteSpace(configuration[key]);
 
     /// <summary>
     /// Logging JSON a stdout con TraceId/SpanId incluidos para que Grafana pueda saltar de una

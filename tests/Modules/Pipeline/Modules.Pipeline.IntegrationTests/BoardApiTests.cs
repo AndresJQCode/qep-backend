@@ -41,8 +41,9 @@ public sealed class BoardApiTests
     [Fact]
     public async Task EveryColumnComesEvenAtZero()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
 
@@ -67,9 +68,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TheSummaryAddsTheOpenColumnsByCurrencyAndLeavesWonAndLostOut()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         await CreateAsync(setup, 1.05m);
@@ -104,9 +106,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TheSummaryFollowsTheOwnerFilter()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (member, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Laura Gómez");
@@ -132,9 +135,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TheStalledCountCoversDealsBeyondTheCardCap()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (writer, _) = await SeedCustomerAsync(factory, setup.Tenant.TenantId, "Marta");
@@ -169,8 +173,9 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TotalsAreGroupedByCurrencyAndANoAmountDealOnlyCounts()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
         await CreateAsync(setup, 500m, "USD");
@@ -192,8 +197,9 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TheWeightedTotalRoundsAMidpointAwayFromZero()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
         await CreateAsync(setup, 1.05m);
@@ -209,8 +215,9 @@ public sealed class BoardApiTests
     [Fact]
     public async Task AColumnWhoseDealsHaveNoAmountCountsThemAndHasNoTotals()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, database.GetConnectionString());
         using var _ = setup.Client;
         await CreateAsync(setup, null);
@@ -226,9 +233,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task OwnerMeShowsMineAndAllShowsEveryone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var (member, _) = await SeedMemberAsync(connectionString, setup.Tenant.TenantId, "Laura Gómez");
@@ -249,9 +257,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task ClosedColumnsOnlyShowTheLastThirtyDays()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var recent = await CreateAsync(setup, 100m);
@@ -277,9 +286,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task AColumnBringsAtMostTwoHundredCardsWithTheRealCount()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var stages = (await setup.Client.GetFromJsonAsync<PipelineStagesDto>($"{PipelineUrl(setup.Tenant.TenantId)}/settings/stages", Ct))!;
@@ -306,9 +316,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task AStalledDealIsFlaggedUntilTheCustomerWrites()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         var deal = await CreateAsync(setup, 100m);
@@ -331,9 +342,10 @@ public sealed class BoardApiTests
     [Fact]
     public async Task TheCardCarriesTheNamesAndThePrimaryNumber()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var setup = await SetupAsync(factory, connectionString);
         using var _ = setup.Client;
         using (var scope = factory.Services.CreateScope())

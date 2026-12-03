@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Modules.Hr.Application.MedicalExams;
 using Modules.Hr.Domain;
 using Modules.Tenancy.Application;
 
@@ -16,7 +17,9 @@ public sealed class DeleteEmployeeHandler(
     ITenantClock tenantClock,
     IEmployeeRepository employees,
     IHrUnitOfWork unitOfWork,
-    IHrAuditPublisher auditPublisher)
+    IHrAuditPublisher auditPublisher,
+    IMedicalExamRepository medicalExams,
+    IHrDocumentReleases documentReleases)
     : ICommandHandler<DeleteEmployeeCommand, bool>
 {
     public async Task<bool> HandleAsync(DeleteEmployeeCommand command, CancellationToken cancellationToken)
@@ -29,6 +32,11 @@ public sealed class DeleteEmployeeHandler(
         employee.EnsureDeletable();
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
+
+        // Los exámenes caen en cascada con el empleado: sus certificados se sueltan con los PDF del contrato y de sus registros.
+        var exams = await medicalExams.ListExamsAsync(command.TenantId, employee.Id, cancellationToken);
+        documentReleases.PublishIfAny(command.TenantId, HrReleasedFiles.OfEmployee(employee, exams), now);
+
         employees.Remove(employee);
         HrSettingsSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, HrAuditActions.EmployeeDeleted, HrAuditActions.Resources.Employee,

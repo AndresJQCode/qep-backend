@@ -1,0 +1,63 @@
+namespace Modules.Payroll.Application;
+
+// Contrato HTTP de las ausencias (spec 2026-12-03, «Contrato HTTP»). Los enums viajan con su nombre y los opcionales siempre presentes
+// como null. Los días de nómina los cuenta el backend (AbsenceCalendar): la pantalla nunca los cuenta. Type y Notes son datos de salud:
+// sólo viajan en estos DTO y en la lista de ausencias de un período, y los lee quien tiene payroll.period.read.
+
+/// <summary>
+/// <c>POST</c> y <c>PUT</c> de ausencias. Todo es anulable para que el validador devuelva el campo y no un 400 de binding. El <c>PUT</c>
+/// reemplaza todo: <c>Notes</c> nulo o vacío las borra.
+/// </summary>
+public sealed record AbsenceRequest(
+    string? Type,
+    DateOnly? StartDate,
+    DateOnly? EndDate,
+    Guid? ExtensionOf,
+    decimal? PreviousMonthIbc,
+    string? Notes);
+
+/// <summary><c>POST …/absences/preview</c>: el mismo cuerpo, sin escribir; <c>Notes</c> se ignora.</summary>
+public sealed record AbsencePreviewRequest(
+    string? Type,
+    DateOnly? StartDate,
+    DateOnly? EndDate,
+    Guid? ExtensionOf,
+    decimal? PreviousMonthIbc,
+    string? Notes);
+
+/// <param name="Days">Los días de nómina de esta ausencia en la quincena.</param>
+public sealed record AbsenceQuincenaDto(DateOnly StartDate, DateOnly EndDate, int Days);
+
+/// <param name="Payer"><c>Employer</c>, <c>Eps</c>, <c>Arl</c> o <c>PensionFund</c> (incapacidad común desde el día 181).</param>
+public sealed record AbsencePaidByDto(string Payer, int Days);
+
+/// <summary>Falso si alguna quincena que la ausencia (o una prórroga suya) alcanza está Aprobada o Cerrada: la pantalla no ofrece lo que el backend rechazaría.</summary>
+public sealed record AbsenceCanDto(bool Update, bool Delete);
+
+/// <param name="Quincenas">Los días de nómina por quincena que tocan.</param>
+/// <param name="PaidBy">Suma los días de nómina de toda la ausencia; vacío en <c>UnpaidLeave</c>.</param>
+public sealed record AbsenceDto(
+    Guid Id,
+    Guid EmployeeId,
+    string Type,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    Guid? ExtensionOf,
+    decimal? PreviousMonthIbc,
+    string? Notes,
+    IReadOnlyList<AbsenceQuincenaDto> Quincenas,
+    IReadOnlyList<AbsencePaidByDto> PaidBy,
+    long Version,
+    AbsenceCanDto Can);
+
+/// <param name="FirstDayNumber">El ordinal del primer día en la cadena de prórrogas (1 si es la inicial).</param>
+/// <param name="EstimatedAmount">Lo que pagarían las quincenas hoy; nulo si algún día no se liquida todavía (tipo cerrado o día 181) o faltan valores legales.</param>
+public sealed record AbsencePreviewDto(
+    IReadOnlyList<AbsenceQuincenaDto> Quincenas,
+    IReadOnlyList<AbsencePaidByDto> PaidBy,
+    int FirstDayNumber,
+    decimal? EstimatedAmount);
+
+/// <summary>Una ausencia en el detalle de un período: sin <c>notes</c>. <c>Days</c> son los de nómina en ESTA quincena.</summary>
+public sealed record PeriodAbsenceDto(
+    Guid EmployeeId, string FullName, string Type, DateOnly StartDate, DateOnly EndDate, int Days);

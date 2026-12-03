@@ -93,6 +93,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// <summary>Spec 2026-10-30 §4.4: un <c>clientId</c> de clave de API sale una sola vez por tenant, en cualquier conversación.</summary>
     public const string ApiClientIndex = "IX_messages_tenant_api_client";
 
+    /// <summary>Spec 2026-12-03 D-1: el hilo por hora de llegada, para el reporte de mensajería.</summary>
+    public const string ConversationCreatedIndex = "IX_messages_conversation_created";
+
     /// <summary>§7.3: calificada con esquema para no depender del search_path de quien inserte.</summary>
     public const string SearchVectorSql = "to_tsvector('messaging.es_unaccent', coalesce(text, '') || ' ' || coalesce(caption, ''))";
 
@@ -165,6 +168,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
 
     /// <summary>Soporte fase 4b: una fila <c>SupportSurvey</c> por conexión.</summary>
     public const string MessageTemplateSupportSurveyIndex = "UX_message_templates_support_survey";
+
+    /// <summary>HR birthday notices: one <c>HrBirthdayNotice</c> row per connection.</summary>
+    public const string MessageTemplateHrBirthdayNoticeIndex = "UX_message_templates_hr_birthday_notice";
 
     /// <summary>Support task notices: one <c>TaskNotice</c> row per connection.</summary>
     public const string MessageTemplateTaskNoticeIndex = "UX_message_templates_task_notice";
@@ -461,6 +467,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         message.HasIndex(value => new { value.TenantId, value.CreatedAt }, "IX_messages_tenant_created").IncludeProperties(value => new { value.ConversationId, value.Direction });
         message.HasIndex(value => new { value.TenantId, value.CreatedAt }, "IX_messages_events_reopened")
             .HasFilter("direction = 3 AND kind = 13");
+        // Spec 2026-12-03 D-1: el reporte recorre cada hilo por created_at (fin de sesión, entrante de arranque, respuestas, primer mensaje);
+        // IX_messages_thread ordena por occurred_at y obliga a leer el hilo entero. La migración lo crea CONCURRENTLY, con SQL a mano (D-2).
+        message.HasIndex(value => new { value.ConversationId, value.CreatedAt }, ConversationCreatedIndex);
         message.HasIndex(value => new { value.ConnectionId, value.Wamid }).IsUnique()
             .HasDatabaseName("IX_messages_connection_wamid").HasFilter("wamid IS NOT NULL");
         message.HasIndex(value => new { value.ConversationId, value.ClientId }).IsUnique()
@@ -827,7 +836,7 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         template.ToTable("message_templates", Schema, table =>
             table.HasCheckConstraint(
                 "CK_message_templates_kind", "kind IN ('Free','Quotation','External','BillingReminder','BillingOverdue','Order','SupportReply',"
-                + "'SupportFormalReply','SupportSurvey','WholesaleInvitationNotice','Invoice','AppointmentReminder','TaskNotice')"));
+                + "'SupportFormalReply','SupportSurvey','WholesaleInvitationNotice','Invoice','AppointmentReminder','TaskNotice','HrBirthdayNotice')"));
         template.HasKey(value => value.Id);
         template.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         template.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -871,6 +880,9 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         // Support task notices: the assignment notice, same rule.
         template.HasIndex(value => new { value.TenantId, value.ConnectionId }, MessageTemplateTaskNoticeIndex).IsUnique()
             .HasFilter("kind = 'TaskNotice'");
+        // HR birthday notices: the birthday digest notice, same rule.
+        template.HasIndex(value => new { value.TenantId, value.ConnectionId }, MessageTemplateHrBirthdayNoticeIndex).IsUnique()
+            .HasFilter("kind = 'HrBirthdayNotice'");
         // Agenda: el recordatorio de cita, con la misma regla.
         template.HasIndex(value => new { value.TenantId, value.ConnectionId }, MessageTemplateAppointmentReminderIndex).IsUnique()
             .HasFilter("kind = 'AppointmentReminder'");

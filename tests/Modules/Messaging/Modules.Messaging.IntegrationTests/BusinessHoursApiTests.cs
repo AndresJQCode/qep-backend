@@ -35,7 +35,7 @@ public sealed class BusinessHoursApiTests
     {
         var connectionString = database.GetConnectionString();
         var clock = new TestClock { UtcNow = Wednesday10Bogota };
-        var baseFactory = new QepApiFactory(connectionString);
+        var baseFactory = FactoryFor(connectionString);
         var factory = baseFactory.WithTestClock(clock);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -76,6 +76,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task CreateReturnsTheSevenDaysOpenNowAndNextChange()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
 
@@ -96,6 +97,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task TheListBringsTheTimeZoneAndEveryConnectionWithItsSchedule()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await CreateOkAsync(f, Office());
@@ -117,6 +119,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task ANameInUseIs409AndAnInvalidBodyIs422WithTheField()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         await CreateOkAsync(f, Office());
@@ -151,6 +154,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task UpdateNeedsIfMatchAndReplacesTheConnections()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var schedule = await CreateOkAsync(f, Office());
@@ -183,6 +187,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs422OnConnectionIds()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var other = await RegisterTenantAsync(f.Factory);
@@ -198,6 +203,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task APausedConnectionIsAccepted()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var schedule = await CreateOkAsync(f, Office());
@@ -214,6 +220,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task DuplicateNumbersTheCopies()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var schedule = await CreateOkAsync(f, Office());
@@ -233,6 +240,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task DefaultIsUniqueAndBumpsBothVersions()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var a = await CreateOkAsync(f, Office("A"));
@@ -280,6 +288,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task DeleteIsRefusedInUseOrDefaultAndWorksOtherwise()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var inUse = await CreateOkAsync(f, Office("En uso", connectionIds: [f.C1]));
@@ -306,6 +315,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task AnOrphanAssignmentDoesNotCountAsInUseAndIsRemoved()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var schedule = await CreateOkAsync(f, Office(connectionIds: [f.C1]));
@@ -322,6 +332,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task PastExceptionsArePrunedOnSave()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
 
@@ -336,6 +347,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task PastExceptionsBeyondTheCapAreAcceptedAfterPruning()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var today = new DateOnly(2026, 10, 21);
@@ -355,6 +367,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task AssigningAConnectionOfAnotherScheduleMovesIt()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var a = await CreateOkAsync(f, Office("A"));
@@ -377,6 +390,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task AHolidayClosesTheConnection()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var schedule = await CreateOkAsync(f, Office(connectionIds: [f.C1]));
@@ -393,6 +407,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task ManagingNeedsThePermissionTheTenantAndTheModule()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
         var other = await RegisterTenantAsync(f.Factory);
@@ -419,6 +434,7 @@ public sealed class BusinessHoursApiTests
     [Fact]
     public async Task AnUnknownScheduleIs404()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         using var f = await ArrangeAsync(database);
 

@@ -18,4 +18,11 @@ public enum InAppNotificationKind
     HrMedicalExamsDue,
     HrExitExamRequired,
     ServicePriceReviewsDue,
+    HrBirthdays,
+    WmsInventoryEventStopped,
+
+    // Spec WMS 2026-11-28 §4.4: lo que le pasa a la tarea de un operario. Se guardan por nombre (varchar(64), sin CHECK): sin migración.
+    WmsTaskAssigned,
+    WmsTaskUnassigned,
+    WmsTaskUrgent,
 }

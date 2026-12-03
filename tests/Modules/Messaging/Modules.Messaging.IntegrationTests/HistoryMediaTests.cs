@@ -26,7 +26,7 @@ public sealed class HistoryMediaTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", PhoneNumberId, "222");
@@ -58,7 +58,8 @@ public sealed class HistoryMediaTests
     [Fact]
     public async Task APlaceholderShowsPendingThenTheLateMediaIsQueued()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         var recent = DateTimeOffset.UtcNow.AddDays(-2).ToUnixTimeSeconds();
 
@@ -89,7 +90,8 @@ public sealed class HistoryMediaTests
     [Fact]
     public async Task AnOldPlaceholderIsUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
 
         await PostAsync(f, MetaPayloads.HistoryMedia(PhoneNumberId, 1, WaId, "wamid.W", DateTimeOffset.UtcNow.AddDays(-20).ToUnixTimeSeconds(), null));

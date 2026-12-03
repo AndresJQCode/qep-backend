@@ -88,7 +88,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         InScopeAsync(provider => provider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenantId, id, Ct));
 
     private static EmployeeResult ResultOf(
-        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null)
+        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null, int absenceDays = 0)
     {
         PayrollLine[] lines =
         [
@@ -99,7 +99,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
                 new LineTrace("techo100(IBC × 4 %)", [], [], "Exonerado")),
         ];
         var liquidation = new EmployeeLiquidation(
-            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? []);
+            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? [], absenceDays);
         return new EmployeeResult(
             employeeId, "CC", "1020304050", name, "Analista", "Bodega - Principal", liquidation, "fp-" + name,
             new Dictionary<Guid, decimal> { [Commissions] = 100_000m });
@@ -131,7 +131,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
                 new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4.5m, null, null),
                 new PeriodInputDraft(Commissions, ConceptKind.Income, null, 500_000.50m, true),
                 new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1_000m, false),
-                new PeriodInputDraft(SystemConcepts.All[11].Id, ConceptKind.Deduction, null, 20_000m, null),
+                new PeriodInputDraft(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, ConceptKind.Deduction, null, 20_000m, null),
             ],
             Ana,
             Now);
@@ -281,6 +281,32 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         var loaded = await LoadAsync(tenant, period.Id);
         Assert.Equal(2, loaded!.Version);
         Assert.Equal(1m, Assert.Single(loaded.Inputs).Amount);
+    }
+
+    // Two first notes of the same employee at once: the second INSERT hits PK_period_notes before the UPDATE of periods can raise the
+    // concurrency token, so it must be translated to the same 412 and not leak as a 500.
+    [Fact]
+    public async Task TwoFirstNotesOfTheSameEmployeeAreAConcurrencyConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+
+        await using var firstScope = _world.Factory.Services.CreateAsyncScope();
+        await using var secondScope = _world.Factory.Services.CreateAsyncScope();
+        var first = (await firstScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        var second = (await secondScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        first.ReplaceInputs(employee, [], Ana, Now, "Primera");
+        second.ReplaceInputs(employee, [], Ana, Now, "Segunda");
+
+        await SaveAsync(firstScope.ServiceProvider);
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => SaveAsync(secondScope.ServiceProvider));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        var loaded = await LoadAsync(tenant, period.Id);
+        Assert.Equal(2, loaded!.Version);
+        Assert.Equal("Primera", loaded.NoteOf(employee));
     }
 
     [Fact]
@@ -460,7 +486,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         await InScopeAsync(async provider =>
         {
             await provider.GetRequiredService<IPayrollResultStore>()
-                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos)], Ct);
+                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos, absenceDays: 3)], Ct);
             await SaveAsync(provider);
         });
         var read = await InScopeAsync(provider => provider.GetRequiredService<IPayrollResultStore>().FindAsync(tenant, period.Id, employee, Ct));
@@ -468,6 +494,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         // Block A left `0, []` placeholders when the row is read: a result with days and a photo must come back identical.
         Assert.NotNull(read);
         Assert.Equal(2, read.Liquidation.VacationDays);
+        Assert.Equal(3, read.Liquidation.AbsenceDays);
         var photo = Assert.Single(read.Liquidation.VacationPhotos);
         Assert.Equal(vacationId, photo.VacationId);
         Assert.Equal(3_000_000m, photo.SalaryAtStart);
@@ -479,6 +506,90 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
             photo.Quincenas.Select(item => (item.Start, item.Days)));
         var month = Assert.Single(photo.Months);
         Assert.Equal(new VacationMonthAdvance(new DateOnly(2026, 12, 1), 900_000m, 36_000m, 36_000m, 0m), month);
+    }
+
+    [Fact]
+    public async Task ThePreviousPodInsertsAnInputAndAConceptWithoutTheIncomeMarks()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+        var conceptId = Guid.CreateVersion7();
+
+        // Exactly the columns the previous version names.
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.period_inputs (id, period_id, employee_id, concept_id, kind, hours, amount, salary_constitutive, position)
+                VALUES ({Guid.CreateVersion7()}, {period.Id.Value}, {employee}, {Commissions}, 'Income', NULL, 1000, false, 0)
+                """,
+                Ct);
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.concepts
+                    (id, tenant_id, company_id, kind, name, normalized_name, default_salary_constitutive, multiplier, version, created_at, updated_at)
+                VALUES ({conceptId}, {tenant}, {_world.CompanyId}, 'Income', 'Auxilio', 'AUXILIO', false, NULL, 1, now(), now())
+                """,
+                Ct);
+        });
+
+        var input = Assert.Single((await LoadAsync(tenant, period.Id))!.Inputs);
+        var concept = await InScopeAsync(provider => provider.GetRequiredService<IPayrollConceptRepository>()
+            .FindAsync(tenant, _world.CompanyId, new PayrollConceptId(conceptId), Ct));
+        Assert.False(input.Occasional);
+        Assert.False(input.AlreadyPaid);
+        Assert.False(concept!.DefaultOccasional);
+    }
+
+    [Fact]
+    public async Task TheIncomeMarksAreOnlyForIncomesAndOccasionalOnlyForNonSalary()
+    {
+        async Task<string?> ViolationOf(PeriodInputDraft draft)
+        {
+            var period = NewPeriod(Guid.NewGuid());
+            period.ReplaceInputs(Guid.NewGuid(), [draft], Ana, Now);
+            var exception = await Record.ExceptionAsync(() => AddAsync(period));
+            return ((exception as DbUpdateException)?.InnerException as PostgresException)?.ConstraintName;
+        }
+
+        const string marks = "CK_period_inputs_marks";
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, Occasional: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, null, Occasional: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, ConceptKind.Deduction, null, 1m, null, AlreadyPaid: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 1m, null, null, AlreadyPaid: true)));
+        Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, AlreadyPaid: true)));
+        Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, false, Occasional: true, AlreadyPaid: true)));
+    }
+
+    [Fact]
+    public async Task AMonthSavedBeforeTheOccasionalIncomeReadsZero()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+        await InScopeAsync(async provider =>
+        {
+            await provider.GetRequiredService<IPayrollResultStore>()
+                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m)], Ct);
+            await SaveAsync(provider);
+        });
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            var changed = await context.Database.ExecuteSqlAsync(
+                $"UPDATE payroll.employee_results SET month = month - 'occasionalIncome' WHERE period_id = {period.Id.Value} AND month ? 'occasionalIncome'",
+                Ct);
+            Assert.Equal(1, changed);
+        });
+
+        var read = await InScopeAsync(provider => provider.GetRequiredService<IPayrollResultStore>().FindAsync(tenant, period.Id, employee, Ct));
+
+        Assert.Equal(0m, read!.Liquidation.Month.OccasionalIncome);
+        Assert.Equal(15, read.Liquidation.Month.WorkedDays);
     }
 
     [Fact]
@@ -499,7 +610,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         {
             var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
             await context.Database.ExecuteSqlAsync(
-                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, summary = summary - 'vacationPay' WHERE period_id = {period.Id.Value}",
+                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, absence_days = 0, summary = summary - 'vacationPay' - 'absencePay' WHERE period_id = {period.Id.Value}",
                 Ct);
         });
 
@@ -509,5 +620,6 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(0, read.Liquidation.VacationDays);
         Assert.Empty(read.Liquidation.VacationPhotos);
         Assert.Equal(0m, read.Liquidation.Summary.VacationPay);
+        Assert.Equal((0, 0m), (read.Liquidation.AbsenceDays, read.Liquidation.Summary.AbsencePay));
     }
 }
