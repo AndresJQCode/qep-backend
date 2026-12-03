@@ -9,12 +9,18 @@ namespace Bootstrapper.Startup;
 /// <summary>
 /// Spec 2026-10-29 (réplicas múltiples), D-2: el semáforo que impide que dos pods migren o siembren a la vez. Abre una
 /// conexión propia, directa a Postgres y sin pool (<see cref="StartupLockConnectionString"/>), abre una transacción y toma
-/// <c>pg_advisory_xact_lock(Namespace, Key)</c>. El trabajo corre en sus propias conexiones del pool, como siempre: el
+/// <c>(Namespace, Key)</c> con <c>pg_try_advisory_xact_lock</c>, sondeando hasta que esté libre. El trabajo corre en sus propias conexiones del pool, como siempre: el
 /// candado no es una unidad de trabajo. Al terminar, bien o mal, la transacción se deshace (no escribió nada) y la conexión
 /// se cierra, y eso suelta el candado.
 ///
 /// Es de transacción y no de sesión a propósito: no hay <c>pg_advisory_unlock</c> que olvidar, y si el pod muere a mitad
 /// del bloque, Postgres suelta el candado al cerrarse la conexión.
+///
+/// Sondea y no espera dentro de Postgres (spec 2026-12-03, E-1): una sesión detenida en <c>pg_advisory_xact_lock</c> retiene su
+/// instantánea, y un <c>CREATE INDEX CONCURRENTLY</c> del pod que tiene el candado la espera a ella. Es un abrazo mortal que
+/// Postgres no detecta, y al cortarse deja el índice <c>INVALID</c>. Cada intento va en su propia transacción porque el
+/// <c>CONCURRENTLY</c> espera la <b>transacción</b> de quien tuviera una instantánea en ese momento, no sólo la instantánea.
+/// El sondeo no hace cola: entre varios pods que esperan, gana el primero que pregunte.
 /// </summary>
 public static partial class StartupLock
 {
@@ -27,6 +33,9 @@ public static partial class StartupLock
     public const int Namespace = 20261113;
 
     public const int Key = 1;
+
+    /// <summary>La pausa entre intentos: lo más que se demora de más un pod en ver el candado libre.</summary>
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
     [LoggerMessage(EventId = 4108, Level = LogLevel.Information,
         Message = "Startup lock acquired after {WaitMilliseconds} ms using connection string key {ConnectionStringKey}.")]
@@ -89,51 +98,76 @@ public static partial class StartupLock
 
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        try
+        while (true)
         {
-            // La transacción queda ociosa todo el bloque, y el segundo pod espera lo que tarde el primero en migrar. Un
-            // idle_in_transaction_session_timeout del servidor mataría la conexión y soltaría el candado a mitad de una
-            // migración; un lock_timeout o un statement_timeout cortarían la espera. SET LOCAL los apaga sólo acá.
-            // transaction_timeout (PG17+) cortaría la transacción entera, ociosa o no. Y los keepalives: si el nodo del pod
-            // muere sin cerrar el socket, Postgres no se entera hasta que el keepalive del sistema falla (unas dos horas con
-            // el default de Linux), y hasta entonces el candado sigue tomado. Con 30 + 10 × 3 s lo suelta en un minuto.
-            var transactionTimeout = connection.PostgreSqlVersion.Major >= 17 ? "; SET LOCAL transaction_timeout = 0" : "";
-            await using (var settings = new NpgsqlCommand(
-                "SET LOCAL lock_timeout = 0; SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0"
-                    + transactionTimeout
-                    + "; SET LOCAL tcp_keepalives_idle = 30; SET LOCAL tcp_keepalives_interval = 10; SET LOCAL tcp_keepalives_count = 3",
-                connection,
-                transaction))
+            await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
             {
-                await settings.ExecuteNonQueryAsync(cancellationToken);
+                try
+                {
+                    if (await TryAcquireAsync(connection, transaction, cancellationToken))
+                    {
+                        LogAcquired(logger, waiting.ElapsedMilliseconds, keyName);
+
+                        var running = Stopwatch.StartNew();
+                        await work(connection, transaction, cancellationToken);
+                        LogFinished(logger, running.ElapsedMilliseconds);
+                        return;
+                    }
+                }
+                finally
+                {
+                    await ReleaseAsync(transaction, keyName, logger);
+                }
             }
 
-            // CommandTimeout = 0: el de Npgsql es 30 s por defecto y cortaría la espera del segundo pod justo mientras el
-            // primero migra. La espera la acota el cancellationToken (el apagado del host) y el startupProbe.
-            await using (var acquire = new NpgsqlCommand(
-                "SELECT pg_advisory_xact_lock(@namespace, @key)", connection, transaction)
-            { CommandTimeout = 0 })
-            {
-                acquire.Parameters.AddWithValue("namespace", Namespace);
-                acquire.Parameters.AddWithValue("key", Key);
-                await acquire.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            LogAcquired(logger, waiting.ElapsedMilliseconds, keyName);
-
-            var running = Stopwatch.StartNew();
-            await work(connection, transaction, cancellationToken);
-            LogFinished(logger, running.ElapsedMilliseconds);
-        }
-        finally
-        {
-            await ReleaseAsync(transaction, keyName, logger);
+            // La espera la acotan el cancellationToken (el apagado del host) y el startupProbe, no un timeout.
+            await Task.Delay(PollInterval, cancellationToken);
         }
     }
 
+    /// <summary>Un intento, con los ajustes de la sesión puestos en <paramref name="transaction"/>. No espera.</summary>
+    private static async Task<bool> TryAcquireAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken cancellationToken)
+    {
+        // La transacción que toma el candado queda ociosa todo el bloque. Un idle_in_transaction_session_timeout del servidor
+        // mataría la conexión y soltaría el candado a mitad de una migración. SET LOCAL lo apaga sólo acá, y también
+        // lock_timeout y statement_timeout, que un rol podría traer.
+        // transaction_timeout (PG17+) cortaría la transacción entera, ociosa o no. Y los keepalives: si el nodo del pod
+        // muere sin cerrar el socket, Postgres no se entera hasta que el keepalive del sistema falla (unas dos horas con
+        // el default de Linux), y hasta entonces el candado sigue tomado. Con 30 + 10 × 3 s lo suelta en un minuto.
+        var transactionTimeout = connection.PostgreSqlVersion.Major >= 17 ? "; SET LOCAL transaction_timeout = 0" : "";
+        await using (var settings = new NpgsqlCommand(
+            "SET LOCAL lock_timeout = 0; SET LOCAL statement_timeout = 0; SET LOCAL idle_in_transaction_session_timeout = 0"
+                + transactionTimeout
+                + "; SET LOCAL tcp_keepalives_idle = 30; SET LOCAL tcp_keepalives_interval = 10; SET LOCAL tcp_keepalives_count = 3",
+            connection,
+            transaction))
+        {
+            await settings.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        bool acquired;
+        await using (var acquire = new NpgsqlCommand(
+            "SELECT pg_try_advisory_xact_lock(@namespace, @key)", connection, transaction))
+        {
+            acquire.Parameters.AddWithValue("namespace", Namespace);
+            acquire.Parameters.AddWithValue("key", Key);
+            acquired = (bool)(await acquire.ExecuteScalarAsync(cancellationToken))!;
+        }
+
+        // Npgsql deja abierto el portal sin nombre del SELECT, y con él su instantánea (backend_xmin), hasta la siguiente
+        // sentencia. Una de utilidad lo cierra y no toma otra: sin ella, la sesión que tiene el candado trabaría cualquier
+        // CREATE INDEX CONCURRENTLY del propio bloque. No la quites por parecer repetida.
+        await using (var closePortal = new NpgsqlCommand("SET LOCAL lock_timeout = 0", connection, transaction))
+        {
+            await closePortal.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return acquired;
+    }
+
     /// <summary>
-    /// Deshace la transacción (no escribió nada). Si la conexión ya está rota —una espera cancelada, un servidor que la
+    /// Deshace la transacción (no escribió nada). Si la conexión ya está rota —un intento cancelado, un servidor que la
     /// cortó—, el rollback puede fallar; no se deja que tape la excepción original: cerrar la conexión, que es sin pool,
     /// suelta el candado igual. Pero se avisa: si la conexión se perdió mientras el trabajo corría, el candado se soltó
     /// antes de tiempo y otro pod pudo empezar a migrar a la vez.

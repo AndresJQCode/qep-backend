@@ -454,9 +454,9 @@ app.MapPublicSupportEndpoints(
 app.MapWmsEndpoints();
 
 // Spec 2026-10-29 (réplicas múltiples), D-2: con más de un pod, dos arranques a la vez migrarían y sembrarían a la vez.
-// Todo el bloque —las migraciones y la semilla— corre bajo pg_advisory_xact_lock(StartupLock.Namespace, StartupLock.Key),
-// tomado en una conexión directa (la regla del listener: QepDatabaseListener o QepDatabase) y sin pool. Es de transacción
-// y no de sesión: no hay unlock que olvidar, y si el pod muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
+// Todo el bloque —las migraciones y la semilla— corre bajo el advisory lock (StartupLock.Namespace, StartupLock.Key),
+// que se toma sondeando (pg_try_advisory_xact_lock, spec 2026-12-03) en una conexión directa (la regla del listener:
+// QepDatabaseListener o QepDatabase) y sin pool. Es de transacción y no de sesión: no hay unlock que olvidar, y si el pod muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
 // Cada migración y la semilla siguen en sus propias conexiones: el candado es un semáforo, no una unidad de trabajo.
 await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) =>
 {

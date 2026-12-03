@@ -169,6 +169,106 @@ public sealed class StartupLockTests(StartupLockTests.Database database) : IClas
         Assert.True(await IsFreeAsync(ConnectionString));
     }
 
+    /// <summary>
+    /// Spec 2026-12-03 (E-1): el primer pod crea un índice con <c>CONCURRENTLY</c> bajo el candado mientras el segundo lo espera. Con
+    /// <c>pg_advisory_xact_lock</c> el segundo retenía su <c>backend_xmin</c> y el <c>CONCURRENTLY</c> lo esperaba a él: un abrazo mortal que
+    /// Postgres no detecta, porque la mitad del ciclo pasa por el proceso de la app. El <c>CommandTimeout</c> corta la prueba si vuelve.
+    /// </summary>
+    [Fact]
+    public async Task AConcurrentIndexBuildFinishesWhileASecondInstanceWaitsForTheLock()
+    {
+        await ExecuteAsync(ConnectionString, "DROP TABLE IF EXISTS e1; CREATE TABLE e1 AS SELECT generate_series(1, 1000) AS id");
+        var firstHasTheLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondIsWaiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstIsWorking = false;
+        var overlapped = false;
+
+        var first = StartupLock.RunAsync(
+            ConnectionString, "QepDatabase", NullLogger.Instance,
+            async token =>
+            {
+                firstIsWorking = true;
+                firstHasTheLock.SetResult();
+                await secondIsWaiting.Task.WaitAsync(token);
+                await using var connection = new NpgsqlConnection(ConnectionString);
+                await connection.OpenAsync(token);
+                await using var create = new NpgsqlCommand("CREATE INDEX CONCURRENTLY ix_e1 ON e1 (id)", connection) { CommandTimeout = 15 };
+                await create.ExecuteNonQueryAsync(token);
+                firstIsWorking = false;
+            }, Ct);
+        await firstHasTheLock.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var second = StartupLock.RunAsync(
+            Named("e1-second"), "QepDatabase", NullLogger.Instance,
+            _ => { overlapped = firstIsWorking; return Task.CompletedTask; }, Ct);
+        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+        Assert.False(second.IsCompleted);
+        secondIsWaiting.SetResult();
+
+        await first;
+        await second.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.False(overlapped);
+        Assert.True((bool)(await ScalarAsync("SELECT indisvalid FROM pg_index WHERE indexrelid = 'ix_e1'::regclass"))!);
+    }
+
+    /// <summary>
+    /// Spec 2026-12-03 (E-1): quien espera no retiene una instantánea ni una transacción larga. Lo segundo importa igual que lo primero:
+    /// <c>CONCURRENTLY</c> anota a quien tenga una instantánea en ese momento y después espera a que termine su <b>transacción</b> entera.
+    /// </summary>
+    [Fact]
+    public async Task TheWaitingSessionKeepsNeitherASnapshotNorALongTransaction()
+    {
+        await using var held = await HoldLockAsync(ConnectionString);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var waiting = StartupLock.RunAsync(Named("e1-waiter"), "QepDatabase", NullLogger.Instance, _ => Task.CompletedTask, cancellation.Token);
+        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
+
+        // Cada intento toma una instantánea por un instante: lo que no puede pasar es que las muestras la vean siempre.
+        var withSnapshot = 0;
+        const int samples = 20;
+        for (var sample = 0; sample < samples; sample++)
+        {
+            withSnapshot += (int)(long)(await ScalarAsync(
+                "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'e1-waiter' AND backend_xmin IS NOT NULL"))!;
+            await Task.Delay(TimeSpan.FromMilliseconds(70), Ct);
+        }
+
+        var sessions = (long)(await ScalarAsync("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'e1-waiter'"))!;
+        var longTransactions = (long)(await ScalarAsync(
+            "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'e1-waiter' AND xact_start < clock_timestamp() - interval '2 seconds'"))!;
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+
+        Assert.Equal(1, sessions);
+        Assert.True(withSnapshot < samples / 2, $"{withSnapshot} de {samples} muestras con backend_xmin");
+        Assert.Equal(0, longTransactions);
+    }
+
+    /// <summary>Spec 2026-12-03 (E-1): Npgsql deja abierto el portal del último <c>SELECT</c>, y con él la instantánea.</summary>
+    [Fact]
+    public async Task TheSessionHoldingTheLockKeepsNoSnapshot()
+    {
+        object? xmin = "sin leer";
+
+        await StartupLock.RunAsync(
+            Named("e1-holder"), "QepDatabase", NullLogger.Instance,
+            async _ => xmin = await ScalarAsync("SELECT backend_xmin::text FROM pg_stat_activity WHERE application_name = 'e1-holder'"), Ct);
+
+        Assert.Equal(DBNull.Value, xmin);
+    }
+
+    private string Named(string applicationName) =>
+        new NpgsqlConnectionStringBuilder(ConnectionString) { ApplicationName = applicationName }.ConnectionString;
+
+    private async Task<object?> ScalarAsync(string sql)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return await command.ExecuteScalarAsync(Ct);
+    }
+
     /// <summary>Toma el candado como lo haría otro pod: su propia conexión y transacción. Al soltarlo, <c>COMMIT</c>.</summary>
     private static async Task<IAsyncDisposable> HoldLockAsync(string connectionString)
     {
