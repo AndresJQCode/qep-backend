@@ -95,3 +95,19 @@ public static class ServerGeneratedFiles
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
 }
+
+/// <summary>
+/// Los dueños cuya imagen se reemplaza por su versión procesada al completar la subida (spec 2026-09-16 D7, 2026-11-18 y
+/// 2026-12-03 R1). Los demás (<c>SupportTicket</c>, <c>WmsEvidence</c>, <c>User</c>, <c>Entity</c>…) guardan el archivo tal cual.
+/// </summary>
+public static class ProcessedImageOwners
+{
+    public static IReadOnlySet<FileOwnerType> OwnerTypes { get; } =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+        {
+            FileOwnerType.PaymentProof, FileOwnerType.ChatbotMedia, FileOwnerType.Product, FileOwnerType.Store,
+            FileOwnerType.Tenant, FileOwnerType.MessageTemplate,
+        });
+
+    public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
+}
