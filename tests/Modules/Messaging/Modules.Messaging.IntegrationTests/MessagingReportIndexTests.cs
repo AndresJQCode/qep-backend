@@ -140,6 +140,61 @@ public sealed class MessagingReportIndexTests
         Assert.Equal(1, await CountAsync(connectionString, ValidIndexSql, ("name", ConversationCreatedIndex)));
     }
 
+    /// <summary>
+    /// Una corrida anterior murió después de apartar el inválido: queda el <c>_invalid</c>, solo o junto a otro índice a medio hacer (el
+    /// <c>CREATE</c> de esa corrida también falló). El reintento deja uno bueno y ningún apartado.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheMigrationCleansUpAfterARunThatDiedHalfway(bool theNewIndexIsInvalidToo)
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var services = ServicesFor(connectionString);
+        await RollBackAsync(services, 1);
+        await LeaveAnInvalidIndexAsync(connectionString);
+        await ExecuteAsync(connectionString, $"""ALTER INDEX messaging."{ConversationCreatedIndex}" RENAME TO "{ConversationCreatedIndex}_invalid" """);
+        if (theNewIndexIsInvalidToo)
+        {
+            await LeaveAnInvalidIndexAsync(connectionString);
+        }
+
+        await services.InitializeMessagingDatabaseAsync(Ct);
+
+        Assert.Equal(1, await CountAsync(connectionString, ValidIndexSql, ("name", ConversationCreatedIndex)));
+        Assert.Equal(0, await CountAsync(connectionString,
+            "SELECT count(*) FROM pg_class WHERE relname = @name", ("name", ConversationCreatedIndex + "_invalid")));
+    }
+
+    /// <summary>
+    /// Otra construcción aparece después de la guarda y falla mientras nuestro <c>CREATE … IF NOT EXISTS</c> espera: éste se salta sobre un
+    /// índice inválido. La migración no puede quedar aplicada así; falla y el siguiente arranque lo reconstruye.
+    /// </summary>
+    [Fact]
+    public async Task TheMigrationIsNotRecordedWhenTheIndexEndsUpInvalid()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var intruder = new BeforeCreateInterceptor(() => LeaveAnInvalidIndexAsync(connectionString));
+        await using (var services = ServicesFor(connectionString, intruder))
+        {
+            await RollBackAsync(services, 1);
+
+            var exception = await Assert.ThrowsAnyAsync<Exception>(() => services.InitializeMessagingDatabaseAsync(Ct));
+            Assert.Equal(PostgresErrorCodes.ObjectInUse, Assert.IsType<PostgresException>(exception.GetBaseException()).SqlState);
+            Assert.True(intruder.Ran);
+        }
+
+        const string recorded = """SELECT count(*) FROM messaging.__ef_migrations_history WHERE "MigrationId" LIKE '%' || @name""";
+        Assert.Equal(0, await CountAsync(connectionString, recorded, ("name", "_AddMessagesConversationCreatedIndex")));
+
+        await using var retry = ServicesFor(connectionString);
+        await retry.InitializeMessagingDatabaseAsync(Ct);
+        Assert.Equal(1, await CountAsync(connectionString, ValidIndexSql, ("name", ConversationCreatedIndex)));
+        Assert.Equal(1, await CountAsync(connectionString, recorded, ("name", "_AddMessagesConversationCreatedIndex")));
+    }
+
     /// <summary>Spec 2026-12-03 (E-2): sólo la migración del índice lleva su tiempo de espera; las demás, y el <c>DbContext</c>, conservan el suyo.</summary>
     [Fact]
     public async Task OnlyTheIndexMigrationRunsWithItsOwnCommandTimeout()
@@ -186,6 +241,24 @@ public sealed class MessagingReportIndexTests
         await ExecuteAsync(connectionString,
             "UPDATE pg_index SET indisvalid = false WHERE indexrelid = ('messaging.' || quote_ident(@name))::regclass", ("name", ConversationCreatedIndex));
         Assert.Equal(0, await CountAsync(connectionString, ValidIndexSql, ("name", ConversationCreatedIndex)));
+    }
+
+    /// <summary>Corre <paramref name="action"/> justo antes del <c>CREATE INDEX CONCURRENTLY</c> de la migración, después de su guarda.</summary>
+    private sealed class BeforeCreateInterceptor(Func<Task> action) : DbCommandInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!Ran && command.CommandText.Contains("CREATE INDEX CONCURRENTLY", StringComparison.Ordinal))
+            {
+                Ran = true;
+                await action();
+            }
+
+            return result;
+        }
     }
 
     private sealed class TimeoutRecorder : DbCommandInterceptor

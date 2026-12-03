@@ -87,6 +87,25 @@ namespace Modules.Messaging.Infrastructure.Persistence.Migrations
                 suppressTransaction: true);
 
             migrationBuilder.Sql($"""DROP INDEX CONCURRENTLY IF EXISTS messaging."{Invalid}";""", suppressTransaction: true);
+
+            // Otra construcción pudo aparecer después de la guarda y fallar mientras el CREATE esperaba: IF NOT EXISTS se salta sobre su índice
+            // inválido. Sin esto, la migración quedaría aplicada sin índice útil y nadie lo reconstruiría.
+            migrationBuilder.Sql(
+                $$"""
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_index i
+                        JOIN pg_class c ON c.oid = i.indexrelid
+                        JOIN pg_namespace n ON n.oid = c.relnamespace
+                        WHERE n.nspname = 'messaging' AND c.relname = '{{Index}}' AND i.indisvalid)
+                    THEN
+                        RAISE EXCEPTION '{{Index}} is missing or invalid; the next startup rebuilds it' USING ERRCODE = 'object_in_use';
+                    END IF;
+                END
+                $$;
+                """,
+                suppressTransaction: true);
         }
 
         /// <inheritdoc />
