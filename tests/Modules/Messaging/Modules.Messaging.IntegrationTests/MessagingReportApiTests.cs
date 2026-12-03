@@ -95,7 +95,7 @@ public sealed class MessagingReportApiTests
     internal static async Task InboundAsync(Fixture f, Guid conversationId, DateTimeOffset at, bool instagram = false) =>
         await MessageAsync(f, conversationId, at, direction: 1, instagram: instagram);
 
-    private static async Task ReopenedAsync(Fixture f, Guid conversationId, DateTimeOffset at) =>
+    internal static async Task ReopenedAsync(Fixture f, Guid conversationId, DateTimeOffset at) =>
         await MessageAsync(f, conversationId, at, direction: 3, kind: 13, status: 2, details: """{"type":"Reopened"}""");
 
     /// <summary>El <c>details</c> sale del serializador real: la consulta lee <c>chatbotId</c> por nombre, y un literal aquí no se enteraría de un renombre.</summary>
