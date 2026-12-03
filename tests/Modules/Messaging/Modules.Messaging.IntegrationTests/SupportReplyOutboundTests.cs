@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -115,6 +116,43 @@ public sealed class SupportReplyOutboundTests
         Assert.NotNull(thread);
         Assert.Equal(("WhatsApp", false, f.ConnectionId), (thread.Channel, thread.Blocked, thread.ConnectionId));
         Assert.True(thread.WindowClosesAt > DateTimeOffset.UtcNow.AddHours(23));
+    }
+
+    [Fact]
+    public async Task AnAutomaticThreadTextIsMarkedButKeepsItsAuthor()
+    {
+        // Tarjeta as2US1vM: los textos automáticos de Soporte guardan su tipo en details para que el reporte no los cuente como respuesta.
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        var automatic = Assert.IsType<SupportReplySendResult.Sent>(
+            await SendThreadAsync(f, Thread(f) with { Automatic = OutboundAutomaticKind.SupportSurveyPrompt }));
+        // Otro wamid para el segundo envío: el índice único de (conexión, wamid) no deja guardar dos iguales.
+        f.Factory.MetaHandler.Reset();
+        f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.OK,
+            """{"messaging_product":"whatsapp","contacts":[{"input":"573001234567","wa_id":"573001234567"}],"messages":[{"id":"wamid.support.2"}]}""");
+        var reply = Assert.IsType<SupportReplySendResult.Sent>(await SendThreadAsync(f, Thread(f)));
+
+        const string Row =
+            "SELECT kind || '|' || sent_by_kind || '|' || sent_by_member_id || '|' || coalesce(details->>'automatic', '-') || '|' || (details IS NULL) " +
+            "FROM messaging.messages WHERE id = @id";
+        Assert.Equal($"1|1|{f.MemberId}|SupportSurveyPrompt|false", await ScalarAsync<string>(f.ConnectionString, Row, ("id", automatic.MessageId)));
+        Assert.Equal($"1|1|{f.MemberId}|-|true", await ScalarAsync<string>(f.ConnectionString, Row, ("id", reply.MessageId)));
+
+        // El hilo los pinta igual: la marca no cambia la forma del mensaje.
+        using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
+        var page = await client.GetFromJsonAsync<JsonElement>(MessagesUrl(f.Tenant.TenantId, f.ConversationId), Ct);
+        string Shape(Guid id)
+        {
+            var message = page.GetProperty("items").EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == id);
+            return string.Join(",", message.EnumerateObject()
+                .Where(p => p.Name is not ("id" or "clientId" or "at"))
+                .Select(p => $"{p.Name}={p.Value.GetRawText()}"));
+        }
+
+        Assert.Equal(Shape(reply.MessageId), Shape(automatic.MessageId));
     }
 
     [Fact]
