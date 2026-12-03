@@ -34,6 +34,7 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
     private async Task<Scene> NewSceneAsync(string salaryType = "Monthly", decimal amount = 3_000_000m)
     {
         var tenant = await NewTenantAsync(_fixture);
+        await SeedIllnessRatesAsync(_fixture);
         var company = await SeedCompanyAsync(tenant, "Comercializadora QEP S.A.S.", "Principal", "Bodega", riskClass: "I");
         var area = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/areas", new { name = "Operaciones" });
         var position = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/positions", new { name = "Analista" });

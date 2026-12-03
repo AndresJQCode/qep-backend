@@ -11,8 +11,7 @@ namespace Bootstrapper;
 internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrollLegalValues
 {
     // Mid-year keys (or keys with their own start date) keep resolving to the row in force from any earlier year.
-    private static bool IsYearly(LegalParameterKey key) =>
-        key is not (LegalParameterKey.SundaySurchargeRate or LegalParameterKey.WeeklyHours or LegalParameterKey.ConnectivityAllowanceSince);
+    private static bool IsYearly(LegalParameterKey key) => LegalParameterLabels.Of(key).Yearly;
 
     public async Task<LegalValueSet> ResolveAsync(DateOnly asOf, CancellationToken cancellationToken)
     {
@@ -41,7 +40,7 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
                 ? new LegalValue(key.ToString(), entry.Value, entry.EffectiveFrom)
                 : null;
 
-        var solidarity =LegalParameters.ResolveBrackets(brackets, LegalBracketKey.SolidarityFund, asOf);
+        var solidarity = LegalParameters.ResolveBrackets(brackets, LegalBracketKey.SolidarityFund, asOf);
 
         // Decisión del owner 6 (2026-11-22): los tramos son anuales para la nómina, como las claves escalares; un conjunto vigente de un
         // año anterior es un año sin cargar.

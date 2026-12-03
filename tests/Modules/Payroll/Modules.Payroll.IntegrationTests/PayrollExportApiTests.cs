@@ -184,6 +184,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
     [Fact]
     public async Task TheExportShowsAbsenceDaysAndPayWithoutTypeOrNotes()
     {
+        await SeedIllnessRatesAsync(_fixture);
         var scene = await NewSceneAsync(_fixture);
         var created = await scene.Tenant.Payroll.PostAsJsonAsync(
             $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/absences",

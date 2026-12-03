@@ -93,6 +93,7 @@ public sealed class PayrollLegalPhotoApiTests : IClassFixture<PayrollApiFixture>
     [Fact]
     public async Task AnOldPhotoGainsOnlyTheIllnessRatesWhenAnIllnessNeedsThem()
     {
+        await SeedIllnessRatesAsync(_fixture);
         var scene = await NewSceneAsync(_fixture);
         await TransitionAsync(scene, "liquidate");
         await ExecuteAsync(
