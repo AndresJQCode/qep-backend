@@ -749,8 +749,9 @@ public sealed class AgentSessionProcessorTests
         world.Conversations.State = State("Active", "Agent", Guid.CreateVersion7());
         world.Conversations.NextHandoffFailure = new AgentBlockSessionProcessorTests.TestDomainException("messaging.automation.not_available");
 
-        await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
+        var outcome = await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
 
+        Assert.Equal(AiInboxOutcomes.Skipped, outcome);
         Assert.Empty(world.Conversations.Handoffs);
         Assert.Empty(world.Sessions.All);
     }
