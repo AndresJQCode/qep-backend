@@ -29,6 +29,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     private static readonly ValueConverter<RecurringConceptId, Guid> RecurringIdConverter =
         new(id => id.Value, value => new RecurringConceptId(value));
 
+    private static readonly ValueConverter<AbsenceId, Guid> AbsenceIdConverter =
+        new(id => id.Value, value => new AbsenceId(value));
+
     private static readonly ValueConverter<VacationId, Guid> VacationIdConverter =
         new(id => id.Value, value => new VacationId(value));
 
@@ -58,6 +61,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<Vacation> Vacations => Set<Vacation>();
 
+    public DbSet<Absence> Absences => Set<Absence>();
+
     internal DbSet<EmployeeResultRow> EmployeeResults => Set<EmployeeResultRow>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
@@ -76,6 +81,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigureEmployeeResult(modelBuilder);
         ConfigureRecurringConcept(modelBuilder);
         ConfigureVacation(modelBuilder);
+        ConfigureAbsence(modelBuilder);
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.
@@ -334,5 +340,39 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             .HasDatabaseName("IX_vacations_tenant_company_employee_start");
         // The EXCLUDE constraint EX_vacations_no_overlap (no two vacations of an employee share a day) is added by hand in the
         // migration: EF does not model it.
+    }
+
+    private static void ConfigureAbsence(ModelBuilder modelBuilder)
+    {
+        var absence = modelBuilder.Entity<Absence>();
+        absence.ToTable("absences", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_absences_type", In<AbsenceType>("type"));
+            table.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+        });
+        absence.HasKey(value => value.Id);
+        absence.Property(value => value.Id).HasColumnName("id").HasConversion(AbsenceIdConverter).ValueGeneratedNever();
+        absence.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // Real FK to companies.companies, added by hand in the migration (R-19).
+        absence.Property(value => value.CompanyId).HasColumnName("company_id");
+        absence.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        absence.Property(value => value.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(32);
+        absence.Property(value => value.StartDate).HasColumnName("start_date");
+        absence.Property(value => value.EndDate).HasColumnName("end_date");
+        absence.Property(value => value.ExtensionOf).HasColumnName("extension_of").HasConversion(AbsenceIdConverter);
+        absence.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
+        absence.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(500);
+        absence.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        absence.Property(value => value.CreatedAt).HasColumnName("created_at");
+        absence.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        absence.Ignore(value => value.Days);
+        absence.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId, value.StartDate })
+            .HasDatabaseName("IX_absences_tenant_company_employee_start");
+        // One extension per absence: two cannot extend the same one.
+        absence.HasIndex(value => value.ExtensionOf).IsUnique().HasFilter("extension_of IS NOT NULL")
+            .HasDatabaseName("UX_absences_extension_of");
+        // A link with an extension cannot be deleted: RESTRICT. EX_absences_no_overlap (EXCLUDE) is added by hand in the migration.
+        absence.HasOne<Absence>().WithMany().HasForeignKey(value => value.ExtensionOf).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_absences_absences_extension_of");
     }
 }

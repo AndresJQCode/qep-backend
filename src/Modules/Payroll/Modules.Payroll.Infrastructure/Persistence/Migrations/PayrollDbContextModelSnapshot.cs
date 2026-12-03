@@ -92,6 +92,83 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.Absence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<Guid?>("ExtensionOf")
+                        .HasColumnType("uuid")
+                        .HasColumnName("extension_of");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<decimal?>("PreviousMonthIbc")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("previous_month_ibc");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExtensionOf")
+                        .IsUnique()
+                        .HasDatabaseName("UX_absences_extension_of")
+                        .HasFilter("extension_of IS NOT NULL");
+
+                    b.HasIndex("TenantId", "CompanyId", "EmployeeId", "StartDate")
+                        .HasDatabaseName("IX_absences_tenant_company_employee_start");
+
+                    b.ToTable("absences", "payroll", t =>
+                        {
+                            t.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+
+                            t.HasCheckConstraint("CK_absences_type", "type IN ('GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Payroll.Domain.CompanyPayrollSettings", b =>
                 {
                     b.Property<Guid>("Id")
@@ -781,6 +858,15 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_employee_results_period_employee");
 
                     b.ToTable("employee_results", "payroll");
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.Absence", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.Absence", null)
+                        .WithMany()
+                        .HasForeignKey("ExtensionOf")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_absences_absences_extension_of");
                 });
 
             modelBuilder.Entity("Modules.Payroll.Domain.PeriodEvent", b =>

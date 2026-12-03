@@ -12,6 +12,9 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
     private const string PeriodNoteKey = "PK_period_notes";
     private const string PeriodStartIndex = "IX_periods_tenant_company_start";
     private const string VacationOverlapConstraint = "EX_vacations_no_overlap";
+    private const string AbsenceOverlapConstraint = "EX_absences_no_overlap";
+    private const string AbsenceExtensionIndex = "UX_absences_extension_of";
+    private const string AbsenceExtensionForeignKey = "FK_absences_absences_extension_of";
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -63,6 +66,20 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
         {
             throw new ResourceConflictException(
                 PayrollErrorCodes.VacationOverlap, "Se cruzan con otras vacaciones de este empleado.", exception);
+        }
+        // Same for two absences that overlap at once.
+        catch (DbUpdateException exception) when (UniqueViolation.IsExclusion(exception, AbsenceOverlapConstraint))
+        {
+            throw new ResourceConflictException(
+                PayrollErrorCodes.AbsenceOverlap, "The employee already has an absence that overlaps those dates.", exception);
+        }
+        // Two absences that extend the same one at once, or one that is deleted while another extends it: the chain no longer holds.
+        catch (DbUpdateException exception) when (
+            UniqueViolation.Is(exception, AbsenceExtensionIndex)
+            || UniqueViolation.IsRestrictedForeignKey(exception, AbsenceExtensionForeignKey))
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.AbsenceExtensionInvalid, "The chain of extensions of this absence changed while it was being saved.");
         }
     }
 }
