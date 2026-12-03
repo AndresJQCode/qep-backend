@@ -1,6 +1,7 @@
 # Nómina: ingresos ocasionales y marca «Ya pagado»
 
-Fecha: 2026-12-02. Estado: **pendiente de aprobación del owner** (cambia el contrato HTTP).
+Fecha: 2026-12-02. Estado: **aprobado por el owner** el 2026-12-02, con el comentario «aprobado» en la tarjeta: cubre el
+contrato HTTP de este spec y D-1 a D-5 tal como se recomiendan.
 Tarjeta: <https://trello.com/c/aMuVTujS>. Habilita <https://trello.com/c/4r5R9XTj> y <https://trello.com/c/912zFsvs>.
 Verificado sobre `develop` `ff7faa10e`; el frontend, sobre su `develop` (`e70c0e2f`).
 
