@@ -52,7 +52,7 @@ internal sealed class ImageSharpVariantGenerator : IImageVariantGenerator
             return
             [
                 new GeneratedFileVariant(
-                    "thumbnail",
+                    FilePublicUrls.ThumbnailVariant,
                     bytes,
                     "image/webp",
                     "webp",

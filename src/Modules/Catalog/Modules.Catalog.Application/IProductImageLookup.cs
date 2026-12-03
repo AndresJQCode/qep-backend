@@ -43,9 +43,14 @@ public interface IProductImageLookup
 /// Si terminó su ciclo de subida. Un archivo en `PendingUpload` o en cuarentena no es una portada.
 /// </param>
 /// <param name="PublicUrl">La URL pública si fue publicado; <c>null</c> si no.</param>
+/// <param name="ThumbnailPublicUrl">La URL pública de la miniatura (320 px, WebP) del **mismo** archivo; <c>null</c> si no
+/// fue publicado o no tiene miniatura (una publicación anterior a ellas). Nunca es la original ni la de otro archivo. Último y
+/// con default para no tocar las construcciones que ya existen: un adaptador que lo olvide compila y no trae miniaturas, y
+/// lo cubren las pruebas de <c>ProductImageLookup</c> (spec 2026-12-03 miniaturas-producto, D-7).</param>
 public sealed record ProductImageRef(
     Guid FileId,
     Guid TenantId,
     string MimeType,
     bool IsAvailable,
-    string? PublicUrl);
+    string? PublicUrl,
+    string? ThumbnailPublicUrl = null);

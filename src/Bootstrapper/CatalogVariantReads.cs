@@ -122,6 +122,22 @@ internal static class CatalogVariantReads
             : null;
 
     /// <summary>
+    /// La URL de la miniatura del **mismo** archivo que <see cref="ImageUrlOf"/>, con la misma regla de tenant y disponibilidad
+    /// (spec 2026-12-03 miniaturas-producto). Sin miniatura es null: nunca la de otra foto ni la original. El mayorista
+    /// la pide con su propio tenant, como <see cref="ImageUrlOf"/>.
+    /// </summary>
+    public static string? ThumbnailUrlOf(
+        Guid? fileId,
+        IReadOnlyDictionary<Guid, ProductImageRef> images,
+        Guid tenantId) =>
+        fileId is { } id
+            && images.TryGetValue(id, out var image)
+            && image.TenantId == tenantId
+            && image.IsAvailable
+            ? image.ThumbnailPublicUrl
+            : null;
+
+    /// <summary>
     /// Vendible: el producto y la variante activos. Una variante activa de un producto dado de baja
     /// no se vende, igual que antes de las variantes no se vendía el producto.
     /// </summary>

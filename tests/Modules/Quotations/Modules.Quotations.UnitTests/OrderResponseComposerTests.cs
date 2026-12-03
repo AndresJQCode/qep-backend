@@ -387,6 +387,27 @@ public sealed class OrderResponseComposerTests
         Assert.All(response.Items, item => Assert.Null(item.FromPurchaseOrder));
     }
 
+    // Spec 2026-12-03 miniaturas-producto: el detalle del pedido reutiliza el composer de las líneas y trae la miniatura.
+    [Fact]
+    public async Task TheOrderLineCarriesTheProductThumbnail()
+    {
+        var order = OrderBuilders.Pending(TenantId, AdvisorId, Now, ClientId).ToDto();
+        var item = order.Items.First();
+        var products = new Dictionary<Guid, QuotationVariantRef>
+        {
+            [item.VariantId] = new(
+                item.VariantId, item.ProductId, "Aceite", "ACE-1", "https://cdn.example.co/a.png", [],
+                ThumbnailUrl: "https://cdn.example.co/a-t.webp"),
+        };
+
+        var response = await Composer(products: products).ComposeAsync(
+            TenantId, new OrderDetailDto(order, null, []), TestContext.Current.CancellationToken);
+
+        var line = response.Items.First();
+        Assert.Equal("https://cdn.example.co/a.png", line.ProductImageUrl);
+        Assert.Equal("https://cdn.example.co/a-t.webp", line.ProductThumbnailUrl);
+    }
+
     [Fact]
     public async Task PartyResponseCarriesRegion()
     {
@@ -417,11 +438,12 @@ public sealed class OrderResponseComposerTests
         FixedTenantClock? clock = null,
         StubQuotationWithholdingLookup? withholdings = null,
         StubTenantDirectory? tenants = null,
-        StubQuotationGeographyLookup? geography = null) =>
+        StubQuotationGeographyLookup? geography = null,
+        IReadOnlyDictionary<Guid, QuotationVariantRef>? products = null) =>
         new(
             customers ?? new StubQuotationCustomerLookup(Customer),
             new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
-            new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
+            new StubQuotationProductLookup(products ?? new Dictionary<Guid, QuotationVariantRef>()),
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
             withholdings ?? new StubQuotationWithholdingLookup(),
             geography ?? new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
