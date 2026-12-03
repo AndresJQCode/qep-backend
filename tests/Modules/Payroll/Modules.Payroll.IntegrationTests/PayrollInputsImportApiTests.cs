@@ -242,6 +242,24 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03: the template has no column for the note, so the import neither reads nor deletes it, for the employees in the
+    // file and for those that are not.
+    [Fact]
+    public async Task ConfirmingAnImportNeitherReadsNorDeletesTheNotes()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        await CaptureAsync(scene, scene.AnaId, new { overtime = Array.Empty<object>(), incomes = Array.Empty<object>(), deductions = Array.Empty<object>(), notes = "Nota de Ana" });
+        await CaptureAsync(scene, scene.BetoId, new { overtime = Array.Empty<object>(), incomes = Array.Empty<object>(), deductions = Array.Empty<object>(), notes = "Nota de Beto" });
+
+        await OkAsync(await ConfirmCurrentAsync(scene, Workbook(Row("1001", "Hora extra diurna", hours: "3"))));
+
+        var ana = await EmployeeAsync(scene, scene.AnaId);
+        Assert.Equal(1, ana.GetProperty("inputs").GetProperty("overtime").GetArrayLength());
+        Assert.Equal("Nota de Ana", ana.GetProperty("inputs").GetProperty("notes").GetString());
+        Assert.Equal("Nota de Beto", (await EmployeeAsync(scene, scene.BetoId)).GetProperty("inputs").GetProperty("notes").GetString());
+    }
+
     private static (bool Occasional, bool AlreadyPaid) MarksOf(JsonElement line) =>
         (line.GetProperty("occasional").GetBoolean(), line.GetProperty("alreadyPaid").GetBoolean());
 

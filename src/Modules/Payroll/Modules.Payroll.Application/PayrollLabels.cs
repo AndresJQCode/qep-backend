@@ -59,6 +59,13 @@ public static class PayrollLabels
         [RecurringMode.Proportional] = "Proporcional a los días",
     };
 
+    public static IReadOnlyDictionary<RecurringFrequency, string> RecurringFrequencies { get; } = new Dictionary<RecurringFrequency, string>
+    {
+        [RecurringFrequency.EveryHalf] = "Todas las quincenas",
+        [RecurringFrequency.FirstHalf] = "Primera quincena",
+        [RecurringFrequency.SecondHalf] = "Segunda quincena",
+    };
+
     public static IReadOnlyDictionary<RecurringStatus, string> RecurringStatuses { get; } = new Dictionary<RecurringStatus, string>
     {
         [RecurringStatus.Active] = "Activo",
@@ -140,6 +147,7 @@ public static class PayrollLabels
             nameof(OvertimeBase) => OvertimeBases,
             nameof(ConceptKind) => ConceptKinds,
             nameof(RecurringMode) => RecurringModes,
+            nameof(RecurringFrequency) => RecurringFrequencies,
             nameof(RecurringStatus) => RecurringStatuses,
             nameof(PayrollLineGroup) => LineGroups,
             nameof(ExclusionReason) => ExclusionReasons,

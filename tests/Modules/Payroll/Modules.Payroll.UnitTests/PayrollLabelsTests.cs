@@ -9,7 +9,7 @@ public sealed class PayrollLabelsTests
     public static TheoryData<string> EnumNames { get; } =
     [
         nameof(PayrollPeriodStatus), nameof(PayrollHalf), nameof(TransportFrequency), nameof(TransportCapBase), nameof(OvertimeBase),
-        nameof(ConceptKind), nameof(RecurringMode), nameof(RecurringStatus), nameof(PayrollLineGroup), nameof(ExclusionReason),
+        nameof(ConceptKind), nameof(RecurringMode), nameof(RecurringFrequency), nameof(RecurringStatus), nameof(PayrollLineGroup), nameof(ExclusionReason),
         nameof(BlockerReason), nameof(PeriodAction),
     ];
 
@@ -57,6 +57,12 @@ public sealed class PayrollLabelsTests
                 Check(
                     PayrollLabels.RecurringModes,
                     (RecurringMode.Fixed, "Fijo"), (RecurringMode.Proportional, "Proporcional a los días"));
+                break;
+            case nameof(RecurringFrequency):
+                Check(
+                    PayrollLabels.RecurringFrequencies,
+                    (RecurringFrequency.EveryHalf, "Todas las quincenas"), (RecurringFrequency.FirstHalf, "Primera quincena"),
+                    (RecurringFrequency.SecondHalf, "Segunda quincena"));
                 break;
             case nameof(RecurringStatus):
                 Check(

@@ -386,4 +386,189 @@ public sealed class PayrollPeriodTests
         Assert.Equal([1, 2, 3, 4], period.Events.Select(evt => evt.Sequence));
         Assert.Equal(period.Events[2].OccurredAt, period.Events[3].OccurredAt);
     }
+
+    // --- Nota por empleado y quincena, y qué desactualiza un Liquidado (spec 2026-12-03, D-1 y D-2) ---
+
+    private static PayrollPeriod LiquidatedWith(params PeriodInputDraft[] lines)
+    {
+        var period = Open();
+        period.ReplaceInputs(Employee, lines, Ana, T0);
+        Liquidate(period);
+        return period;
+    }
+
+    private static int OutdatedEvents(PayrollPeriod period) => period.Events.Count(evt => evt.Action == PeriodAction.MarkedOutdated);
+
+    [Fact]
+    public void OnlyANoteOnALiquidatedPeriodDoesNotOutdateItAndBumpsTheVersionOnce()
+    {
+        var period = LiquidatedWith(Income());
+        var version = period.Version;
+        var events = period.Events.Count;
+        var rowId = Assert.Single(period.Inputs).Id;
+
+        period.ReplaceInputs(Employee, [Income()], Ana, T0.AddMinutes(2), "Horas extras hasta el 8 de noviembre");
+
+        Assert.False(period.Outdated);
+        Assert.Equal(version + 1, period.Version);
+        Assert.Equal(events, period.Events.Count);
+        Assert.Equal("Horas extras hasta el 8 de noviembre", period.NoteOf(Employee));
+        Assert.Equal(rowId, Assert.Single(period.Inputs).Id);
+    }
+
+    [Fact]
+    public void ANoteWithAChangedLineDoesOutdateIt()
+    {
+        var period = LiquidatedWith(Income(500_000m));
+
+        period.ReplaceInputs(Employee, [Income(600_000m)], Ana, T0.AddMinutes(2), "Subió la comisión");
+
+        Assert.True(period.Outdated);
+        Assert.Equal(1, OutdatedEvents(period));
+        Assert.Equal("Subió la comisión", period.NoteOf(Employee));
+    }
+
+    [Fact]
+    public void OnlyTheAlreadyPaidMarkStillOutdatesIt()
+    {
+        var period = LiquidatedWith(Income());
+
+        period.ReplaceInputs(Employee, [Income() with { AlreadyPaid = true }], Ana, T0.AddMinutes(2));
+
+        Assert.True(period.Outdated);
+    }
+
+    [Theory]
+    [InlineData("hours")]
+    [InlineData("occasional")]
+    [InlineData("constitutive")]
+    [InlineData("concept")]
+    [InlineData("extra line")]
+    [InlineData("fewer lines")]
+    public void AnyChangeInTheLinesOutdatesIt(string change)
+    {
+        var period = LiquidatedWith(
+            new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null), Income(100m) with { SalaryConstitutive = false });
+
+        PeriodInputDraft[] next = change switch
+        {
+            "hours" => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 5m, null, null), Income(100m) with { SalaryConstitutive = false }],
+            "occasional" => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null), Income(100m) with { SalaryConstitutive = false, Occasional = true }],
+            "constitutive" => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null), Income(100m)],
+            "concept" => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null), Income(100m) with { ConceptId = Guid.NewGuid(), SalaryConstitutive = false }],
+            "extra line" => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null), Income(100m) with { SalaryConstitutive = false }, Income(1m)],
+            _ => [new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4m, null, null)],
+        };
+        period.ReplaceInputs(Employee, next, Ana, T0.AddMinutes(2));
+
+        Assert.True(period.Outdated);
+    }
+
+    [Fact]
+    public void ReorderingLinesOutdatesIt()
+    {
+        var period = LiquidatedWith(Income(100m), Income(200m));
+
+        period.ReplaceInputs(Employee, [Income(200m), Income(100m)], Ana, T0.AddMinutes(2));
+
+        Assert.True(period.Outdated);
+    }
+
+    [Fact]
+    public void SavingTheSameLinesAgainDoesNotOutdateItButTheVersionStillBumps()
+    {
+        var period = LiquidatedWith(Income(100m), Income(200m));
+        var version = period.Version;
+
+        period.ReplaceInputs(Employee, [Income(100m), Income(200m)], Ana, T0.AddMinutes(2));
+
+        Assert.False(period.Outdated);
+        Assert.Equal(version + 1, period.Version);
+    }
+
+    [Fact]
+    public void ANoteSaveDoesNotClearAnEarlierOutdated()
+    {
+        var period = LiquidatedWith(Income(100m));
+        period.ReplaceInputs(Employee, [Income(200m)], Ana, T0.AddMinutes(2));
+        Assert.True(period.Outdated);
+
+        period.ReplaceInputs(Employee, [Income(200m)], Ana, T0.AddMinutes(3), "Nota tardía");
+
+        Assert.True(period.Outdated);
+        Assert.Equal(1, OutdatedEvents(period));
+    }
+
+    [Fact]
+    public void ANoteOnAnApprovedOrClosedPeriodIsNotEditable()
+    {
+        var period = LiquidatedWith(Income());
+        period.ReplaceInputs(Employee, [Income()], Ana, T0.AddMinutes(2), "Antes de aprobar");
+        period.Approve(Context(), T0.AddMinutes(3));
+
+        Assert.Equal(PayrollErrorCodes.PeriodNotEditable, CodeOf(() => period.ReplaceInputs(Employee, [Income()], Ana, T0.AddMinutes(4), "Después")));
+        period.Close(Ana, T0.AddMinutes(5));
+        Assert.Equal(PayrollErrorCodes.PeriodNotEditable, CodeOf(() => period.ReplaceInputs(Employee, [Income()], Ana, T0.AddMinutes(6), null)));
+        Assert.Equal("Antes de aprobar", period.NoteOf(Employee));
+    }
+
+    [Fact]
+    public void ANoteExistsWithoutLinesAndWithoutLiquidating()
+    {
+        var period = Open();
+
+        period.ReplaceInputs(Employee, [], Ana, T0, "Sólo una observación");
+
+        Assert.Empty(period.Inputs);
+        Assert.Equal("Sólo una observación", period.NoteOf(Employee));
+        Assert.Null(period.NoteOf(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void NullKeepsTheSavedNoteEmptyOrBlankDeletesItAndTextReplacesItTrimmed()
+    {
+        var period = Open();
+        period.ReplaceInputs(Employee, [], Ana, T0, "  Primera\nsegunda línea  ");
+        Assert.Equal("Primera\nsegunda línea", period.NoteOf(Employee));
+
+        period.ReplaceInputs(Employee, [Income()], Ana, T0, null);
+        Assert.Equal("Primera\nsegunda línea", period.NoteOf(Employee));
+
+        period.ReplaceInputs(Employee, [], Ana, T0, "Otra");
+        Assert.Equal("Otra", period.NoteOf(Employee));
+        Assert.Single(period.Notes);
+
+        period.ReplaceInputs(Employee, [], Ana, T0, "   ");
+        Assert.Null(period.NoteOf(Employee));
+        Assert.Empty(period.Notes);
+
+        period.ReplaceInputs(Employee, [], Ana, T0, "Otra vez");
+        period.ReplaceInputs(Employee, [], Ana, T0, "");
+        Assert.Empty(period.Notes);
+    }
+
+    [Fact]
+    public void NotesAreOfEachEmployeeAndABulkImportNeitherReadsNorDeletesThem()
+    {
+        var period = Open();
+        var other = Guid.NewGuid();
+        period.ReplaceInputs(Employee, [], Ana, T0, "De uno");
+        period.ReplaceInputs(other, [], Ana, T0, "De otro");
+
+        period.ReplaceInputsBulk(
+            new Dictionary<Guid, IReadOnlyList<PeriodInputDraft>> { [Employee] = [Income()], [other] = [] }, Ana, T0.AddMinutes(1));
+
+        Assert.Equal("De uno", period.NoteOf(Employee));
+        Assert.Equal("De otro", period.NoteOf(other));
+    }
+
+    [Fact]
+    public void ABulkImportOfTheSameLinesStillOutdatesALiquidatedPeriod()
+    {
+        var period = LiquidatedWith(Income());
+
+        period.ReplaceInputsBulk(new Dictionary<Guid, IReadOnlyList<PeriodInputDraft>> { [Employee] = [Income()] }, Ana, T0.AddMinutes(2));
+
+        Assert.True(period.Outdated);
+    }
 }

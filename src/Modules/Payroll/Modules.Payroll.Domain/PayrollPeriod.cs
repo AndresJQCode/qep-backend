@@ -9,6 +9,7 @@ public sealed class PayrollPeriod
 {
     private readonly List<PeriodInput> _inputs = [];
     private readonly List<PeriodEvent> _events = [];
+    private readonly List<PeriodNote> _notes = [];
 
     private PayrollPeriod()
     {
@@ -73,6 +74,12 @@ public sealed class PayrollPeriod
 
     public IReadOnlyList<PeriodEvent> Events => _events;
 
+    /// <summary>Las observaciones por empleado: no son capturas, así que no cuentan para «tiene capturas» ni entran en la huella.</summary>
+    public IReadOnlyList<PeriodNote> Notes => _notes;
+
+    /// <summary>La nota guardada del empleado en la quincena; nulo si no hay.</summary>
+    public string? NoteOf(Guid employeeId) => _notes.Find(note => note.EmployeeId == employeeId)?.Text;
+
     public static PayrollPeriod Open(
         PayrollPeriodId id,
         Guid tenantId,
@@ -103,11 +110,26 @@ public sealed class PayrollPeriod
     /// desactualizado (y un solo evento mientras siga así). Una captura manual no deja evento en el historial: quedaría uno por cada
     /// guardado (llamada del plan); sí lo deja el desactualizado.
     /// </summary>
-    public void ReplaceInputs(Guid employeeId, IReadOnlyList<PeriodInputDraft> lines, PayrollActor actor, DateTimeOffset now)
+    /// <param name="notes">
+    /// Nulo conserva la nota guardada (D-1); vacía o sólo espacios la borra; con texto, la guarda recortada. La longitud y el carácter
+    /// nulo los valida la solicitud.
+    /// </param>
+    /// <remarks>
+    /// D-2: sólo un cambio en <b>las líneas</b> desactualiza un Liquidado. Si lo guardado del empleado y lo que llega son iguales (por
+    /// tipo y en orden: concepto, horas, valor, constitutivo, ocasional y ya pagado) no se reescriben las filas ni se marca nada, pero
+    /// la versión sí sube (R-17). La importación no pasa por acá y siempre desactualiza.
+    /// </remarks>
+    public void ReplaceInputs(
+        Guid employeeId, IReadOnlyList<PeriodInputDraft> lines, PayrollActor actor, DateTimeOffset now, string? notes = null)
     {
         EnsureEditable();
-        ReplaceFor(employeeId, lines);
-        MarkOutdatedAfterEdit(actor, now);
+        if (!SameLines(employeeId, lines))
+        {
+            ReplaceFor(employeeId, lines);
+            MarkOutdatedAfterEdit(actor, now);
+        }
+
+        ReplaceNote(employeeId, notes);
         Touch(now);
     }
 
@@ -300,6 +322,67 @@ public sealed class PayrollPeriod
         {
             throw new PayrollDomainException(
                 PayrollErrorCodes.PeriodNotEditable, "An approved or closed period cannot be edited: reopen it first.");
+        }
+    }
+
+    private bool SameLines(Guid employeeId, IReadOnlyList<PeriodInputDraft> lines)
+    {
+        var saved = _inputs.Where(input => input.EmployeeId == employeeId).ToList();
+        if (saved.Count != lines.Count)
+        {
+            return false;
+        }
+
+        foreach (var kind in Enum.GetValues<ConceptKind>())
+        {
+            var before = saved.Where(input => input.Kind == kind).OrderBy(input => input.Position).ToList();
+            var after = lines.Where(line => line.Kind == kind).ToList();
+            if (before.Count != after.Count)
+            {
+                return false;
+            }
+
+            for (var index = 0; index < before.Count; index++)
+            {
+                var (was, next) = (before[index], after[index]);
+                if (was.ConceptId != next.ConceptId
+                    || was.Hours != next.Hours
+                    || was.Amount != next.Amount
+                    || was.SalaryConstitutive != next.SalaryConstitutive
+                    || was.Occasional != next.Occasional
+                    || was.AlreadyPaid != next.AlreadyPaid)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private void ReplaceNote(Guid employeeId, string? notes)
+    {
+        if (notes is null)
+        {
+            return;
+        }
+
+        var text = notes.Trim();
+        var saved = _notes.Find(note => note.EmployeeId == employeeId);
+        if (text.Length == 0)
+        {
+            if (saved is not null)
+            {
+                _notes.Remove(saved);
+            }
+        }
+        else if (saved is null)
+        {
+            _notes.Add(new PeriodNote(Id, employeeId, text));
+        }
+        else
+        {
+            saved.Replace(text);
         }
     }
 
