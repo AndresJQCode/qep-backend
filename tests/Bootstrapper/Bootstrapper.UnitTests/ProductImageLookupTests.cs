@@ -58,13 +58,60 @@ public sealed class ProductImageLookupTests
         Assert.Equal([image.Id.Value], found.Keys);
     }
 
-    private static FileResource AvailableImage(FileOwnerType ownerType = FileOwnerType.User)
+    // Spec 2026-12-03 miniaturas-producto: el ref lleva la URL de la miniatura de una imagen publicada.
+    [Fact]
+    public async Task TheRefCarriesTheThumbnailUrlOfAPublishedImage()
     {
+        var image = AvailableImage(withThumbnail: true, publish: true);
+        var lookup = new ProductImageLookup(new InMemoryFileResourceRepository(image), new RecordingPublicObjectStorage());
+
+        var single = await lookup.FindAsync(image.Id.Value, TestContext.Current.CancellationToken);
+        var many = await lookup.FindManyAsync([image.Id.Value], TestContext.Current.CancellationToken);
+
+        var expected =
+            $"{RecordingPublicObjectStorage.BaseUrl}/tenants/{TenantId:N}/media/{image.Id.Value:N}/variants/thumbnail.webp";
+        Assert.Equal(expected, single!.ThumbnailPublicUrl);
+        Assert.Equal(expected, many[image.Id.Value].ThumbnailPublicUrl);
+        Assert.StartsWith($"{RecordingPublicObjectStorage.BaseUrl}/tenants/", single.PublicUrl);
+    }
+
+    // Una publicación anterior a las miniaturas (sin variante) o una imagen sin publicar: null, no se inventa la URL.
+    [Fact]
+    public async Task APublishedImageWithoutThumbnailHasANullThumbnailUrl()
+    {
+        var withoutVariant = AvailableImage(withThumbnail: false, publish: true);
+        var unpublished = AvailableImage(withThumbnail: true, publish: false);
+        var lookup = new ProductImageLookup(
+            new InMemoryFileResourceRepository(withoutVariant, unpublished), new RecordingPublicObjectStorage());
+
+        var found = await lookup.FindManyAsync(
+            [withoutVariant.Id.Value, unpublished.Id.Value], TestContext.Current.CancellationToken);
+
+        Assert.NotNull(found[withoutVariant.Id.Value].PublicUrl);
+        Assert.Null(found[withoutVariant.Id.Value].ThumbnailPublicUrl);
+        Assert.Null(found[unpublished.Id.Value].PublicUrl);
+        Assert.Null(found[unpublished.Id.Value].ThumbnailPublicUrl);
+    }
+
+    private static FileResource AvailableImage(
+        FileOwnerType ownerType = FileOwnerType.User, bool withThumbnail = false, bool publish = false)
+    {
+        var id = FileResourceId.New();
         var image = FileResource.CreatePendingUpload(
-            FileResourceId.New(), TenantId, Guid.CreateVersion7(), ownerType, "portada.png",
+            id, TenantId, Guid.CreateVersion7(), ownerType, "portada.png",
             "image/png", 1024, $"staging/{Guid.CreateVersion7():N}", Now);
         image.CompleteUpload("checksum", 1024, Now);
+        if (withThumbnail)
+        {
+            image.AddVariant("thumbnail", $"files/{id.Value:N}/variants/thumbnail.webp", "image/webp", 320, 200, 4096);
+        }
+
         image.MarkClean(Now);
+        if (publish)
+        {
+            image.Publish($"tenants/{TenantId:N}/media/{id.Value:N}/original.png", Now);
+        }
+
         return image;
     }
 }

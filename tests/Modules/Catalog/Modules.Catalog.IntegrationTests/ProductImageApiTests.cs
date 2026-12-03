@@ -341,6 +341,20 @@ public sealed class ProductImageApiTests(SharedCatalogHost sharedHost) : IClassF
 
         var foreignImage = await UploadImageAsync(other, OtherTenantId, database, "ajena.png");
         await PublishAsync(database, foreignImage);
+        // Con miniatura, para que la prueba también vigile que ésta no se filtre (spec 2026-12-03 miniaturas-producto).
+        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new NpgsqlCommand(
+                """
+                INSERT INTO storage.file_variants (file_resource_id, name, storage_key, mime_type, width, height, size_bytes)
+                VALUES (@id, 'thumbnail', @key, 'image/webp', 320, 200, 4096)
+                """,
+                connection);
+            command.Parameters.AddWithValue("id", foreignImage);
+            command.Parameters.AddWithValue("key", $"files/{foreignImage}/variants/thumbnail.webp");
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
 
         // Un producto del tenant A que ya tenía guardada la imagen del tenant B, como sólo pudo
         // quedar antes de CAT-05a.
@@ -373,6 +387,7 @@ public sealed class ProductImageApiTests(SharedCatalogHost sharedHost) : IClassF
 
         var listed = (await ListAsync(owner, TenantId)).Single(p => p.Code == "HE-001");
         Assert.Null(listed.ImageUrl);
+        Assert.Null(listed.ThumbnailUrl);
     }
 
     /// <summary>

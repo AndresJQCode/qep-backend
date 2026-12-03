@@ -376,7 +376,8 @@ public sealed class QuotationResponseComposer(
                     globalScaleFloor),
             // Los de la línea, nunca los del catálogo de hoy (spec 2026-11-18 §3.4).
             item.Kind,
-            item.SalesUnit);
+            item.SalesUnit,
+            ProductThumbnailUrl: product?.ThumbnailUrl);
     }
 
     /// <summary>

@@ -188,8 +188,10 @@ public sealed class ListProductsHandler(
                     ? null
                     : variantsByProduct.GetValueOrDefault(product.Id, [])
                         .Select(variant => variant.ToSellableDto(
-                            product.Name, valueNames, lookups.UrlOf(product.ImageFileId), lookups))
-                        .ToArray()))
+                            product.Name, valueNames, lookups.UrlOf(product.ImageFileId), lookups,
+                            lookups.ThumbnailUrlOf(product.ImageFileId)))
+                        .ToArray(),
+                lookups.ThumbnailUrlOf(product.ImageFileId)))
             .ToArray();
 
         return new ProductPage(items, total, page, pageSize);

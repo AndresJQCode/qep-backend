@@ -57,7 +57,9 @@ internal sealed class ProductImageLookup(
             resource.TenantId,
             resource.MimeType,
             resource.Status == FileResourceStatus.Available,
-            PublicUrlOf(resource));
+            PublicUrlOf(resource),
+            // La miniatura la calcula Storage, dueño del esquema de claves públicas; sin variante o sin publicar, null.
+            FilePublicUrls.VariantUrlOf(resource, FilePublicUrls.ThumbnailVariant, publicStorage));
 
     // Misma condición que `StorageDtos`: hay URL pública sólo si el archivo fue publicado —tiene
     // PublicStorageKey— y el almacenamiento público está configurado. Sin las dos, `null`, y el

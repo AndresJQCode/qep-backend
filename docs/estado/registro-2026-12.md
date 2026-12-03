@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-03 — Mergeado a `develop`, sin push: **miniatura de producto en listados y líneas** (`thumbnailUrl`, `productThumbnailUrl`); sin
+  migración (rama `feature/miniaturas-producto`, tarjeta `5522Naqx`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **el agente de IA dice por qué no retomó una conversación** y queda en el historial; campo nuevo
   `agentDeleted`, sin migración (rama `fix/ai-falla-sin-codigo`, tarjeta `Bx8aetg7`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **cronología de cotización y pedido agrupada por guardado**; `details` en varias líneas, sin migración
