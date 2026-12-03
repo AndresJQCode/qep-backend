@@ -290,6 +290,107 @@ public sealed class AgentActivityApiTests
         Assert.Equal((chatbot, "Bienvenida"), (session.GetProperty("chatbot").GetProperty("id").GetGuid(), session.GetProperty("chatbot").GetProperty("name").GetString()));
     }
 
+    // Spec 2026-12-03 D-2 y D-5: la falla de una conversación devuelta a un agente borrado (sesión Failed, sin versión ni turnos) se ve en el
+    // historial y en la actividad, con el contrato exacto y ningún campo nulo; el agente real sigue con su nombre y `agentDeleted: false`.
+    [Fact]
+    public async Task TheFailedSessionOfADeletedAgentShowsInTheHistoryAndTheActivity()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var seeded = await SeedAsync(factory, database.GetConnectionString());
+        using var _ = seeded.Client;
+        var now = DateTimeOffset.UtcNow;
+        var conversation = Guid.CreateVersion7();
+        var gone = Guid.CreateVersion7();
+        var failed = await FailedWithoutTurnsAsync(seeded, conversation, gone, Guid.Empty, "AgentFailed", "agent_deleted", now.AddMinutes(-1));
+        var real = await SessionAsync(seeded, Guid.CreateVersion7(), "HandedOff", now.AddMinutes(-2));
+
+        var history = await JsonAsync(await seeded.Client.GetAsync($"{AiUrl()}/sessions", Ct));
+        var activity = await JsonAsync(await seeded.Client.GetAsync($"{AiUrl()}/conversations/{conversation}/agent-activity", Ct));
+
+        var items = history.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal([failed, real], items.Select(item => item.GetProperty("id").GetGuid()));
+        AssertDeletedAgentContract(items[0], gone, conversation);
+        Assert.Equal(("Asesor virtual", false, 1), (items[1].GetProperty("agentName").GetString(), items[1].GetProperty("agentDeleted").GetBoolean(), items[1].GetProperty("versionNumber").GetInt32()));
+        var only = Assert.Single(activity.GetProperty("sessions").EnumerateArray());
+        AssertDeletedAgentContract(only, gone, conversation: null);
+        Assert.Empty(only.GetProperty("responses").EnumerateArray());
+
+        using var reader = CreateClient(factory, permissions: [AiPermissions.AgentRead]);
+        var other = await reader.GetAsync($"{AiUrl(OtherTenantId)}/conversations/{conversation}/agent-activity", Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+    }
+
+    // Spec 2026-12-03: el agente existe pero la sesión no tiene versión (Guid.Empty): conserva el nombre y no es `agentDeleted`.
+    [Fact]
+    public async Task AFailedSessionOfAnUnpublishedAgentKeepsTheNameWithoutAVersion()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var seeded = await SeedAsync(factory, database.GetConnectionString());
+        using var _ = seeded.Client;
+        await FailedWithoutTurnsAsync(seeded, Guid.CreateVersion7(), seeded.AgentId, Guid.Empty, "AgentFailed", "agent_not_published", DateTimeOffset.UtcNow);
+
+        var history = await JsonAsync(await seeded.Client.GetAsync($"{AiUrl()}/sessions", Ct));
+
+        var item = Assert.Single(history.GetProperty("items").EnumerateArray());
+        Assert.Equal(
+            ("Asesor virtual", false, 0, "", "", "agent_not_published"),
+            (item.GetProperty("agentName").GetString(), item.GetProperty("agentDeleted").GetBoolean(), item.GetProperty("versionNumber").GetInt32(),
+             item.GetProperty("provider").GetString(), item.GetProperty("model").GetString(), item.GetProperty("failureCode").GetString()));
+    }
+
+    // Spec 2026-12-03 D-4: «hoy» no suma una Failed sin turnos (el agente no empezó a atender); sí una Failed con turnos.
+    [Fact]
+    public async Task TodayDoesNotCountAFailedSessionWithoutTurnsButCountsOneWithTurns()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var seeded = await SeedAsync(factory, database.GetConnectionString());
+        using var _ = seeded.Client;
+        var now = DateTimeOffset.UtcNow;
+        await FailedWithoutTurnsAsync(seeded, Guid.CreateVersion7(), seeded.AgentId, seeded.VersionId, "ProviderFailed", "ai.provider.not_configured", now);
+        await SessionAsync(seeded, Guid.CreateVersion7(), "Failed", now);
+
+        var list = await JsonAsync(await seeded.Client.GetAsync($"{AiUrl()}/agents", Ct));
+
+        var today = Assert.Single(list.GetProperty("items").EnumerateArray()).GetProperty("today");
+        Assert.Equal((1, 1), (today.GetProperty("handled").GetInt32(), today.GetProperty("handedOff").GetInt32()));
+    }
+
+    private static void AssertDeletedAgentContract(JsonElement session, Guid agentId, Guid? conversation)
+    {
+        Assert.Equal(
+            (agentId, "Agente eliminado", true, 0, "", "", "Failed", "AgentFailed", "agent_deleted"),
+            (session.GetProperty("agentId").GetGuid(), session.GetProperty("agentName").GetString(), session.GetProperty("agentDeleted").GetBoolean(),
+             session.GetProperty("versionNumber").GetInt32(), session.GetProperty("provider").GetString(), session.GetProperty("model").GetString(),
+             session.GetProperty("status").GetString(), session.GetProperty("endReason").GetString(), session.GetProperty("failureCode").GetString()));
+        Assert.Equal(session.GetProperty("startedAt").GetDateTimeOffset(), session.GetProperty("endedAt").GetDateTimeOffset());
+        Assert.Equal("Connection", session.GetProperty("origin").GetString());
+        if (conversation is { } expected)
+        {
+            Assert.Equal((expected, 0), (session.GetProperty("conversationId").GetGuid(), session.GetProperty("replies").GetInt32()));
+            Assert.Empty(session.GetProperty("usage").EnumerateArray());
+        }
+    }
+
+    /// <summary>La fila que deja una conversación devuelta que el agente no pudo retomar: <c>Failed</c>, sin turnos (<c>next_seq = 1</c>).</summary>
+    private static async Task<Guid> FailedWithoutTurnsAsync(
+        Seeded seeded, Guid conversation, Guid agent, Guid version, string endReason, string failureCode, DateTimeOffset at)
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            seeded.ConnectionString,
+            """
+            INSERT INTO ai.sessions (id, tenant_id, conversation_id, connection_id, agent_id, agent_version_id, status, next_seq, started_at, updated_at,
+                                     ended_at, end_reason, failure_code, last_inbound_message_id)
+            VALUES (@id, @tenant, @conversation, @connection, @agent, @version, 'Failed', 1, @at, @at, @at, @endReason, @code, gen_random_uuid())
+            """,
+            ("id", id), ("tenant", Guid.Parse(TenantId)), ("conversation", conversation), ("connection", seeded.ConnectionId), ("agent", agent),
+            ("version", version), ("at", at), ("endReason", endReason), ("code", failureCode));
+        return id;
+    }
+
     private static async Task<Seeded> SeedAsync(QepApiFactory factory, string connectionString)
     {
         await SeedTenantAsync(factory);

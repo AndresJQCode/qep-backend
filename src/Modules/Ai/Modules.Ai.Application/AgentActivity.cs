@@ -36,6 +36,10 @@ public sealed record AgentTodayDto(int Handled, int HandedOff, int QuotationDraf
 /// historial diga «desde el chatbot X» sin que la pantalla pida los chatbots, que exigen otro permiso); <c>null</c> en las de conexión.</param>
 /// <param name="Output">La salida por la que la sesión de bloque volvió al flujo (<c>done</c>, <c>human</c>, <c>noAnswer</c>, <c>idle</c>,
 /// <c>error</c>); <c>null</c> mientras sigue o si terminó sin volver.</param>
+/// <param name="AgentDeleted">Spec 2026-12-03: el agente ya no existe (la sesión es la falla <c>agent_deleted</c> o quedó de antes del borrado).
+/// Siempre presente. Con <c>true</c>, <c>AgentName</c> es «Agente eliminado»; <c>VersionNumber</c>, <c>Provider</c> y <c>Model</c> son <c>0</c>,
+/// <c>""</c> y <c>""</c> si tampoco existe la versión: no son nulos a propósito, porque el parser del frontend lanza con un nulo y una sola
+/// fila rompería la página entera.</param>
 public sealed record AgentSessionDto(
     Guid Id,
     Guid AgentId,
@@ -53,7 +57,8 @@ public sealed record AgentSessionDto(
     IReadOnlyList<AgentUsageDto> Usage,
     string Origin = nameof(AgentSessionOrigin.Connection),
     AgentSessionChatbotDto? Chatbot = null,
-    string? Output = null);
+    string? Output = null,
+    bool AgentDeleted = false);
 
 /// <summary>Spec 2026-11-17 §7: el chatbot de una sesión de bloque. <see cref="Name"/> es <c>null</c> si el chatbot se borró.</summary>
 public sealed record AgentSessionChatbotDto(Guid Id, string? Name);
@@ -94,6 +99,7 @@ public sealed record AgentActivityResponseDto(
 /// si se borró), para que la conversación diga «desde el chatbot X» sin pedir los chatbots; <c>null</c> en las de conexión.</param>
 /// <param name="Output">La salida por la que la sesión de bloque volvió al flujo (<c>done</c>, <c>human</c>, <c>noAnswer</c>, <c>idle</c>,
 /// <c>error</c>); <c>null</c> mientras sigue o si terminó sin volver.</param>
+/// <param name="AgentDeleted">Lo mismo que <see cref="AgentSessionDto.AgentDeleted"/>.</param>
 public sealed record AgentActivitySessionDto(
     Guid Id,
     Guid AgentId,
@@ -109,7 +115,8 @@ public sealed record AgentActivitySessionDto(
     IReadOnlyList<AgentActivityResponseDto> Responses,
     string Origin = nameof(AgentSessionOrigin.Connection),
     AgentSessionChatbotDto? Chatbot = null,
-    string? Output = null);
+    string? Output = null,
+    bool AgentDeleted = false);
 
 /// <summary>Las sesiones del agente en una conversación, de la más vieja a la más nueva. Vacía si ningún agente la atendió (o si es de otro
 /// tenant: no se confirma que exista).</summary>
@@ -137,7 +144,9 @@ public sealed record AgentConversationJob(
     IReadOnlyList<string> ServedModels,
     AgentUsageDto? Usage);
 
-/// <param name="ConfigJson">El <c>config</c> de la versión de la sesión: las preguntas frecuentes que pudo citar.</param>
+/// <param name="ConfigJson">El <c>config</c> de la versión de la sesión: las preguntas frecuentes que pudo citar. <c>null</c> si la versión ya no
+/// existe (spec 2026-12-03): las fuentes <c>faq</c> se resuelven contra una lista vacía.</param>
+/// <param name="AgentDeleted">El agente ya no existe.</param>
 /// <param name="Origin">Spec 2026-11-17 §7: <c>Connection</c> o <c>ChatbotBlock</c>.</param>
 /// <param name="ChatbotId">El chatbot que delegó, en una sesión de bloque; el nombre lo pone el handler (Ai no ve Automations).</param>
 /// <param name="Output">La salida del bloque si la sesión volvió al flujo.</param>
@@ -148,7 +157,7 @@ public sealed record AgentConversationSession(
     int VersionNumber,
     string Provider,
     string Model,
-    string ConfigJson,
+    string? ConfigJson,
     string Status,
     string? EndReason,
     string? FailureCode,
@@ -157,7 +166,8 @@ public sealed record AgentConversationSession(
     IReadOnlyList<AgentConversationJob> Jobs,
     string Origin = nameof(AgentSessionOrigin.Connection),
     Guid? ChatbotId = null,
-    string? Output = null);
+    string? Output = null,
+    bool AgentDeleted = false);
 
 /// <summary>Las lecturas de la actividad (EF en Infrastructure). Todas filtran por tenant.</summary>
 public interface IAgentActivityReader
@@ -242,7 +252,8 @@ public sealed class GetConversationAgentActivityHandler(
             [
                 .. sessions.Select(session =>
                 {
-                    var faq = AgentSourceResolver.FaqOf(AgentConfig.FromJson(session.ConfigJson));
+                    // Sin versión no hay config que leer: AgentConfig.FromJson("{}") dejaría Faq nulo, así que va una lista vacía.
+                    var faq = session.ConfigJson is null ? new Dictionary<string, string>() : AgentSourceResolver.FaqOf(AgentConfig.FromJson(session.ConfigJson));
                     return new AgentActivitySessionDto(
                         session.Id, session.AgentId, session.AgentName, session.VersionNumber, session.Provider, session.Model, session.Status,
                         session.EndReason, session.FailureCode, session.StartedAt, session.EndedAt,
@@ -254,7 +265,8 @@ public sealed class GetConversationAgentActivityHandler(
                         ],
                         session.Origin,
                         session.ChatbotId is { } chatbot ? new AgentSessionChatbotDto(chatbot, names.GetValueOrDefault(chatbot)) : null,
-                        session.Output);
+                        session.Output,
+                        session.AgentDeleted);
                 }),
             ]);
     }
