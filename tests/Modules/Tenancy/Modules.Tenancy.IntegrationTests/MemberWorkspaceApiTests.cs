@@ -297,6 +297,92 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
     }
 
+    // § 4.3, de punta a punta: el operador lo enciende y lo apaga, y el miembro lo ve en su siguiente request.
+    [Fact]
+    public async Task TheOperatorTurnsItOnAndOffFromTheConsole()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        var operatorClient = await OperatorAsync(factory);
+        var version = (await DetailAsync(operatorClient, owner.TenantId)).GetProperty("version").GetInt64();
+
+        var on = await ChangeSwitchAsync(operatorClient, owner.TenantId, "active", "contract", "Contrato firmado");
+
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        var detail = await on.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var workspaceCreation = detail.GetProperty("workspaceCreation");
+        Assert.Equal(
+            ("active", "contract"),
+            (workspaceCreation.GetProperty("status").GetString(), workspaceCreation.GetProperty("lastReason").GetString()));
+        Assert.Equal(JsonValueKind.String, workspaceCreation.GetProperty("since").ValueKind);
+        Assert.Equal(version, detail.GetProperty("version").GetInt64());
+        Assert.True((await SessionTenantAsync(owner.Client, owner.TenantId)).GetProperty("canCreateWorkspaces").GetBoolean());
+        Assert.Equal(
+            HttpStatusCode.Created,
+            (await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() })).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.OK, (await ChangeSwitchAsync(operatorClient, owner.TenantId, "inactive", "nonpayment", null)).StatusCode);
+
+        Assert.False((await SessionTenantAsync(owner.Client, owner.TenantId)).GetProperty("canCreateWorkspaces").GetBoolean());
+        await AssertProblemAsync(
+            await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() }),
+            HttpStatusCode.Forbidden, "tenancy.workspace_creation.disabled");
+
+        var history = await operatorClient.GetFromJsonAsync<JsonElement>(OperatorUrl($"{owner.TenantId}/history"), Ct);
+        Assert.Equal(
+            ["workspace_creation|nonpayment|active->inactive", "workspace_creation|contract|inactive->active"],
+            history.GetProperty("items").EnumerateArray().Select(batch =>
+            {
+                var change = Assert.Single(batch.GetProperty("changes").EnumerateArray());
+                Assert.Equal(JsonValueKind.Null, change.GetProperty("moduleKey").ValueKind);
+                Assert.Equal(JsonValueKind.Null, change.GetProperty("providerKey").ValueKind);
+                return $"{batch.GetProperty("kind")}|{batch.GetProperty("reason")}|{change.GetProperty("fromStatus")}->{change.GetProperty("toStatus")}";
+            }));
+        var filtered = await operatorClient.GetFromJsonAsync<JsonElement>(
+            OperatorUrl($"{owner.TenantId}/history?module=catalog"), Ct);
+        Assert.Equal(0, filtered.GetProperty("total").GetInt32());
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var audit = await AuditOfAsync(scope.ServiceProvider.GetRequiredService<TenancyDbContext>(), owner.TenantId);
+        Assert.Contains(audit, row => row.StartsWith("tenancy.workspace_creation.enabled|", StringComparison.Ordinal)
+            && row.Contains("workspace_creation:inactive->active", StringComparison.Ordinal)
+            && row.Contains("reason:contract", StringComparison.Ordinal));
+        Assert.Contains(audit, row => row.StartsWith("tenancy.workspace_creation.disabled|", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheConsoleRejectsWhatTheContractForbids()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        var operatorClient = await OperatorAsync(factory);
+
+        var untouched = (await DetailAsync(operatorClient, owner.TenantId)).GetProperty("workspaceCreation");
+        Assert.Equal("""{"status":"inactive","since":null,"lastReason":null}""", untouched.GetRawText());
+        await AssertProblemAsync(
+            await ChangeSwitchAsync(operatorClient, owner.TenantId, "inactive", "cancellation", null),
+            HttpStatusCode.UnprocessableEntity, "tenancy.workspace_creation.no_changes");
+        await AssertProblemAsync(
+            await ChangeSwitchAsync(operatorClient, owner.TenantId, "active", "nonpayment", null),
+            HttpStatusCode.UnprocessableEntity, "tenancy.workspace_creation.reason_not_allowed");
+        await AssertProblemAsync(
+            await ChangeSwitchAsync(operatorClient, owner.TenantId, "on", "contract", null),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        await AssertProblemAsync(
+            await ChangeSwitchAsync(operatorClient, Guid.CreateVersion7(), "active", "contract", null),
+            HttpStatusCode.NotFound, "tenancy.tenant.not_found");
+
+        // El admin del propio tenant no es operador: ni desde su tenant ni nombrando el del operador.
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await ChangeSwitchAsync(owner.Client, owner.TenantId, "active", "contract", null, owner.TenantId)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await ChangeSwitchAsync(owner.Client, owner.TenantId, "active", "contract", null)).StatusCode);
+        Assert.False((await SessionTenantAsync(owner.Client, owner.TenantId)).GetProperty("canCreateWorkspaces").GetBoolean());
+    }
+
     // § 5: un pod viejo inserta tenants sin nombrar la columna.
     [Fact]
     public async Task ATenantInsertedWithoutTheColumnIsOff()
@@ -338,6 +424,29 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
             request.Headers.Add("X-Qep-Client", "web");
         }
 
+        return await client.SendAsync(request, Ct);
+    }
+
+    private static string OperatorUrl(string path) => $"/api/v1/tenants/{OperatorTenantId}/operator/tenants/{path}";
+
+    private static async Task<JsonElement> DetailAsync(HttpClient operatorClient, Guid tenantId) =>
+        await operatorClient.GetFromJsonAsync<JsonElement>(OperatorUrl(tenantId.ToString()), Ct);
+
+    private static async Task<HttpResponseMessage> ChangeSwitchAsync(
+        HttpClient client, Guid targetTenantId, string status, string reason, string? note, Guid? actingTenantId = null)
+    {
+        var acting = actingTenantId ?? OperatorTenantId;
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post, $"/api/v1/tenants/{acting}/operator/tenants/{targetTenantId}/workspace-creation/changes")
+        {
+            Content = JsonContent.Create(new { status, reason, note }),
+        };
+        if (!client.DefaultRequestHeaders.Contains("X-Tenant-Id"))
+        {
+            request.Headers.Add("X-Tenant-Id", acting.ToString());
+        }
+
+        request.Headers.Add("X-Qep-Client", "web");
         return await client.SendAsync(request, Ct);
     }
 

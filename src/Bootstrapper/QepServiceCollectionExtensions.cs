@@ -180,6 +180,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
             ChangeTenantProviderHandler>();
         services.AddScoped<
+            ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
+            ChangeWorkspaceCreationHandler>();
+        services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
         services.AddScoped<

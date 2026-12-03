@@ -97,6 +97,28 @@ internal static class MemberWorkspaceApiHarness
         Assert.Equal(1, updated);
     }
 
+    /// <summary>Una persona con sesión real y membresía <c>admin</c> en el tenant operador, que siembra si falta.</summary>
+    public static async Task<HttpClient> OperatorAsync(WebApplicationFactory<Program> factory)
+    {
+        var person = await RegisterAsync(factory);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var operatorId = new TenantId(OperatorTenantId);
+        var membershipId = MembershipId.New();
+        if (!await dbContext.Tenants.AnyAsync(tenant => tenant.Id == operatorId, Ct))
+        {
+            dbContext.Tenants.Add(Tenant.Create(
+                operatorId, NewSlug("operador"), "Operador", "es-CO", "America/Bogota", "dd/MM/yyyy", membershipId,
+                DateTimeOffset.UtcNow));
+        }
+
+        dbContext.Memberships.Add(Membership.CreateActive(
+            membershipId, person.UserId, operatorId, [Membership.AdminRole], Membership.RegistrationOrigin, DateTimeOffset.UtcNow));
+        await dbContext.SaveChangesAsync(Ct);
+        person.Client.DefaultRequestHeaders.Add("X-Tenant-Id", OperatorTenantId.ToString());
+        return person.Client;
+    }
+
     public static async Task<JsonElement> SessionTenantAsync(HttpClient client, Guid tenantId)
     {
         var session = await client.GetFromJsonAsync<JsonElement>("/api/v1/auth/me", Ct);
