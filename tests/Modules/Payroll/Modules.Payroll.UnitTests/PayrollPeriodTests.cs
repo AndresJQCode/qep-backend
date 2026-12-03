@@ -116,14 +116,30 @@ public sealed class PayrollPeriodTests
     }
 
     [Fact]
-    public void LiquidatingNeedsTheAbsenceConfirmation()
+    public void LiquidatingWithoutTheConfirmationLeavesItNullInTheHistory()
     {
+        // Spec 2026-12-03, «Liquidar y confirmNoAbsences»: R2 no longer requires it, and only a true is written.
         var period = Open();
 
-        var code = CodeOf(() => period.RecordLiquidation(Ana, false, "{}", new DateOnly(2026, 11, 1), "2026.11.1", "fp", "[]", T0));
+        period.RecordLiquidation(Ana, false, "{}", new DateOnly(2026, 11, 1), "2026.11.1", "fp", "[]", T0);
 
-        Assert.Equal(PayrollErrorCodes.LiquidationAbsencesUnconfirmed, code);
-        Assert.Equal(PayrollPeriodStatus.Draft, period.Status);
+        Assert.Equal(PayrollPeriodStatus.Liquidated, period.Status);
+        Assert.Null(period.Events[^1].AbsencesConfirmed);
+    }
+
+    [Fact]
+    public void CompletingTheLegalSnapshotOnlyWritesAnExistingOne()
+    {
+        var draft = Open();
+        draft.CompleteLegalValues("{\"new\":1}");
+        Assert.Null(draft.LegalValuesJson);
+
+        var period = Liquidated();
+        var date = period.LegalValuesDate;
+        period.CompleteLegalValues("{\"new\":1}");
+
+        Assert.Equal("{\"new\":1}", period.LegalValuesJson);
+        Assert.Equal(date, period.LegalValuesDate);
     }
 
     [Fact]

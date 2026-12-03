@@ -44,7 +44,23 @@ public sealed class AbsenceReachTests
         var reading = Assert.Single(AbsenceReach.Readings([absence], D("2026-12-16"), D("2026-12-31")));
 
         // The first day the December quincena reads is 1 December: day 12 of the absence (20 to 30 November are 11 days).
-        Assert.Equal(new AbsenceReading(AbsenceType.GeneralIllness, D("2026-12-01"), D("2026-12-31"), 12, 2_000_000m), reading);
+        Assert.Equal(
+            new AbsenceReading(AbsenceType.GeneralIllness, D("2026-12-01"), D("2026-12-31"), 12, 2_000_000m, D("2026-11-20")), reading);
+    }
+
+    // The base is the IBC of the month before the start of the chain: moving the head without changing its days changes what is read.
+    [Fact]
+    public void MovingTheHeadOfTheChainChangesWhatItsExtensionReads()
+    {
+        var head = Make("2026-11-28", "2026-12-02");
+        var extension = Make("2026-12-20", "2026-12-25", extensionOf: head);
+        var moved = Make("2026-12-03", "2026-12-07", id: head.Id);
+
+        var before = AbsenceReach.Readings([head, extension], D("2026-12-16"), D("2026-12-31")).Single(item => item.From == D("2026-12-20"));
+        var after = AbsenceReach.Readings([moved, extension], D("2026-12-16"), D("2026-12-31")).Single(item => item.From == D("2026-12-20"));
+
+        Assert.Equal(before.FirstDayNumber, after.FirstDayNumber);
+        Assert.NotEqual(before, after);
     }
 
     [Fact]

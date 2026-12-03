@@ -143,7 +143,7 @@ public sealed class PeriodComposer(
         var vacationsByEmployee = (await vacations.ListOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
-        var absencesByEmployee = (await absences.ListOverlappingAsync(
+        var absencesByEmployee = (await absences.ListOfEmployeesOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
 

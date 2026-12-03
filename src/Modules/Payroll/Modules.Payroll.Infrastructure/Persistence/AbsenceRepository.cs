@@ -29,6 +29,19 @@ internal sealed class AbsenceRepository(PayrollDbContext dbContext) : IAbsenceRe
                 && absence.EndDate >= firstDay)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Absence>> ListOfEmployeesOverlappingAsync(
+        Guid tenantId, Guid companyId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken) =>
+        await dbContext.Absences
+            .AsNoTracking()
+            .Where(absence => absence.TenantId == tenantId
+                && absence.CompanyId == companyId
+                && dbContext.Absences.Any(other => other.TenantId == tenantId
+                    && other.CompanyId == companyId
+                    && other.EmployeeId == absence.EmployeeId
+                    && other.StartDate <= lastDay
+                    && other.EndDate >= firstDay))
+            .ToListAsync(cancellationToken);
+
     public void Add(Absence absence) => dbContext.Absences.Add(absence);
 
     public void Remove(Absence absence) => dbContext.Absences.Remove(absence);

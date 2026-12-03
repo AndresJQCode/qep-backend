@@ -148,14 +148,16 @@ public static class PayrollEligibility
     }
 
     /// <summary>
-    /// R1 de ausencias (spec 2026-12-03, «Rebanadas»): el motor todavía no las lee, así que el empleado con una ausencia que toca su
-    /// contrato en el mes hasta esta quincena no se liquida: <c>AbsenceNotSupported</c>. Si la ausencia deja días fuera del contrato (Hr lo
-    /// acortó después) suma <c>AbsenceOutsideContract</c>; si comparte un día con unas vacaciones (el <c>EXCLUDE</c> no cubre dos tablas),
+    /// Las ausencias del mes hasta esta quincena. Un día que la nómina no liquida (<see cref="AbsenceSupport"/>) dentro del contrato deja
+    /// al empleado en <c>AbsenceNotSupported</c>: nunca se liquida a medias. Si la ausencia deja días fuera del contrato (Hr lo acortó
+    /// después) suma <c>AbsenceOutsideContract</c>; si comparte un día con unas vacaciones (el <c>EXCLUDE</c> no cubre dos tablas),
     /// <c>AbsenceOverlapsVacation</c>. Una que toca la quincena y NINGÚN contrato la cubre (Hr terminó o movió el contrato después) bloquea
     /// con <c>AbsenceOutsideContract</c>: Hr sólo trae los contratos que tocan la quincena, y con más de uno el empleado sale excluido, así
     /// que el contrato leído es el único que podría cubrirla. Una de antes de la quincena que tampoco toca el contrato es de un contrato
-    /// anterior y no bloquea. Un excluido sale igual.
+    /// anterior: bloquea con <c>AbsenceNotSupported</c> sólo si el contrato leído empieza en esta quincena, porque la primera la pagó con
+    /// el anterior y el IBC del mes, que se calcula con el contrato leído, perdería esos días. Un excluido sale igual.
     /// </summary>
+    /// <param name="employeeAbsences">Todas las del empleado en la empresa: el ordinal de un día sale de la cadena entera.</param>
     /// <param name="quincenaStart">First day of the quincena being read: what decides whether an absence outside the contract matters.</param>
     /// <param name="quincenaEnd">Last day of the quincena being read.</param>
     public static EligibilityResult WithAbsences(
@@ -174,21 +176,33 @@ public static class PayrollEligibility
         }
 
         var contractEnd = contract.EndedOn ?? DateOnly.MaxValue;
-        var absences = employeeAbsences.ToList();
+        var all = employeeAbsences.ToList();
+        var absences = all.Where(absence => AbsenceReach.IsInputOf(absence, quincenaStart, quincenaEnd)).ToList();
         var touching = absences
             .Where(absence => absence.StartDate <= contractEnd && absence.EndDate >= contract.StartDate)
             .ToList();
         var outside = absences
             .Where(absence => !touching.Contains(absence) && absence.StartDate <= quincenaEnd && absence.EndDate >= quincenaStart)
             .ToList();
-        if (touching.Count == 0 && outside.Count == 0)
+        if (absences.Count == 0)
         {
             return result;
         }
 
+        // The types only close from a day number on, so the last day read of each absence answers for all of them.
+        var offsets = AbsenceChain.Offsets(all);
+        bool EndsInAClosedDay(Absence absence)
+        {
+            var last = new[] { absence.EndDate, quincenaEnd, contractEnd }.Min();
+            return !AbsenceSupport.IsLiquidated(
+                absence.Type, offsets[absence.Id] + (last.DayNumber - absence.StartDate.DayNumber) + 1);
+        }
+
+        var ofAPreviousContract = contract.StartDate >= quincenaStart && absences.Any(absence =>
+            absence.EndDate < quincenaStart && absence.EndDate < contract.StartDate);
         var vacations = employeeVacations.ToList();
         var blockers = new List<BlockerReason>(result.Blockers);
-        if (touching.Count > 0)
+        if (ofAPreviousContract || touching.Any(EndsInAClosedDay))
         {
             blockers.Add(BlockerReason.AbsenceNotSupported);
         }
@@ -203,7 +217,7 @@ public static class PayrollEligibility
             blockers.Add(BlockerReason.AbsenceOverlapsVacation);
         }
 
-        return result with { Status = EligibilityStatus.Blocked, Blockers = blockers };
+        return blockers.Count == result.Blockers.Count ? result : result with { Status = EligibilityStatus.Blocked, Blockers = blockers };
     }
 
     private static EligibilityResult Excluded(ExclusionReason reason, HrContractSource? contract) =>

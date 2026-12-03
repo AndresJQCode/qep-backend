@@ -5,7 +5,7 @@ using static Modules.Payroll.UnitTests.AbsenceTestData;
 
 namespace Modules.Payroll.UnitTests;
 
-/// <summary>R1: ningún empleado con una ausencia que toca el mes se liquida (freno), y los motivos son los del spec.</summary>
+/// <summary>Los tipos abiertos se liquidan; uno cerrado, o un día 181, bloquea al empleado. Los motivos son los del spec.</summary>
 public sealed class PayrollEligibilityAbsencesTests
 {
     private const decimal Smmlv = 1_750_905m;
@@ -76,7 +76,7 @@ public sealed class PayrollEligibilityAbsencesTests
     {
         var result = Evaluate(Contract(startDate: D("2026-11-05")));
 
-        var blocked = With(result, [Make("2026-11-02", "2026-11-03"), Make("2026-11-08", "2026-11-09")], []);
+        var blocked = With(result, [Make("2026-11-02", "2026-11-03"), Make("2026-11-08", "2026-11-09", AbsenceType.UnpaidLeave)], []);
 
         Assert.Equal([BlockerReason.AbsenceNotSupported, BlockerReason.AbsenceOutsideContract], blocked.Blockers);
     }
@@ -94,7 +94,7 @@ public sealed class PayrollEligibilityAbsencesTests
     {
         var result = Evaluate(Contract());
 
-        var blocked = With(result, [Make("2026-11-03", "2026-11-05")], []);
+        var blocked = With(result, [Make("2026-11-03", "2026-11-05", AbsenceType.UnpaidLeave)], []);
 
         Assert.Equal(EligibilityStatus.Blocked, blocked.Status);
         Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
@@ -102,15 +102,96 @@ public sealed class PayrollEligibilityAbsencesTests
     }
 
     [Fact]
-    public void EveryTypeBlocks()
+    public void OnlyTheOpenTypesAreLiquidated()
     {
         var result = Evaluate(Contract());
+        AbsenceType[] open = [AbsenceType.GeneralIllness, AbsenceType.WorkAccident, AbsenceType.PaidLeave];
 
         foreach (var type in Enum.GetValues<AbsenceType>())
         {
-            var blocked = With(result, [Make("2026-11-03", "2026-11-05", type)], []);
-            Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
+            var evaluated = With(result, [Make("2026-11-03", "2026-11-05", type)], []);
+            if (open.Contains(type))
+            {
+                Assert.Same(result, evaluated);
+            }
+            else
+            {
+                Assert.Equal([BlockerReason.AbsenceNotSupported], evaluated.Blockers);
+            }
         }
+    }
+
+    // D-14: the day 181 of a general illness blocks. It started on 15 May 2026, so 10 November is day 180 and the 11th is day 181.
+    [Theory]
+    [InlineData("2026-11-10", false)]
+    [InlineData("2026-11-11", true)]
+    [InlineData("2026-12-20", true)]
+    public void AnIllnessWithADay181UpToThisQuincenaBlocks(string end, bool blocks)
+    {
+        var evaluated = With(Evaluate(Contract()), [Make("2026-05-15", end)], []);
+
+        Assert.Equal(blocks ? [BlockerReason.AbsenceNotSupported] : [], evaluated.Blockers);
+    }
+
+    // The same illness in October: its day 181 comes after the quincena, so October is liquidated whole.
+    [Fact]
+    public void ADay181AfterTheQuincenaDoesNotBlockIt()
+    {
+        var employee = new HrEmployeeSource(
+            Guid.NewGuid(), "Ana", "Pérez", "CC", "1020304050", "Standard", false, [Contract()], [DayOfWeek.Sunday]);
+        var result = PayrollEligibility.Evaluate(employee, D("2026-10-16"), D("2026-10-31"), Smmlv);
+
+        Assert.Same(result, With(result, [Make("2026-05-15", "2026-12-20")], [], D("2026-10-16"), D("2026-10-31")));
+    }
+
+    // The ordinal is of the chain: 178 days in the first link (7 May to 31 October) make 3 November the day 179, 4 the 180 and 5 the 181.
+    [Theory]
+    [InlineData("2026-11-04", false)]
+    [InlineData("2026-11-05", true)]
+    public void TheDay181CountsTheWholeChain(string end, bool blocks)
+    {
+        var head = Make("2026-05-07", "2026-10-31");
+        var extension = Make("2026-11-03", end, extensionOf: head);
+
+        var evaluated = With(Evaluate(Contract()), [head, extension], []);
+
+        Assert.Equal(blocks ? [BlockerReason.AbsenceNotSupported] : [], evaluated.Blockers);
+    }
+
+    // An open and a closed absence in the month up to this quincena: never liquidated by halves.
+    [Fact]
+    public void AClosedAbsenceInTheFirstHalfBlocksTheSecondOne()
+    {
+        var employee = new HrEmployeeSource(
+            Guid.NewGuid(), "Ana", "Pérez", "CC", "1020304050", "Standard", false, [Contract()], [DayOfWeek.Sunday]);
+        var result = PayrollEligibility.Evaluate(employee, D("2026-11-16"), D("2026-11-30"), Smmlv);
+
+        var blocked = With(
+            result, [Make("2026-11-03", "2026-11-04", AbsenceType.UnpaidLeave), Make("2026-11-20", "2026-11-21")], [],
+            D("2026-11-16"), D("2026-11-30"));
+
+        Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
+    }
+
+    // A new contract from the 16th after an absence paid with the previous one: the month's IBC would lose those days.
+    [Fact]
+    public void AnAbsenceOfThePreviousContractInTheFirstHalfBlocksTheSecondOne()
+    {
+        var employee = new HrEmployeeSource(
+            Guid.NewGuid(), "Ana", "Pérez", "CC", "1020304050", "Standard", false, [Contract(startDate: D("2026-11-16"))], [DayOfWeek.Sunday]);
+        var result = PayrollEligibility.Evaluate(employee, D("2026-11-16"), D("2026-11-30"), Smmlv);
+
+        var blocked = With(result, [Make("2026-11-03", "2026-11-05")], [], D("2026-11-16"), D("2026-11-30"));
+
+        Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
+    }
+
+    [Fact]
+    public void AnAbsenceOfAnEarlierMonthIsIgnored()
+    {
+        var result = Evaluate(Contract());
+
+        Assert.Same(result, With(result, [Make("2026-10-03", "2026-10-05", AbsenceType.UnpaidLeave)], []));
     }
 
     [Fact]
@@ -118,7 +199,7 @@ public sealed class PayrollEligibilityAbsencesTests
     {
         var result = Evaluate(Contract(endedOn: D("2026-11-12")));
 
-        var blocked = With(result, [Make("2026-11-10", "2026-11-20")], []);
+        var blocked = With(result, [Make("2026-11-10", "2026-11-20", AbsenceType.UnpaidLeave)], []);
 
         Assert.Equal([BlockerReason.AbsenceNotSupported, BlockerReason.AbsenceOutsideContract], blocked.Blockers);
     }
@@ -128,7 +209,7 @@ public sealed class PayrollEligibilityAbsencesTests
     {
         var result = Evaluate(Contract(startDate: D("2026-11-08")));
 
-        var blocked = With(result, [Make("2026-11-03", "2026-11-10")], []);
+        var blocked = With(result, [Make("2026-11-03", "2026-11-10", AbsenceType.UnpaidLeave)], []);
 
         Assert.Equal([BlockerReason.AbsenceNotSupported, BlockerReason.AbsenceOutsideContract], blocked.Blockers);
     }
@@ -147,7 +228,7 @@ public sealed class PayrollEligibilityAbsencesTests
         var result = Evaluate(Contract());
 
         var blocked = With(
-            result, [Make("2026-11-03", "2026-11-05")], [VacationOn("2026-11-05", "2026-11-09")]);
+            result, [Make("2026-11-03", "2026-11-05", AbsenceType.UnpaidLeave)], [VacationOn("2026-11-05", "2026-11-09")]);
 
         Assert.Equal([BlockerReason.AbsenceNotSupported, BlockerReason.AbsenceOverlapsVacation], blocked.Blockers);
     }
@@ -158,7 +239,7 @@ public sealed class PayrollEligibilityAbsencesTests
         var result = Evaluate(Contract());
 
         var blocked = With(
-            result, [Make("2026-11-03", "2026-11-05")], [VacationOn("2026-11-06", "2026-11-09")]);
+            result, [Make("2026-11-03", "2026-11-05", AbsenceType.UnpaidLeave)], [VacationOn("2026-11-06", "2026-11-09")]);
 
         Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
     }
@@ -169,7 +250,7 @@ public sealed class PayrollEligibilityAbsencesTests
         var result = PayrollEligibility.WithVacations(
             Evaluate(Contract(endedOn: D("2026-11-12"), withAssignment: false)), [VacationOn("2026-11-10", "2026-11-20")]);
 
-        var blocked = With(result, [Make("2026-11-03", "2026-11-05")], []);
+        var blocked = With(result, [Make("2026-11-03", "2026-11-05", AbsenceType.UnpaidLeave)], []);
 
         Assert.Equal(
             [BlockerReason.MissingWorkplace, BlockerReason.VacationOutsideContract, BlockerReason.AbsenceNotSupported],
@@ -181,7 +262,7 @@ public sealed class PayrollEligibilityAbsencesTests
     {
         var result = Evaluate(Contract(), subtype: "Apprentice");
 
-        var same = With(result, [Make("2026-11-03", "2026-11-05")], []);
+        var same = With(result, [Make("2026-11-03", "2026-11-05", AbsenceType.UnpaidLeave)], []);
 
         Assert.Same(result, same);
         Assert.Equal(EligibilityStatus.Excluded, same.Status);

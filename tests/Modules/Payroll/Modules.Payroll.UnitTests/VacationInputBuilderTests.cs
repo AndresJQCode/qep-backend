@@ -398,7 +398,7 @@ public sealed class VacationInputBuilderTests
         Assert.Empty(plan.Inputs);
     }
 
-    private sealed class FakePeriods : IPayrollPeriodRepository
+    internal sealed class FakePeriods : IPayrollPeriodRepository
     {
         private readonly Dictionary<DateOnly, PayrollPeriod> _byStart = [];
 
@@ -425,7 +425,7 @@ public sealed class VacationInputBuilderTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeResults : IPayrollResultStore
+    internal sealed class FakeResults : IPayrollResultStore
     {
         private readonly Dictionary<PayrollPeriodId, List<EmployeeResult>> _byPeriod = [];
 

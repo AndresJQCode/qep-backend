@@ -11,8 +11,8 @@ using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 namespace Modules.Payroll.IntegrationTests;
 
 /// <summary>
-/// Lo que una ausencia le hace a los períodos (R1 del spec 2026-12-03, «Períodos»): el freno (nadie con una ausencia que toque el mes se
-/// liquida ni se aprueba pagado completo), desactualizar Liquidadas y Reabiertas, rechazar en Aprobadas y Cerradas lo que la quincena
+/// Lo que una ausencia le hace a los períodos (spec 2026-12-03, «Períodos»): la liquidación de los tipos abiertos, el freno de los
+/// cerrados (nunca se liquida a medias), desactualizar Liquidadas y Reabiertas, rechazar en Aprobadas y Cerradas lo que la quincena
 /// lee, y las ausencias en los dos detalles. El CRUD está en <see cref="PayrollAbsencesApiTests"/>. Datos inventados.
 /// </summary>
 public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFixture>
@@ -126,11 +126,70 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
 
     // --- The brake ---
 
+    private static async Task<JsonElement> EmployeeAsync(Scene scene, Guid? periodId = null) =>
+        await OkAsync(await scene.Tenant.Payroll.GetAsync(
+            $"{scene.Tenant.Url}/periods/{periodId ?? scene.PeriodId}/employees/{scene.EmployeeId}", Ct));
+
+    private static decimal AbsenceAmount(JsonElement employee) => employee
+        .GetProperty("result").GetProperty("lines").EnumerateArray()
+        .Where(line => line.GetProperty("code").GetString()!.StartsWith("absence:", StringComparison.Ordinal))
+        .Sum(line => line.GetProperty("amount").GetDecimal());
+
+    private async Task<Guid> OpenSecondHalfAsync(Scene scene)
+    {
+        _fixture.Clock.UtcNow = TwentiethOfDecember;
+        var ensured = await OkAsync(await scene.Tenant.Payroll.PostAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/periods/ensure-current", null, Ct));
+        return ensured.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("startDate").GetString() == "2026-12-16").GetProperty("id").GetGuid();
+    }
+
+    // 3,000,000 and nothing liquidated before: the base is the salary. One day is 3,000,000 × 66.67 % ÷ 30 = 66,670, above the floor of
+    // 1,750,905 ÷ 30. First half, 14 and 15 December: 133,340. Second half, 16 to 18 December: 5 days 333,350 − 133,340 = 200,010.
     [Fact]
-    public async Task LiquidatingWithAnAbsenceThatTouchesTheMonthIsBlocked()
+    public async Task AGeneralIllnessIsLiquidatedInItsTwoQuincenas()
     {
         var scene = await NewSceneAsync();
-        await CreateAsync(scene, Body("2026-12-02", "2026-12-04"));
+        await CreateAsync(scene, Body("2026-12-14", "2026-12-18", notes: "Texto reservado"));
+
+        await LiquidatedAsync(scene);
+        var first = await EmployeeAsync(scene);
+        var second = await OpenSecondHalfAsync(scene);
+        await LiquidatedAsync(scene, second);
+        var last = await EmployeeAsync(scene, second);
+
+        Assert.Equal((133_340m, 13), (AbsenceAmount(first), first.GetProperty("result").GetProperty("workedDays").GetInt32()));
+        Assert.Equal((200_010m, 12), (AbsenceAmount(last), last.GetProperty("result").GetProperty("workedDays").GetInt32()));
+        // The result and its trace never carry the notes, and what was liquidated is still what the sources say.
+        Assert.DoesNotContain("Texto reservado", last.GetProperty("result").GetRawText(), StringComparison.Ordinal);
+        Assert.False((await PeriodAsync(scene)).GetProperty("sourceChanged").GetBoolean());
+        Assert.False((await PeriodAsync(scene, second)).GetProperty("sourceChanged").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    // The ordinal comes from the whole chain, which starts months before the window the quincena reads.
+    [Fact]
+    public async Task AnExtensionThatReachesDay181Blocks()
+    {
+        var scene = await NewSceneAsync();
+        var head = await SaveRowAsync(scene, "2026-05-15", "2026-11-09");
+        await SaveRowAsync(scene, "2026-12-02", "2026-12-02", extensionOf: head);
+        Assert.Empty(BlockedReasons(await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct))));
+
+        // 15 May to 9 November are 179 days: 2 December is day 180 and 3 December is day 181.
+        var link = (await ListAsync(scene)).EnumerateArray().Single(item => item.GetProperty("startDate").GetString() == "2026-12-02");
+        await OkAsync(await UpdateAsync(scene, link, Body("2026-12-02", "2026-12-03", extensionOf: head.Value)));
+
+        Assert.Equal(["AbsenceNotSupported"], BlockedReasons(await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct))));
+        await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task LiquidatingWithAnAbsenceOfAClosedTypeIsBlocked()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-02", "2026-12-04", type: "UnpaidLeave"));
 
         var response = await TryLiquidateAsync(scene);
 
@@ -171,7 +230,7 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
     public async Task DeletingTheAbsenceFreesTheLiquidation()
     {
         var scene = await NewSceneAsync();
-        var created = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+        var created = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04", type: "UnpaidLeave")));
         await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
 
         await OkAsync(await DeleteAsync(scene, created));
@@ -194,7 +253,7 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
 
         var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
-        Assert.Equal(["AbsenceNotSupported", "AbsenceOutsideContract"], BlockedReasons(detail).Order());
+        Assert.Equal(["AbsenceOutsideContract"], BlockedReasons(detail));
         scene.Tenant.Dispose();
     }
 
@@ -237,7 +296,7 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         await SaveRowAsync(scene, "2026-12-09", "2026-12-12");
 
         var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
-        Assert.Equal(["AbsenceNotSupported", "AbsenceOverlapsVacation"], BlockedReasons(detail).Order());
+        Assert.Equal(["AbsenceOverlapsVacation"], BlockedReasons(detail));
         await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
         scene.Tenant.Dispose();
     }
@@ -258,8 +317,10 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         Assert.True(period.GetProperty("sourceChanged").GetBoolean());
         Assert.Equal(before + 1, period.GetProperty("version").GetInt64());
         Assert.Equal("Liquidated", period.GetProperty("status").GetString());
-        // A liquidated quincena that is outdated cannot be liquidated again with the absence inside.
-        await ProblemAsync(await TryLiquidateAsync(scene), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        // Liquidating again pays the absence and brings the quincena up to date.
+        await LiquidatedAsync(scene);
+        Assert.False((await PeriodAsync(scene)).GetProperty("outdated").GetBoolean());
+        Assert.Equal(200_010m, AbsenceAmount(await EmployeeAsync(scene)));
         scene.Tenant.Dispose();
     }
 

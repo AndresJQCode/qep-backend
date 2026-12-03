@@ -49,7 +49,8 @@ public sealed class LiquidationPlanner(
     ITenantClock tenantClock,
     IVacationRepository vacations,
     IAbsenceRepository absences,
-    VacationInputBuilder vacationInputs)
+    VacationInputBuilder vacationInputs,
+    AbsenceInputBuilder absenceInputs)
 {
     public Task<LiquidationPlan> PlanAsync(PayrollPeriod period, CancellationToken cancellationToken) =>
         PlanAsync(period, PlanOverrides.None, cancellationToken);
@@ -91,8 +92,8 @@ public sealed class LiquidationPlanner(
             vacationsByEmployee[replaced.EmployeeId] = replaced.Vacations;
         }
 
-        // Same window for the absences: R1 does not liquidate them, it only blocks whoever has one that touches the contract.
-        var absencesByEmployee = (await absences.ListOverlappingAsync(
+        // Same window for the absences, but with the whole chain of whoever has one in it.
+        var absencesByEmployee = (await absences.ListOfEmployeesOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
 
@@ -142,8 +143,11 @@ public sealed class LiquidationPlanner(
             unpaid.AddRange(vacationPlan.Unpaid);
             payingStarts.UnionWith(vacationPlan.PaidElsewhere);
 
+            var absencePlan = await absenceInputs.BuildAsync(
+                period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), cancellationToken);
             var input = EngineInputFactory.Build(
-                employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs, []);
+                employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs,
+                absencePlan);
             liquidable.Add(new PlannedEmployee(employee, eligibility, input, InputFingerprint.Of(input)));
         }
 
