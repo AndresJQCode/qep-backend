@@ -69,10 +69,14 @@ internal sealed class ImageSharpPaymentProofImageProcessor : IPaymentProofImageP
             return new ProcessedPaymentProofImage(
                 output.ToArray(), "image/webp", ".webp", image.Width, image.Height);
         }
-        catch (ImageFormatException)
+        catch (Exception exception) when (
+            exception is ImageFormatException
+                // Base de UnknownImageFormatException e InvalidImageContentException: un formato desconocido y un contenido
+                // roto son, para quien sube, la misma imagen inválida. NullReferenceException e IndexOutOfRangeException son
+                // fallas de datos del decodificador de JPEG con bytes dañados que llevan la firma FF D8 FF (semilla 232), igual
+                // que en ImageSharpVariantGenerator; el resto (cancelación, IO, memoria) sigue saliendo.
+                or NullReferenceException or IndexOutOfRangeException)
         {
-            // Base de UnknownImageFormatException e InvalidImageContentException: un formato
-            // desconocido y un contenido roto son, para quien sube, la misma imagen inválida.
             throw InvalidImage();
         }
     }
