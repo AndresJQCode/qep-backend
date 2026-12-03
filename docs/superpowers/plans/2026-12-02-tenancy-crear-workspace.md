@@ -13,7 +13,7 @@ Spec: [2026-12-02-tenancy-crear-workspace-design.md](../specs/2026-12-02-tenancy
    puerto (`INewTenantProvisioningLog`): Application no referencia logging y sumarlo movería los lock files de medio repo.
 4. **Comando y endpoint.** `CreateMemberWorkspaceCommand`, validador, `POST …/workspaces` y la integración de § 10.
 
-## Bloque 2: el interruptor en la consola (propuesta, espera el OK del owner)
+## Bloque 2: el interruptor en la consola (aprobado por el owner el 2026-12-02)
 
 5. **Dominio e historial.** `TenantChangeKind.WorkspaceCreation`, reglas del cambio y migración `AddWorkspaceCreationChangeKind`,
    que sólo amplía el `CHECK` (el `kind` es `workspaces`, que cabe en la columna de 16).

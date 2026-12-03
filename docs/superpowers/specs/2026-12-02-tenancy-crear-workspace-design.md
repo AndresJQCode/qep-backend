@@ -7,7 +7,7 @@ Fecha: 2026-12-02. Tarjeta: <https://trello.com/c/ilM5iNZr> (`[backend]`). Tarje
 
 **Cambio del owner, el mismo día, por chat (literal):** «La tarjeta ilM5iNZr	el interruptor debe estar en la consola de la
 plataforma». Reemplaza D-2: el interruptor sale de `/settings` del tenant y pasa a la consola de operador (§ 4.3, § 5, § 7, § 9,
-§ 10 y § 11 ya lo reflejan). **El contrato de § 4.3 se construye como propuesta y no se mergea sin su OK.**
+§ 10 y § 11 ya lo reflejan). **El contrato de § 4.3 lo aprobó después, el mismo día («aprobado»).**
 
 ## 1. Pedido (copia literal)
 
@@ -139,7 +139,7 @@ Viaja acá, y el motivo se escribe en el DTO (regla BFF), porque el menú lo ve 
 Sale de `TenantRegionalSettings` (parámetro nuevo con default `false`), la consulta que `SessionEstablisher.cs:103` ya hace:
 **cero consultas nuevas.**
 
-### 4.3 Consola de operador (reemplaza a `/settings`; propuesta, falta el OK del owner)
+### 4.3 Consola de operador (reemplaza a `/settings`; aprobada por el owner el 2026-12-02, por chat: «aprobado»)
 
 - `POST /api/v1/tenants/{tenantId}/operator/tenants/{targetTenantId}/workspace-creation/changes` (nuevo), cuerpo
   `{ status: "active"|"inactive", reason, note|null }`. Mismo molde que `providers/changes`: permiso existente
@@ -315,7 +315,7 @@ contrato viejo sólo se **agregan** campos.
 - Permiso nuevo: **ninguno**. Política nueva: **ninguna**. Evento de outbox nuevo: **ninguno**.
 - Referencias nuevas entre módulos: **ninguna**. `tests/ArchitectureTests/`: sin cambios previstos (ni singleton ni worker nuevos).
 - Contrato HTTP: **cambia** (dos rutas; los campos `canCreateWorkspaces` y `workspaceCreation`; un `kind` de historial; cuatro
-  códigos). Lo de la consola espera el OK del owner.
+  códigos). Lo de la consola lo aprobó el owner el 2026-12-02 («aprobado»).
 - Migraciones: **dos**, en `tenancy` (§ 5).
 - `ITenantRegistration` gana un método; lo implementan también los dobles de `PasswordAuthApiTests` y `DistributorFakes`.
 

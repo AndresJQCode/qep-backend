@@ -3,5 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **crear un workspace desde la sesión**, con interruptor por tenant en la consola de operador y
+  quien lo crea como dueño y único miembro (rama `feature/tenancy-crear-workspace`, tarjeta `ilM5iNZr`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **manifiestos del próximo despliegue**, `Recreate` por el corte de WMS T6 y T7 y
   `Wms__InventoryEvents__StartAt`, sin el cual la API no arranca (rama `chore/despliegue-con-corte`, sin tarjeta: pedido del owner en el chat).
