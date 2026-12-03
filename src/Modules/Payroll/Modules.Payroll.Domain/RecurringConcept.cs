@@ -31,6 +31,12 @@ public sealed class RecurringConcept
 
     public decimal? Cap { get; private set; }
 
+    /// <summary>
+    /// En qué quincenas se aplica (spec 2026-12-03). <see cref="Amount"/> es lo que se paga <b>cada vez</b>: pasar de
+    /// <c>EveryHalf</c> a <c>SecondHalf</c> no lo duplica.
+    /// </summary>
+    public RecurringFrequency Frequency { get; private set; }
+
     public bool Active { get; private set; }
 
     public long Version { get; private set; }
@@ -49,6 +55,7 @@ public sealed class RecurringConcept
         decimal amount,
         bool? salaryConstitutive,
         decimal? cap,
+        RecurringFrequency frequency,
         DateTimeOffset now)
     {
         EnsureCap(amount, cap);
@@ -63,6 +70,7 @@ public sealed class RecurringConcept
             Amount = amount,
             SalaryConstitutive = salaryConstitutive,
             Cap = cap,
+            Frequency = frequency,
             Active = true,
             Version = 1,
             CreatedAt = now,
@@ -71,15 +79,28 @@ public sealed class RecurringConcept
     }
 
     /// <summary>El concepto de la línea no se cambia: es otro recurrente. Cambian las condiciones.</summary>
-    public void Update(RecurringMode mode, decimal amount, bool? salaryConstitutive, decimal? cap, DateTimeOffset now)
+    public void Update(
+        RecurringMode mode, decimal amount, bool? salaryConstitutive, decimal? cap, RecurringFrequency frequency, DateTimeOffset now)
     {
         EnsureCap(amount, cap);
         Mode = mode;
         Amount = amount;
         SalaryConstitutive = salaryConstitutive;
         Cap = cap;
+        Frequency = frequency;
         Touch(now);
     }
+
+    /// <summary>
+    /// Si se aplica en esa quincena. Lo decide quien arma la entrada del motor (<c>EngineInputFactory</c>), igual que con los
+    /// inactivos y los agotados: el motor sólo recorre lo que le entregan.
+    /// </summary>
+    public bool AppliesIn(PayrollHalf half) => Frequency switch
+    {
+        RecurringFrequency.FirstHalf => half == PayrollHalf.First,
+        RecurringFrequency.SecondHalf => half == PayrollHalf.Second,
+        _ => true,
+    };
 
     public void Activate(DateTimeOffset now)
     {

@@ -22,4 +22,10 @@ public sealed record EmployeeInputsRequest(
 /// <c>POST|PUT {c}/employees/{id}/recurring-concepts</c>. <c>SalaryConstitutive</c> es requerido con un ingreso y nulo con una
 /// deducción: eso depende del tipo del concepto, así que lo valida el caso de uso. <c>Cap</c> ≥ <c>Amount</c> si viene.
 /// </summary>
-public sealed record RecurringConceptRequest(Guid? ConceptId, string? Mode, decimal? Amount, bool? SalaryConstitutive, decimal? Cap);
+/// <param name="Frequency">
+/// El nombre exacto de un <c>RecurringFrequency</c>. Texto y no el enum, para que un valor desconocido llegue al validador y responda
+/// 422 en el campo en vez de fallar al leer el cuerpo. Ausente o nulo: <c>EveryHalf</c> al crear y conserva lo guardado al editar (la
+/// pantalla de antes no lo manda y reemplaza todas las condiciones).
+/// </param>
+public sealed record RecurringConceptRequest(
+    Guid? ConceptId, string? Mode, decimal? Amount, bool? SalaryConstitutive, decimal? Cap, string? Frequency = null);

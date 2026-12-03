@@ -135,6 +135,10 @@ public sealed class RecurringConceptRequestValidator : PayrollValidator<Recurrin
             .Must(value => value is { } id && id != Guid.Empty).WithMessage("Elige un concepto.");
         RuleFor(request => request.Mode)
             .Must(value => EnumNames.TryParse<RecurringMode>(value, out _)).WithMessage("Elige un modo válido (Fixed o Proportional).");
+        RuleFor(request => request.Frequency)
+            .Must(value => EnumNames.TryParse<RecurringFrequency>(value, out _))
+            .WithMessage("Elige una frecuencia válida (EveryHalf, FirstHalf o SecondHalf).")
+            .When(request => request.Frequency is not null);
         RuleFor(request => request.Amount)
             .Must(InputLimits.IsValidAmount).WithMessage("El valor debe ser mayor que 0 y con máximo 2 decimales.");
         RuleFor(request => request.Cap)

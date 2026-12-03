@@ -534,6 +534,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("employee_id");
 
+                    b.Property<string>("Frequency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("EveryHalf")
+                        .HasColumnName("frequency");
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -564,6 +572,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("recurring_concepts", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_recurring_concepts_frequency", "frequency IN ('EveryHalf','FirstHalf','SecondHalf')");
+
                             t.HasCheckConstraint("CK_recurring_concepts_mode", "mode IN ('Fixed','Proportional')");
                         });
                 });

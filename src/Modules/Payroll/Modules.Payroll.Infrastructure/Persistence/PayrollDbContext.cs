@@ -266,7 +266,10 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     {
         var recurring = modelBuilder.Entity<RecurringConcept>();
         recurring.ToTable("recurring_concepts", Schema, table =>
-            table.HasCheckConstraint("CK_recurring_concepts_mode", In<RecurringMode>("mode")));
+        {
+            table.HasCheckConstraint("CK_recurring_concepts_mode", In<RecurringMode>("mode"));
+            table.HasCheckConstraint("CK_recurring_concepts_frequency", In<RecurringFrequency>("frequency"));
+        });
         recurring.HasKey(value => value.Id);
         recurring.Property(value => value.Id).HasColumnName("id").HasConversion(RecurringIdConverter).ValueGeneratedNever();
         recurring.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -277,6 +280,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         recurring.Property(value => value.Amount).HasColumnName("amount").HasPrecision(18, 2);
         recurring.Property(value => value.SalaryConstitutive).HasColumnName("salary_constitutive");
         recurring.Property(value => value.Cap).HasColumnName("cap").HasPrecision(18, 2);
+        // Additive (expand/contract): a pod from the previous version does not name this column and inserts its default.
+        recurring.Property(value => value.Frequency).HasColumnName("frequency").HasConversion<string>().HasMaxLength(32)
+            .HasDefaultValue(RecurringFrequency.EveryHalf);
         recurring.Property(value => value.Active).HasColumnName("active");
         recurring.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         recurring.Property(value => value.CreatedAt).HasColumnName("created_at");

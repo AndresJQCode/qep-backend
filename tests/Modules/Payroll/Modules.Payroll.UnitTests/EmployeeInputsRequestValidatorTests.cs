@@ -148,4 +148,26 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Equal(["cap"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, 99m)));
         Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(null, "Fixed", 100m, false, null)));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("EveryHalf")]
+    [InlineData("FirstHalf")]
+    [InlineData("SecondHalf")]
+    public void AKnownOrAbsentFrequencyPasses(string? frequency) =>
+        Assert.Empty(FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency)));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("secondHalf")]
+    [InlineData("1")]
+    [InlineData("Monthly")]
+    public void AnUnknownFrequencyFailsOnItsField(string frequency)
+    {
+        var request = new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency);
+
+        Assert.Equal(["frequency"], FailedRecurring(request));
+        var failure = Assert.Single(Assert.Throws<ValidationException>(() => new RecurringConceptRequestValidator().ValidateAndThrow(request)).Errors);
+        Assert.Equal("Elige una frecuencia válida (EveryHalf, FirstHalf o SecondHalf).", failure.ErrorMessage);
+    }
 }

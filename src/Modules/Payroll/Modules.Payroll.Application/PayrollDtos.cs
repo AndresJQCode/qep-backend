@@ -187,6 +187,7 @@ public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
 /// <param name="SalaryConstitutive">Nulo en una deducción.</param>
 /// <param name="Accumulated">Lo aplicado en las últimas fotos de los períodos anteriores que no son Borrador (R-12).</param>
 /// <param name="Remaining">Lo que queda del tope; nulo sin tope.</param>
+/// <param name="Frequency">Nunca nulo: el nombre del <c>RecurringFrequency</c>, para que la pantalla lo reenvíe tal cual al editar.</param>
 public sealed record RecurringConceptDto(
     Guid Id,
     Guid EmployeeId,
@@ -198,7 +199,8 @@ public sealed record RecurringConceptDto(
     decimal Accumulated,
     decimal? Remaining,
     string Status,
-    long Version);
+    long Version,
+    string Frequency);
 
 /// <param name="Value">Un número o un texto, tal como lo leyó la regla.</param>
 public sealed record TraceInputDto(string Name, object Value);
