@@ -1,7 +1,10 @@
 using System.Runtime.CompilerServices;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
+using Npgsql;
 
 namespace Modules.Messaging.Infrastructure.Persistence;
 
@@ -37,6 +40,54 @@ namespace Modules.Messaging.Infrastructure.Persistence;
 /// </summary>
 internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMessagingReportSource
 {
+    /// <summary>
+    /// Spec 2026-12-03 D-5: el tiempo de espera del cliente, explícito y por debajo de los 240 s del ingress; sin él regía el de la cadena de
+    /// conexión (30 s de Npgsql). Npgsql lo aplica a cada lectura del socket, no al total: el tope real de cada sentencia es
+    /// <see cref="StatementTimeoutSeconds"/>, que vence antes. Éste queda por si Postgres no contesta, y ahí sí sale 500 <c>server.unexpected</c>.
+    /// </summary>
+    internal const int CommandTimeoutSeconds = 120;
+
+    /// <summary>Spec 2026-12-03 E-3: el tope de cada sentencia en el servidor. Por sentencia, no por reporte: una petición manda varias.</summary>
+    private const int StatementTimeoutSeconds = 45;
+
+    private static readonly string SessionSettingsSql =
+        $"SET TRANSACTION READ ONLY; SET LOCAL jit = off; SET LOCAL statement_timeout = '{StatementTimeoutSeconds}s'";
+
+    private const string TimeoutMessage = "El reporte tardó demasiado. Elige un rango de fechas más corto e intenta de nuevo.";
+
+    /// <summary>
+    /// Spec 2026-12-03 D-4 y E-3: corre <paramref name="query"/> en una transacción de solo lectura con <c>SET LOCAL jit = off</c>,
+    /// <see cref="StatementTimeoutSeconds"/> y <see cref="CommandTimeoutSeconds"/>. El <c>57014</c> es 422 en <c>from</c>, como en
+    /// <see cref="MessageSearch"/> (F-2); si el que canceló fue el cliente, sale <see cref="OperationCanceledException"/>. El costo estimado
+    /// de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada una (3,7 s en la de sesiones, medido);
+    /// <c>SET LOCAL</c> lo apaga sólo aquí, sin tocar el resto del backend. El tiempo de espera del <c>DbContext</c> vuelve a como estaba al
+    /// salir. Internal para que la prueba mire la sesión por este mismo camino.
+    /// </summary>
+    internal async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var database = dbContext.Database;
+        var previousTimeout = database.GetCommandTimeout();
+        database.SetCommandTimeout(CommandTimeoutSeconds);
+        try
+        {
+            await using var transaction = await database.BeginTransactionAsync(cancellationToken);
+            await database.ExecuteSqlRawAsync(SessionSettingsSql, cancellationToken);
+            var result = await query(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        catch (PostgresException exception) when (
+            exception.SqlState == PostgresErrorCodes.QueryCanceled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ValidationException([new ValidationFailure("from", TimeoutMessage)]);
+        }
+        finally
+        {
+            database.SetCommandTimeout(previousTimeout);
+        }
+    }
+
     /// <summary>
     /// Spec 2026-12-02 DP-2: las plantillas que salen solas aunque lleven un miembro de autor (cobro, aviso de Mayorista, factura de Siigo,
     /// recordatorio de cita, aviso de tarea, cumpleaños). La encuesta de Soporte también: la manda un worker con el creador o el asignado
@@ -255,26 +306,90 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         var start = window.StartUtc;
         var end = window.EndExclusiveUtc;
 
+        var (sessions, newContacts) = await ReadAsync(
+            async token => (await SessionsAsync(tenantId, start, end, channelName, token), await NewContactsAsync(tenantId, start, end, channelName, token)),
+            cancellationToken);
+
+        return new ReportData(
+            [.. sessions.Select(row => new ReportSessionRow(
+                row.ConversationId, row.ConnectionId, Enum.Parse<ConversationChannel>(row.Channel), row.AssignedMemberId, row.SessionStart,
+                row.StartInboundAt, row.FirstAnyOutboundAt, row.FirstMemberOutboundAt, row.FirstMemberId, row.FirstInboundEverAt))],
+            [.. newContacts.Select(row => new NewContactRow(row.ConversationId, Enum.Parse<ConversationChannel>(row.Channel), row.FirstInboundAt))]);
+    }
+
+    /// <summary>
+    /// Las sesiones del periodo con sus relojes. Los <c>LATERAL</c> de cada sesión (fin, entrante de arranque, primera respuesta y primera
+    /// respuesta humana) leen sólo el tramo de su sesión por <c>created_at</c>. El primer entrante de la conversación (<c>firsts</c>) no depende
+    /// de la sesión y se calcula una vez por conversación (spec 2026-12-03 C-1): antes corría por sesión y leía el hilo entero cada vez, así
+    /// que la conversación que se reabre 900 veces leía su hilo 900 veces.
+    /// <para>
+    /// El fin de sesión (el primer <c>Reopened</c> con <c>created_at</c> estrictamente posterior al arranque) ya no se busca sesión por sesión:
+    /// era un barrido del resto del hilo por cada una, el 70 % del tiempo a 24 meses. Se leen una vez los <c>Reopened</c> del tenant desde el
+    /// inicio del periodo (todo arranque es posterior a él) por <c>IX_messages_events_reopened</c>, sin filtrarlos por las conversaciones con
+    /// sesión (con ese filtro el planificador los buscaba hilo por hilo y costaba más que antes), numerados por conversación en orden de <c>created_at</c> (<c>rn</c>), y a cada
+    /// arranque se le cuentan los que tienen <c>created_at &lt;= arranque</c> (<c>seg</c>, la ventana incluye los empates): esos son justo los
+    /// primeros <c>seg</c>, así que el fin es el número <c>seg + 1</c>. Un <c>Reopened</c> en el mismo instante que el arranque no lo termina,
+    /// como antes. Y el primer entrante, que era <c>min(CASE WHEN imported THEN occurred_at ELSE created_at END)</c>, es el menor de dos: el primer entrante en
+    /// vivo por <c>created_at</c> y el primer importado por <c>occurred_at</c> (<c>IX_messages_thread</c>), y éste sólo se busca antes del primero,
+    /// porque uno posterior no ganaría el <c>LEAST</c>. Una conversación sin historial no lee más que el comienzo de su hilo.
+    /// </para>
+    /// Lo amarran <c>MessagingReportSessionRowsTests</c> y la comparación fila a fila de <c>MessagingReportSummaryMeasurement</c>.
+    /// </summary>
+    private Task<List<SessionRow>> SessionsAsync(
+        Guid tenantId, DateTimeOffset start, DateTimeOffset end, string? channelName, CancellationToken cancellationToken) =>
         // Posicional ({0}…{3}) y no interpolado: la definición de respuesta (Reply/HumanReply) es texto SQL fijo que se compone aquí, y
         // un hueco interpolado lo volvería parámetro. Los valores siguen viajando como parámetros.
-        var sessions = await dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(
-            $$"""
+        dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(SessionsSql, tenantId, start, end, channelName))
+            .ToListAsync(cancellationToken);
+
+    /// <summary><c>{0}</c> = tenant, <c>{1}</c> = inicio, <c>{2}</c> = fin exclusivo, <c>{3}</c> = canal o <c>null</c>. Internal para medir este mismo texto.</summary>
+    internal static string SessionsSql => $$"""
             WITH starts AS ({{SessionStarts}}),
-            sessions AS (
-                SELECT s.*, e.at AS session_end
-                FROM starts s
+            filtered AS MATERIALIZED (
+                SELECT st.*, row_number() OVER () AS sess_no FROM starts st WHERE {3}::text IS NULL OR st.channel = {3}::text
+            ),
+            reopens AS MATERIALIZED (
+                SELECT r.conversation_id, r.created_at, row_number() OVER (PARTITION BY r.conversation_id ORDER BY r.created_at) AS rn
+                FROM messaging.messages r
+                WHERE r.tenant_id = {0} AND r.direction = 3 AND r.kind = 13 AND r.details->>'type' = 'Reopened' AND r.created_at >= {1}
+            ),
+            counted AS (
+                SELECT t.sess_no, t.is_reopen,
+                       count(*) FILTER (WHERE t.is_reopen)
+                           OVER (PARTITION BY t.conversation_id ORDER BY t.at RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seg
+                FROM (
+                    SELECT f.conversation_id, f.session_start AS at, f.sess_no, false AS is_reopen FROM filtered f
+                    UNION ALL
+                    SELECT r.conversation_id, r.created_at, NULL, true FROM reopens r
+                ) t
+            ),
+            sessions AS MATERIALIZED (
+                SELECT f.*, next_reopen.created_at AS session_end
+                FROM filtered f
+                JOIN counted k ON k.sess_no = f.sess_no AND NOT k.is_reopen
+                LEFT JOIN reopens next_reopen ON next_reopen.conversation_id = f.conversation_id AND next_reopen.rn = k.seg + 1
+            ),
+            firsts AS (
+                SELECT c.conversation_id, LEAST(live.at, history.at) AS at
+                FROM (SELECT DISTINCT conversation_id FROM sessions) c
                 LEFT JOIN LATERAL (
-                    SELECT min(r.created_at) AS at FROM messaging.messages r
-                    WHERE r.conversation_id = s.conversation_id AND r.tenant_id = {0} AND r.direction = 3 AND r.kind = 13
-                      AND r.details->>'type' = 'Reopened' AND r.created_at > s.session_start
-                ) e ON true
-                WHERE {3}::text IS NULL OR s.channel = {3}::text
+                    SELECT l.created_at AS at FROM messaging.messages l
+                    WHERE l.conversation_id = c.conversation_id AND l.direction = 1 AND NOT l.imported
+                    ORDER BY l.created_at LIMIT 1
+                ) live ON true
+                LEFT JOIN LATERAL (
+                    SELECT h.occurred_at AS at FROM messaging.messages h
+                    WHERE h.conversation_id = c.conversation_id AND h.direction = 1 AND h.imported
+                      AND h.occurred_at < COALESCE(live.at, 'infinity'::timestamptz)
+                    ORDER BY h.occurred_at LIMIT 1
+                ) history ON true
             )
             SELECT s.conversation_id AS "ConversationId", s.connection_id AS "ConnectionId", s.channel AS "Channel",
                    s.assigned_member_id AS "AssignedMemberId", s.session_start AS "SessionStart",
                    si.at AS "StartInboundAt", fo.at AS "FirstAnyOutboundAt", fm.at AS "FirstMemberOutboundAt",
                    fm.member_id AS "FirstMemberId", fe.at AS "FirstInboundEverAt"
             FROM sessions s
+            LEFT JOIN firsts fe ON fe.conversation_id = s.conversation_id
             LEFT JOIN LATERAL (
                 SELECT min(i.created_at) AS at FROM messaging.messages i
                 WHERE i.conversation_id = s.conversation_id AND i.direction = 1 AND NOT i.imported AND i.kind <> {{(int)MessageKind.Reaction}}
@@ -291,14 +406,12 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
                   AND o.created_at > si.at AND (s.session_end IS NULL OR o.created_at < s.session_end)
                 ORDER BY o.created_at, o.id LIMIT 1
             ) fm ON true
-            LEFT JOIN LATERAL (
-                SELECT min(CASE WHEN i.imported THEN i.occurred_at ELSE i.created_at END) AS at FROM messaging.messages i
-                WHERE i.conversation_id = s.conversation_id AND i.direction = 1
-            ) fe ON true
-            """, tenantId, start, end, channelName)).ToListAsync(cancellationToken);
+            """;
 
-        // Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.
-        var newContacts = await dbContext.Database.SqlQuery<NewContactSql>(
+    /// <summary>Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.</summary>
+    private Task<List<NewContactSql>> NewContactsAsync(
+        Guid tenantId, DateTimeOffset start, DateTimeOffset end, string? channelName, CancellationToken cancellationToken) =>
+        dbContext.Database.SqlQuery<NewContactSql>(
             $"""
             SELECT c.id AS "ConversationId", c.channel AS "Channel", f.at AS "FirstInboundAt"
             FROM (
@@ -314,22 +427,15 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND ({channelName}::text IS NULL OR c.channel = {channelName}::text)
             """).ToListAsync(cancellationToken);
 
-        return new ReportData(
-            [.. sessions.Select(row => new ReportSessionRow(
-                row.ConversationId, row.ConnectionId, Enum.Parse<ConversationChannel>(row.Channel), row.AssignedMemberId, row.SessionStart,
-                row.StartInboundAt, row.FirstAnyOutboundAt, row.FirstMemberOutboundAt, row.FirstMemberId, row.FirstInboundEverAt))],
-            [.. newContacts.Select(row => new NewContactRow(row.ConversationId, Enum.Parse<ConversationChannel>(row.Channel), row.FirstInboundAt))]);
-    }
-
     public async Task<IReadOnlyList<ConversationChannel>> ChannelsWithDataAsync(
         Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, CancellationToken cancellationToken)
     {
         // Las mismas fuentes de sesión que LoadAsync (el mismo fragmento) y el mismo created_at, sin el filtro de canal.
-        var names = await dbContext.Database.SqlQuery<string>(FormattableStringFactory.Create(
+        var names = await ReadAsync(token => dbContext.Database.SqlQuery<string>(FormattableStringFactory.Create(
             $$"""
             WITH starts AS ({{SessionStarts}})
             SELECT DISTINCT s.channel AS "Value" FROM starts s
-            """, tenantId, startUtc, endExclusiveUtc)).ToListAsync(cancellationToken);
+            """, tenantId, startUtc, endExclusiveUtc)).ToListAsync(token), cancellationToken);
         return [.. names.Select(Enum.Parse<ConversationChannel>)];
     }
 
@@ -340,7 +446,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         var start = window.StartUtc;
         var end = window.EndExclusiveUtc;
 
-        var rows = await dbContext.Database.SqlQuery<ResolutionSql>(
+        var rows = await ReadAsync(token => dbContext.Database.SqlQuery<ResolutionSql>(
             $"""
             SELECT c.channel AS "Channel", (m.details->>'chatbotId')::uuid AS "ChatbotId", count(*)::int AS "Resolved"
             FROM messaging.messages m
@@ -349,7 +455,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND NOT m.imported AND m.created_at >= {start} AND m.created_at < {end}
               AND ({channelName}::text IS NULL OR c.channel = {channelName}::text)
             GROUP BY c.channel, (m.details->>'chatbotId')::uuid
-            """).ToListAsync(cancellationToken);
+            """).ToListAsync(token), cancellationToken);
 
         return [.. rows.Select(row => new ReportResolutionRow(Enum.Parse<ConversationChannel>(row.Channel), row.ChatbotId, row.Resolved))];
     }
@@ -363,7 +469,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
         // El día 31 el mes empieza antes que los últimos 30 días: el barrido arranca en el menor de los dos inicios. Entra por
         // IX_messages_tenant_created; la respuesta humana es la misma definición que el tiempo de asesor (HumanReply).
         var scanStart = windows.Last30DaysStartUtc < windows.ThisMonthStartUtc ? windows.Last30DaysStartUtc : windows.ThisMonthStartUtc;
-        var row = await dbContext.Database.SqlQuery<AttendedSql>(FormattableStringFactory.Create(
+        var row = await ReadAsync(token => dbContext.Database.SqlQuery<AttendedSql>(FormattableStringFactory.Create(
             $$"""
             SELECT count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {3})::int AS "Today",
                    count(DISTINCT m.conversation_id) FILTER (WHERE m.created_at >= {4})::int AS "Last7Days",
@@ -375,7 +481,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
               AND ({7}::text IS NULL OR c.channel = {7}::text)
             """,
             tenantId, scanStart, windows.EndExclusiveUtc, windows.TodayStartUtc, windows.Last7DaysStartUtc, windows.Last30DaysStartUtc,
-            windows.ThisMonthStartUtc, channelName)).SingleAsync(cancellationToken);
+            windows.ThisMonthStartUtc, channelName)).SingleAsync(token), cancellationToken);
 
         return new AttendedContactCounts(row.Today, row.Last7Days, row.Last30Days, row.ThisMonth);
     }
@@ -383,8 +489,8 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     public async Task<IReadOnlyList<ReportWaitRow>> WaitsAsync(
         Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endExclusiveUtc, ConversationChannel? channel, CancellationToken cancellationToken)
     {
-        var rows = await dbContext.Database.SqlQuery<WaitSql>(FormattableStringFactory.Create(
-            WaitsSql, tenantId, startUtc, endExclusiveUtc, channel?.ToString())).ToListAsync(cancellationToken);
+        var rows = await ReadAsync(token => dbContext.Database.SqlQuery<WaitSql>(FormattableStringFactory.Create(
+            WaitsSql, tenantId, startUtc, endExclusiveUtc, channel?.ToString())).ToListAsync(token), cancellationToken);
 
         return [.. rows.Select(row =>
         {
