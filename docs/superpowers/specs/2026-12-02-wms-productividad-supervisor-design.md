@@ -1,7 +1,7 @@
 # WMS: productividad de los operarios para el supervisor — diseño (backend)
 
-Fecha: 2026-12-02. Estado: **borrador, espera aprobación del owner** (contrato HTTP y permiso nuevos, y pruebas de arquitectura que cambian;
-§6, §8, §10 y §13).
+Fecha: 2026-12-02. Estado: **aprobado por el owner el 2026-12-02** con un comentario en la tarjeta («aprobado»): el contrato de §6, D-1 a D-5
+según la recomendación (§13) y el cambio de `CompositionRootTests` de §10 (137 a 138 permisos y la plantilla «Supervisor de bodega»).
 Repo: `qep-backend`, rama `feature/wms-productividad-supervisor` (desde `develop` `f9027d9d5`). Tarjeta: <https://trello.com/c/RMW035rv>.
 Base: [`2026-12-02-wms-mi-dia-design.md`](2026-12-02-wms-mi-dia-design.md) («Mi día», tarjeta <https://trello.com/c/ub6gvlJB>), ya en
 `develop` (merge `668515d46`).
@@ -296,7 +296,7 @@ mismo cambio.
 **Rollback:** revertir el código; no queda esquema. Antes conviene quitar el permiso de los roles editados (no verifiqué cómo trata el código
 viejo un permiso desconocido en un rol).
 
-## 13. Decisiones pendientes del owner
+## 13. Decisiones del owner (aprobadas el 2026-12-02 según la recomendación)
 
 1. **D-1 Permiso.** *Recomiendo* `wms.productivity.read` nuevo, en `admin` y «Supervisor de bodega», a mano en los tenants que ya tienen `wms`:
    separa repartir tareas de ver el rendimiento de las personas. *Alternativa:* reutilizar `wms.task.manage`; no hay trabajo de roles ni
