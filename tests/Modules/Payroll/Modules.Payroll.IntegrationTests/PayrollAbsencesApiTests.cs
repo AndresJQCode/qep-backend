@@ -317,6 +317,107 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
+    public async Task AnIbcOutOfRangeOrWithThreeDecimalsIs422WithTheField()
+    {
+        var scene = await NewSceneAsync();
+
+        var huge = await ProblemAsync(
+            await CreateRawAsync(scene, Body("2026-12-02", "2026-12-04", ibc: 100_000_000_000_000_000m)),
+            HttpStatusCode.UnprocessableEntity,
+            "validation.failed");
+        var decimals = await ProblemAsync(
+            await CreateRawAsync(scene, Body("2026-12-02", "2026-12-04", ibc: 2_800_000.123m)),
+            HttpStatusCode.UnprocessableEntity,
+            "validation.failed");
+
+        Assert.True(HasError(huge, "previousMonthIbc"));
+        Assert.True(HasError(decimals, "previousMonthIbc"));
+        Assert.Equal(0, (await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct))).GetArrayLength());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task EditingOnlyTheNotesDoesNotRevalidateTheContract()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, Body("2026-12-10", "2026-12-20")));
+        var id = absence.GetProperty("id").GetGuid();
+        // Hr ends the contract in the middle of the absence: the dates no longer fit, but the notes can still be corrected.
+        await TerminateAsync(scene, "2026-12-15");
+
+        var notes = await UpdateAsync(scene, id, Body("2026-12-10", "2026-12-20", notes: "Corregida"), Etag(absence));
+        var dates = await UpdateAsync(scene, id, Body("2026-12-10", "2026-12-21", notes: "Corregida"), "\"2\"");
+
+        var list = await OkAsync(notes);
+        Assert.Equal("Corregida", Single(list).GetProperty("notes").GetString());
+        await ProblemAsync(dates, HttpStatusCode.UnprocessableEntity, "payroll.absence.outside_contract");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task EditingOnlyTheNotesOfAnInactiveCompanyIsStillRejected()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, Body("2026-12-10", "2026-12-12")));
+        await DeactivateCompanyAsync(scene.Tenant.Admin, scene.Tenant.Id, scene.Setup.Company.Id);
+
+        var response = await UpdateAsync(scene, absence.GetProperty("id").GetGuid(), Body("2026-12-10", "2026-12-12", notes: "x"), Etag(absence));
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "payroll.company.inactive");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAbsenceOverAVacationIs409WithTheAbsenceCode()
+    {
+        var scene = await NewSceneAsync();
+        var vacationsUrl = $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/vacations";
+        var vacation = await scene.Tenant.Payroll.PostAsJsonAsync(
+            vacationsUrl, new { origin = "Qep", startDate = "2026-12-09", endDate = "2026-12-10" }, Ct);
+        Assert.Equal(HttpStatusCode.Created, vacation.StatusCode);
+        var beside = Single(await CreateAsync(scene, Body("2026-12-16", "2026-12-18")));
+
+        var post = await CreateRawAsync(scene, Body("2026-12-10", "2026-12-12"));
+        var put = await UpdateAsync(scene, beside.GetProperty("id").GetGuid(), Body("2026-12-10", "2026-12-18"), Etag(beside));
+
+        await ProblemAsync(post, HttpStatusCode.Conflict, "payroll.absence.overlap");
+        await ProblemAsync(put, HttpStatusCode.Conflict, "payroll.absence.overlap");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AVacationOverAnAbsenceSaysAbsenceInItsMessage()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-16", "2026-12-18"));
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/vacations",
+            new { origin = "Qep", startDate = "2026-12-14", endDate = "2026-12-17" },
+            Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.Conflict, "payroll.vacation.overlap");
+        Assert.Contains("absence", problem.GetProperty("detail").GetString(), StringComparison.OrdinalIgnoreCase);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task CanDeleteIsFalseWhenTheAbsenceHasAnExtension()
+    {
+        var scene = await NewSceneAsync();
+        var first = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+
+        var list = await CreateAsync(scene, Body("2026-12-05", "2026-12-08", extensionOf: first.GetProperty("id").GetGuid()));
+
+        var previous = ByStart(list, "2026-12-02");
+        var extension = ByStart(list, "2026-12-05");
+        Assert.False(previous.GetProperty("can").GetProperty("delete").GetBoolean());
+        Assert.True(previous.GetProperty("can").GetProperty("update").GetBoolean());
+        Assert.True(extension.GetProperty("can").GetProperty("delete").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task AnAbsenceOutsideTheContractIs422()
     {
         var scene = await NewSceneAsync();
@@ -363,13 +464,20 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
-    public async Task AnAbsenceInTheFutureIsAllowed()
+    public async Task AnAbsenceInAYearWithoutLegalValuesIsAllowed()
     {
         var scene = await NewSceneAsync();
+        // The precondition: there are no legal values for that date, so the exclusion by minimum wage cannot be evaluated.
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var missing = await Assert.ThrowsAsync<PayrollDomainException>(() => scope.ServiceProvider
+                .GetRequiredService<IPayrollLegalValues>().ResolveAsync(new DateOnly(2031, 3, 1), Ct));
+            Assert.Equal(PayrollErrorCodes.LegalParameterMissing, missing.Code);
+        }
 
-        var list = await CreateAsync(scene, Body("2027-03-01", "2027-03-05"));
+        var list = await CreateAsync(scene, Body("2031-03-01", "2031-03-05"));
 
-        Assert.Equal("2027-03-01", Single(list).GetProperty("startDate").GetString());
+        Assert.Equal("2031-03-01", Single(list).GetProperty("startDate").GetString());
         scene.Tenant.Dispose();
     }
 
@@ -625,7 +733,7 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
-    public async Task TwoOverlappingAbsencesWrittenAtOnceAreStoppedByTheDatabase()
+    public async Task TheDatabaseRejectsAnOverlapEvenWhenTheHandlerCheckIsSkipped()
     {
         var scene = await NewSceneAsync();
         await SaveRowAsync(scene.Tenant.Id, scene.Setup.Company.Id, scene.EmployeeId, AbsenceType.GeneralIllness, "2026-12-02", "2026-12-08");
@@ -744,7 +852,7 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
-    public async Task TheDatabaseStopsTwoExtensionsOfTheSameAbsenceWrittenAtOnce()
+    public async Task TheDatabaseRejectsASecondExtensionOfTheSameAbsence()
     {
         var scene = await NewSceneAsync();
         var first = await SaveRowAsync(

@@ -132,7 +132,8 @@ public sealed class AbsenceComposer(
                     days,
                     paidBy,
                     absence.Version,
-                    new AbsenceCanDto(Update: !frozen, Delete: !frozen));
+                    // An absence that another one extends cannot be deleted (the chain would break): the screen does not offer it.
+                    new AbsenceCanDto(Update: !frozen, Delete: !frozen && !all.Any(item => item.ExtensionOf == absence.Id)));
             })
             .ToList();
     }

@@ -42,10 +42,16 @@ internal static class VacationWrites
         PayrollConflicts.Run(() =>
         {
             // An absence in the same days is the same conflict for the screen: the days cannot be vacation and absence at once.
-            if (others.Any(other => other.Id != ignored && other.Overlaps(start, end)) || absences.Any(absence => absence.Overlaps(start, end)))
+            if (others.Any(other => other.Id != ignored && other.Overlaps(start, end)))
             {
                 throw new PayrollDomainException(
                     PayrollErrorCodes.VacationOverlap, "The employee already has vacations that overlap those dates.");
+            }
+
+            if (absences.Any(absence => absence.Overlaps(start, end)))
+            {
+                throw new PayrollDomainException(
+                    PayrollErrorCodes.VacationOverlap, "The employee already has an absence that overlaps those dates.");
             }
         });
 }

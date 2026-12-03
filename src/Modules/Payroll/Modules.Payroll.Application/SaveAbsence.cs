@@ -20,10 +20,13 @@ internal static class AbsenceWrites
     /// Overlap with the other absences of the employee in the company, ignoring <paramref name="ignored"/> (the one being edited). The
     /// database also stops it (<c>EX_absences_no_overlap</c>) for two simultaneous writes this read does not see.
     /// </summary>
-    public static void EnsureNoOverlap(IEnumerable<Absence> others, AbsenceId? ignored, DateOnly start, DateOnly end) =>
+    public static void EnsureNoOverlap(
+        IEnumerable<Absence> others, IEnumerable<Vacation> vacations, AbsenceId? ignored, DateOnly start, DateOnly end) =>
         PayrollConflicts.Run(() =>
         {
-            if (others.Any(other => other.Id != ignored && other.Overlaps(start, end)))
+            // A day cannot be vacation and absence at once (spec D-11): the same 409 for both.
+            if (others.Any(other => other.Id != ignored && other.Overlaps(start, end))
+                || vacations.Any(vacation => vacation.Overlaps(start, end)))
             {
                 throw new PayrollDomainException(
                     PayrollErrorCodes.AbsenceOverlap, "The employee already has an absence that overlaps those dates.");
@@ -40,6 +43,7 @@ public sealed class CreateAbsenceHandler(
     ITenantClock tenantClock,
     AbsenceRules rules,
     IAbsenceRepository absences,
+    IVacationRepository vacations,
     AbsenceLocks locks,
     AbsenceComposer composer,
     PeriodActors actors,
@@ -62,7 +66,9 @@ public sealed class CreateAbsenceHandler(
         await rules.CheckAsync(command.TenantId, command.CompanyId, command.EmployeeId, start, end, cancellationToken);
 
         var today = await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        AbsenceWrites.EnsureNoOverlap(today, null, start, end);
+        AbsenceWrites.EnsureNoOverlap(
+            today, await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken),
+            null, start, end);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var created = Absence.Create(
@@ -92,6 +98,7 @@ public sealed class UpdateAbsenceHandler(
     ITenantClock tenantClock,
     AbsenceRules rules,
     IAbsenceRepository absences,
+    IVacationRepository vacations,
     AbsenceLocks locks,
     AbsenceComposer composer,
     PeriodActors actors,
@@ -121,13 +128,30 @@ public sealed class UpdateAbsenceHandler(
         var type = Enum.Parse<AbsenceType>(request.Type!);
         var start = request.StartDate!.Value;
         var end = request.EndDate!.Value;
-        await rules.CheckAsync(command.TenantId, command.CompanyId, command.EmployeeId, start, end, cancellationToken);
+        var extensionOf = request.ExtensionOf is { } extension ? new AbsenceId(extension) : (AbsenceId?)null;
+
+        // Only the notes change: the contract and the eligibility are not read again (Hr may have moved them since), but the company
+        // must still be active. Anything else is checked as a new write.
+        var onlyNotes = found.Type == type && found.StartDate == start && found.EndDate == end
+            && found.ExtensionOf == extensionOf && found.PreviousMonthIbc == request.PreviousMonthIbc;
+        if (onlyNotes)
+        {
+            await rules.CheckCompanyAndEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
+        }
+        else
+        {
+            await rules.CheckAsync(command.TenantId, command.CompanyId, command.EmployeeId, start, end, cancellationToken);
+        }
 
         var today = await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        AbsenceWrites.EnsureNoOverlap(today, found.Id, start, end);
+        if (!onlyNotes)
+        {
+            AbsenceWrites.EnsureNoOverlap(
+                today, await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken),
+                found.Id, start, end);
+        }
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var extensionOf = request.ExtensionOf is { } extension ? new AbsenceId(extension) : (AbsenceId?)null;
 
         // The absence as it would be, not saved: the chain and the lock are checked with it before anything is written.
         var replacement = Absence.Create(

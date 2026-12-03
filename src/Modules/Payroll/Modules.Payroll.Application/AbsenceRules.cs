@@ -40,6 +40,18 @@ public sealed class AbsenceRules(
             inRange, inRange.Contracts.Select(item => new AbsenceContract(item.StartDate, item.EndedOn)).ToList());
     }
 
+    /// <summary>
+    /// What an edit of only the notes still checks: the company is active and the employee is in it. The contract and the eligibility are
+    /// not read again: Hr may have changed them since, and the notes do not depend on them.
+    /// </summary>
+    public async Task CheckCompanyAndEmployeeAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, CancellationToken cancellationToken)
+    {
+        var company = await companies.RequireAsync(tenantId, companyId, cancellationToken);
+        PayrollCompanies.EnsureActive(company, "An inactive company cannot change its absences.");
+        await employees.RequireInCompanyAsync(tenantId, companyId, employeeId, cancellationToken);
+    }
+
     // The quincena that contains the start must be able to liquidate the employee (an excluded one has no payroll to carry the absence).
     private async Task EnsureLiquidableAsync(
         Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, CancellationToken cancellationToken)

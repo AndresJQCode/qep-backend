@@ -88,6 +88,18 @@ public sealed class AbsenceValidatorsTests
     public void ThePreviousIbcMustBePositive(int value) => Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: value)));
 
     [Fact]
+    public void ThePreviousIbcHasAnUpperBoundAndAtMostTwoDecimals()
+    {
+        // 1e17 does not fit numeric(18,2) (a 500 at the database); three decimals would be rounded silently.
+        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: 100_000_000_000_000_000m)));
+        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: InputLimits.MoneyCeiling)));
+        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: 2_800_000.123m)));
+        Assert.Equal(["previousMonthIbc"], FailedPreview(Request(previousIbc: 2_800_000.123m)));
+        Assert.Empty(FailedWrite(Request(previousIbc: 2_800_000.12m)));
+        Assert.Empty(FailedWrite(Request(previousIbc: InputLimits.MoneyCeiling - 0.01m)));
+    }
+
+    [Fact]
     public void NotesTopAt500AndRejectNul()
     {
         Assert.Empty(FailedWrite(Request(notes: new string('a', 500))));

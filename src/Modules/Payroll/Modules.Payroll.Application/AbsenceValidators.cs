@@ -62,6 +62,11 @@ internal static class AbsenceShape
         {
             context.AddFailure("PreviousMonthIbc", "El IBC del mes anterior debe ser mayor que 0.");
         }
+        else if (previousMonthIbc is { } ibc && (ibc >= InputLimits.MoneyCeiling || !InputLimits.HasAtMostTwoDecimals(ibc)))
+        {
+            // numeric(18,2): a bigger value would be a 500 at the database and a third decimal would be rounded without saying so.
+            context.AddFailure("PreviousMonthIbc", "El IBC del mes anterior debe ser menor que 10 000 000 000 000 000 y tener máximo 2 decimales.");
+        }
     }
 
     public static void ValidateNotes<T>(FluentValidation.ValidationContext<T> context, string? notes)
