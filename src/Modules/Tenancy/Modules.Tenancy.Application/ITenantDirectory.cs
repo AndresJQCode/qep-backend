@@ -50,7 +50,9 @@ public sealed record TenantRegionalSettings(
     CustomerFieldPolicy? CustomerFieldPolicy = null,
     // Spec 2026-11-22 (i18n): el idioma del tenant, respaldo de quien no eligió uno. No es formato
     // regional, pero viaja acá por la misma razón que el país: todo miembro lo necesita en /auth/me.
-    string Language = SupportedLanguages.Default)
+    string Language = SupportedLanguages.Default,
+    // Spec 2026-12-02: el interruptor de creación de workspaces. Viaja en esta consulta para que /auth/me no gane otra.
+    bool AllowMemberWorkspaceCreation = false)
 {
     /// <summary>La política guardada, o el default (todo exigido) si quien armó el registro no la
     /// conoce. Un parámetro de record no admite <c>CustomerFieldPolicy.Default</c> como default.</summary>

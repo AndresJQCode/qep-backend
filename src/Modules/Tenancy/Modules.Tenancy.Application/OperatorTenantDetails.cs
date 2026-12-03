@@ -51,6 +51,13 @@ internal static class OperatorTenantDetails
             snapshot.TenantId, snapshot.Slug, snapshot.DisplayName, snapshot.CreatedAt, snapshot.Status.ToString(),
             snapshot.LastStatusChange?.OccurredAt,
             snapshot.LastStatusChange is { } change ? TenantChangeVocabulary.ToText(change.Reason) : null,
-            snapshot.Version, isOperator, modules, providers);
+            snapshot.Version, isOperator, modules, providers,
+            new OperatorWorkspaceCreationDto(
+                TenantChangeVocabulary.ToText(
+                    snapshot.AllowMemberWorkspaceCreation ? TenantModuleStatus.Active : TenantModuleStatus.Inactive),
+                snapshot.LastWorkspaceCreationChange?.OccurredAt,
+                snapshot.LastWorkspaceCreationChange is { } workspaceChange
+                    ? TenantChangeVocabulary.ToText(workspaceChange.Reason)
+                    : null));
     }
 }

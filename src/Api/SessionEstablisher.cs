@@ -135,7 +135,8 @@ internal sealed class SessionEstablisher(
                 regional is null ? null : ToResponse(regional.EffectiveCustomerFieldPolicy),
                 SupportedLanguages.Effective(
                     chosenLanguages.GetValueOrDefault(tenant.TenantId),
-                    regional?.Language)));
+                    regional?.Language),
+                regional?.AllowMemberWorkspaceCreation ?? false));
         }
 
         return responses;

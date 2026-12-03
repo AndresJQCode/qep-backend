@@ -75,7 +75,7 @@ internal static class OperatorSnapshots
         IReadOnlyDictionary<string, ChangeReason>? lastProviderReasons = null) =>
         new(tenantId.Value, "origen-botanico", "Origen Botánico", DateTimeOffset.UnixEpoch, status, 1,
             modules.ToArray(), lastReasons ?? new Dictionary<TenantModuleKey, ChangeReason>(), lastStatus,
-            providers ?? [], lastProviderReasons ?? new Dictionary<string, ChangeReason>());
+            providers ?? [], lastProviderReasons ?? new Dictionary<string, ChangeReason>(), false, null);
 
     public static IEnumerable<TenantModuleState> Signup() =>
         TenantModuleKeys.DefaultForNewTenants.Select(key =>
