@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- Sin el pool de pares (UsesTestHostPool): cada prueba tiene host propio porque el doble de Coordinadora anota llamadas. Del pool se
+       toman sólo el arranque compartido del servidor y el reintento de los transitorios de Docker, como SiigoApiHarness. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\Shared\TestHostPool\SharedServerStart.cs" Link="Shared\SharedServerStart.cs" />
+    <Compile Include="..\..\..\Shared\TestHostPool\DockerTransientRetry.cs" Link="Shared\DockerTransientRetry.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
+  </ItemGroup>
+</Project>

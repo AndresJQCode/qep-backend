@@ -243,6 +243,7 @@
   </Folder>
   <Folder Name="/tests/Modules/Coordinadora/">
     <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.UnitTests/Modules.Coordinadora.UnitTests.csproj" />
+    <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.IntegrationTests/Modules.Coordinadora.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Support/">
     <Project Path="src/Modules/Support/Modules.Support.Api/Modules.Support.Api.csproj" />
