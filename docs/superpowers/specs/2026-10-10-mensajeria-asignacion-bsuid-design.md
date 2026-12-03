@@ -54,7 +54,7 @@ datos de contacto (`REQUEST_CONTACT_INFO`), unir personas entre portafolios por
 | --- | --- | --- | --- |
 | 1 | Identidad | **BSUID**. La conversación se identifica por `(connection_id, user_id)`; `wa_id` queda como dato opcional (dígitos cuando está); `username` y `parent_user_id` son datos de perfil, no claves. Se envía con `recipient` = BSUID; las filas viejas sin BSUID envían con `to` hasta que su primer entrante con BSUID las adopta | Meta manda el BSUID **siempre** y el teléfono **a veces** (§3). Una clave que puede faltar no es clave. El `username` es opcional y cambia: tampoco |
 | 2 | Cliente incompleto | Todo el que escribe es cliente: si no existe, se crea con ficha **`Incomplete`**. Mientras lo sea, identificación, correo, dirección, ciudad, clasificación, CUC y teléfono pueden faltar. Completar = el `PUT` de hoy con todos los datos → `Complete` y CUC. No se le cotiza ni se le vende a un incompleto | La bandeja necesita un cliente estable al que colgar la conversación y la asignación; obligar a llenar la ficha antes de contestar frena la venta |
-| 3 | Asignación | `assigned_member_id` en la conversación. Cualquiera con `messaging.conversation.manage` toma (aun de otro asesor), transfiere o libera, siempre con `If-Match`. **Sólo el asignado responde**; responder una sin asignar la toma. Pegajosa por cliente: resolver no libera, y una conversación nueva del mismo cliente hereda el asignado | Un dueño por conversación evita respuestas cruzadas; tomar de otro sin pedir permiso evita que una conversación quede presa de alguien ausente |
+| 3 | Asignación | `assigned_member_id` en la conversación. Cualquiera con `messaging.conversation.manage` toma (aun de otro asesor), transfiere o libera, siempre con `If-Match`. **Sólo el asignado responde**; responder una sin asignar la toma. Pegajosa por cliente: resolver no libera, y una conversación nueva del mismo cliente hereda el asignado (sólo de una conversación no resuelta, corrección del owner 2026-12-02, §8.2) | Un dueño por conversación evita respuestas cruzadas; tomar de otro sin pedir permiso evita que una conversación quede presa de alguien ausente |
 | 4 | Respuestas citadas | `replyTo` opcional al enviar → `context.message_id` de Meta. Lo entrante se resuelve al ingerir. `Message.replyTo` en el contrato | Contexto en el hilo sin copiar el texto citado |
 | 5 | Eventos del sistema | Filas de `messages` con `direction = System` y `kind = Event`; nunca van a WhatsApp, no suben `unreadCount`, no cambian la foto de la lista, no se buscan | El historial cuenta qué pasó, en orden, con la misma paginación del hilo |
 | 6 | Envío | Se mantiene síncrono e idempotente por `clientId` (base §8.3). El frontend lo vuelve optimista con cola por conversación. **Sin cambio de contrato** | El 201/422 inmediato ya da lo que la burbuja necesita; la cola garantiza el orden |
@@ -636,6 +636,13 @@ cliente en el tenant (`IX_conversations_tenant_customer_activity`, cualquier con
 `assigned_member_id`; si `IMessagingAssignees.CanReplyAsync` lo confirma, la nueva nace asignada a
 esa membresía y lleva el evento `Inherited`. Si no, nace sin asignar.
 
+> **Corrección (decisión del owner, 2026-12-02, P16):** sólo cuentan las conversaciones del cliente que
+> **no estén `Resolved`**: se hereda de la más reciente **abierta** con `assigned_member_id`. Si la más
+> reciente con asignado está resuelta pero hay otra abierta con asignado, se hereda de la abierta. Sin
+> ninguna abierta con asignado, la conversación nace sin asignar y el entrante se encola para el bot
+> como el de cualquier conversación sin asesor. Vale para WhatsApp y para Instagram. El texto de arriba
+> («cualquier conexión y estado») queda reemplazado por esta nota en lo que toca al estado.
+
 ### 8.3 Cambio de número
 
 Dos señales, procesadas igual y de forma idempotente (la segunda no encuentra nada que cambiar):
@@ -958,3 +965,5 @@ Ninguna abierta.
   Quotations, columna `completeness` (Customers ya tiene un estado), `CHECK` sólo sobre columnas hoy
   `NOT NULL`, autoasignación fuera del candado largo, `GET /messaging/assignees`. D-A1 a D-A12 a
   ratificar.
+- 2026-12-02: por decisión del owner (P16) la herencia del asignado ignora las conversaciones `Resolved`
+  (§8.2, decisión 3). El resto del spec no cambia.
