@@ -70,7 +70,10 @@ public sealed partial class AgentSessionJobProcessor(
         {
             // Revisión final, hallazgo 4: el agente (o su versión) se borró con la sesión viva. No hay con qué responder, y descartar en
             // silencio dejaba la conversación asignada a un agente que no existe.
-            await GiveUpAsync(job, session.ConversationId, new AgentHandoffCause(HandoffCauseKind.AgentFailed, null, null), null, cancellationToken);
+            // Spec 2026-12-03: con código, para que el hilo y el historial digan qué pasó. Sin agente, se borró; con agente y sin la versión de
+            // la sesión, no tiene una publicada que la atienda.
+            var code = agent is null ? AgentHandoffCodes.AgentDeleted : AgentHandoffCodes.AgentNotPublished;
+            await GiveUpAsync(job, session.ConversationId, new AgentHandoffCause(HandoffCauseKind.AgentFailed, code, null), null, cancellationToken);
             return;
         }
 

@@ -497,6 +497,17 @@ public sealed class AgentBlockSessionProcessorTests
         Assert.All([offSession, deletedSession, claimedSession], session => Assert.Equal(AgentSessionStatus.Returned, session.Status));
     }
 
+    // Spec 2026-12-03: los códigos nuevos de un agente borrado o sin versión publicada son del hilo; el flujo del tenant lee el `reason` de siempre.
+    [Theory]
+    [InlineData(AgentHandoffCodes.AgentDeleted)]
+    [InlineData(AgentHandoffCodes.AgentNotPublished)]
+    public void TheNewUnavailableCodesLeaveABlockAsAgentUnavailable(string code)
+    {
+        var result = AgentBlockReturn.For(new AgentHandoffCause(HandoffCauseKind.AgentFailed, code, null));
+
+        Assert.Equal((AgentBlockOutputs.Error, AgentBlockReasons.AgentUnavailable), (result.Output, result.Reason));
+    }
+
     // Una persona tomó la conversación entre la verificación y el retorno: Mensajería rechaza el retorno y la sesión queda Interrupted.
     [Fact]
     public async Task AReturnTheConversationNoLongerWaitsForInterruptsTheSession()

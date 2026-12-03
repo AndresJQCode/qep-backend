@@ -611,12 +611,37 @@ public sealed class AgentSessionProcessorTests
         await world.Worker().ProcessAsync(job, TestContext.Current.CancellationToken);
 
         Assert.Empty(world.Model.Requests);
-        Assert.Equal(HandoffCauseKind.AgentFailed, Assert.Single(world.Conversations.Handoffs).Cause.Kind);
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal((HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentDeleted), (handoff.Cause.Kind, handoff.Cause.Code));
         Assert.Equal((AgentSessionStatus.Failed, ModelJobStatus.Failed), (session.Status, job.Status));
+        // Spec 2026-12-03: el código queda también en la sesión y en el trabajo, que es lo que el historial muestra.
+        Assert.Equal((nameof(HandoffCauseKind.AgentFailed), AgentHandoffCodes.AgentDeleted), (session.EndReason, session.FailureCode));
+        Assert.Equal(AgentHandoffCodes.AgentDeleted, job.ErrorCode);
+    }
+
+    // Spec 2026-12-03: el agente existe pero su versión de la sesión ya no (defensivo): agent_not_published, no agent_deleted.
+    [Fact]
+    public async Task AJobWhoseVersionIsGoneHandsOffAsNotPublished()
+    {
+        var world = new World();
+        var agent = PublishedAgent();
+        var session = world.Sessions.Live(agent);
+        typeof(AgentSession).GetProperty(nameof(AgentSession.AgentVersionId))!.SetValue(session, Guid.CreateVersion7());
+        world.Conversations.State = State("Active", "Agent", agent.Id);
+        var job = ModelJob.ForSession(Guid.CreateVersion7(), Tenant, session.Id, session.NextSeq - 1, Now, Now);
+
+        await world.Worker().ProcessAsync(job, TestContext.Current.CancellationToken);
+
+        Assert.Empty(world.Model.Requests);
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal((HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentNotPublished), (handoff.Cause.Kind, handoff.Cause.Code));
+        Assert.Equal(AgentHandoffCodes.AgentNotPublished, session.FailureCode);
+        Assert.Equal(AgentHandoffCodes.AgentNotPublished, job.ErrorCode);
     }
 
     // Revisión final, hallazgo 4: una conversación que una persona le devolvió al agente (Active, sin sesión viva) ya es del agente. Sin la
-    // cuenta de su proveedor no se abre sesión, y la conversación pasa a una persona en vez de quedar con un agente que no contesta.
+    // cuenta de su proveedor no se abre sesión de trabajo, y la conversación pasa a una persona en vez de quedar con un agente que no contesta.
+    // Spec 2026-12-03: la falla queda en el historial como una sesión fallida, sin turnos ni trabajo.
     [Fact]
     public async Task AReturnedConversationWithoutTheProviderAccountIsHandedOff()
     {
@@ -624,19 +649,20 @@ public sealed class AgentSessionProcessorTests
         var agent = PublishedAgent(provider: "openai");
         world.Sessions.Serving = agent;
         world.Conversations.State = State("Active", "Agent", agent.Id);
+        var item = Inbound();
 
-        var outcome = await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
+        var outcome = await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken);
 
         Assert.Equal(AiInboxOutcomes.ProviderUnavailable, outcome);
-        Assert.Empty(world.Sessions.All);
         var handoff = Assert.Single(world.Conversations.Handoffs);
         Assert.Equal(
             (HandoffCauseKind.ProviderFailed, AiErrorCodes.ProviderNotConfigured, "openai"), (handoff.Cause.Kind, handoff.Cause.Code, handoff.Cause.Provider));
+        AssertFailedSession(world, item, agent, nameof(HandoffCauseKind.ProviderFailed), AiErrorCodes.ProviderNotConfigured);
     }
 
     // Revisión final, hallazgo 4: un agente pausado no abre sesiones nuevas (D-A6), tampoco sobre una conversación devuelta.
     [Fact]
-    public async Task AReturnedConversationOfAPausedAgentIsHandedOffWithoutASession()
+    public async Task AReturnedConversationOfAPausedAgentIsHandedOffWithAFailedSession()
     {
         var world = new World();
         var agent = PublishedAgent();
@@ -644,32 +670,130 @@ public sealed class AgentSessionProcessorTests
         world.Sessions.Serving = agent;
         world.Conversations.State = State("Active", "Agent", agent.Id);
         world.Credentials.Available.Add("anthropic");
+        var item = Inbound();
 
-        var outcome = await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
+        var outcome = await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken);
 
         Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
-        Assert.Empty(world.Sessions.All);
-        Assert.Empty(world.Jobs.Added);
         // Con el código agent_paused, como el traspaso de la sesión viva: sin él, el aviso del hilo dice sólo «falló».
         var handoff = Assert.Single(world.Conversations.Handoffs);
         Assert.Equal(
             (HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentPaused, "anthropic"), (handoff.Cause.Kind, handoff.Cause.Code, handoff.Cause.Provider));
+        AssertFailedSession(world, item, agent, nameof(HandoffCauseKind.AgentFailed), AgentHandoffCodes.AgentPaused);
     }
 
-    // Revisión final, hallazgo 4: el agente que tenía la conversación ya no existe.
+    // Revisión final, hallazgo 4: el agente que tenía la conversación ya no existe. Spec 2026-12-03: lleva agent_deleted y deja una sesión
+    // fallida con la versión en blanco (referencia blanda, D-3).
     [Fact]
     public async Task AReturnedConversationOfADeletedAgentIsHandedOff()
     {
         var world = new World();
-        world.Conversations.State = State("Active", "Agent", Guid.CreateVersion7());
+        var deleted = Guid.CreateVersion7();
+        world.Conversations.State = State("Active", "Agent", deleted);
         world.Credentials.Available.Add("anthropic");
+        var item = Inbound();
+
+        var outcome = await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal((HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentDeleted, (string?)null), (handoff.Cause.Kind, handoff.Cause.Code, handoff.Cause.Provider));
+        var session = Assert.Single(world.Sessions.All);
+        Assert.Equal((deleted, Guid.Empty), (session.AgentId, session.AgentVersionId));
+        AssertFailedSession(world, item, null, nameof(HandoffCauseKind.AgentFailed), AgentHandoffCodes.AgentDeleted);
+    }
+
+    // Spec 2026-12-03 D-1: un agente que volvió a borrador (defensivo) no tiene versión publicada que lo atienda.
+    [Fact]
+    public async Task AReturnedConversationOfAnUnpublishedAgentIsHandedOffAsNotPublished()
+    {
+        var world = new World();
+        var agent = Agent.Create(Tenant, "Borrador", AgentConfig.Default(new AgentModelRef("anthropic", "claude-opus-5-5")), By, Now);
+        world.Sessions.Serving = agent;
+        world.Conversations.State = State("Active", "Agent", agent.Id);
+        world.Credentials.Available.Add("anthropic");
+        var item = Inbound();
+
+        var outcome = await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken);
+
+        Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal((HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentNotPublished), (handoff.Cause.Kind, handoff.Cause.Code));
+        AssertFailedSession(world, item, null, nameof(HandoffCauseKind.AgentFailed), AgentHandoffCodes.AgentNotPublished, agent.Id);
+    }
+
+    // Spec 2026-12-03, reintentos: el traspaso se confirma antes que la fila de Ai, y la misma fila de la cola no repite ni uno ni otra.
+    [Fact]
+    public async Task TheSameFailedRowTwiceIsADuplicateWithOneHandoffAndOneSession()
+    {
+        var world = new World();
+        world.Conversations.State = State("Active", "Agent", Guid.CreateVersion7());
+        var item = Inbound();
+        var sessionsAtHandoff = -1;
+        world.Conversations.OnHandoff = () => sessionsAtHandoff = world.Sessions.All.Count;
+
+        Assert.Equal(AiInboxOutcomes.HandedOff, await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken));
+        Assert.Equal(AiInboxOutcomes.Duplicate, await world.Inbound().ProcessAsync(item, TestContext.Current.CancellationToken));
+
+        Assert.Single(world.Conversations.Handoffs);
+        Assert.Single(world.Sessions.All);
+        // Nunca al revés: con la fila primero, un corte en el medio dejaría al reintento en duplicate y a nadie con la conversación.
+        Assert.Equal(0, sessionsAtHandoff);
+    }
+
+    // Spec 2026-12-03: si una persona tomó la conversación entre la lectura y el traspaso, no hubo traspaso y no se deja sesión fallida.
+    [Fact]
+    public async Task APersonWhoTookTheConversationInTheMiddleLeavesNoFailedSession()
+    {
+        var world = new World();
+        world.Conversations.State = State("Active", "Agent", Guid.CreateVersion7());
+        world.Conversations.NextHandoffFailure = new AgentBlockSessionProcessorTests.TestDomainException("messaging.automation.not_available");
+
+        await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
+
+        Assert.Empty(world.Conversations.Handoffs);
+        Assert.Empty(world.Sessions.All);
+    }
+
+    // Spec 2026-12-03: un conflicto de concurrencia deshace la unidad y la fila se reintenta, sin sesión guardada.
+    [Fact]
+    public async Task AConcurrencyConflictOnTheFailedHandoffRetriesWithoutASession()
+    {
+        var world = new World();
+        world.Conversations.State = State("Active", "Agent", Guid.CreateVersion7());
+        world.Conversations.NextHandoffFailure = new RequestConcurrencyException("concurrency.conflict", "The conversation changed.");
 
         var outcome = await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
 
-        Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
+        Assert.Equal(AiInboxOutcomes.Retry, outcome);
         Assert.Empty(world.Sessions.All);
-        var handoff = Assert.Single(world.Conversations.Handoffs);
-        Assert.Equal((HandoffCauseKind.AgentFailed, (string?)null), (handoff.Cause.Kind, handoff.Cause.Code));
+        Assert.Equal(0, world.UnitOfWork.Saves);
+    }
+
+    /// <summary>La sesión que deja una conversación devuelta que el agente no pudo retomar: fallida, del entrante, sin turnos, trabajo ni
+    /// consumo, y con el código de la causa.</summary>
+    private static void AssertFailedSession(World world, AiInboxItem item, Agent? agent, string endReason, string failureCode, Guid? agentId = null)
+    {
+        var session = Assert.Single(world.Sessions.All);
+        Assert.Equal(AgentSessionStatus.Failed, session.Status);
+        Assert.Equal((endReason, failureCode), (session.EndReason, session.FailureCode));
+        Assert.Equal(item.MessageId, session.LastInboundMessageId);
+        Assert.Equal(AiDeterministicIds.SessionFor(item.MessageId), session.Id);
+        Assert.Equal(AgentSessionOrigin.Connection, session.Origin);
+        Assert.Null(session.DelegationId);
+        Assert.Equal(1, session.NextSeq);
+        Assert.Equal((DateTimeOffset?)session.StartedAt, session.EndedAt);
+        if (agent is not null)
+        {
+            Assert.Equal((agent.Id, agent.PublishedVersionId!.Value), (session.AgentId, session.AgentVersionId));
+        }
+        else if (agentId is { } expected)
+        {
+            Assert.Equal((expected, Guid.Empty), (session.AgentId, session.AgentVersionId));
+        }
+
+        Assert.Empty(world.Sessions.Turns);
+        Assert.Empty(world.Jobs.Added);
     }
 
     // Revisión final, hallazgo 4 (§6.8): con el módulo apagado, la conversación del agente sin sesión viva también pasa a la bandeja.
@@ -1038,6 +1162,9 @@ public sealed class AgentSessionProcessorTests
         /// <summary>Lo que lanza el próximo traspaso, una sola vez (una carrera con Mensajería).</summary>
         public Exception? NextHandoffFailure { get; set; }
 
+        /// <summary>Se llama al confirmarse el traspaso, para que una prueba mire qué había guardado entonces.</summary>
+        public Action? OnHandoff { get; set; }
+
         public Task HandoffAsync(Guid tenantId, Guid conversationId, AgentHandoffCause cause, Guid? assignToMemberId, CancellationToken cancellationToken)
         {
             if (NextHandoffFailure is { } failure)
@@ -1046,6 +1173,7 @@ public sealed class AgentSessionProcessorTests
                 throw failure;
             }
 
+            OnHandoff?.Invoke();
             Handoffs.Add((cause, assignToMemberId));
             return Task.CompletedTask;
         }
