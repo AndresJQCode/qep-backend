@@ -679,6 +679,30 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // --- Deleting the employee (A-5, owner 2026-12-03): an absence would be left orphan with its type and notes, health data ---
+
+    [Fact]
+    public async Task AnEmployeeWithAnAbsenceCannotBeDeletedUntilItIsGone()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+        var employeeUrl = $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}";
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(employeeUrl, Ct));
+        var rejected = await scene.Tenant.Payroll.DeleteAsync(employeeUrl, Ct);
+
+        Assert.False(detail.GetProperty("canDelete").GetBoolean());
+        await ProblemAsync(rejected, HttpStatusCode.UnprocessableEntity, "hr.employee.not_deletable");
+
+        await OkAsync(await DeleteAsync(scene, absence.GetProperty("id").GetGuid(), Etag(absence)));
+        var detailAfter = await OkAsync(await scene.Tenant.Payroll.GetAsync(employeeUrl, Ct));
+        var deleted = await scene.Tenant.Payroll.DeleteAsync(employeeUrl, Ct);
+
+        Assert.True(detailAfter.GetProperty("canDelete").GetBoolean());
+        Assert.True(deleted.StatusCode == HttpStatusCode.NoContent, await BodyAsync(deleted));
+        scene.Tenant.Dispose();
+    }
+
     // --- Overlaps ---
 
     [Fact]

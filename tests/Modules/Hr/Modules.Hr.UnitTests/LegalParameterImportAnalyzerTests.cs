@@ -391,6 +391,26 @@ public sealed class LegalParameterImportAnalyzerTests
         Assert.Equal(1, world.StampReads);
     }
 
+    // A-1 (owner, 2026-12-03): a key without rows was never read by any payroll, like in the writer.
+    [Fact]
+    public async Task TheFirstRowOfAKeyWithoutRowsIsNotInUse()
+    {
+        var world = new World();
+        world.Values.RemoveAll(value => value.Key == LegalParameterKey.GeneralIllnessFirst90DaysRate);
+        world.Stamps = [new CalculatedPeriodStamp(new DateOnly(2026, 8, 1), Guid.NewGuid())];
+        world.Workbook = world.Workbook with
+        {
+            Parameters = [new ExcelLegalParameterRow(2, "GeneralIllnessFirst90DaysRate", "2025-01-01", "0.6667")],
+            Brackets = [],
+        };
+
+        var analysis = await world.AnalyzeAsync();
+
+        var item = Assert.Single(analysis.Preview.Items);
+        Assert.Equal(LegalParameterImportActions.Create, item.Action);
+        Assert.Single(analysis.ParameterEdits);
+    }
+
     [Fact]
     public async Task MissingNextYearRowsAreWarnings()
     {
