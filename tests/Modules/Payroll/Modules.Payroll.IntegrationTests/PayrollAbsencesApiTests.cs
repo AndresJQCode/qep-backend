@@ -62,8 +62,8 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         $"{scene.Tenant.Url}/companies/{companyId ?? scene.Setup.Company.Id}/employees/{employeeId ?? scene.EmployeeId}/absences";
 
     private static object Body(
-        string start, string end, string type = "GeneralIllness", Guid? extensionOf = null, decimal? ibc = null, string? notes = null) =>
-        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = ibc, notes };
+        string start, string end, string type = "GeneralIllness", Guid? extensionOf = null, decimal? ibc = null, string? notes = null, Guid? absenceId = null) =>
+        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = ibc, notes, absenceId };
 
     private static async Task<JsonElement> CreateAsync(Scene scene, object body, Guid? employeeId = null)
     {
@@ -237,6 +237,80 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(4, preview.GetProperty("firstDayNumber").GetInt32());
         Assert.Equal([("Eps", 4)], PaidBy(preview));
         scene.Tenant.Dispose();
+    }
+
+    // Editing the first of a chain: its own dates overlap the candidate, so it leaves the set and its extension would be orphaned.
+    [Fact]
+    public async Task PreviewWithTheIdOfASavedAbsenceKeepsItsExtensionsChained()
+    {
+        var scene = await NewSceneAsync();
+        var first = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+        var firstId = first.GetProperty("id").GetGuid();
+        await CreateAsync(scene, Body("2026-12-05", "2026-12-08", extensionOf: firstId));
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2026-12-03", absenceId: firstId), Ct);
+
+        var preview = await OkAsync(response);
+        Assert.Equal([("Employer", 2)], PaidBy(preview));
+        Assert.Equal(1, preview.GetProperty("firstDayNumber").GetInt32());
+        scene.Tenant.Dispose();
+    }
+
+    // Editing moves the saved absence to dates it does not overlap: it must not stay in the set next to its own candidate.
+    [Fact]
+    public async Task PreviewWithTheIdOfASavedAbsenceMovedElsewhereReplacesIt()
+    {
+        var scene = await NewSceneAsync();
+        var saved = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body("2026-12-10", "2026-12-12", absenceId: saved.GetProperty("id").GetGuid()),
+            Ct));
+
+        Assert.Equal([("Employer", 2), ("Eps", 1)], PaidBy(preview));
+        Assert.Equal(1, preview.GetProperty("firstDayNumber").GetInt32());
+        Assert.Equal(1, (await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct))).GetArrayLength());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewWithTheIdOfAChainedAbsenceKeepsTheChain()
+    {
+        var scene = await NewSceneAsync();
+        var first = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")));
+        var firstId = first.GetProperty("id").GetGuid();
+        var second = (await CreateAsync(scene, Body("2026-12-05", "2026-12-08", extensionOf: firstId)))
+            .EnumerateArray().Single(item => item.GetProperty("id").GetGuid() != firstId);
+
+        // Shortening the extension: its ordinal still continues the first one's days.
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body("2026-12-05", "2026-12-06", extensionOf: firstId, absenceId: second.GetProperty("id").GetGuid()),
+            Ct));
+
+        Assert.Equal(4, preview.GetProperty("firstDayNumber").GetInt32());
+        Assert.Equal([("Eps", 2)], PaidBy(preview));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewWithAnAbsenceIdThatIsNotTheEmployeesIs404()
+    {
+        var scene = await NewSceneAsync();
+        var other = await NewSceneAsync();
+        var theirs = Single(await CreateAsync(other, Body("2026-12-02", "2026-12-04"))).GetProperty("id").GetGuid();
+
+        var inexistent = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-10", "2026-12-12", absenceId: Guid.NewGuid()), Ct);
+        var ofAnotherEmployee = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-10", "2026-12-12", absenceId: theirs), Ct);
+
+        await ProblemAsync(inexistent, HttpStatusCode.NotFound, "payroll.absence.not_found");
+        await ProblemAsync(ofAnotherEmployee, HttpStatusCode.NotFound, "payroll.absence.not_found");
+        scene.Tenant.Dispose();
+        other.Tenant.Dispose();
     }
 
     [Fact]
