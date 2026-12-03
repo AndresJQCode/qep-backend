@@ -85,6 +85,12 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   resuelve el `clientId` por el hash de la clave, así que compartirla mezclaría las pruebas de
   un desarrollador con el tráfico real en sus logs, y rotarla obligaría a tocar producción.
 
+- **IMPORTANTE: una migración nunca borra datos** (decisión del owner, 2026-12-02: «no se puede eliminar datos en
+  migraciones»). Si parece necesario, **no se escribe: se alerta al owner** con la tabla y lo que se perdería, y se espera
+  su respuesta. Cuenta como borrar `DELETE`, `TRUNCATE`, quitar una tabla o columna, acortar o convertir una columna con
+  pérdida y un `UPDATE` que pise un valor guardado. También frena los `DROP` de «Migraciones de contrato pendientes» de
+  `docs/estado.md`. **Antes de cada merge con migraciones y de cada despliegue** se revisan todas las nuevas y se le
+  informa el resultado al owner, aunque ninguna borre.
 - **TDD obligatorio.** RED antes que GREEN, con evidencia literal de ambos.
 - **No inventar.** Campos, estados, rutas, permisos, roles y códigos de error deben existir en
   el código. Lo que falte se registra explícitamente como decisión pendiente, no se asume.

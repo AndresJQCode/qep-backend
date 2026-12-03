@@ -5,5 +5,9 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-02 — Mergeado a `develop`, sin push: **crear un workspace desde la sesión**, con interruptor por tenant en la consola de operador y
   quien lo crea como dueño y único miembro (rama `feature/tenancy-crear-workspace`, tarjeta `ilM5iNZr`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **regla IMPORTANTE, una migración nunca borra datos** y se alerta al owner (`CLAUDE.md`
+  § Reglas duras, rama `docs/regla-migraciones`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-02 — Mergeado a `develop`, sin push: **vuelve `RollingUpdate`**, por decisión del owner: no hay WMS en uso en producción
+  (rama `docs/migraciones-no-borran-datos`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-02 — Mergeado a `develop`, sin push: **manifiestos del próximo despliegue**, `Recreate` por el corte de WMS T6 y T7 y
   `Wms__InventoryEvents__StartAt`, sin el cual la API no arranca (rama `chore/despliegue-con-corte`, sin tarjeta: pedido del owner en el chat).
