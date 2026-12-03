@@ -543,8 +543,6 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   2026-11-29 y 30). Los diez harness del pool reintentan ese arranque (`SharedServerStart`) y guardan una falla que no es
   pasajera; los de contenedor por prueba, todavía no. **Buyers arranca su Postgres sin ese reintento** (`BuyersApiHarness`
   levanta su propio contenedor) y mostró el transitorio el 2026-12-01.
-- El Valkey de prueba a veces no arranca (`TimeoutException`). Causa sin identificar; desde `6fbffe1e1` reintenta una vez
-  y, si falla, deja el log del contenedor en la excepción (tarjeta `pLjRY8jU`). Con ese log se decide la causa.
 - Messaging `*SharedAcrossTwoHosts` (límite compartido entre dos hosts) dan 200 en vez de 429 a ratos, previas al pool.
   `RegistrationApiTests` es-ES (pedido de más de 100 s) fallaba con la máquina cargada; el tope de hosts propios de Tenancy
   (`OwnHostSlots`) y `ForwardedHeadersApiTests` sobre `/api/v1/version` lo atacan: **por confirmar** con el proyecto completo.

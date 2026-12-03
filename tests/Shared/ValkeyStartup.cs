@@ -7,9 +7,10 @@ namespace Qep.Tests.Shared;
 
 /// <summary>
 /// El arranque del Valkey de las pruebas, en un solo lugar (lo enlazan todos los <c>*.IntegrationTests</c> y
-/// <c>Bootstrapper.UnitTests</c>). A veces el contenedor no llega a «Ready to accept connections» y la clase entera cae con
-/// <see cref="TimeoutException"/>; el log del contenedor no quedaba (Ryuk lo borra) y nunca se supo por qué. Por eso cada
-/// intento tiene su propio tope, un intento fallido guarda el log antes de soltar el contenedor, se reintenta una vez con uno
+/// <c>Bootstrapper.UnitTests</c>). A veces el contenedor no quedaba listo y la clase entera caía con
+/// <see cref="TimeoutException"/>: el 2026-12-02 se vio que la espera leía el log con el reloj de Docker atrasado (ver
+/// <see cref="NewBuilder"/>). Queda la red de seguridad por si falla por otra causa: cada intento tiene su propio tope,
+/// un intento fallido guarda el log antes de soltar el contenedor, se reintenta una vez con uno
 /// nuevo, y si todo falla el log de cada intento viaja en el mensaje de la excepción.
 /// </summary>
 internal static class ValkeyStartup
