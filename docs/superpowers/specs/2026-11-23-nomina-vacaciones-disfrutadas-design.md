@@ -153,9 +153,13 @@ vacaciones ya registradas no cambian. Para recalcularlas se editan.
   contrato o un contrato nuevo en medio de las vacaciones no se soporta: se editan las vacaciones. Un cambio de salario (aumento)
   después del inicio no cambia el valor de las vacaciones (CST art. 192), y los aportes siguen el Decreto 806/1998 art. 70 igual.
 - **Días de nómina por quincena** (los que el motor paga y cotiza): se cuentan con la misma regla de 30 días de `WorkedDaysRule`
-  (una quincena completa son 15). Si las vacaciones cubren el último día de la quincena, sus días son `15 − (días de la quincena
-  antes del inicio)`. Si no, son los días reales. Así el 31 de diciembre no cuenta, y en febrero el final absorbe la diferencia.
-  Siempre se cumple `días trabajados + días de vacaciones = días cubiertos por el contrato`.
+  (una quincena completa son 15) sobre lo que el contrato cubre de la quincena (`ContractCoverage`, motor `2026.12.2`). Si las
+  vacaciones llegan al último día cubierto, sus días son `días cubiertos − (días cubiertos antes del inicio)`: con el contrato
+  cubriendo la quincena entera, `15 − (días de la quincena antes del inicio)`. Si no, son los días reales. Así el 31 de diciembre
+  no cuenta, en febrero el final absorbe la diferencia, y un contrato que empieza a mitad de quincena no deja días trabajados
+  negativos (ingreso el 20 de febrero con vacaciones 20-28: 9 días) ni uno que no existió (ingreso el 17 de un mes de 31 con
+  vacaciones 17-31: 15 días). Siempre se cumple `días trabajados + días de vacaciones = días cubiertos por el contrato`. En una
+  quincena Aprobada o Cerrada los días mostrados son los del resultado guardado, no los de hoy en Hr.
 - **Días trabajados** de la quincena: los de hoy (`WorkedDaysRule`) menos sus días de vacaciones. Pueden ser 0.
 
 ### Quién puede qué

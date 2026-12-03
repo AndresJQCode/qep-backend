@@ -21,7 +21,7 @@ public static class VacationPayRule
         var lines = new List<PayrollLine>();
         foreach (var vacation in input.Vacations.Where(item => item.PaidHere && item.Origin == VacationOrigin.Qep))
         {
-            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate);
+            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationDaysRule.ContractOf(input));
             var days = quincenas.Sum(item => item.Days);
 
             // Multiply first: one division keeps exact halves exact (see SalaryRule).

@@ -32,7 +32,7 @@ public static class VacationAdvanceRule
 
         foreach (var vacation in input.Vacations.Where(item => item.PaidHere && item.Origin == VacationOrigin.Qep))
         {
-            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate);
+            var quincenas = VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationDaysRule.ContractOf(input));
             // A typed IBC above the month cap would over-withhold what the month IBC (capped) never refunds; the photo keeps what was typed.
             var ibc = Math.Min(vacation.PreviousMonthIbc, legal.IbcCapSmmlv.Value * legal.Smmlv.Value);
             var fundRate = legal.SolidarityRate(ibc / legal.Smmlv.Value);
