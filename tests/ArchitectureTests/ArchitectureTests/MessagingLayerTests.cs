@@ -71,8 +71,8 @@ public sealed class MessagingLayerTests
         }
     }
 
-    // Messaging-media-reply R20: la compresión de imágenes es un puerto (IMessagingImageCompressor) con su adaptador
-    // ImageSharp en Bootstrapper; ninguna capa de Messaging decodifica imágenes.
+    // Messaging-media-reply R20: la compresión de imágenes es un puerto (IMessagingImageCompressor) con su adaptador en
+    // Bootstrapper sobre el motor compartido (spec 2026-12-03, R0); ninguna capa de Messaging decodifica imágenes.
     [Fact]
     public void NoLayerReferencesImageSharp()
     {
