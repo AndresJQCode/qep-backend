@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: una **conversación nueva hereda el asesor sólo de conversaciones sin resolver**, en WhatsApp e Instagram, por decisión del owner (rama `fix/messaging-heredar-asesor`, tarjeta `HgHMgr0m`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **hotfix, el entrante que reabre una conversación resuelta suelta al asesor** y vuelve a despertar al bot; la rama `hotfix/messaging-reapertura-libera-asesor` (`f6a5b73af`, sobre `main`) queda para que el owner la lleve a `main` (tarjeta `SUGppPdj`).
 - 2026-12-02 — Decisión del owner: el **tope de ramas abiertas sube de 3 a 5**, porque dos cupos los ocupan ramas en pausa; siguen 2 implementadores y las corridas de integración en fila (rama `chore/tope-de-ramas`).
 - 2026-12-02 — Mergeado a `develop`, sin push: el **PDF de la orden de compra rotula el documento del proveedor** como el de la cotización y ya no imprime `TAX_ID` (rama `fix/purchases-pdf-rotulo`, tarjeta `waUlhkg2`).
