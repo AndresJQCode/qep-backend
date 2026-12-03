@@ -1,6 +1,6 @@
 # Motor de optimización de imágenes, fotos de producto y miniaturas en las listas
 
-**Estado:** borrador. El owner ya decidió P3 y P5 (2026-12-03); siguen pendientes P1, P2 y P4. Cambia lo que se guarda de una
+**Estado:** listo para aprobación. El owner decidió P1–P5 el 2026-12-03. Cambia lo que se guarda de una
 imagen y agrega campos al contrato HTTP.
 
 **Intención del owner (2026-12-03, literal):**
@@ -226,9 +226,11 @@ lee esos mismos DTO.
 - **P3. Formato de salida.** **Decidido (owner, 2026-12-03, literal):** «Lo recomendable sería que la salida fuera en webp, excepto
   para el tema de envío de mensajes de WhatsApp que nos debemos adaptar a sus requerimientos». Reemplaza la decisión anterior del
   mismo día (PNG si tiene transparencia): WebP también guarda transparencia, así que el PNG no aporta nada en QEP.
-- **P4. Licencia de ImageSharp.** Subir a 3.2.1 o 4.1.4 cierra GHSA-44ch-5xxf-8g8f y los seis suprimidos, pero puede exigir licencia
-  comercial. Recomendado: aplicar ya la mitigación de R0 (`SkipMetadata` en PNG) y que el owner decida la licencia aparte. Con R0,
-  la subida toca un solo proyecto.
+- **P4. Licencia de ImageSharp.** **Decidido (owner, 2026-12-03, literal):** «dejemos la librería como esta asumiendo los riesgos».
+  Se queda en 3.1.12, sin licencia comercial y sin cambiar de librería; el owner asume GHSA-44ch-5xxf-8g8f y los seis avisos
+  suprimidos. La mitigación de R0 (`SkipMetadata` al decodificar) se conserva porque no cambia la librería y no cuesta nada
+  (decisión de quien escribe; se puede quitar). Cambiar de librería después (NetVips o SkiaSharp, gratuitas) sólo tocaría el
+  adaptador de R0.
 - **P5. Motor compartido (R0).** **Decidido (owner, 2026-12-03):** «un motor de optimozacion de imágenes que se pueda usar en
   diferentes partes de la app». Autoriza el cambio de arquitectura de R0: ImageSharp pasa a `BuildingBlocks.Infrastructure`, y
   Storage y Mensajería dependen del puerto. El aviso «Requiere autorización del owner» del gate por esa referencia queda cubierto por
