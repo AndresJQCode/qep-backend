@@ -52,6 +52,13 @@ internal static class ImageMetadataStripper
             var marker = content[position + 1];
             if (marker == 0xDA)
             {
+                // Desde el primer SOS se copia tal cual, así que antes se comprueba que no traiga metadatos: ningún APPn ni COM
+                // entre scans y nada después del EOI. Si no, la salida recodificada.
+                if (!ScansEndCleanly(content, position))
+                {
+                    return null;
+                }
+
                 output.Write(content, position, content.Length - position);
                 return removed ? output.ToArray() : content;
             }
@@ -88,6 +95,50 @@ internal static class ImageMetadataStripper
         }
 
         return null;
+    }
+
+    // Recorre desde el primer SOS: los datos de cada scan (donde 0xFF va seguido de 0x00 o de un RSTn), los segmentos entre scans
+    // (tablas, otro SOS) y el EOI. Falso si aparece un APPn o un COM, si falta el EOI o si queda algo después de él.
+    private static bool ScansEndCleanly(byte[] content, int position)
+    {
+        while (position + 1 < content.Length)
+        {
+            var marker = content[position + 1];
+            if (marker == 0xD9)
+            {
+                return position + 2 == content.Length;
+            }
+
+            if (marker is (>= 0xE0 and <= 0xEF) or 0xFE || position + 4 > content.Length)
+            {
+                return false;
+            }
+
+            var length = BinaryPrimitives.ReadUInt16BigEndian(content.AsSpan(position + 2));
+            var end = position + 2 + length;
+            if (length < 2 || end > content.Length)
+            {
+                return false;
+            }
+
+            position = end;
+            if (marker == 0xDA)
+            {
+                // Datos del scan hasta el siguiente marcador.
+                while (position + 1 < content.Length
+                    && (content[position] != 0xFF || content[position + 1] is 0x00 or 0xFF or (>= 0xD0 and <= 0xD7)))
+                {
+                    position += content[position] == 0xFF && content[position + 1] != 0xFF ? 2 : 1;
+                }
+            }
+
+            if (position + 1 >= content.Length || content[position] != 0xFF)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private static readonly HashSet<string> PngMetadataChunks = ["tEXt", "zTXt", "iTXt", "eXIf", "iCCP", "tIME"];
