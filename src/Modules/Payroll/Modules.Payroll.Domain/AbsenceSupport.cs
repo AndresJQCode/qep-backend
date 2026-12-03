@@ -14,4 +14,12 @@ public static class AbsenceSupport
         AbsenceType.WorkAccident or AbsenceType.PaidLeave => true,
         _ => false,
     };
+
+    /// <summary>
+    /// Si se liquida una ausencia hasta <paramref name="last"/>. Los tipos sólo se cierran desde un ordinal en adelante, así que el último
+    /// día calendario responde por todos, también si cae en un 31 que la nómina no paga: bloquear y previsualizar usan este mismo criterio.
+    /// </summary>
+    /// <param name="firstDayNumber">El ordinal en la cadena de <paramref name="start"/>.</param>
+    public static bool IsLiquidatedUpTo(AbsenceType type, int firstDayNumber, DateOnly start, DateOnly last) =>
+        IsLiquidated(type, firstDayNumber + (last.DayNumber - start.DayNumber));
 }

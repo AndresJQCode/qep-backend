@@ -2,9 +2,11 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
+using Modules.Payroll.Infrastructure.Persistence;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -173,6 +175,44 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         Assert.DoesNotContain("Texto reservado", last.GetProperty("result").GetRawText(), StringComparison.Ordinal);
         Assert.False((await PeriodAsync(scene)).GetProperty("sourceChanged").GetBoolean());
         Assert.False((await PeriodAsync(scene, second)).GetProperty("sourceChanged").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    // R-5 (b): the first half was liquidated and approved without the employee (Hr corrected the start of the contract afterwards), so
+    // nobody paid the absence days it has there. The detail shows the reason before liquidating.
+    [Fact]
+    public async Task AnAbsenceInAFirstHalfWithoutAResultOfTheEmployeeBlocksTheSecondOne()
+    {
+        var scene = await NewSceneAsync();
+        await HireAsync(scene.Tenant, HireBody(scene.Setup, startDate: "2025-01-01", amount: 3_000_000m, documentNumber: "1002"));
+        await LiquidatedAsync(scene);
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<PayrollDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"DELETE FROM payroll.employee_results WHERE period_id = {scene.PeriodId} AND employee_id = {scene.EmployeeId}", Ct);
+        }
+
+        await SaveRowAsync(scene, "2026-12-14", "2026-12-18");
+        var second = await OpenSecondHalfAsync(scene);
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{second}", Ct));
+        Assert.Equal(["AbsenceNotSupported"], BlockedReasons(detail));
+        await ProblemAsync(await TryLiquidateAsync(scene, second), HttpStatusCode.UnprocessableEntity, "payroll.liquidation.blocked");
+        scene.Tenant.Dispose();
+    }
+
+    // While the first half is a draft nobody has a result: the second one waits for it, and the employee is not shown as blocked.
+    [Fact]
+    public async Task ADraftFirstHalfDoesNotBlockTheEmployeesOfTheSecondOne()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, Body("2026-12-14", "2026-12-18"));
+        var second = await OpenSecondHalfAsync(scene);
+
+        Assert.Empty(BlockedReasons(await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{second}", Ct))));
+        await ProblemAsync(
+            await TryLiquidateAsync(scene, second), HttpStatusCode.UnprocessableEntity, "payroll.period.first_half_not_liquidated");
         scene.Tenant.Dispose();
     }
 

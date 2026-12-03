@@ -12,6 +12,7 @@ public sealed class PeriodComposer(
     IPayrollHrDirectory hr,
     IPayrollLegalValues legalValues,
     IPayrollResultStore results,
+    IPayrollPeriodRepository periods,
     PayrollCompanies companies,
     ConceptCatalog catalog,
     RecurringConceptComposer recurring,
@@ -147,6 +148,11 @@ public sealed class PeriodComposer(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
 
+        // Only an absence asks for the first half: without any it is not read.
+        var firstHalf = absencesByEmployee.Count == 0
+            ? null
+            : await FirstHalfResults.LoadAsync(periods, results, period, cancellationToken);
+
         var rows = new List<PayrollEmployeeRowDto>(employees.Count);
         var excluded = new List<ExcludedEmployeeDto>();
         var blocked = new List<BlockedEmployeeDto>();
@@ -159,7 +165,8 @@ public sealed class PeriodComposer(
                 absencesByEmployee[employee.EmployeeId],
                 vacationsByEmployee[employee.EmployeeId],
                 period.StartDate,
-                period.EndDate);
+                period.EndDate,
+                firstHalf?.IsMissing(employee.EmployeeId) ?? false);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 excluded.Add(new ExcludedEmployeeDto(

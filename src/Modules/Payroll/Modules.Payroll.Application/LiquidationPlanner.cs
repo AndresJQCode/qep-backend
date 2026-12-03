@@ -79,7 +79,8 @@ public sealed class LiquidationPlanner(
         var recurringByEmployee = (await recurring.ListByCompanyAsync(period.TenantId, period.CompanyId, cancellationToken))
             .GroupBy(item => item.EmployeeId)
             .ToDictionary(group => group.Key, group => (IReadOnlyList<RecurringConcept>)group.ToList());
-        var firstHalfResults = await FirstHalfResultsAsync(period, cancellationToken);
+        // The second half reads what the first one withheld and earned in the month; without a result everything starts at zero.
+        var firstHalf = await FirstHalfResults.LoadAsync(periods, results, period, cancellationToken);
         var captured = await periods.ListInputsAsync(period.TenantId, period.Id, cancellationToken);
 
         // One read for the whole company: what overlaps the month up to the end of this quincena (the second half counts the first).
@@ -113,7 +114,8 @@ public sealed class LiquidationPlanner(
                 absencesByEmployee[employee.EmployeeId],
                 employeeVacations,
                 period.StartDate,
-                period.EndDate);
+                period.EndDate,
+                firstHalf.IsMissing(employee.EmployeeId));
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 var reason = eligibility.Exclusion!.Value.ToString();
@@ -136,7 +138,7 @@ public sealed class LiquidationPlanner(
                 ? new Dictionary<Guid, decimal>()
                 : await accumulation.AccumulatedAsync(
                     period.TenantId, period.CompanyId, employee.EmployeeId, period.StartDate, cancellationToken);
-            var prior = firstHalfResults.GetValueOrDefault(employee.EmployeeId)?.Liquidation.Month ?? MonthAccumulators.Empty;
+            var prior = firstHalf.ByEmployee.GetValueOrDefault(employee.EmployeeId)?.Liquidation.Month ?? MonthAccumulators.Empty;
 
             var vacationPlan = await vacationInputs.BuildAsync(
                 period, employee, eligibility.Contract!, employeeVacations, overrides.Photos, cancellationToken);
@@ -159,23 +161,6 @@ public sealed class LiquidationPlanner(
             InputFingerprint.OfPeriod(liquidable.Select(item => (item.Source.EmployeeId, item.Fingerprint)), reasons),
             unpaid,
             [.. payingStarts]);
-    }
-
-    // The second half reads what the first one withheld and earned in the month; with no first half (or no result for an
-    // employee) everything starts at zero.
-    private async Task<IReadOnlyDictionary<Guid, EmployeeResult>> FirstHalfResultsAsync(
-        PayrollPeriod period, CancellationToken cancellationToken)
-    {
-        if (period.Half != PayrollHalf.Second)
-        {
-            return new Dictionary<Guid, EmployeeResult>();
-        }
-
-        var first = await periods.FindByStartAsync(
-            period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), cancellationToken);
-        return first is null
-            ? new Dictionary<Guid, EmployeeResult>()
-            : (await results.ListAsync(period.TenantId, first.Id, cancellationToken)).ToDictionary(result => result.EmployeeId);
     }
 
     internal static string FullNameOf(HrEmployeeSource employee) => $"{employee.FirstName} {employee.LastName}".Trim();

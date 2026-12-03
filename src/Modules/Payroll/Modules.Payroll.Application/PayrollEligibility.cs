@@ -155,17 +155,20 @@ public static class PayrollEligibility
     /// con <c>AbsenceOutsideContract</c>: Hr sólo trae los contratos que tocan la quincena, y con más de uno el empleado sale excluido, así
     /// que el contrato leído es el único que podría cubrirla. Una de antes de la quincena que tampoco toca el contrato es de un contrato
     /// anterior: bloquea con <c>AbsenceNotSupported</c> sólo si el contrato leído empieza en esta quincena, porque la primera la pagó con
-    /// el anterior y el IBC del mes, que se calcula con el contrato leído, perdería esos días. Un excluido sale igual.
+    /// el anterior y el IBC del mes, que se calcula con el contrato leído, perdería esos días. Lo mismo si la primera se liquidó sin el
+    /// empleado y la ausencia tiene días en ella (R-5): nadie los pagó y el mes cotizaría sobre ellos. Un excluido sale igual.
     /// </summary>
     /// <param name="employeeAbsences">Todas las del empleado en la empresa: el ordinal de un día sale de la cadena entera.</param>
     /// <param name="quincenaStart">First day of the quincena being read: what decides whether an absence outside the contract matters.</param>
     /// <param name="quincenaEnd">Last day of the quincena being read.</param>
+    /// <param name="withoutFirstHalfResult">This is a second half and the first one was liquidated without this employee.</param>
     public static EligibilityResult WithAbsences(
         EligibilityResult result,
         IEnumerable<Absence> employeeAbsences,
         IEnumerable<Vacation> employeeVacations,
         DateOnly quincenaStart,
-        DateOnly quincenaEnd)
+        DateOnly quincenaEnd,
+        bool withoutFirstHalfResult = false)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(employeeAbsences);
@@ -189,20 +192,24 @@ public static class PayrollEligibility
             return result;
         }
 
-        // The types only close from a day number on, so the last day read of each absence answers for all of them.
         var offsets = AbsenceChain.Offsets(all);
         bool EndsInAClosedDay(Absence absence)
         {
             var last = new[] { absence.EndDate, quincenaEnd, contractEnd }.Min();
-            return !AbsenceSupport.IsLiquidated(
-                absence.Type, offsets[absence.Id] + (last.DayNumber - absence.StartDate.DayNumber) + 1);
+            return !AbsenceSupport.IsLiquidatedUpTo(absence.Type, offsets[absence.Id] + 1, absence.StartDate, last);
         }
+
+        // Everything read is of this month up to the quincena, but an absence may come from the month before: only its days from the 1st on.
+        bool HasDaysInTheFirstHalf(Absence absence) =>
+            new[] { absence.StartDate, contract.StartDate, new DateOnly(quincenaStart.Year, quincenaStart.Month, 1) }.Max()
+                <= new[] { absence.EndDate, contractEnd, quincenaStart.AddDays(-1) }.Min();
 
         var ofAPreviousContract = contract.StartDate >= quincenaStart && absences.Any(absence =>
             absence.EndDate < quincenaStart && absence.EndDate < contract.StartDate);
         var vacations = employeeVacations.ToList();
         var blockers = new List<BlockerReason>(result.Blockers);
-        if (ofAPreviousContract || touching.Any(EndsInAClosedDay))
+        var unpaidFirstHalf = withoutFirstHalfResult && touching.Any(HasDaysInTheFirstHalf);
+        if (ofAPreviousContract || unpaidFirstHalf || touching.Any(EndsInAClosedDay))
         {
             blockers.Add(BlockerReason.AbsenceNotSupported);
         }

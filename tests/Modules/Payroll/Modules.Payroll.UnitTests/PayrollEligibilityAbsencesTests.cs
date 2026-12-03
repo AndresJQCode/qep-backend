@@ -30,8 +30,13 @@ public sealed class PayrollEligibilityAbsencesTests
         VacationId.New(), Tenant, Company, Employee, VacationOrigin.Qep, D(start), D(end), 5, D(end).AddDays(1), null, [], Now);
 
     private static EligibilityResult With(
-        EligibilityResult result, IEnumerable<Absence> absences, IEnumerable<Vacation> vacations, DateOnly? start = null, DateOnly? end = null) =>
-        PayrollEligibility.WithAbsences(result, absences, vacations, start ?? Start, end ?? End);
+        EligibilityResult result,
+        IEnumerable<Absence> absences,
+        IEnumerable<Vacation> vacations,
+        DateOnly? start = null,
+        DateOnly? end = null,
+        bool withoutFirstHalfResult = false) =>
+        PayrollEligibility.WithAbsences(result, absences, vacations, start ?? Start, end ?? End, withoutFirstHalfResult);
 
     [Fact]
     public void AnAbsenceThatTheContractNoLongerCoversBlocksWithOutsideContractOnly()
@@ -184,6 +189,26 @@ public sealed class PayrollEligibilityAbsencesTests
         var blocked = With(result, [Make("2026-11-03", "2026-11-05")], [], D("2026-11-16"), D("2026-11-30"));
 
         Assert.Equal([BlockerReason.AbsenceNotSupported], blocked.Blockers);
+    }
+
+    // R-5 (b): the same contract, but the first half has no result of the employee: nobody paid its absence days and the month would
+    // contribute over them. Only an absence with days in the first half that the contract covers matters.
+    [Theory]
+    [InlineData("2026-11-03", "2026-11-05", "2026-01-15", true, true)]
+    [InlineData("2026-11-14", "2026-11-18", "2026-01-15", true, true)]
+    [InlineData("2026-11-14", "2026-11-18", "2026-01-15", false, false)]
+    [InlineData("2026-11-16", "2026-11-18", "2026-01-15", true, false)]
+    [InlineData("2026-10-20", "2026-10-31", "2026-01-15", true, false)]
+    public void AnAbsenceInAFirstHalfWithoutAResultBlocksTheSecondOne(
+        string from, string to, string contractStart, bool withoutFirstHalfResult, bool blocks)
+    {
+        var employee = new HrEmployeeSource(
+            Guid.NewGuid(), "Ana", "Pérez", "CC", "1020304050", "Standard", false, [Contract(startDate: D(contractStart))], [DayOfWeek.Sunday]);
+        var result = PayrollEligibility.Evaluate(employee, D("2026-11-16"), D("2026-11-30"), Smmlv);
+
+        var evaluated = With(result, [Make(from, to)], [], D("2026-11-16"), D("2026-11-30"), withoutFirstHalfResult);
+
+        Assert.Equal(blocks ? [BlockerReason.AbsenceNotSupported] : [], evaluated.Blockers);
     }
 
     [Fact]
