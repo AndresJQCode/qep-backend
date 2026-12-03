@@ -44,7 +44,7 @@ public sealed record ImageProfile(
 
 /// <summary>
 /// Perfiles de la spec 2026-12-03 (tabla de R0). La calidad 85 sale de la medida de la spec (SSIM promedio 0,983 a 1600 px);
-/// el comprobante conserva su 2000 px y calidad 80 de la spec 2026-09-16 (D7).
+/// el comprobante conserva su 2000 px y calidad 80 de la spec 2026-09-16 (D7), y WhatsApp va a 80 por decisión del owner (2026-12-03).
 /// </summary>
 public static class ImageProfiles
 {
@@ -62,10 +62,11 @@ public static class ImageProfiles
 
     /// <summary>
     /// Asesor, campañas, programados y <c>ChatbotMedia</c>: sale JPEG porque es lo que Meta acepta. Sólo JPEG y PNG de entrada:
-    /// en Mensajería un WebP se manda como sticker, no como foto, así que nunca se comprime.
+    /// en Mensajería un WebP se manda como sticker, no como foto, así que nunca se comprime. Calidad 80, como antes del motor
+    /// (decisión del owner, 2026-12-03).
     /// </summary>
     public static readonly ImageProfile WhatsApp = new(
-        "whatsapp", 1600, ImageOutputFormat.Jpeg, 85, ImageInputFormats.Jpeg | ImageInputFormats.Png);
+        "whatsapp", 1600, ImageOutputFormat.Jpeg, 80, ImageInputFormats.Jpeg | ImageInputFormats.Png);
 
     /// <summary><c>MessageTemplate</c>: Meta no acepta WebP en el encabezado de una plantilla.</summary>
     public static readonly ImageProfile MessageTemplateHeader = new(

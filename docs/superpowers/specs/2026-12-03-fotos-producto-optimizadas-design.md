@@ -152,7 +152,7 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
   | Banner | `Store` | 2400 | WebP con pérdida | 85 |
   | Logo | `Tenant` | 1024 | WebP sin pérdida | — |
   | Comprobante | `PaymentProof` | 2000 | WebP con pérdida | 80 (como hoy) |
-  | WhatsApp | asesor, campañas, programados, `ChatbotMedia` | 1600 | JPEG (Meta) | 85 |
+  | WhatsApp | asesor, campañas, programados, `ChatbotMedia` | 1600 | JPEG (Meta) | 80 (decisión del owner 2026-12-03) |
   | Encabezado de plantilla | `MessageTemplate` | 1600 | JPEG; PNG si tiene transparencia (Meta no acepta WebP en plantillas) | 85 |
   | Miniatura | variante `thumbnail` de toda imagen | 320 | WebP con pérdida | 80 |
 

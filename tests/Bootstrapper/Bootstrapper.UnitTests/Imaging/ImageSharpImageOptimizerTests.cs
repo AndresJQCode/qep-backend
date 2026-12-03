@@ -93,6 +93,21 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.True(pixel.R > 245 && pixel.G > 245 && pixel.B > 245, $"esperaba blanco y salió {pixel}");
     }
 
+    // Decisión del owner (2026-12-03): lo que va a WhatsApp sale a calidad 80. El resultado es exactamente el JPEG q80 de los mismos
+    // píxeles; la imagen es ruidosa para que q80 y q85 difieran.
+    [Fact]
+    public async Task WhatsAppIsJpegAtQuality80()
+    {
+        var png = Png(Noisy(640, 480));
+
+        var image = await OptimizeAsync(png, ImageProfiles.WhatsApp);
+
+        using var reference = Image.Load<Rgba32>(png);
+        using var stream = new MemoryStream();
+        reference.Save(stream, new JpegEncoder { Quality = 80, SkipMetadata = true });
+        Assert.Equal(stream.ToArray(), image.Content);
+    }
+
     // En Mensajería un WebP sale como sticker, nunca como foto: el perfil de WhatsApp no lo decodifica.
     [Fact]
     public async Task WhatsAppDoesNotAcceptAWebp()
@@ -187,7 +202,7 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal((300, 200), (image.Width, image.Height));
     }
 
-    // Nunca empeora: un JPEG chico que ya está muy comprimido no se recodifica a q85 para quedar más pesado. Sale su mismo contenido,
+    // Nunca empeora: un JPEG chico que ya está muy comprimido no se recodifica a q80 para quedar más pesado. Sale su mismo contenido,
     // sólo sin metadatos.
     [Fact]
     public async Task AnAlreadyOptimizedJpegIsKeptWithoutMetadata()

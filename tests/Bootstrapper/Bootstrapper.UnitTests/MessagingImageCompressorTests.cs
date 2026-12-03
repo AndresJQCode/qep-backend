@@ -49,7 +49,7 @@ public sealed class MessagingImageCompressorTests
 
         Assert.NotNull(result);
         Assert.Equal((800, 600), (result.Width, result.Height));
-        Assert.True(result.Content.Length < originalLength, "q85 pesa menos que q100");
+        Assert.True(result.Content.Length < originalLength, "q80 pesa menos que q100");
         Assert.Equal("Jpeg", Image.Identify(result.Content).Metadata.DecodedImageFormat?.Name, ignoreCase: true);
     }
 
