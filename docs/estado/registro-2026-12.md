@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, frecuencia de los conceptos recurrentes y nota por empleado y quincena**; migración
+  aditiva (rama `feature/payroll-frecuencia-nota`, tarjeta `YwKCLis0`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **textos automáticos de Soporte (apertura con PIN y aviso de encuesta) ya no cuentan como
   respuesta humana** en los dos reportes de mensajería; marca en `messages.details` y migración de datos que marca lo ya guardado (rama
   `feature/reportes-textos-automaticos-soporte`, tarjeta `as2US1vM`).
