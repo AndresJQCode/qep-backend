@@ -253,7 +253,7 @@ public sealed class LegalParameterCacheTests(ValkeyPlainServer server) : IClassF
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { LegalParameters = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { LegalParameters = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new ValkeySessionCacheTests.FallbackCounter(factory);
             var gateway = new ValkeyGateway(
@@ -368,7 +368,7 @@ public sealed class LegalParameterCacheTests(ValkeyPlainServer server) : IClassF
         var ttl = await harness.Database.KeyTimeToLiveAsync(ValkeyKeys.LegalParametersTable(current));
 
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1));
+        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1) + ValkeyTestServer.ClockSkew);
     }
 
     // Review Focus 4: el lector que arrancó antes del commit no puede dejar su tabla vieja bajo la versión nueva.

@@ -89,7 +89,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
         Assert.Equal(seeded + 1, (long)await harness.Database.StringGetAsync(versionKey));
         var ttl = await harness.Database.KeyTimeToLiveAsync(versionKey);
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromDays(29), TimeSpan.FromDays(30));
+        Assert.InRange(ttl.Value, TimeSpan.FromDays(29), TimeSpan.FromDays(30) + ValkeyTestServer.ClockSkew);
 
         Assert.Null(await authorization.ResolvePermissionsAsync(userId, tenantId, Ct));
         Assert.Equal(2, memberships.Calls);
@@ -131,25 +131,45 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     {
         await using var harness = await Harness.StartAsync(ConnectionString());
         var gate = new ValkeyApiKeyTouchGate(harness.Gateway);
+
         var keyId = Guid.CreateVersion7();
 
         Assert.True(await gate.ShouldTouchAsync(keyId, Ct));
         Assert.False(await gate.ShouldTouchAsync(keyId, Ct));
         var touchTtl = await harness.Database.KeyTimeToLiveAsync($"qep:touch:apikey:{keyId:D}");
         Assert.NotNull(touchTtl);
-        Assert.InRange(touchTtl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
+        Assert.InRange(touchTtl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60) + ValkeyTestServer.ClockSkew);
 
-        // La clave del líder es fija: se limpia antes por si otra prueba de la clase la dejó (claves explícitas, nunca patrón).
-        await harness.Database.KeyDeleteAsync(QueueSamplerLeadership.Key);
-        var leader = new QueueSamplerLeadership(harness.Gateway);
-        var follower = new QueueSamplerLeadership(harness.Gateway);
+        // La clave del líder dura 15 s y el reloj del contenedor salta ~19 s (ValkeyTestServer.ClockSkew): un salto hacia adelante
+        // en medio la vence y la renovación da false (reproducido con carga de CPU, 2026-12-02). Si falla con la clave ya
+        // inexistente a los pocos segundos, no es la ACL ni el adaptador (una clave no vence legítimamente en < 15 s): se repite
+        // la secuencia. Cualquier otro fallo, o un mismo salto en todos los intentos, rompe la prueba.
+        const int maxAttempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            // La clave del líder es fija: se limpia antes por si otra prueba de la clase la dejó (claves explícitas, nunca patrón).
+            await harness.Database.KeyDeleteAsync(QueueSamplerLeadership.Key);
+            var leader = new QueueSamplerLeadership(harness.Gateway);
+            var follower = new QueueSamplerLeadership(harness.Gateway);
+            var stopwatch = Stopwatch.StartNew();
 
-        Assert.True(await leader.TryLeadAsync(Ct));
-        Assert.False(await follower.TryLeadAsync(Ct));
-        Assert.True(await leader.TryLeadAsync(Ct));
-        var leaderTtl = await harness.Database.KeyTimeToLiveAsync(QueueSamplerLeadership.Key);
-        Assert.NotNull(leaderTtl);
-        Assert.InRange(leaderTtl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15));
+            var led = await leader.TryLeadAsync(Ct);
+            var followed = await follower.TryLeadAsync(Ct);
+            var renewed = await leader.TryLeadAsync(Ct);
+            if (led && !followed && renewed)
+            {
+                var leaderTtl = await harness.Database.KeyTimeToLiveAsync(QueueSamplerLeadership.Key);
+                Assert.NotNull(leaderTtl);
+                Assert.InRange(leaderTtl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(15) + ValkeyTestServer.ClockSkew);
+                break;
+            }
+
+            var expiredEarly = !await harness.Database.KeyExistsAsync(QueueSamplerLeadership.Key)
+                && stopwatch.Elapsed < TimeSpan.FromSeconds(10);
+            Assert.True(
+                expiredEarly && attempt < maxAttempts,
+                $"Líder: led={led}, followed={followed}, renewed={renewed}; clave vencida antes de tiempo={expiredEarly}; intento {attempt}.");
+        }
 
         Assert.Equal(0, harness.Fallbacks.Count("api_key_touch"));
         Assert.Equal(0, harness.Fallbacks.Count("doorbells"));
@@ -162,7 +182,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
     {
         var ttl = await harness.Database.KeyTimeToLiveAsync(key);
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), max);
+        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), max + ValkeyTestServer.ClockSkew);
     }
 
     private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: true);
@@ -224,8 +244,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
             var options = Options.Create(new ValkeyOptions
             {
                 Enabled = true,
-                // Más holgado que los 100 ms de producción: la prueba mide permisos, no latencia del contenedor.
-                OperationTimeoutMs = 2000,
+                OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs,
                 Areas = { Sessions = true, Permissions = true, Doorbells = true, ApiKeyTouch = true },
             });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
@@ -233,7 +252,7 @@ public sealed class ValkeyAclCompatibilityTests(ValkeyAclServer server) : IClass
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
-            Assert.True(gateway.IsConnected);
+            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
             return new Harness(provider, connection, gateway, fallbacks);
         }
 

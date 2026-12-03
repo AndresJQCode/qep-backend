@@ -72,7 +72,7 @@ public sealed class ValkeyPresenceTests(ValkeyPlainServer server) : IClassFixtur
         Assert.Equal([member], connected[tenant]);
         var ttl = await pod.Database.KeyTimeToLiveAsync(ValkeyKeys.Presence(tenant));
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(120));
+        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(120) + ValkeyTestServer.ClockSkew);
     }
 
     // Review Focus 5: cerrar una pestaña no saca al miembro; cerrar la última sí.
@@ -212,7 +212,7 @@ public sealed class ValkeyPresenceTests(ValkeyPlainServer server) : IClassFixtur
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Presence = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Presence = true } });
 
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new FallbackCounter(factory);
