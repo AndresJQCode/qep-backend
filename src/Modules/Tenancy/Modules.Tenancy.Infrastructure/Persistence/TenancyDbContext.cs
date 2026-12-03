@@ -79,6 +79,12 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         tenant.Property(value => value.NumberFormat).HasColumnName("number_format").HasMaxLength(10).IsRequired();
         tenant.Property(value => value.Country).HasColumnName("country").HasMaxLength(2).IsRequired();
         tenant.Property(value => value.Language).HasColumnName("language").HasMaxLength(10).IsRequired();
+        // Spec 2026-12-02: apagado por defecto. El DEFAULT queda en la columna porque durante el rollout un pod viejo inserta
+        // tenants sin nombrarla.
+        tenant.Property(value => value.AllowMemberWorkspaceCreation)
+            .HasColumnName("allow_member_workspace_creation")
+            .IsRequired()
+            .HasDefaultValue(false);
         tenant.Property(value => value.PersonTypeRequirement)
             .HasColumnName("person_type_requirement")
             .HasMaxLength(20)

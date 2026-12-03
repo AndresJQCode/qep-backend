@@ -189,6 +189,12 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AllowMemberWorkspaceCreation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("allow_member_workspace_creation");
+
                     b.Property<string>("Country")
                         .IsRequired()
                         .HasMaxLength(2)
