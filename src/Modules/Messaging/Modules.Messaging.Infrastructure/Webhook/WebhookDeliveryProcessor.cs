@@ -457,8 +457,10 @@ internal sealed partial class WebhookDeliveryProcessor(
     }
 
     /// <summary>Spec 2026-10-10 §8.1, «Antes de la transacción»: con conversación y cliente no se llama a Customers. Si
-    /// no hay conversación, el asignado a heredar (§8.2, P16): la más reciente del cliente con asignado, si todavía puede
-    /// responder.</summary>
+    /// no hay conversación, el asignado a heredar (§8.2, P16, corregida por el owner el 2026-12-02): el de la más reciente del cliente
+    /// con asignado que NO esté <c>Resolved</c> (si la más reciente está resuelta, el de otra abierta con asignado; sin ninguna,
+    /// la nueva nace sin asesor y el entrante queda para el bot), si todavía puede responder. Instagram aplica lo mismo en
+    /// <c>IngestInstagramAsync</c>.</summary>
     private async Task<InboundContext> PrepareAsync(Guid tenantId, Guid connectionId, InboundMessage message, CancellationToken cancellationToken)
     {
         var existing = await dbContext.Database.SqlQuery<ExistingConversation>(
@@ -477,7 +479,7 @@ internal sealed partial class WebhookDeliveryProcessor(
             var candidates = await dbContext.Database.SqlQuery<Guid>(
                 $"""
                 SELECT assigned_member_id AS "Value" FROM messaging.conversations
-                WHERE tenant_id = {tenantId} AND customer_id = {customer.CustomerId} AND assigned_member_id IS NOT NULL
+                WHERE tenant_id = {tenantId} AND customer_id = {customer.CustomerId} AND assigned_member_id IS NOT NULL AND status <> 'Resolved'
                 ORDER BY last_activity_at DESC
                 LIMIT 1
                 """).ToListAsync(cancellationToken);
