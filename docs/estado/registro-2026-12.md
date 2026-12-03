@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-03 — Mergeado a `develop`, sin push: **un JPEG dañado ya no lanza `NullReferenceException`** en el compresor de mensajería ni en
+  Storage; se trata como imagen inválida (rama `fix/messaging-jpeg-danado`, tarjeta `mcHLyuuh`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R1** (registro, días, prórrogas y freno de liquidación); migración aditiva.
   No se despliega sin el primer tipo de R2 (rama `feature/payroll-ausencias`, tarjeta `zhlQpwV5`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **reporte de mensajería `summary` más rápido**, con índice nuevo y candado de arranque que
