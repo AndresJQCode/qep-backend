@@ -95,11 +95,13 @@ public sealed class CreateRecurringConceptHandler(
             request.Amount!.Value,
             concept.Kind == ConceptKind.Income ? request.SalaryConstitutive : null,
             request.Cap,
+            request.Frequency is null ? RecurringFrequency.EveryHalf : Enum.Parse<RecurringFrequency>(request.Frequency),
             now);
         recurring.Add(created);
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.RecurringCreated,
-            PayrollAuditActions.Resources.Recurring, created.Id.ToString(), ["conceptId", "mode", "amount", "salaryConstitutive", "cap"], now);
+            PayrollAuditActions.Resources.Recurring, created.Id.ToString(),
+            ["conceptId", "mode", "amount", "salaryConstitutive", "cap", "frequency"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ListAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
@@ -150,14 +152,19 @@ public sealed class UpdateRecurringConceptHandler(
         var mode = Enum.Parse<RecurringMode>(request.Mode!);
         var salaryConstitutive = concept.Kind == ConceptKind.Income ? request.SalaryConstitutive : null;
 
-        var changed = new List<string>(4);
+        // Ausente o nulo conserva lo guardado (como defaultOccasional en el PUT de concepto): la pantalla de antes no lo manda y este
+        // PUT reemplaza todas las condiciones.
+        var frequency = request.Frequency is null ? found.Frequency : Enum.Parse<RecurringFrequency>(request.Frequency);
+
+        var changed = new List<string>(5);
         PayrollSupport.Diff(changed, "mode", found.Mode, mode);
         PayrollSupport.Diff(changed, "amount", found.Amount, request.Amount!.Value);
         PayrollSupport.Diff(changed, "salaryConstitutive", found.SalaryConstitutive, salaryConstitutive);
         PayrollSupport.Diff(changed, "cap", found.Cap, request.Cap);
+        PayrollSupport.Diff(changed, "frequency", found.Frequency, frequency);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        found.Update(mode, request.Amount!.Value, salaryConstitutive, request.Cap, now);
+        found.Update(mode, request.Amount!.Value, salaryConstitutive, request.Cap, frequency, now);
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.RecurringUpdated,
             PayrollAuditActions.Resources.Recurring, found.Id.ToString(), changed, now);

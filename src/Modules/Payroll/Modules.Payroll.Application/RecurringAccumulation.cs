@@ -52,5 +52,6 @@ public sealed class RecurringConceptComposer(
         accumulated,
         row.Cap is { } cap ? Math.Max(0m, cap - accumulated) : null,
         row.StatusFor(accumulated).ToString(),
-        row.Version);
+        row.Version,
+        row.Frequency.ToString());
 }
