@@ -52,6 +52,12 @@ public static class InputFingerprint
             node["prior"]!.AsObject().Remove("occasionalIncome");
         }
 
+        // And for what the first half paid by absence: a month without any hashes as before the field existed.
+        if (node["prior"]!["absences"] is null or JsonArray { Count: 0 })
+        {
+            node["prior"]!.AsObject().Remove("absences");
+        }
+
         foreach (var list in ListsWithConceptNames)
         {
             foreach (var item in node[list]!.AsArray())

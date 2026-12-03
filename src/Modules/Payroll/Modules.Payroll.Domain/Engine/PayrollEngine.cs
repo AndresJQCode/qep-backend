@@ -97,7 +97,8 @@ public static class PayrollEngine
             prior.CompensationFund + summary.CompensationFund,
             prior.Icbf + summary.Icbf,
             prior.Sena + summary.Sena,
-            month.OccasionalIncomeMonth);
+            month.OccasionalIncomeMonth,
+            absencePay.Month);
 
         return new EmployeeLiquidation(
             input.EmployeeId,

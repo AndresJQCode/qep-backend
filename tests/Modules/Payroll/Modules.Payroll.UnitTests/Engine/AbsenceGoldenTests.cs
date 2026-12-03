@@ -189,8 +189,14 @@ public sealed class AbsenceGoldenTests
     [InlineData(AbsenceType.Maternity)]
     [InlineData(AbsenceType.Paternity)]
     [InlineData(AbsenceType.UnpaidLeave)]
-    public void AClosedTypeNeverGetsAValue(AbsenceType type) =>
-        Assert.Throws<InvalidOperationException>(() => Run("2026-11-01", Salary, Absence("2026-11-06", "2026-11-07", type: type)));
+    public void AClosedTypeNeverGetsAValue(AbsenceType type)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => Run("2026-11-01", Salary, Absence("2026-11-06", "2026-11-07", type: type)));
+
+        // The message reaches the logs: the type of an absence is health data.
+        Assert.DoesNotContain(type.ToString(), exception.Message, StringComparison.Ordinal);
+    }
 
     // C-4: licencia remunerada de 3 días, salario 3.000.000 e IBC anterior 3.300.000, empresa sin exoneración.
     //   Se pagan 3 × 100.000 = 300.000. Salario de 12 días = 1.200.000.
@@ -408,6 +414,89 @@ public sealed class AbsenceGoldenTests
         var (first, second) = Month("2026-11-01", "2026-11-16", input => input, Absence("2026-11-15", "2026-11-16", ibc: Smmlv));
 
         Assert.Equal((58_364m, 58_363m), (first.Summary.AbsencePay, second.Summary.AbsencePay));
+    }
+
+    /// <summary>
+    /// Las dos quincenas de noviembre cuando la base cambia entre ellas: la primera se liquidó con <paramref name="firstIbc"/> y la
+    /// segunda lee <paramref name="secondIbc"/> (se reabrió el mes anterior o se corrigió el IBC tecleado).
+    /// </summary>
+    private static (EmployeeLiquidation First, EmployeeLiquidation Second) MonthWithANewBase(
+        AbsenceInput absence, decimal firstIbc, decimal secondIbc)
+    {
+        var first = Run("2026-11-01", Salary, absence with { PreviousMonthIbc = firstIbc });
+        var second = PayrollEngine.Liquidate(
+            With(Input(D("2026-11-16"), Salary), absence with { PreviousMonthIbc = secondIbc }) with { Prior = first.Month });
+        return (first, second);
+    }
+
+    // R-2: incapacidad del 11 al 20, salario 3.000.000 (20 días trabajados = 2.000.000).
+    //   Día a 3.000.000 = 66.670 y a 3.600.000 = 80.004. De 3,0 a 3,6: la primera pagó 5 × 66.670 = 333.350 y el mes vale 800.040, así
+    //   que la segunda paga 466.690. Al revés: 400.020 pagados, mes 666.700, segunda 266.680.
+    //   El IBC del mes lleva lo pagado en el mes, ni un peso más: 2.800.040 y 2.666.700.
+    [Theory]
+    [InlineData(3_000_000, 3_600_000, 333_350, 466_690, 2_800_040)]
+    [InlineData(3_600_000, 3_000_000, 400_020, 266_680, 2_666_700)]
+    public void R2TheSecondHalfAdjustsWhatTheFirstOnePaidWithAnotherBase(
+        int firstIbc, int secondIbc, int firstPay, int secondPay, int ibc)
+    {
+        var (first, second) = MonthWithANewBase(Absence("2026-11-11", "2026-11-20"), firstIbc, secondIbc);
+
+        Assert.Equal((firstPay, secondPay), (first.Summary.AbsencePay, second.Summary.AbsencePay));
+        Assert.Equal(ibc, Amount(second, "ibc"));
+        Assert.Equal(first.Summary.AbsencePay, Traced(AbsenceLine(second), "Pagado en la primera quincena"));
+        // The five days of the first half with the new base, less what they were paid: ±66,670.
+        Assert.Equal(secondPay - firstPay, 2 * (decimal)Traced(AbsenceLine(second), "Ajuste de la primera quincena")!);
+    }
+
+    // R-2, sin línea negativa: del 11 al 16 con 4.500.000 la primera pagó 5 × 100.005 = 500.025. Con 3.000.000 el mes vale
+    //   6 × 66.670 = 400.020, menos de lo pagado: la segunda paga 0 y el mes y el IBC se quedan en los 500.025 pagados.
+    //   Trabajó 10 + 14 = 24 días: IBC = 2.400.000 + 500.025.
+    [Fact]
+    public void R2TheAdjustmentNeverTakesMoneyBack()
+    {
+        var (_, second) = MonthWithANewBase(Absence("2026-11-11", "2026-11-16"), 4_500_000m, 3_000_000m);
+
+        Assert.Equal(0m, second.Summary.AbsencePay);
+        Assert.Equal(2_900_025m, Amount(second, "ibc"));
+    }
+
+    // R-2: una ausencia que termina en la primera quincena no tiene línea en la segunda. No hay dónde ajustar: el IBC lleva lo que se
+    //   pagó (333.350) aunque la base nueva valga 400.020. IBC = 2.500.000 + 333.350.
+    [Fact]
+    public void R2AnAbsenceOfTheFirstHalfKeepsWhatItPaid()
+    {
+        var (_, second) = MonthWithANewBase(Absence("2026-11-11", "2026-11-15"), 3_000_000m, 3_600_000m);
+
+        Assert.Equal(0m, second.Summary.AbsencePay);
+        Assert.Equal(2_833_350m, Amount(second, "ibc"));
+    }
+
+    // R-2, licencia remunerada: se paga a salario (10 × 100.000 = 1.000.000) y sólo su IBC mira la base. Del 11 al 20 con la base nueva,
+    //   3.600.000 × 10 ÷ 30 = 1.200.000: IBC = 3.200.000. Si termina el 15 conserva la parte guardada, 3.000.000 × 5 ÷ 30 = 500.000:
+    //   IBC = 2.500.000 + 500.000.
+    [Theory]
+    [InlineData("2026-11-20", 500_000, 3_200_000)]
+    [InlineData("2026-11-15", 0, 3_000_000)]
+    public void R2APaidLeaveAdjustsOnlyItsIbc(string end, int secondPay, int ibc)
+    {
+        var (_, second) = MonthWithANewBase(Absence("2026-11-11", end, type: AbsenceType.PaidLeave), 3_000_000m, 3_600_000m);
+
+        Assert.Equal(secondPay, second.Summary.AbsencePay);
+        Assert.Equal(ibc, Amount(second, "ibc"));
+    }
+
+    // R-2: un acumulado guardado sin el campo se sigue leyendo; sin lo pagado, la primera quincena se recalcula como antes.
+    [Fact]
+    public void R2AMonthSavedWithoutTheAbsencesStillCloses()
+    {
+        var absence = Absence("2026-11-11", "2026-11-20");
+        var first = Run("2026-11-01", Salary, absence);
+
+        var second = PayrollEngine.Liquidate(
+            With(Input(D("2026-11-16"), Salary), absence) with { Prior = first.Month with { Absences = null } });
+
+        Assert.NotNull(first.Month.Absences);
+        Assert.Equal((333_350m, 333_350m), (first.Summary.AbsencePay, second.Summary.AbsencePay));
     }
 
     // Invariante del redondeo: lo pagado en las dos quincenas es siempre el redondeo del valor del mes entero.

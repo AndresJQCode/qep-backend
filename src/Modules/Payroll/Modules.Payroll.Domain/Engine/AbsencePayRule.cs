@@ -6,15 +6,21 @@ namespace Modules.Payroll.Domain.Engine;
 /// <param name="MonthIbcPart">La parte de las ausencias en el IBC del mes: lo pagado, salvo la licencia remunerada, que va al IBC anterior.</param>
 /// <param name="MonthPaidLeave">Lo pagado en el mes por licencia remunerada: entra al total del 40 % y a caja, ICBF y SENA.</param>
 /// <param name="ServiceValue">Los días de esta quincena a salario vigente: son tiempo de servicio para las provisiones (C-8).</param>
+/// <param name="Month">Lo pagado en el mes por cada ausencia, para el acumulado que lee la segunda quincena; nulo si no hay ninguna.</param>
 public sealed record AbsencePayOutcome(
-    IReadOnlyList<PayrollLine> Lines, decimal MonthIbcPart, decimal MonthPaidLeave, decimal ServiceValue)
+    IReadOnlyList<PayrollLine> Lines,
+    decimal MonthIbcPart,
+    decimal MonthPaidLeave,
+    decimal ServiceValue,
+    IReadOnlyList<MonthAbsence>? Month)
 {
-    public static AbsencePayOutcome None { get; } = new([], 0m, 0m, 0m);
+    public static AbsencePayOutcome None { get; } = new([], 0m, 0m, 0m, null);
 }
 
 /// <summary>
-/// El valor de cada ausencia en la quincena (spec 2026-12-03, «Cálculo»): cada quincena paga sus días, sin anticipo, y se redondea sobre
-/// el acumulado del mes para que el mes cierre exacto.
+/// El valor de cada ausencia en la quincena (spec 2026-12-03, «Cálculo»): cada quincena paga sus días, sin anticipo. La segunda paga el
+/// valor del mes menos lo que la primera pagó de verdad, para que el mes cierre exacto aunque la base haya cambiado entre las dos (R-2).
+/// Nunca devuelve plata: si la primera pagó de más, la segunda paga 0 y el mes se queda en lo pagado.
 /// </summary>
 public static class AbsencePayRule
 {
@@ -25,7 +31,7 @@ public static class AbsencePayRule
 
     private const string FallbackNote = "Sin IBC del mes anterior en QEP: se usa el salario";
     private const string Formula =
-        "redondeo al peso(valor de los días del mes hasta esta quincena) − redondeo al peso(valor de los días de la primera quincena)";
+        "máximo(0; redondeo al peso(valor de los días del mes hasta esta quincena) − pagado en la primera quincena)";
 
     // Generic on purpose (D-16): the line travels in the period, the detail and the trace; the type has its own field in AbsenceDto.
     private const string Label = "Ausencia";
@@ -40,43 +46,59 @@ public static class AbsencePayRule
         var lines = new List<PayrollLine>();
         var ibcPart = 0m;
         var paidLeave = 0m;
+        var months = new List<MonthAbsence>();
         foreach (var absence in input.Absences.OrderBy(item => item.StartDate).ThenBy(item => item.AbsenceId))
         {
             var before = Of(days.Before, absence);
             var here = Of(days.Here, absence);
-            var month = PayrollRounding.ToPeso(Value(absence, [.. before, .. here], input.Legal, input.Salaries));
-            if (absence.Type == AbsenceType.PaidLeave)
+            if (before.Count + here.Count == 0)
             {
-                paidLeave += month;
-                ibcPart += absence.PreviousMonthIbc * (before.Count + here.Count) / absence.PreviousMonthDays;
-            }
-            else
-            {
-                ibcPart += month;
+                continue;
             }
 
+            // Without the saved amount (a month liquidated before the field existed) the first half is worth what it is worth today.
+            var saved = before.Count == 0 ? null : input.Prior.Absences?.FirstOrDefault(item => item.AbsenceId == absence.AbsenceId);
+            var paidBefore = saved?.Paid ?? PayrollRounding.ToPeso(Value(absence, before, input.Legal, input.Salaries));
+            var amount = 0m;
             if (here.Count > 0)
             {
-                lines.Add(Line(input, absence, before, here));
+                amount = Amount(absence, before, here, input.Legal, input.Salaries, paidBefore);
+                lines.Add(Line(input, absence, before, here, paidBefore, amount));
             }
+
+            // The base of the month follows what was paid. The paid leave is the exception (C-4), and one without days here has no line
+            // to adjust on: it keeps the part of the first half.
+            var paid = paidBefore + amount;
+            var part = absence.Type != AbsenceType.PaidLeave
+                ? paid
+                : here.Count == 0 && saved is not null
+                    ? saved.IbcPart
+                    : absence.PreviousMonthIbc * (before.Count + here.Count) / absence.PreviousMonthDays;
+            months.Add(new MonthAbsence(absence.AbsenceId, paid, part));
+            ibcPart += part;
+            paidLeave += absence.Type == AbsenceType.PaidLeave ? paid : 0m;
         }
 
         var service = days.Here.Sum(day => SalaryOn(input.Salaries, day.Date)) / DaysPerMonth;
-        return new AbsencePayOutcome(lines, ibcPart, paidLeave, service);
+        return new AbsencePayOutcome(lines, ibcPart, paidLeave, service, months.Count == 0 ? null : months);
     }
 
     /// <summary>
     /// Lo que paga una quincena por <paramref name="absence"/>. Lo usan la línea y la previsualización, para que digan lo mismo.
     /// </summary>
     /// <param name="before">Sus días de la primera quincena cuando ésta es la segunda del mismo mes; vacía si no.</param>
+    /// <param name="paidBefore">Lo que la primera pagó de verdad; nulo si no se sabe y hay que calcularlo con lo de hoy.</param>
     public static decimal Amount(
         AbsenceInput absence,
         IReadOnlyList<AbsenceDay> before,
         IReadOnlyList<AbsenceDay> here,
         LegalValueSet legal,
-        IReadOnlyList<SalarySegmentSource> salaries) =>
-        PayrollRounding.ToPeso(Value(absence, [.. before, .. here], legal, salaries))
-            - PayrollRounding.ToPeso(Value(absence, before, legal, salaries));
+        IReadOnlyList<SalarySegmentSource> salaries,
+        decimal? paidBefore = null) =>
+        Math.Max(
+            0m,
+            PayrollRounding.ToPeso(Value(absence, [.. before, .. here], legal, salaries))
+                - (paidBefore ?? PayrollRounding.ToPeso(Value(absence, before, legal, salaries))));
 
     private static List<AbsenceDay> Of(IReadOnlyList<AbsenceDay> days, AbsenceInput absence) =>
         days.Where(day => day.Id.Value == absence.AbsenceId).ToList();
@@ -90,8 +112,9 @@ public static class AbsencePayRule
     {
         if (days.FirstOrDefault(day => !AbsenceSupport.IsLiquidated(absence.Type, day.DayNumber)) is { } closed)
         {
+            // Without the type: the message reaches the logs, and the type of an absence says something about a person's health.
             throw new InvalidOperationException(
-                $"Day {closed.DayNumber} of an absence of type {absence.Type} is not liquidated: the employee must be blocked.");
+                $"Day {closed.DayNumber} of absence {absence.AbsenceId} is not liquidated: the employee must be blocked.");
         }
 
         return absence.Type switch
@@ -124,7 +147,7 @@ public static class AbsencePayRule
             ?? salaries.MinBy(record => record.EffectiveDate)!).MonthlyAmount;
 
     private static PayrollLine Line(
-        EngineInput input, AbsenceInput absence, List<AbsenceDay> before, List<AbsenceDay> here)
+        EngineInput input, AbsenceInput absence, List<AbsenceDay> before, List<AbsenceDay> here, decimal paidBefore, decimal amount)
     {
         var legal = input.Legal;
         var inputs = new List<TraceInput>
@@ -158,8 +181,12 @@ public static class AbsencePayRule
         if (before.Count > 0)
         {
             inputs.Add(new TraceInput("Días de la primera quincena", before.Count));
-            inputs.Add(new TraceInput(
-                "Pagado en la primera quincena", PayrollRounding.ToPeso(Value(absence, before, legal, input.Salaries))));
+            inputs.Add(new TraceInput("Pagado en la primera quincena", paidBefore));
+            var adjustment = PayrollRounding.ToPeso(Value(absence, before, legal, input.Salaries)) - paidBefore;
+            if (adjustment != 0m)
+            {
+                inputs.Add(new TraceInput("Ajuste de la primera quincena", adjustment));
+            }
         }
 
         var note = BasisOf(absence.Type);
@@ -172,7 +199,7 @@ public static class AbsencePayRule
             CodePrefix + absence.AbsenceId,
             PayrollLineGroup.Earning,
             Label,
-            Amount(absence, before, here, legal, input.Salaries),
+            amount,
             null,
             new LineTrace(Formula, inputs, LegalValuesOf(absence.Type, [.. before, .. here], legal), note));
     }

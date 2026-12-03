@@ -62,6 +62,25 @@ public sealed class InputFingerprintTests
         Assert.Equal("f68ffce65e122351e6b277b12cff585b0e880784e8deb75b977079be0acccf52", InputFingerprint.Of(input));
     }
 
+    // R-2 (spec 2026-12-03): what the first half paid by absence is part of the prior, but a month without absences hashes as before the
+    // field existed, whether it was saved without it, with null or with an empty list.
+    [Fact]
+    public void AMonthWithoutAbsencesKeepsItsFingerprintAndOneWithThemChangesIt()
+    {
+        var first = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m));
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 2_500_000m) with { Prior = first.Month };
+        var json = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(first.Month, PayrollJson.Options))!.AsObject();
+        Assert.True(json.Remove("absences"));
+        var old = System.Text.Json.JsonSerializer.Deserialize<MonthAccumulators>(json.ToJsonString(), PayrollJson.Options)!;
+
+        Assert.Null(first.Month.Absences);
+        Assert.Equal(first.Month, old);
+        Assert.Equal(InputFingerprint.Of(input), InputFingerprint.Of(input with { Prior = old with { Absences = [] } }));
+        Assert.NotEqual(
+            InputFingerprint.Of(input),
+            InputFingerprint.Of(input with { Prior = old with { Absences = [new MonthAbsence(Guid.Empty, 333_350m, 333_350m)] } }));
+    }
+
     // The catalog of the system concepts does not enter the fingerprint (spec «catálogo de conceptos»): an employee with own homonyms of
     // «Celular» and «Primas extralegales» keeps the fingerprint that the code gave before the 31 new concepts. The input names no
     // system concept, so the literal does not depend on the catalog.
