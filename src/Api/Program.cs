@@ -351,6 +351,7 @@ app.MapVersionEndpoint();
 app.MapAuthSessionEndpoints();
 app.MapAuthPreferenceEndpoints();
 app.MapRegistrationEndpoints();
+app.MapMemberWorkspaceEndpoints();
 app.MapPasswordAuthEndpoints();
 app.MapAuthorizationCatalogEndpoints();
 app.MapWebTelemetryEndpoints();

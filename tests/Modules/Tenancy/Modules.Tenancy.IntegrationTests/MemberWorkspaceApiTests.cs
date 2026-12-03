@@ -39,6 +39,264 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         Assert.True((await SessionTenantAsync(owner.Client, owner.TenantId)).GetProperty("canCreateWorkspaces").GetBoolean());
     }
 
+    // DO-1, DO-2 y § 8.1: un asesor crea, queda dueño y la misma sesión lo ve enseguida, con permisos.
+    [Fact]
+    public async Task AnAdvisorCreatesAWorkspaceAndTheSameSessionSeesItAtOnce()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        var member = await JoinAsync(factory, owner);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        var before = await SnapshotAsync(factory, owner.TenantId);
+        var slug = NewSlug();
+
+        var response = await PostAsync(member.Client, owner.TenantId, new { displayName = "Mi Tienda", slug });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<WorkspacePayload>(Ct))!;
+        Assert.Equal(member.UserId, created.OwnerUserId);
+        Assert.NotEqual(owner.TenantId, created.TenantId);
+        Assert.Equal($"/api/v1/tenants/{created.TenantId}/settings", response.Headers.Location?.ToString());
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+
+        var session = await SessionTenantAsync(member.Client, created.TenantId);
+        Assert.Equal("Mi Tienda", session.GetProperty("displayName").GetString());
+        Assert.Equal("admin", Assert.Single(session.GetProperty("roles").EnumerateArray()).GetProperty("role").GetString());
+        Assert.False(session.GetProperty("canCreateWorkspaces").GetBoolean());
+        Assert.Equal(
+            ("CO", "COP", "America/Bogota"),
+            (session.GetProperty("country").GetString(), session.GetProperty("defaultCurrency").GetString(),
+                session.GetProperty("timeZone").GetString()));
+        var permissions = await AuthorizationAsync(member.Client, created.TenantId);
+        Assert.Equal(HttpStatusCode.OK, permissions.StatusCode);
+        Assert.Contains("tenancy.settings.update", await permissions.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(
+            ["catalog", "companies", "customers", "orders", "quotations", "reporting", "shopify"],
+            await ModuleKeysAsync(dbContext, created.TenantId));
+        // § 7: las dos filas, con origen, nuevo y actor.
+        Assert.Equal(
+            [
+                $"tenancy.tenant.registered|{created.TenantId}|{created.TenantId}|{member.UserId}|[]",
+                $"tenancy.workspace.created|{owner.TenantId}|{created.TenantId}|{member.UserId}|[]",
+            ],
+            await AuditOfAsync(dbContext, created.TenantId));
+        Assert.Equal(before, await SnapshotAsync(factory, owner.TenantId));
+    }
+
+    [Fact]
+    public async Task WithDefaultModulesOffTheWorkspaceHasNone()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new RealAuthFactory(database.GetConnectionString(), grantDefaultModulesOnSignup: false);
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+
+        var response = await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<WorkspacePayload>(Ct))!;
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Empty(await ModuleKeysAsync(scope.ServiceProvider.GetRequiredService<TenancyDbContext>(), created.TenantId));
+    }
+
+    [Fact]
+    public async Task WithTheSwitchOffNotEvenTheOwnerCreatesOne()
+    {
+        var owner = await RegisterAsync(Factory());
+
+        await AssertProblemAsync(
+            await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() }),
+            HttpStatusCode.Forbidden, "tenancy.workspace_creation.disabled");
+    }
+
+    // § 2.2, punto 4, y § 8.5: sin claim de tenant es 403 y no 500, y un tenant ajeno no se distingue de uno que no existe.
+    [Fact]
+    public async Task ATenantThatIsNotTheActiveOneIsForbiddenTheSameWay()
+    {
+        var factory = Factory();
+        var person = await RegisterAsync(factory);
+        var other = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, person.TenantId, allowed: true);
+        await SetSwitchAsync(factory, other.TenantId, allowed: true);
+        var body = new { displayName = "Mi Tienda", slug = NewSlug() };
+        var missing = Guid.CreateVersion7();
+
+        var bodies = new List<string>();
+        foreach (var (route, header) in new (Guid, Guid?)[]
+        {
+            (person.TenantId, null),
+            (other.TenantId, person.TenantId),
+            (person.TenantId, other.TenantId),
+            (other.TenantId, other.TenantId),
+            (missing, missing),
+        })
+        {
+            var response = await PostAsync(person.Client, route, body, header, sendHeader: header is not null);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            bodies.Add($"{problem.GetProperty("code")}|{problem.GetProperty("title")}|{problem.GetProperty("detail")}");
+        }
+
+        Assert.StartsWith("authorization.denied|", Assert.Single(bodies.Distinct()), StringComparison.Ordinal);
+    }
+
+    // § 8.2: la suspensión por SQL no sube la versión de acceso, así que la caché de permisos sigue tibia; manda la relectura.
+    [Fact]
+    public async Task ASuspendedMemberIsForbiddenEvenWithAWarmPermissionCache()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        var member = await JoinAsync(factory, owner);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        Assert.Equal(HttpStatusCode.OK, (await AuthorizationAsync(member.Client, owner.TenantId)).StatusCode);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE tenancy.memberships SET state = 'Suspended' WHERE tenant_id = {owner.TenantId} AND user_id = {member.UserId}",
+                Ct);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await AuthorizationAsync(member.Client, owner.TenantId)).StatusCode);
+        await AssertProblemAsync(
+            await PostAsync(member.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() }),
+            HttpStatusCode.Forbidden, "authorization.denied");
+    }
+
+    [Fact]
+    public async Task ItNeedsTheCsrfHeaderAndASession()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        var body = new { displayName = "Mi Tienda", slug = NewSlug() };
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden, (await PostAsync(owner.Client, owner.TenantId, body, csrf: false)).StatusCode);
+        using var anonymous = NewClient(factory);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(anonymous, owner.TenantId, body)).StatusCode);
+    }
+
+    [Fact]
+    public async Task EachInvalidBodyAnswersItsCode()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        var slug = NewSlug();
+
+        var empty = await PostAsync(owner.Client, owner.TenantId, new { });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
+        var problem = await empty.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.Equal(
+            ["DisplayName", "Slug"],
+            problem.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+
+        foreach (var (body, code) in new (object, string)[]
+        {
+            (new { displayName = "Mi Tienda", slug = "a!" }, "tenancy.slug.invalid"),
+            (new { displayName = "Mi Tienda", slug = "admin" }, "tenancy.slug.reserved"),
+            (new { displayName = "M", slug }, "tenancy.settings.display_name.invalid"),
+            (new { displayName = "Mi Tienda", slug, timeZone = "Marte/Olimpo" }, "tenancy.settings.time_zone.invalid"),
+            (new { displayName = "Mi Tienda", slug, language = "en-US" }, "tenancy.settings.language.invalid"),
+            (new { displayName = "Mi Tienda", slug = await SlugOfAsync(factory, owner.TenantId) }, "tenancy.slug.taken"),
+        })
+        {
+            await AssertProblemAsync(await PostAsync(owner.Client, owner.TenantId, body), HttpStatusCode.UnprocessableEntity, code);
+        }
+    }
+
+    // § 6.1: el doble clic y las dos pestañas reciben el mismo workspace.
+    [Fact]
+    public async Task TwoEqualRequestsAtOnceCreateOneWorkspace()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        var body = new { displayName = "Mi Tienda", slug = NewSlug() };
+
+        var responses = await Task.WhenAll(
+            PostAsync(owner.Client, owner.TenantId, body), PostAsync(owner.Client, owner.TenantId, body));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var ids = new List<Guid>();
+        foreach (var response in responses)
+        {
+            ids.Add((await response.Content.ReadFromJsonAsync<WorkspacePayload>(Ct))!.TenantId);
+        }
+
+        var created = Assert.Single(ids.Distinct());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(2, await dbContext.Memberships.CountAsync(membership => membership.UserId == owner.UserId, Ct));
+        Assert.Equal(2, (await AuditOfAsync(dbContext, created)).Count);
+    }
+
+    // El candado es por persona: contra otra decide IX_tenants_slug, y quien pierde no deja nada.
+    [Fact]
+    public async Task TwoPeopleRacingForTheSameSlugLeaveOneWorkspace()
+    {
+        var factory = Factory();
+        var one = await RegisterAsync(factory);
+        var other = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, one.TenantId, allowed: true);
+        await SetSwitchAsync(factory, other.TenantId, allowed: true);
+        var body = new { displayName = "Mi Tienda", slug = NewSlug() };
+
+        var responses = await Task.WhenAll(
+            PostAsync(one.Client, one.TenantId, body), PostAsync(other.Client, other.TenantId, body));
+
+        var loser = responses[0].StatusCode == HttpStatusCode.Created ? 1 : 0;
+        Assert.Equal(HttpStatusCode.Created, responses[1 - loser].StatusCode);
+        await AssertProblemAsync(responses[loser], HttpStatusCode.UnprocessableEntity, "tenancy.slug.taken");
+        var loserId = loser == 1 ? other.UserId : one.UserId;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(1, await dbContext.Tenants.CountAsync(tenant => tenant.Slug == body.slug, Ct));
+        Assert.Equal(1, await dbContext.Memberships.CountAsync(membership => membership.UserId == loserId, Ct));
+        Assert.Equal(0, await dbContext.Database.SqlQuery<int>(
+            $"SELECT count(*)::int AS \"Value\" FROM audit.entries WHERE actor_id = {loserId} AND action = 'tenancy.workspace.created'")
+            .SingleAsync(Ct));
+    }
+
+    // D-6: el tenant del registro es el primero de los cinco.
+    [Fact]
+    public async Task TheSixthWorkspaceInADayIsRateLimitedWithRetryAfter()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.Equal(
+                HttpStatusCode.Created,
+                (await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() })).StatusCode);
+        }
+
+        var rejected = await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() });
+
+        await AssertProblemAsync(rejected, HttpStatusCode.TooManyRequests, "tenancy.workspace_creation.limit_reached");
+        Assert.InRange(rejected.Headers.RetryAfter!.Delta!.Value, TimeSpan.FromHours(23), TimeSpan.FromHours(24));
+    }
+
+    // § 6.3: la política credentials, 10 por minuto por IP en esta ruta, antes de autenticar.
+    [Fact]
+    public async Task TheEleventhAttemptInAMinuteFromOneIpIsRejected()
+    {
+        using var anonymous = NewClient(Factory());
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 11; i++)
+        {
+            statuses.Add((await PostAsync(anonymous, Guid.CreateVersion7(), new { })).StatusCode);
+        }
+
+        Assert.Equal(10, statuses.Count(status => status == HttpStatusCode.Unauthorized));
+        Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
+    }
+
     // § 5: un pod viejo inserta tenants sin nombrar la columna.
     [Fact]
     public async Task ATenantInsertedWithoutTheColumnIsOff()
@@ -61,5 +319,77 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         Assert.False(await dbContext.Database
             .SqlQuery<bool>($"SELECT allow_member_workspace_creation AS \"Value\" FROM tenancy.tenants WHERE id = {tenantId}")
             .SingleAsync(Ct));
+    }
+
+    private static async Task<HttpResponseMessage> PostAsync(
+        HttpClient client, Guid originTenantId, object body, Guid? tenantHeader = null, bool sendHeader = true, bool csrf = true)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{originTenantId}/workspaces")
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (sendHeader)
+        {
+            request.Headers.Add("X-Tenant-Id", (tenantHeader ?? originTenantId).ToString());
+        }
+
+        if (csrf)
+        {
+            request.Headers.Add("X-Qep-Client", "web");
+        }
+
+        return await client.SendAsync(request, Ct);
+    }
+
+    private static async Task<HttpResponseMessage> AuthorizationAsync(HttpClient client, Guid tenantId)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{tenantId}/authorization/me");
+        request.Headers.Add("X-Tenant-Id", tenantId.ToString());
+        return await client.SendAsync(request, Ct);
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal((status, code), (response.StatusCode, problem.GetProperty("code").GetString()));
+    }
+
+    private static Task<List<string>> ModuleKeysAsync(TenancyDbContext dbContext, Guid tenantId) =>
+        dbContext.Database
+            .SqlQuery<string>($"SELECT module_key AS \"Value\" FROM tenancy.tenant_modules WHERE tenant_id = {tenantId} ORDER BY 1")
+            .ToListAsync(Ct);
+
+    /// <summary>Las filas de auditoría sobre ese tenant: acción, tenant de la fila, recurso, actor y campos.</summary>
+    private static Task<List<string>> AuditOfAsync(TenancyDbContext dbContext, Guid resourceTenantId) =>
+        dbContext.Database
+            .SqlQuery<string>($"""
+                SELECT action || '|' || tenant_id || '|' || resource_id || '|' || actor_id || '|' || changed_fields::text AS "Value"
+                FROM audit.entries
+                WHERE resource_type = 'tenant' AND resource_id = {resourceTenantId.ToString()}
+                ORDER BY action
+                """)
+            .ToListAsync(Ct);
+
+    private static async Task<string> SlugOfAsync(RealAuthFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<string>($"SELECT slug AS \"Value\" FROM tenancy.tenants WHERE id = {tenantId}")
+            .SingleAsync(Ct);
+    }
+
+    /// <summary>Lo que no puede cambiar en el tenant de origen: versión, miembros, módulos y roles.</summary>
+    private static async Task<string> SnapshotAsync(RealAuthFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<string>($"""
+                SELECT concat_ws('|',
+                    (SELECT version || ':' || updated_at FROM tenancy.tenants WHERE id = {tenantId}),
+                    (SELECT string_agg(id || ':' || version || ':' || state, ',' ORDER BY id) FROM tenancy.memberships WHERE tenant_id = {tenantId}),
+                    (SELECT string_agg(module_key || ':' || status, ',' ORDER BY module_key) FROM tenancy.tenant_modules WHERE tenant_id = {tenantId}),
+                    (SELECT string_agg(id::text, ',' ORDER BY id) FROM "authorization".roles WHERE tenant_id = {tenantId})) AS "Value"
+                """)
+            .SingleAsync(Ct);
     }
 }
