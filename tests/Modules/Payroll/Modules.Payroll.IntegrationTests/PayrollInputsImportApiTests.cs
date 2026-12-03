@@ -173,10 +173,12 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         Assert.Equal(["1001", "1002"], documents.Order());
 
         var values = workbook.Worksheet("Valores válidos").Column(1).CellsUsed().Skip(1).Select(cell => cell.GetString()).ToList();
-        Assert.Equal(44, values.Count);
+        // Two more since the severance and severance interest payments joined the system catalog.
+        Assert.Equal(46, values.Count);
         Assert.Contains("Hora extra diurna", values);
         Assert.Contains("Otra deducción", values);
         Assert.Contains("Libranza", values);
+        Assert.Contains("Pago de cesantías", values);
         Assert.DoesNotContain("Embargo viejo", values);
         Assert.Contains(PayrollLabels.Yes, workbook.Worksheet("Valores válidos").Column(2).CellsUsed().Select(cell => cell.GetString()));
         scene.Tenant.Dispose();
