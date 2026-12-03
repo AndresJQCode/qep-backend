@@ -519,17 +519,14 @@ Tarjeta <https://trello.com/c/M64rX2hG>. El owner respondió **«Aprobado»** a 
 | **A-3** | La base por día de una ausencia nunca supera 25 SMMLV ÷ 30, en las tres fuentes | `AbsenceBase.CappedBy`: `ibc = mínimo(ibc; IbcCapSmmlv × Smmlv × días cotizados ÷ 30)`, con la foto legal de la quincena, al liquidar y al previsualizar. Tecleada y salario van con 30 días (igual que R-3); la de QEP, con los días cotizados del mes parcial. Ejemplo: salario 50.000.000, ingreso el 8 de octubre (23 días, IBC 38.333.333): base 33.559.012,5, **1.459.087,5 por día**, no 1.666.667 |
 | **A-4** | Sin piso del mínimo en `WorkAccident` | Sin cambio hasta que responda el contador |
 | **A-5** | No se borra un empleado que tiene ausencias | `DELETE /api/v1/tenants/{tenantId}/hr/employees/{employeeId}` responde **422 `hr.employee.not_deletable`** (el código que ya usa el borrado, sin código nuevo) si el empleado tiene alguna ausencia en cualquier empresa del tenant, y `EmployeeDetailDto.canDelete` sale `false`. Hr no referencia a Payroll: puerto `IEmployeeAbsences` en Hr y `IPayrollEmployeeAbsences` en Payroll, con el adaptador en el Bootstrapper, como `IFrozenPayrollPeriods` |
-| **A-6** | Campo opcional en `POST …/absences/preview` para saber qué ausencia se edita | **Sin construir: el nombre del campo no está en el spec ni en la revisión de R1** (que sólo dice «un campo opcional nuevo en el contrato»). Ver «Pendiente de A-6» |
+| **A-6** | Campo opcional en `POST …/absences/preview` para saber qué ausencia se edita | `absenceId: Guid?` en el cuerpo, nulo al crear (sin cambio). Con valor, el preview quita esa ausencia guardada del conjunto del empleado y pone la candidata con ese mismo id, así la cadena de prórrogas (`extensionOf`) y el ordinal no se rompen y sus días no se cuentan dos veces. Si el id no existe en esa empresa, ese empleado y ese tenant: **404 `payroll.absence.not_found`** (el código que ya usan PUT y DELETE). Rutas, permisos, forma de la respuesta y migraciones, sin cambio |
 | **A-7** | La auditoría sigue sin `type` ni `notes` | Sin cambio: son datos de salud |
 
 **Versión del motor:** sigue en `2026.12.3`. A-3 cambia la entrada (`AbsenceInput.PreviousMonthIbc`), no una regla del motor,
 igual que R-3. Ningún caso de oro cambia. La huella sí cambia para quien tenga la base topada (sueldo de más de 25 SMMLV con el
 mes anterior parcial en QEP): su quincena Liquidada queda por volver a liquidar.
 
-**Pendiente de A-6 (decisión del owner):** el arreglo es que la previsualización excluya la ausencia que se edita y ponga la
-candidata en su lugar (con su id, para no romper la cadena). Propuesta: `absenceId: Guid?` en el cuerpo del preview, nulo al
-crear; si no existe en esa empresa y empleado, 404 `payroll.absence.not_found`. Alternativa: `excludeAbsenceId`, como
-`excludeProductId` y `excludeCustomerId`.
+**A-6 (aprobado por el owner 2026-12-03, «Aprobado» sobre la opción recomendada):** `absenceId` en el cuerpo del preview, como describe la fila. Se descartó `excludeAbsenceId` (como `excludeProductId` y `excludeCustomerId`) porque la candidata ocupa el lugar de la ausencia y no sólo se excluye la guardada.
 
 ## Decisiones que toma el owner
 
