@@ -14,6 +14,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
 
+    public DbSet<UserTablePreference> UserTablePreferences => Set<UserTablePreference>();
+
     public DbSet<PasswordCredential> PasswordCredentials => Set<PasswordCredential>();
 
     public DbSet<EmailToken> EmailTokens => Set<EmailToken>();
@@ -38,6 +40,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         ConfigureEmailChallenge(modelBuilder);
         ConfigureTermsAcceptance(modelBuilder);
         ConfigureUserPreference(modelBuilder);
+        ConfigureUserTablePreference(modelBuilder);
         // audit.entries es propiedad del módulo Audit; acá se mapea como proyección de
         // escritura ExcludeFromMigrations para que las auditorías de emisión/revocación de sesión
         // commiteen atómicas en la transacción de este contexto (ADR 0019), igual que Tenancy.
@@ -107,6 +110,31 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         preference.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         // Nullable a propósito: null es «el del tenant» (spec 2026-11-22, i18n).
         preference.Property(value => value.Language).HasColumnName("language").HasMaxLength(10);
+
+        preference.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(value => value.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    /// <summary>
+    /// Spec 2026-12-02 (preferencias de tabla). Clave <c>(user_id, tenant_id, table_key)</c>. Los nombres de columna van a mano
+    /// porque <c>UserTablePreferenceService</c> escribe el upsert en SQL crudo (<c>ON CONFLICT</c>). Sin FK a tenants, como
+    /// <c>user_preferences</c>; la FK a <c>users</c> con cascada limpia la fila al borrar al usuario.
+    /// </summary>
+    private static void ConfigureUserTablePreference(ModelBuilder modelBuilder)
+    {
+        var preference = modelBuilder.Entity<UserTablePreference>();
+        preference.ToTable("user_table_preferences", "identity");
+        preference.HasKey(value => new { value.UserId, value.TenantId, value.TableKey });
+        preference.Property(value => value.UserId)
+            .HasColumnName("user_id")
+            .HasConversion(id => id.Value, value => new UserId(value));
+        preference.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // `table` es palabra reservada en SQL.
+        preference.Property(value => value.TableKey).HasColumnName("table_key").HasMaxLength(32);
+        preference.Property(value => value.ColumnsJson).HasColumnName("columns").HasColumnType("jsonb");
+        preference.Property(value => value.UpdatedAt).HasColumnName("updated_at");
 
         preference.HasOne<User>()
             .WithMany()

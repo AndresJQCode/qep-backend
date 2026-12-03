@@ -1680,6 +1680,42 @@ El PDF de cotización y de pedido y el Excel de cotizaciones van en el idioma de
 «Comercial», y los archivos se llaman `Presupuesto-N.pdf` y `presupuestos-….xlsx`. Pasar un tenant a `es-ES` regenera sus PDF guardados
 en el siguiente export, porque el idioma entra a la huella; el despliegue no regenera ninguno.
 
+#### Columnas y orden de una tabla, por usuario (`/auth/preferences/tables/{table}`)
+
+Spec: [2026-12-02 preferencias de tabla](docs/superpowers/specs/2026-12-02-identity-preferencias-tabla-design.md). Rutas hermanas de
+`/auth/preferences`, del módulo Identity. Sólo exigen sesión: sin permiso del catálogo, sin auditoría y con el tenant tomado del
+claim (ni la ruta ni el cuerpo lo nombran). Empieza por la tabla `orders`.
+
+| Método y ruta                                 | Headers                          | Cuerpo                                 | Respuesta                                                              |
+| --------------------------------------------- | -------------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/v1/auth/preferences/tables/{table}` | cookie de sesión, `X-Tenant-Id`  | —                                      | `200 { "columns": [{ "id", "visible" }] }` o `200 { "columns": null }` |
+| `PUT` a la misma ruta                         | los mismos y `X-Qep-Client: web` | `{ "columns": [{ "id", "visible" }] }` | `200`, lo guardado, con la forma del `GET`                             |
+| `DELETE` a la misma ruta                      | los mismos y `X-Qep-Client: web` | —                                      | `204`, también si no había nada                                        |
+
+- **`{table}`:** sólo `orders`, exacto (`Orders` no vale). Una tabla nueva es un cambio de código (`UserTablePreference.KnownTables`),
+  sin migración.
+- **`columns: null` en el `GET`:** no hay nada guardado (nunca eligió, o restableció). Es `200` y no `404`: un `404` sólo significa
+  «backend viejo» durante un rollout. El campo viaja siempre.
+- **`PUT`:** reemplaza la lista entera y conserva el orden recibido; repetirlo da lo mismo. No recorta ni cambia mayúsculas. `columns`
+  `null` o ausente (y un cuerpo vacío) es `422`, no un borrado: para restablecer existe `DELETE`. Gana la última escritura, sin
+  `If-Match`: el guardado es un solo `INSERT ... ON CONFLICT`, así que dos `PUT` a la vez no fallan y la fila queda con la lista
+  completa del último que confirma.
+- **Reglas de `columns`:** entre 1 y 50 elementos, ninguno `null`; `id` cumple `^[a-zA-Z0-9_-]{1,32}\z` y no se repite
+  (comparación ordinal); `visible` es obligatorio. Todas ocultas es válido (`number` no viaja y siempre se ve). El backend no conoce el
+  catálogo de columnas: un id bien formado que no exista se guarda y lo descarta el cliente.
+- **Errores:** `401` sin sesión (con el stub, también sin `X-Subject-Id` o `X-Tenant-Id` válidos); `403` genérico, sin `code`, para una
+  sesión sin tenant activo (falta `X-Tenant-Id`, no es miembro o la membresía no está activa), el mismo de `/auth/preferences`; `403`
+  del middleware CSRF en `PUT` y `DELETE` sin `X-Qep-Client: web`; `422 identity.preference.table.invalid` para una tabla
+  desconocida (en los tres métodos); `422 identity.preference.columns.invalid` para `columns` inválido. Se revisa primero el tenant,
+  luego la tabla y luego las columnas. Los `422` son de dominio y **no llevan el mapa `errors`**.
+- **Almacenamiento:** `identity.user_table_preferences`, clave `(user_id, tenant_id, table_key)`, `columns jsonb`; FK a
+  `identity.users` con `ON DELETE CASCADE`, así que el borrado del usuario la limpia sin worker propio. Sin FK a tenants. Quitar a un
+  miembro cuyo usuario se conserva no borra su fila: reaparece si vuelve a ese tenant. El `PUT` lleva un tope de cuerpo de 16 KB
+  (`RequestSizeLimitAttribute`, que aplica Kestrel).
+- **Despliegue:** migración aditiva `AddUserTablePreferences` (sólo `CREATE TABLE`), que corre bajo el candado de arranque. Backend
+  primero; durante el rollout un pod viejo responde `404` y el frontend conserva su copia local. Reversa: volver a la imagen
+  anterior; la tabla queda sin uso y no se corre el `Down`, que perdería lo guardado.
+
 ### Invitación de memberships
 
 | Método | Ruta                                     | Permiso              |
