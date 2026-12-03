@@ -12,7 +12,7 @@ public sealed class ValkeyStartupDockerTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task UnValkeyQueEscuchaSinLogEnStdoutSeDaPorListo()
+    public async Task AValkeyThatListensWithoutLoggingToStdoutIsReady()
     {
         var container = await ValkeyStartup.StartAsync(
             () => ValkeyStartup.NewBuilder().WithCommand("valkey-server", "--logfile", "/tmp/valkey.log"),
