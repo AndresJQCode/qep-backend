@@ -256,6 +256,12 @@ public sealed class PayrollConceptCatalogApiTests : IClassFixture<PayrollApiFixt
         var unarchive = await scene.Tenant.Payroll.PostAsync($"{ConceptsUrl(scene)}/{own}/unarchive", null, Ct);
         Assert.Equal(HttpStatusCode.OK, unarchive.StatusCode);
         Assert.DoesNotContain(await ConceptsAsync(scene), concept => concept.GetProperty("id").GetGuid() == Celular);
+        // What was captured with the system one while the own one was archived still liquidates and can be saved again.
+        await LiquidateAsync(scene);
+        Assert.Equal(20_000m, Line(await EmployeeAsync(scene), $"deduction:{Celular}:0").GetProperty("amount").GetDecimal());
+        await CaptureAsync(scene, deductions: [new { conceptId = Celular, amount = 21_000m }]);
+        await LiquidateAsync(scene);
+        Assert.Equal(21_000m, Line(await EmployeeAsync(scene), $"deduction:{Celular}:0").GetProperty("amount").GetDecimal());
         await ImportAsync(scene, "CELULAR", "25000");
         imported = (await EmployeeAsync(scene)).GetProperty("inputs").GetProperty("deductions").EnumerateArray().ToList();
         Assert.Equal(own, Assert.Single(imported).GetProperty("conceptId").GetGuid());

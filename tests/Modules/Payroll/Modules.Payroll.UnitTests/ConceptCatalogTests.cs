@@ -173,12 +173,12 @@ public sealed class ConceptCatalogTests
     [Fact]
     public async Task AnActiveOwnHomonymWithOtherAccentsAlsoHidesIt()
     {
-        var own = Custom(Company, ConceptKind.Deduction, "Préstamo");
+        var own = Custom(Company, ConceptKind.Deduction, "Prestamo");
 
         var catalog = await LoadAsync(own);
 
         Assert.DoesNotContain(catalog.ToDtos(), dto => dto.Id == Guid.Parse("00000000-0000-0000-0003-000000000012"));
-        Assert.Equal(own.Id.Value, catalog.FindActiveByName("PRESTAMO")!.Id);
+        Assert.Equal(own.Id.Value, catalog.FindActiveByName("PRÉSTAMO")!.Id);
     }
 
     [Fact]

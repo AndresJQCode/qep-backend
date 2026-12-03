@@ -254,10 +254,10 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
     {
         var (tenant, companyId) = await NewCompanyAsync();
         using var _ = tenant;
-        var first = await CreatedAsync(tenant.Payroll, ConceptsUrl(tenant, companyId), Income("Auxilio de gimnasio"));
+        var first = await CreatedAsync(tenant.Payroll, ConceptsUrl(tenant, companyId), Income("Auxilio de conexión"));
         await tenant.Payroll.PostAsync($"{ConceptsUrl(tenant, companyId)}/{first.GetProperty("id").GetGuid()}/archive", null, Ct);
 
-        var response = await tenant.Payroll.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("  AUXILIO de gimnasio"), Ct);
+        var response = await tenant.Payroll.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("  AUXILIO de conexion"), Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("payroll.concept.name_taken", CodeOf(await JsonOfAsync(response)));
