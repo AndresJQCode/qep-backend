@@ -406,8 +406,13 @@ public sealed class VacationInputBuilderTests
 
         void IPayrollPeriodRepository.Add(PayrollPeriod period) => Add(period);
 
-        public Task<PayrollPeriod?> FindByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken) =>
-            Task.FromResult(_byStart.GetValueOrDefault(start));
+        public int FindsByStart { get; private set; }
+
+        public Task<PayrollPeriod?> FindByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken)
+        {
+            FindsByStart++;
+            return Task.FromResult(_byStart.GetValueOrDefault(start));
+        }
 
         public Task<PayrollPeriod?> FindAsync(Guid tenantId, PayrollPeriodId id, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

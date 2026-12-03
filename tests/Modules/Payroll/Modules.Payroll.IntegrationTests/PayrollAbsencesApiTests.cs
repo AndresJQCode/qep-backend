@@ -277,6 +277,8 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     [InlineData("2026-12-02", "2026-12-04", "WorkAccident", "2400000", "240000")]
     [InlineData("2026-12-14", "2026-12-17", "PaidLeave", null, "400000")]
     [InlineData("2026-12-02", "2027-05-31", "GeneralIllness", null, null)]
+    // Day 181 on 31 December, which the payroll month does not pay: the quincena is blocked anyway, so there is nothing to estimate.
+    [InlineData("2026-07-04", "2026-12-31", "GeneralIllness", null, null)]
     public async Task PreviewEstimatesWhatTheQuincenasWouldPay(string start, string end, string type, string? ibc, string? expected)
     {
         var scene = await NewSceneAsync();

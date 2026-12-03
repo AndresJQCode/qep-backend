@@ -146,7 +146,7 @@ public sealed class LiquidationPlanner(
             payingStarts.UnionWith(vacationPlan.PaidElsewhere);
 
             var absencePlan = await absenceInputs.BuildAsync(
-                period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), cancellationToken);
+                period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), legal, cancellationToken);
             var input = EngineInputFactory.Build(
                 employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs,
                 absencePlan);

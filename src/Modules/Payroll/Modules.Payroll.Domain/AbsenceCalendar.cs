@@ -21,7 +21,7 @@ public sealed record AbsenceShare(AbsenceId Id, int Days, IReadOnlyList<AbsenceP
 public sealed record AbsenceDay(AbsenceId Id, DateOnly Date, int DayNumber, AbsencePayer? Payer);
 
 /// <summary>
-/// Una quincena con ausencias:<c>WorkedDays + VacationDays + AbsenceDays = ContractDays</c>, ninguno negativo. <paramref name="Shares"/>
+/// Una quincena con ausencias: <c>WorkedDays + VacationDays + AbsenceDays = ContractDays</c>, ninguno negativo. <paramref name="Shares"/>
 /// reparte <paramref name="AbsenceDays"/> entre las ausencias, en el orden de sus fechas, y <paramref name="Days"/> los trae uno por uno:
 /// el motor paga cada día según su ordinal y su fecha.
 /// </summary>

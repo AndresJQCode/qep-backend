@@ -1,6 +1,7 @@
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Modules.Payroll.Domain.Engine;
+using Modules.Payroll.UnitTests.Engine;
 using static Modules.Payroll.UnitTests.AbsenceTestData;
 using static Modules.Payroll.UnitTests.VacationInputBuilderTests;
 
@@ -48,7 +49,7 @@ public sealed class AbsenceInputBuilderTests
 
     private Task<IReadOnlyList<AbsenceInput>> BuildAsync(string periodDay, HrContractSource contract, params Absence[] absences) =>
         new AbsenceInputBuilder(_periods, _results).BuildAsync(
-            Period(periodDay), Employee, contract, absences, TestContext.Current.CancellationToken);
+            Period(periodDay), Employee, contract, absences, EngineTestData.ForDate(D(periodDay)), TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task TheDatesAreClippedToTheMonthAndTheQuincenaWithTheirOrdinal()
@@ -117,6 +118,36 @@ public sealed class AbsenceInputBuilderTests
         var input = Assert.Single(await BuildAsync("2026-12-01", Contract(), Make("2026-12-02", "2026-12-04", previousIbc: 2_500_000m)));
 
         Assert.Equal((2_500_000m, 30, VacationIbcSource.Typed), (input.PreviousMonthIbc, input.PreviousMonthDays, input.PreviousIbcSource));
+    }
+
+    // R-3 (owner, 2026-12-03): no one contributes over 25 SMMLV, so neither a typed base nor a salary of 60,000,000 can be the base of a
+    // subsidy. 25 × 1,750,905 = 43,772,625.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATypedBaseOrASalaryIsCappedAtTwentyFiveSmmlv(bool isTyped)
+    {
+        var contract = Contract(salaries: [new HrSalarySource(D("2025-01-01"), isTyped ? 3_000_000m : 60_000_000m, false)]);
+
+        var input = Assert.Single(await BuildAsync(
+            "2026-12-01", contract, Make("2026-12-02", "2026-12-04", previousIbc: isTyped ? 60_000_000m : null)));
+
+        Assert.Equal(
+            (43_772_625m, isTyped ? VacationIbcSource.Typed : VacationIbcSource.Salary),
+            (input.PreviousMonthIbc, input.PreviousIbcSource));
+    }
+
+    // Two absences of the same month share the month before: it is read once.
+    [Fact]
+    public async Task ThePreviousMonthIsReadOncePerMonth()
+    {
+        Liquidated("2026-11-01", 1_000_000m, 15);
+        Liquidated("2026-11-16", 2_000_000m, 15);
+
+        var inputs = await BuildAsync("2026-12-01", Contract(), Make("2026-12-02", "2026-12-04"), Make("2026-12-08", "2026-12-09"));
+
+        Assert.Equal([2_000_000m, 2_000_000m], inputs.Select(input => input.PreviousMonthIbc));
+        Assert.Equal(2, _periods.FindsByStart);
     }
 
     [Fact]
