@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **regla IMPORTANTE, una migración nunca borra datos** y se alerta al owner (`CLAUDE.md`
+  § Reglas duras, rama `docs/regla-migraciones`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-02 — Mergeado a `develop`, sin push: **vuelve `RollingUpdate`**, por decisión del owner: no hay WMS en uso en producción
   (rama `docs/migraciones-no-borran-datos`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-02 — Mergeado a `develop`, sin push: **manifiestos del próximo despliegue**, `Recreate` por el corte de WMS T6 y T7 y
