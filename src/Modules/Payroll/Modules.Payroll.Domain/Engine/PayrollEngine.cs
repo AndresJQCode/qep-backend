@@ -8,7 +8,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.12.3";
+    public const string Version = "2026.12.4";
 
     public static EmployeeLiquidation Liquidate(EngineInput input)
     {
@@ -30,9 +30,10 @@ public static class PayrollEngine
             input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
         var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations, absences.Days);
         var vacationPay = VacationPayRule.Compute(input);
+        var compensated = CompensatedVacationRule.Compute(input);
         var absencePay = AbsencePayRule.Compute(input, absences);
 
-        var ibc = IbcRule.Compute(input, worked, vacations, salary.Line.Amount, month, absences, absencePay);
+        var ibc = IbcRule.Compute(input, worked, vacations, salary.Line.Amount, month, absences, absencePay, compensated.Total);
         var workerLines = new List<PayrollLine>(EmployeeDeductionsRule.Compute(input, ibc, vacations));
         if (SolidarityFundRule.Compute(input, salary.SalaryInForce, ibc, vacations) is { } solidarity)
         {
@@ -54,6 +55,7 @@ public static class PayrollEngine
         // (a recurring deduction sits before health_employee there).
         var lines = new List<PayrollLine> { salary.Line };
         lines.AddRange(vacationPay.Lines);
+        lines.AddRange(compensated.Lines);
         lines.AddRange(absencePay.Lines);
         lines.Add(transport.Line);
         lines.AddRange(overtime.Lines);
@@ -98,7 +100,8 @@ public static class PayrollEngine
             prior.Icbf + summary.Icbf,
             prior.Sena + summary.Sena,
             month.OccasionalIncomeMonth,
-            absencePay.Month);
+            absencePay.Month,
+            prior.CompensatedVacationPay + compensated.Total);
 
         return new EmployeeLiquidation(
             input.EmployeeId,

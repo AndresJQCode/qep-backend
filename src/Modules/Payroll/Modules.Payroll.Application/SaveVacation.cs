@@ -17,9 +17,31 @@ public sealed record UpdateVacationCommand(
 /// <summary>Lo que comparten crear y editar: de la solicitud ya validada a lo que se guarda.</summary>
 internal static class VacationWrites
 {
-    /// <summary>Los días hábiles que se guardan: los calculados con <c>Qep</c>, los tecleados (los de Siigo) con <c>External</c>.</summary>
-    public static int BusinessDaysOf(VacationOrigin origin, VacationRequest request, VacationFacts facts) =>
-        origin == VacationOrigin.Qep ? facts.ComputedBusinessDays : request.BusinessDays!.Value;
+    /// <summary>
+    /// Lo que la solicitud ya validada dice de la forma: tipo, origen, fechas y días compensados. Una compensada termina el mismo día
+    /// que se paga (spec 2026-12-03, «Dominio»).
+    /// </summary>
+    public static (VacationKind Kind, VacationOrigin Origin, DateOnly Start, DateOnly End, decimal? CompensatedDays) ShapeOf(
+        VacationRequest request)
+    {
+        VacationRequestValidator.KindOf(request, out var kind);
+        var origin = Enum.Parse<VacationOrigin>(request.Origin!);
+        var start = request.StartDate!.Value;
+        return kind == VacationKind.Compensated
+            ? (kind, origin, start, start, request.CompensatedDays)
+            : (kind, origin, start, request.EndDate!.Value, null);
+    }
+
+    /// <summary>
+    /// Los días hábiles que se guardan: los calculados con <c>Qep</c>, los tecleados (los de Siigo) con <c>External</c>, ninguno con
+    /// una compensada.
+    /// </summary>
+    public static int BusinessDaysOf(VacationKind kind, VacationOrigin origin, VacationRequest request, VacationFacts facts) =>
+        kind == VacationKind.Compensated ? 0 : origin == VacationOrigin.Qep ? facts.ComputedBusinessDays : request.BusinessDays!.Value;
+
+    /// <summary>Una compensada no tiene regreso: es la fecha de pago.</summary>
+    public static DateOnly ReturnDateOf(VacationKind kind, DateOnly start, VacationFacts facts) =>
+        kind == VacationKind.Compensated ? start : facts.ReturnDate;
 
     /// <summary>Un monto ausente vale 0, salvo el pago de vacaciones, que sigue nulo: entonces el valor del día sale del salario.</summary>
     public static IReadOnlyList<ExternalVacationMonth> MonthsOf(VacationRequest request) =>
@@ -38,9 +60,16 @@ internal static class VacationWrites
     /// frena también (<c>EX_vacations_no_overlap</c>) para dos registros simultáneos que esta lectura no ve.
     /// </summary>
     public static void EnsureNoOverlap(
-        IEnumerable<Vacation> others, IEnumerable<Absence> absences, VacationId? ignored, DateOnly start, DateOnly end) =>
+        IEnumerable<Vacation> others, IEnumerable<Absence> absences, VacationId? ignored, DateOnly start, DateOnly end, VacationKind kind) =>
         PayrollConflicts.Run(() =>
         {
+            // A compensated vacation takes no days: it never overlaps, and two in the same quincena are allowed. An enjoyed one does
+            // not see the compensated others either (Vacation.Overlaps).
+            if (kind == VacationKind.Compensated)
+            {
+                return;
+            }
+
             // An absence in the same days is the same conflict for the screen: the days cannot be vacation and absence at once.
             if (others.Any(other => other.Id != ignored && other.Overlaps(start, end)))
             {
@@ -79,21 +108,19 @@ public sealed class CreateVacationHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;
-        var origin = Enum.Parse<VacationOrigin>(request.Origin!);
-        var start = request.StartDate!.Value;
-        var end = request.EndDate!.Value;
+        var (kind, origin, start, end, compensatedDays) = VacationWrites.ShapeOf(request);
         var facts = await rules.CheckAsync(
-            command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken);
+            command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken, kind);
 
         var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
         VacationWrites.EnsureNoOverlap(
-            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), null, start, end);
+            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), null, start, end, kind);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var created = Vacation.Create(
             VacationId.New(), command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end,
-            VacationWrites.BusinessDaysOf(origin, request, facts), facts.ReturnDate, request.PreviousMonthIbc,
-            VacationWrites.MonthsOf(request), now);
+            VacationWrites.BusinessDaysOf(kind, origin, request, facts), VacationWrites.ReturnDateOf(kind, start, facts),
+            request.PreviousMonthIbc, VacationWrites.MonthsOf(request), now, kind, compensatedDays);
 
         await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, command.EmployeeId, today, [.. today, created], cancellationToken);
         vacations.Add(created);
@@ -104,7 +131,7 @@ public sealed class CreateVacationHandler(
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.VacationCreated,
             PayrollAuditActions.Resources.Vacation, created.Id.ToString(),
-            ["origin", "startDate", "endDate", "previousMonthIbc", "businessDays", "externalMonths"], now);
+            ["kind", "origin", "startDate", "endDate", "previousMonthIbc", "businessDays", "externalMonths", "compensatedDays"], now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ListAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
@@ -144,28 +171,28 @@ public sealed class UpdateVacationHandler(
         PayrollSupport.EnsureVersion(found.Version, expectedVersion);
 
         var request = command.Request;
-        var origin = Enum.Parse<VacationOrigin>(request.Origin!);
-        var start = request.StartDate!.Value;
-        var end = request.EndDate!.Value;
+        var (kind, origin, start, end, compensatedDays) = VacationWrites.ShapeOf(request);
         var facts = await rules.CheckAsync(
-            command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken);
+            command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken, kind);
 
         var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
         VacationWrites.EnsureNoOverlap(
-            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), found.Id, start, end);
+            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), found.Id, start, end, kind);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var businessDays = VacationWrites.BusinessDaysOf(origin, request, facts);
+        var businessDays = VacationWrites.BusinessDaysOf(kind, origin, request, facts);
+        var returnDate = VacationWrites.ReturnDateOf(kind, start, facts);
         var months = VacationWrites.MonthsOf(request);
 
         // The vacation as it would be, not saved: the lock plans the quincenas with it before anything is written.
         var replacement = Vacation.Create(
-            found.Id, command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, businessDays, facts.ReturnDate,
-            request.PreviousMonthIbc, months, now);
+            found.Id, command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, businessDays, returnDate,
+            request.PreviousMonthIbc, months, now, kind, compensatedDays);
         var after = today.Select(item => item.Id == found.Id ? replacement : item).ToList();
         await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, command.EmployeeId, today, after, cancellationToken);
 
-        var changed = new List<string>(6);
+        var changed = new List<string>(8);
+        PayrollSupport.Diff(changed, "kind", found.Kind, kind);
         PayrollSupport.Diff(changed, "origin", found.Origin, origin);
         PayrollSupport.Diff(changed, "startDate", found.StartDate, start);
         PayrollSupport.Diff(changed, "endDate", found.EndDate, end);
@@ -176,9 +203,11 @@ public sealed class UpdateVacationHandler(
             changed.Add("externalMonths");
         }
 
+        PayrollSupport.Diff(changed, "compensatedDays", found.CompensatedDays, compensatedDays);
+
         // What the old range reached and what the new one reaches both stop being up to date.
         var old = today.Single(item => item.Id == found.Id);
-        found.Update(origin, start, end, businessDays, facts.ReturnDate, request.PreviousMonthIbc, months, now);
+        found.Update(origin, start, end, businessDays, returnDate, request.PreviousMonthIbc, months, now, kind, compensatedDays);
         await locks.MarkReachedOutdatedAsync(
             command.TenantId, command.CompanyId, [old, replacement], await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);
 

@@ -41,6 +41,11 @@ public sealed record PayrollSettingsDto(
 public sealed record ActorDto(Guid SubjectId, string DisplayName);
 
 /// <summary>Los totales de las filas liquidadas, o los de una sola fila (<c>PayrollEmployeeSummaryDto</c> del contrato tiene esta misma forma): los calcula el backend, nunca el navegador.</summary>
+/// <param name="CompensatedVacationPay">
+/// Con <paramref name="SeverancePayment"/> y <paramref name="SeveranceInterestPayment"/>: ya dentro de devengado y neto, fuera de
+/// <paramref name="NonSalaryIncome"/> y de <paramref name="EmployerCost"/> (saldan lo provisionado). Viajan aparte para que la pantalla
+/// los muestre junto a la provisión sin recalcular nada.
+/// </param>
 public sealed record PayrollTotalsDto(
     decimal Salary,
     decimal VacationPay,
@@ -66,14 +71,18 @@ public sealed record PayrollTotalsDto(
     decimal Premium,
     decimal Vacation,
     decimal EmployerCost,
-    decimal AbsencePay)
+    decimal AbsencePay,
+    decimal CompensatedVacationPay,
+    decimal SeverancePayment,
+    decimal SeveranceInterestPayment)
 {
     public static PayrollTotalsDto From(Modules.Payroll.Domain.Engine.PayrollSummary summary) => new(
         summary.Salary, summary.VacationPay, summary.TransportAllowance, summary.Overtime, summary.OtherSalaryIncome, summary.NonSalaryIncome,
         summary.TotalEarned, summary.HealthEmployee, summary.PensionEmployee, summary.SolidarityFund, summary.OtherDeductions,
         summary.TotalDeductions, summary.Net, summary.HealthEmployer, summary.PensionEmployer, summary.Arl,
         summary.CompensationFund, summary.Icbf, summary.Sena, summary.Severance, summary.SeveranceInterest, summary.Premium,
-        summary.Vacation, summary.EmployerCost, summary.AbsencePay);
+        summary.Vacation, summary.EmployerCost, summary.AbsencePay, summary.CompensatedVacationPay, summary.SeverancePayment,
+        summary.SeveranceInterestPayment);
 }
 
 /// <summary>Qué ofrecer: ya cruza el estado, los permisos de quien llama y el doble control.</summary>

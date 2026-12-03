@@ -144,6 +144,12 @@ public static class InputsImportRowParser
                     if (YesNo(constitutiveText) is { } answer)
                     {
                         constitutive = answer;
+                        if (answer && SystemConcepts.IsBenefitPayment(concept.Id))
+                        {
+                            Fail(
+                                PayrollErrorCodes.ImportRowSalaryConstitutiveNotAllowed,
+                                "Una prestación social no constituye salario: déjalo vacío o en No.", "salaryConstitutive");
+                        }
                     }
                     else
                     {
@@ -192,6 +198,10 @@ public static class InputsImportRowParser
                 else if (YesNo(occasionalText) is not { } occasionalAnswer)
                 {
                     Fail(PayrollErrorCodes.ImportRowYesNoInvalid, "Escribe Sí o No.", "occasional");
+                }
+                else if (occasionalAnswer && SystemConcepts.IsBenefitPayment(concept.Id))
+                {
+                    Fail(PayrollErrorCodes.ImportRowOccasionalNotAllowed, "Una prestación social no es un pago ocasional: déjalo vacío o en No.", "occasional");
                 }
                 else if (occasionalAnswer && constitutive == true)
                 {

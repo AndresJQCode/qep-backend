@@ -82,6 +82,19 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
                 {
                     context.AddFailure($"Incomes[{index}].SalaryConstitutive", "Indica si el ingreso constituye salario.");
                 }
+                else if (line.ConceptId is { } conceptId && SystemConcepts.IsBenefitPayment(conceptId))
+                {
+                    // A social benefit (CST art. 128) is never salary nor occasional: its line is outside every base already.
+                    if (line.SalaryConstitutive == true)
+                    {
+                        context.AddFailure($"Incomes[{index}].SalaryConstitutive", "Una prestación social no constituye salario.");
+                    }
+
+                    if (line.Occasional == true)
+                    {
+                        context.AddFailure($"Incomes[{index}].Occasional", "Una prestación social no es un pago ocasional.");
+                    }
+                }
                 else if (line.SalaryConstitutive == true && line.Occasional == true)
                 {
                     context.AddFailure($"Incomes[{index}].Occasional", "Un ingreso ocasional no constituye salario.");
@@ -156,6 +169,10 @@ public sealed class RecurringConceptRequestValidator : PayrollValidator<Recurrin
     {
         RuleFor(request => request.ConceptId)
             .Must(value => value is { } id && id != Guid.Empty).WithMessage("Elige un concepto.");
+        // Spec 2026-12-03: the payment of a social benefit happens once, when it is due; it is never a recurring concept.
+        RuleFor(request => request.ConceptId)
+            .Must(value => value is not { } id || !SystemConcepts.IsBenefitPayment(id))
+            .WithMessage("Una prestación no es recurrente: captúrala en la quincena en que se paga.");
         RuleFor(request => request.Mode)
             .Must(value => EnumNames.TryParse<RecurringMode>(value, out _)).WithMessage("Elige un modo válido (Fixed o Proportional).");
         RuleFor(request => request.Frequency)

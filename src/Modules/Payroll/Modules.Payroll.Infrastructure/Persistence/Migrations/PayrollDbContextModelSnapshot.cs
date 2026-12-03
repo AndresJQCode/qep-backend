@@ -690,6 +690,11 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<decimal?>("CompensatedDays")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("compensated_days");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -708,6 +713,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("external_months")
                         .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Enjoyed")
+                        .HasColumnName("kind");
 
                     b.Property<string>("Origin")
                         .IsRequired()
@@ -748,6 +761,10 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("vacations", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_vacations_compensated", "(kind = 'Compensated' AND compensated_days IS NOT NULL AND start_date = end_date AND origin = 'Qep') OR (kind = 'Enjoyed' AND compensated_days IS NULL)");
+
+                            t.HasCheckConstraint("CK_vacations_kind", "kind IN ('Enjoyed','Compensated')");
+
                             t.HasCheckConstraint("CK_vacations_origin", "origin IN ('Qep','External')");
                         });
                 });
