@@ -44,7 +44,7 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // Sin esto, la membresía nueva quedaba apuntando a un usuario borrado, sin FK que lo frene.
 //
 // Borra las sesiones explícitamente porque identity.sessions no tiene FK a users
-// (IdentityDbContext.ConfigureSession); provider_links y user_preferences sí cascadean.
+// (IdentityDbContext.ConfigureSession); provider_links, user_preferences y user_table_preferences sí cascadean.
 // SessionRevocationWorker corre en paralelo sobre el mismo evento y las revoca; si los dos
 // tocan la misma fila a la vez, uno pierde con una excepción de concurrencia y reintenta, y en
 // el reintento ya no encuentra nada que hacer. Ninguno de los dos depende del otro.

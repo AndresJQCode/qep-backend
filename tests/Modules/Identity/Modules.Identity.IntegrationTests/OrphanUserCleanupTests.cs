@@ -103,6 +103,39 @@ public sealed class OrphanUserCleanupTests
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.password_credentials", member.UserId));
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.email_tokens", member.UserId));
     }
+
+    /// <summary>
+    /// Spec 2026-12-02 (preferencias de tabla): sin sonda ni purgador, la fila de <c>user_table_preferences</c> se va con el
+    /// usuario por la FK <c>ON DELETE CASCADE</c>. Ninguna prueba de esta clase cubría la cascada de las preferencias.
+    /// </summary>
+    [Fact]
+    public async Task DeletingTheUserAlsoDeletesItsTablePreference()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO identity.user_table_preferences (user_id, tenant_id, table_key, columns, updated_at)
+            VALUES (@userId, @tenantId, 'orders', '[{"id":"client","visible":true}]'::jsonb, now())
+            """,
+            ("userId", member.UserId),
+            ("tenantId", Guid.Parse(tenantId)));
+        Assert.Equal(1, await CountRowsAsync(connectionString, "identity.user_table_preferences", member.UserId));
+
+        var removal = await RemoveAsync(ownerClient, tenantId, member.Id);
+        Assert.Equal(HttpStatusCode.OK, removal.StatusCode);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await WaitUntilAsync(async () => await CountUsersAsync(connection, member.UserId) == 0);
+
+        Assert.Equal(0, await CountRowsAsync(connectionString, "identity.user_table_preferences", member.UserId));
+    }
     /// <summary>
     /// Spec 2026-10-02: cuando el usuario se borra por no tener historia, su membresía quitada se
     /// borra con él y su código de asesor queda libre. Antes la fila quedaba apuntando a un usuario
