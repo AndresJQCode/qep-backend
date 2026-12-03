@@ -22,9 +22,17 @@ namespace Modules.Messaging.IntegrationTests;
 /// $env:QEP_REPORT_MEASURE = "1"
 /// dotnet test tests/Modules/Messaging/Modules.Messaging.IntegrationTests --filter "FullyQualifiedName~MessagingReportSummaryMeasurement" --logger "console;verbosity=detailed"
 /// </code>
-/// Variables: <c>QEP_REPORT_MEASURE_SCALE</c> (1 = 40 000 conversaciones en A y 15 000 en B), <c>QEP_REPORT_MEASURE_INDEX=1</c> (crea
-/// <c>IX_messages_conversation_created</c> si la base no lo trae), <c>QEP_REPORT_MEASURE_REFERENCE=0</c> (no corre la consulta de referencia,
-/// la de cinco <c>LATERAL</c> por sesión, que a 24 meses tarda minutos) y <c>QEP_REPORT_MEASURE_OUT</c> (archivo donde copiar el resultado).
+/// Variables:
+/// <list type="bullet">
+/// <item><c>QEP_REPORT_MEASURE_SCALE</c>: 1 = 40 000 conversaciones en A y 15 000 en B.</item>
+/// <item><c>QEP_REPORT_MEASURE_CASES</c>: qué casos correr, por su nombre exacto y separados por <c>;</c> (<c>A, 92 días</c>,
+/// <c>B, 92 días</c>, <c>A, 24 meses</c>, <c>A, 1 día de hace 18 meses</c>). Vacía, todos.</item>
+/// <item><c>QEP_REPORT_MEASURE_EXPLAIN=1</c>: imprime antes de cada caso el <c>EXPLAIN (ANALYZE, BUFFERS)</c> de <c>SessionsSql</c>.</item>
+/// <item><c>QEP_REPORT_MEASURE_REFERENCE=0</c>: no corre la consulta de referencia, la de cinco <c>LATERAL</c> por sesión, que a 24 meses
+/// tarda minutos.</item>
+/// <item><c>QEP_REPORT_MEASURE_OUT</c>: archivo donde copiar el resultado.</item>
+/// </list>
+/// Siempre mide con <c>IX_messages_conversation_created</c>, que crea la migración: ya no compara «sin índice» (esas cifras están en el spec).
 /// <para>
 /// Son datos sintéticos de esta generación (no la del spec, que no se commiteó): sirven para comparar dentro de la misma corrida, no contra
 /// producción. La comparación fila a fila entre <see cref="IMessagingReportSource.LoadAsync"/> y la referencia es lo que amarra que una
@@ -73,25 +81,18 @@ public sealed class MessagingReportSummaryMeasurement
         Say(await DescribeAsync(connectionString, a.Tenant.TenantId, "A"));
         Say(await DescribeAsync(connectionString, b.Tenant.TenantId, "B"));
 
-        if (Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_INDEX") == "1")
-        {
-            await ExecuteAsync(connectionString,
-                "CREATE INDEX IF NOT EXISTS \"IX_messages_conversation_created\" ON messaging.messages (conversation_id, created_at); ANALYZE messaging.messages");
-        }
-
-        Say("IX_messages_conversation_created: " + (await CountAsync(connectionString,
-            "SELECT count(*) FROM pg_indexes WHERE indexname = 'IX_messages_conversation_created'") == 1 ? "sí" : "no"));
-
         var runReference = Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_REFERENCE") != "0";
-        var cases = new (string Name, MessagingReportApiTests.Fixture Fixture, DateTimeOffset Start)[]
+        var cases = new (string Name, MessagingReportApiTests.Fixture Fixture, DateTimeOffset Start, DateTimeOffset End)[]
         {
-            ("A, 92 días", a, new DateTimeOffset(2026, 7, 29, 0, 0, 0, Bogota)),
-            ("B, 92 días", b, new DateTimeOffset(2026, 7, 29, 0, 0, 0, Bogota)),
-            ("A, 24 meses", a, new DateTimeOffset(2024, 10, 29, 0, 0, 0, Bogota)),
+            ("A, 92 días", a, new DateTimeOffset(2026, 7, 29, 0, 0, 0, Bogota), Now),
+            ("B, 92 días", b, new DateTimeOffset(2026, 7, 29, 0, 0, 0, Bogota), Now),
+            ("A, 24 meses", a, new DateTimeOffset(2024, 10, 29, 0, 0, 0, Bogota), Now),
+            // Corto y antiguo: la consulta lee los Reopened del tenant desde el inicio del rango hasta hoy, aunque el rango sea de un día.
+            ("A, 1 día de hace 18 meses", a, new DateTimeOffset(2025, 4, 28, 0, 0, 0, Bogota), new DateTimeOffset(2025, 4, 29, 0, 0, 0, Bogota)),
         };
 
         var only = Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_CASES");
-        foreach (var (name, fixture, start) in cases)
+        foreach (var (name, fixture, start, end) in cases)
         {
             if (only is { Length: > 0 } && !only.Split(';').Contains(name, StringComparer.Ordinal))
             {
@@ -101,10 +102,11 @@ public sealed class MessagingReportSummaryMeasurement
             if (Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_EXPLAIN") == "1")
             {
                 Say($"{name}: EXPLAIN (ANALYZE, BUFFERS) de SessionsSql, sin JIT");
-                Say(await ExplainAsync(connectionString, fixture.Tenant.TenantId, start.ToUniversalTime()));
+                Say(await ExplainAsync(connectionString, fixture.Tenant.TenantId, start.ToUniversalTime(), end.ToUniversalTime()));
             }
 
-            var window = new ReportWindow(DateOnly.FromDateTime(start.Date), new DateOnly(2026, 10, 28), start.ToUniversalTime(), Now);
+            var window = new ReportWindow(
+                DateOnly.FromDateTime(start.Date), DateOnly.FromDateTime(end.ToOffset(Bogota).Date).AddDays(-1), start.ToUniversalTime(), end.ToUniversalTime());
             using var scope = fixture.Factory.Services.CreateScope();
             var source = (MessagingReportSource)scope.ServiceProvider.GetRequiredService<IMessagingReportSource>();
             var dbContext = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
@@ -118,10 +120,17 @@ public sealed class MessagingReportSummaryMeasurement
                 continue;
             }
 
-            clock.Restart();
-            var reference = await source.ReadAsync(token => dbContext.Database.SqlQuery<ReferenceRow>(FormattableStringFactory.Create(
-                ReferenceSessionsSql, fixture.Tenant.TenantId, window.StartUtc, window.EndExclusiveUtc, null)).ToListAsync(token), Ct);
-            Say($"{name}: referencia (cinco LATERAL por sesión) {clock.Elapsed.TotalSeconds:F1} s, {reference.Count} sesiones");
+            // Las dos consultas de sesiones solas, por el mismo camino y alternadas, para que la caché no favorezca a ninguna.
+            var reference = new List<ReferenceRow>();
+            for (var round = 1; round <= (end - start <= TimeSpan.FromDays(1) ? 3 : 1); round++)
+            {
+                clock.Restart();
+                await SessionRowsAsync(dbContext, MessagingReportSource.SessionsSql, fixture.Tenant.TenantId, window);
+                var newTime = clock.Elapsed;
+                clock.Restart();
+                reference = await SessionRowsAsync(dbContext, ReferenceSessionsSql, fixture.Tenant.TenantId, window);
+                Say($"{name}: ronda {round}, sesiones nueva {newTime.TotalMilliseconds:F0} ms, referencia (cinco LATERAL por sesión) {clock.Elapsed.TotalMilliseconds:F0} ms, {reference.Count} sesiones");
+            }
 
             var current = data.Sessions.Select(Key).Order(StringComparer.Ordinal).ToList();
             var expected = reference.Select(Key).Order(StringComparer.Ordinal).ToList();
@@ -134,6 +143,27 @@ public sealed class MessagingReportSummaryMeasurement
         if (Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_OUT") is { Length: > 0 } output)
         {
             await File.WriteAllTextAsync(output, log.ToString(), Ct);
+        }
+    }
+
+    /// <summary>
+    /// En su propia transacción, sin JIT como el reporte, pero sin sus topes: el corte de 45 s de <c>ReadAsync</c> perdería la comparación.
+    /// </summary>
+    private static async Task<List<ReferenceRow>> SessionRowsAsync(MessagingDbContext dbContext, string sql, Guid tenantId, ReportWindow window)
+    {
+        var database = dbContext.Database;
+        var previousTimeout = database.GetCommandTimeout();
+        database.SetCommandTimeout(0);
+        try
+        {
+            await using var transaction = await database.BeginTransactionAsync(Ct);
+            await database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY; SET LOCAL jit = off; SET LOCAL statement_timeout = 0", Ct);
+            return await database.SqlQuery<ReferenceRow>(
+                FormattableStringFactory.Create(sql, tenantId, window.StartUtc, window.EndExclusiveUtc, null)).ToListAsync(Ct);
+        }
+        finally
+        {
+            database.SetCommandTimeout(previousTimeout);
         }
     }
 
@@ -240,7 +270,7 @@ public sealed class MessagingReportSummaryMeasurement
         """;
 
     /// <summary>El plan de <see cref="MessagingReportSource.SessionsSql"/> con los mismos parámetros posicionales, sin JIT como en la app.</summary>
-    private static async Task<string> ExplainAsync(string connectionString, Guid tenantId, DateTimeOffset startUtc)
+    private static async Task<string> ExplainAsync(string connectionString, Guid tenantId, DateTimeOffset startUtc, DateTimeOffset endUtc)
     {
         var sql = MessagingReportSource.SessionsSql.Replace("{0}", "$1", StringComparison.Ordinal).Replace("{1}", "$2", StringComparison.Ordinal)
             .Replace("{2}", "$3", StringComparison.Ordinal).Replace("{3}", "$4", StringComparison.Ordinal);
@@ -255,7 +285,7 @@ public sealed class MessagingReportSummaryMeasurement
         await using var command = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS) " + sql, connection, transaction) { CommandTimeout = 0 };
         command.Parameters.Add(new NpgsqlParameter { Value = tenantId });
         command.Parameters.Add(new NpgsqlParameter { Value = startUtc });
-        command.Parameters.Add(new NpgsqlParameter { Value = Now });
+        command.Parameters.Add(new NpgsqlParameter { Value = endUtc });
         command.Parameters.Add(new NpgsqlParameter { Value = DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
         var plan = new StringBuilder();
         await using var reader = await command.ExecuteReaderAsync(Ct);
