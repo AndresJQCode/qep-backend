@@ -7137,7 +7137,7 @@ Módulo `Modules.Wms.{Domain,Application,Infrastructure,Api}`, esquema `wms`, cl
 
 **Cómo se prende.** Por la consola de operador: `POST /api/v1/tenants/{tenantId}/operator/tenants/{targetTenantId}/modules/changes`, que escribe
 la fila de `tenancy.tenant_modules` con `module_key = 'wms'` (con `catalog` ya prendido). Mientras el frontend no conozca la clave `wms`, la
-pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 `tenancy.module_not_enabled`; con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
+pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 sin cuerpo (la política frena antes que el handler: la máscara de módulos quita el permiso, así que no llega a decir `tenancy.module_not_enabled`); con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
 
 **Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
