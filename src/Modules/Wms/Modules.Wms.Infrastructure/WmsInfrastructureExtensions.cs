@@ -70,6 +70,11 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<OperatorShiftLifecycle>();
         // «Mi día» (spec 2026-12-02 §5.3): las lecturas de la productividad propia.
         services.AddScoped<IProductivityReadQueries, ProductivityReadQueries>();
+        // Productividad del supervisor (spec 2026-12-02 §7): lo común del resumen y del detalle, y su tope de tareas (objeto inmutable).
+        services.AddScoped<TeamProductivityReader>();
+        services.AddSingleton(new TeamProductivityLimits());
+        services.AddScoped<IWmsProductivityAuditQueries, WmsProductivityAuditQueries>();
+        services.AddScoped<TeamProductivityAudit>();
         services.AddScoped<MyAvailabilityComposer>();
         // Lo que pasa al dejar de estar disponible (soltar la oferta, correr el plazo del reclamo): lo comparten el PUT /me/availability y
         // el cierre automático del turno.

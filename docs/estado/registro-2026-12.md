@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS, productividad de los operarios para el supervisor**, con permiso nuevo y consultas
+  auditadas (rama `feature/wms-productividad-supervisor`, tarjeta `RMW035rv`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **nómina, sale «Día Familia Aux Transporte» del catálogo de fábrica** (43 conceptos), porque el
+  owner dice que el día de la familia ya no aplica (rama `fix/payroll-sin-dia-familia`, tarjeta `912zFsvs`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **nómina, catálogo de conceptos de fábrica** (44, con 32 nuevos en código y sin migración)
   (rama `feature/payroll-catalogo-conceptos`, tarjeta `912zFsvs`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **nómina, ingresos ocasionales y marca «Ya pagado»**; lo ocasional no entra en el IBC, la ARL ni

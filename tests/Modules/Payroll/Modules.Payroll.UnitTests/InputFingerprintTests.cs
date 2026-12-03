@@ -63,7 +63,7 @@ public sealed class InputFingerprintTests
     }
 
     // The catalog of the system concepts does not enter the fingerprint (spec «catálogo de conceptos»): an employee with own homonyms of
-    // «Celular» and «Primas extralegales» keeps the fingerprint that the code gave before the 32 new concepts. The input names no
+    // «Celular» and «Primas extralegales» keeps the fingerprint that the code gave before the 31 new concepts. The input names no
     // system concept, so the literal does not depend on the catalog.
     [Fact]
     public void AnEmployeeWithOwnHomonymsKeepsTodaysFingerprint()

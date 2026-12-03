@@ -15,7 +15,7 @@ public sealed record ResolvedConcept(
     bool DefaultOccasional);
 
 /// <summary>
-/// El catálogo de una empresa en un momento: los 44 del sistema (R-11), menos los de fábrica que ceden ante un propio homónimo
+/// El catálogo de una empresa en un momento: los 43 del sistema (R-11), menos los de fábrica que ceden ante un propio homónimo
 /// activo, más los propios, archivados incluidos.
 /// </summary>
 public sealed class ConceptCatalogSnapshot
@@ -73,7 +73,7 @@ public sealed class ConceptCatalogSnapshot
 
         // The importation matches a name without case or accents among the active concepts, without looking at the kind. On a clash
         // the first of these wins (regla 2 del spec): the twelve system concepts that exist since before, the active own ones and
-        // then the 32 of the factory, so no file that works today changes of concept.
+        // then the 31 of the factory, so no file that works today changes of concept.
         var byName = new Dictionary<string, ResolvedConcept>(StringComparer.Ordinal);
         foreach (var concept in system.Where(item => !item.YieldsToOwn))
         {

@@ -1,7 +1,7 @@
 namespace Modules.Wms.Application;
 
 /// <summary>
-/// Spec WMS 2026-10-31 §11.5 y RF-100, más el del motor de tareas (spec 2026-11-26 §6.11) y el de los eventos de inventario detenidos (spec 2026-11-28 §4): dieciocho permisos
+/// Spec WMS 2026-10-31 §11.5 y RF-100, más el del motor de tareas (spec 2026-11-26 §6.11) y el de los eventos de inventario detenidos (spec 2026-11-28 §4), más los de cada corte posterior: permisos
 /// <c>wms.&lt;recurso&gt;.&lt;acción&gt;</c>, todos con
 /// <c>RequiredModules: [wms]</c> (con el módulo apagado la máscara de entitlements los quita). Se registran todos desde el primer
 /// corte aunque sus casos de uso lleguen después: <c>CompositionRootTests</c> exige definición y política por cada constante, y
@@ -76,4 +76,8 @@ public static class WmsPermissions
 
     /// <summary>Despachar pedidos de salida (spec T7 §6.5, DA-15): sacar de la bodega las placas de un pedido empacado o alistado.</summary>
     public const string ShipmentDispatch = "wms.shipment.dispatch";
+
+    /// <summary>Ver la productividad de los operarios de una bodega (spec 2026-12-02 de productividad del supervisor, D-1): aparte de
+    /// <see cref="TaskManage"/> a propósito, repartir tareas no es ver el rendimiento de las personas.</summary>
+    public const string ProductivityRead = "wms.productivity.read";
 }

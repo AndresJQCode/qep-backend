@@ -1352,6 +1352,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetMyProductivityQuery, Modules.Wms.Application.MyProductivityDto>,
             Modules.Wms.Application.GetMyProductivityHandler>();
+        // Spec 2026-12-02 de productividad del supervisor §6: el resumen de la bodega y el detalle de una persona.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseProductivityQuery, Modules.Wms.Application.WarehouseProductivityDto>,
+            Modules.Wms.Application.GetWarehouseProductivityHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatorProductivityQuery, Modules.Wms.Application.OperatorProductivityDto>,
+            Modules.Wms.Application.GetOperatorProductivityHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
@@ -3634,7 +3641,8 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.OutboundManage,
                 WmsPermissions.PickPerform,
                 WmsPermissions.PackPerform,
-                WmsPermissions.ShipmentDispatch
+                WmsPermissions.ShipmentDispatch,
+                WmsPermissions.ProductivityRead
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -3810,7 +3818,10 @@ public static class QepServiceCollectionExtensions
                 // cambie cuando se use.
                 WmsPermissions.CountApprove,
                 // Spec T5 D-8 (aprobado por el owner): liberar, asignar y cancelar pedidos de salida y sus reglas. Sólo llega a tenants nuevos.
-                WmsPermissions.OutboundManage
+                WmsPermissions.OutboundManage,
+                // Spec 2026-12-02 de productividad del supervisor D-1 (aprobado por el owner). Sólo llega a tenants nuevos: en los que ya tienen el
+                // rol lo agrega alguien desde la consola.
+                WmsPermissions.ProductivityRead
             ],
             ModuleKeys.Wms));
         // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
@@ -5263,6 +5274,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.task", "Tareas de bodega", "manage"),
         });
+        // Riesgo alto: son datos del rendimiento de personas con nombre (spec 2026-12-02 de productividad del supervisor §8.1).
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ProductivityRead,
+            "Ver la productividad de los operarios",
+            "Permite ver las cifras de trabajo de cada operario de bodega: tareas, líneas por hora, tiempo trabajado y pausas.",
+            "Bodegas",
+            "high",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.productivity", "Productividad de operarios", "read"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.InventoryEventsManage,
             "Gestionar eventos de inventario detenidos",
@@ -5913,6 +5935,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.TaskManage,
                 policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
+            .AddPolicy(
+                WmsPermissions.ProductivityRead,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ProductivityRead))
             .AddPolicy(
                 WmsPermissions.InventoryEventsManage,
                 policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))
