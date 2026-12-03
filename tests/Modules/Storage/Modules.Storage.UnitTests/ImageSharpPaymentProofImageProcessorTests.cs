@@ -109,6 +109,24 @@ public sealed class ImageSharpPaymentProofImageProcessorTests
         Assert.Equal("storage.image.invalid", error.Code);
     }
 
+    // Semilla 232: firma FF D8 FF con bytes dañados que ImageSharp 3.1.12 decodifica con NullReferenceException
+    // (mismo hallazgo que ImageSharpMessagingImageCompressor). Tiene que ser imagen inválida, no un 500.
+    [Theory]
+    [InlineData(232)]
+    public async Task ACorruptJpegWithSeededBytesIsRejectedAsInvalid(int seed)
+    {
+        var bytes = new byte[2048];
+        new Random(seed).NextBytes(bytes);
+        bytes[0] = 0xFF;
+        bytes[1] = 0xD8;
+        bytes[2] = 0xFF;
+
+        var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
+            _processor.ProcessAsync(bytes, TestContext.Current.CancellationToken));
+
+        Assert.Equal("storage.image.invalid", error.Code);
+    }
+
     // D1: un PDF queda tal cual; sólo las imágenes se procesan.
     [Theory]
     [InlineData("image/jpeg", true)]
