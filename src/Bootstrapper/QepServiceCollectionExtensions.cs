@@ -2910,7 +2910,7 @@ public static class QepServiceCollectionExtensions
         // Messaging-media-reply: el staging de los adjuntos del asesor (R1, R13) en el mismo bucket privado y el compresor de
         // imágenes (R12); el compresor no guarda estado y es singleton.
         services.AddScoped<IMessagingUploadStaging, MessagingUploadStaging>();
-        services.AddSingleton<IMessagingImageCompressor, ImageSharpMessagingImageCompressor>();
+        services.AddSingleton<IMessagingImageCompressor, MessagingImageCompressor>();
         // Pipeline (spec 2026-10-13 D9): conversaciones por el DbContext de Messaging, clientes por Customers y nombres de
         // miembros con el mismo adaptador que Messaging (una sola copia de «DisplayName ?? correo»). El único punto donde Pipeline
         // toca esos módulos.
