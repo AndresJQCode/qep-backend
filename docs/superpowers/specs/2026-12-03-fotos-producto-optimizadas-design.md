@@ -121,6 +121,10 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 - Puerto `IImageOptimizer` en `BuildingBlocks.Application` y adaptador en `BuildingBlocks.Infrastructure/Imaging`, el único
   proyecto que referencia `SixLabors.ImageSharp`. Precedente: el saneador de HTML vive en `BuildingBlocks.Infrastructure/RichText` y
   lo comparten Soporte y Quotations.
+- **Un archivo dañado es «no es una imagen», nunca un 500.** El motor conserva los `catch` que ya tienen los tres optimizadores
+  de hoy, incluidos `NullReferenceException` e `IndexOutOfRangeException`, que ImageSharp 3.1.12 lanza al decodificar un JPEG con
+  bytes dañados (commits `78e1bcf03` y `112cc40bd`, https://trello.com/c/mcHLyuuh). No tapa la cancelación ni la falta de memoria.
+  Sus pruebas pasan al motor con una semilla fija, no con `Random.Shared`.
 - Cada uso pide un **perfil**: lado máximo, regla de formato, calidad y si aplana la transparencia. Agregar un lugar nuevo que
   sube imágenes es elegir o declarar un perfil, no escribir otro optimizador.
 - **Salida en WebP** (P3, decidida por el owner): toda imagen que se guarda en QEP sale en WebP, incluido un PNG transparente,
