@@ -35,8 +35,9 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         var inputs = new List<VacationInput>();
         var unpaid = new List<UnpaidVacation>();
         var paidElsewhere = new List<DateOnly>();
+        // A compensated vacation takes no days: it is never a VacationInput (it travels as a CompensatedVacationInput).
         foreach (var vacation in vacations
-            .Where(item => VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
+            .Where(item => item.Kind == VacationKind.Enjoyed && VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
             .OrderBy(item => item.StartDate)
             .ThenBy(item => item.Id.Value))
         {

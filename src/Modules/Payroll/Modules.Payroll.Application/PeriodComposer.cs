@@ -218,8 +218,9 @@ public sealed class PeriodComposer(
             names[row.EmployeeId] = row.FullName;
         }
 
+        // The days of vacation of the quincena: a compensated one has none (it is a payment, shown among the lines of its result).
         var overlapping = (await vacations.ListOverlappingAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken))
-            .Where(vacation => names.ContainsKey(vacation.EmployeeId))
+            .Where(vacation => names.ContainsKey(vacation.EmployeeId) && vacation.Kind == VacationKind.Enjoyed)
             .ToList();
 
         var frozen = period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed;

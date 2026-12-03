@@ -785,6 +785,23 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03: a compensated vacation is a payment, it takes no days. The absence keeps all of its own.
+    [Fact]
+    public async Task AbsenceOnCompensatedPaymentDayIsAccepted()
+    {
+        var scene = await NewSceneAsync();
+        var compensated = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/vacations",
+            new { kind = "Compensated", origin = "Qep", startDate = "2026-12-09", compensatedDays = 4m },
+            Ct);
+        Assert.True(compensated.StatusCode == HttpStatusCode.Created, await BodyAsync(compensated));
+
+        var absence = Single(await CreateAsync(scene, Body("2026-12-08", "2026-12-10")));
+
+        Assert.Equal([3], absence.GetProperty("quincenas").EnumerateArray().Select(item => item.GetProperty("days").GetInt32()));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task TheDatabaseRejectsAnOverlapEvenWhenTheHandlerCheckIsSkipped()
     {

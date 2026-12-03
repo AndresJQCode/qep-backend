@@ -7,13 +7,20 @@ namespace Modules.Payroll.Application;
 /// <c>POST</c> y <c>PUT</c> de vacaciones. Todo es anulable para que el validador devuelva el campo y no un 400 de binding.
 /// <c>BusinessDays</c> y <c>ExternalMonths</c> son sólo de <c>External</c>: con <c>Qep</c> los calcula el backend.
 /// </summary>
+/// <param name="Kind">
+/// <c>Enjoyed</c> o <c>Compensated</c>; nulo o ausente es <c>Enjoyed</c>, para que una pantalla vieja no cambie nada. Con
+/// <c>Compensated</c> (CST art. 189), <c>StartDate</c> es la fecha de pago, <c>EndDate</c> viene nulo y sólo vale <c>Qep</c>.
+/// </param>
+/// <param name="CompensatedDays">Sólo con <c>Compensated</c>: mayor que 0, hasta 360 y con máximo 2 decimales.</param>
 public sealed record VacationRequest(
     string? Origin,
     DateOnly? StartDate,
     DateOnly? EndDate,
     decimal? PreviousMonthIbc,
     int? BusinessDays,
-    IReadOnlyList<ExternalVacationMonthRequest>? ExternalMonths);
+    IReadOnlyList<ExternalVacationMonthRequest>? ExternalMonths,
+    string? Kind = null,
+    decimal? CompensatedDays = null);
 
 /// <param name="Month"><c>yyyy-MM</c>.</param>
 public sealed record ExternalVacationMonthRequest(
@@ -42,6 +49,11 @@ public sealed record VacationCanDto(bool Update, bool Delete);
 /// <param name="Quincenas">Los días de nómina por quincena que tocan.</param>
 /// <param name="PaidIn">La quincena que las paga; nulo con <c>External</c>.</param>
 /// <param name="ExternalMonths">Vacío con <c>Qep</c>.</param>
+/// <param name="Kind">
+/// <c>Enjoyed</c> o <c>Compensated</c>. Con <c>Compensated</c>, <c>EndDate</c> y <c>ReturnDate</c> son la fecha de pago,
+/// <c>BusinessDays</c> 0 y <c>Quincenas</c> vacío: una compensada no ocupa días; <c>PaidIn</c> es la quincena del pago.
+/// </param>
+/// <param name="CompensatedDays">Nulo con <c>Enjoyed</c>.</param>
 public sealed record VacationDto(
     Guid Id,
     Guid EmployeeId,
@@ -55,7 +67,9 @@ public sealed record VacationDto(
     VacationPaidInDto? PaidIn,
     IReadOnlyList<ExternalVacationMonthDto> ExternalMonths,
     long Version,
-    VacationCanDto Can);
+    VacationCanDto Can,
+    string Kind,
+    decimal? CompensatedDays);
 
 /// <param name="BusinessDays">El calculado por QEP; con <c>External</c> es sólo la referencia junto al tecleado.</param>
 /// <param name="Months">Los <c>yyyy-MM</c> que tocan, en orden: los que el diálogo ofrece para los montos de Siigo.</param>
