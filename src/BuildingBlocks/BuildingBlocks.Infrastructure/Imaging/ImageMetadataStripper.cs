@@ -141,7 +141,9 @@ internal static class ImageMetadataStripper
         return false;
     }
 
-    private static readonly HashSet<string> PngMetadataChunks = ["tEXt", "zTXt", "iTXt", "eXIf", "iCCP", "tIME"];
+    // Lista de bloques permitidos, no de prohibidos: un bloque privado o que aparezca en una versión nueva de PNG no llega a la URL
+    // pública. Son los que dibujan la imagen (cabecera, paleta, datos, transparencia) y los que dicen cómo leer sus colores.
+    private static readonly HashSet<string> PngAllowedChunks = ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB", "cHRM"];
 
     private static byte[]? StripPng(byte[] content)
     {
@@ -171,19 +173,20 @@ internal static class ImageMetadataStripper
                 return null;
             }
 
-            if (PngMetadataChunks.Contains(type))
+            if (PngAllowedChunks.Contains(type))
             {
-                removed = true;
+                output.Write(content, position, size);
             }
             else
             {
-                output.Write(content, position, size);
+                removed = true;
             }
 
             position += size;
             if (type == "IEND")
             {
-                return removed ? output.ToArray() : content;
+                // Lo que venga después del IEND tampoco se copia.
+                return removed || position != content.Length ? output.ToArray() : content;
             }
         }
 

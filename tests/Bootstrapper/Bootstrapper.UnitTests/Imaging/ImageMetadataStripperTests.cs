@@ -53,6 +53,23 @@ public sealed class ImageMetadataStripperTests
         Assert.Equal(jpeg, ImageMetadataStripper.Strip(jpeg, ImageInputFormats.Jpeg));
     }
 
+    // Lista de bloques permitidos, no de prohibidos: un bloque privado o desconocido (aquí «prVt») no llega a la URL pública.
+    [Fact]
+    public void APngKeepsOnlyTheAllowedChunks()
+    {
+        var png = Encode(new PngEncoder());
+        var withPrivate = InsertAfterIhdr(png, "prVt", Secret);
+
+        var stripped = ImageMetadataStripper.Strip(withPrivate, ImageInputFormats.Png);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+        string[] allowed = ["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "sRGB", "cHRM"];
+        Assert.All(ChunkTypesOf(stripped), type => Assert.Contains(type, allowed));
+        using var decoded = Image.Load<Rgba32>(stripped);
+        Assert.Equal((40, 30), (decoded.Width, decoded.Height));
+    }
+
     // Un PNG animado (bloque acTL) nunca se publica tal cual: el motor sólo decodifica el primer frame.
     [Fact]
     public void AnAnimatedPngIsNotKept()
