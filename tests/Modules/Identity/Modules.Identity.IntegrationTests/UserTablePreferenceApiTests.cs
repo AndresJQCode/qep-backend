@@ -389,9 +389,12 @@ public sealed class UserTablePreferenceApiTests(UserTablePreferenceApiTests.Shar
         using var factory = new PasswordAuthApiFactory(connectionString);
         using var client = CreateClient(factory);
         var owner = await RegisterAndVerifyAsync(client, connectionString, NewEmail(), Password);
-        var stranger = Guid.CreateVersion7();
+        // Un tenant real de otra persona, con su fila guardada, y uno que no existe: los dos son 403 y ninguno se toca.
+        using var strangerClient = CreateClient(factory);
+        var stranger = await RegisterAndVerifyAsync(strangerClient, connectionString, NewEmail(), Password);
+        await SendAsync(strangerClient, HttpMethod.Put, stranger.TenantId, Columns(("theirs", true)));
 
-        foreach (var tenant in new Guid?[] { null, stranger })
+        foreach (var tenant in new Guid?[] { null, stranger.TenantId, Guid.CreateVersion7() })
         {
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete })
             {
@@ -405,6 +408,9 @@ public sealed class UserTablePreferenceApiTests(UserTablePreferenceApiTests.Shar
 
         // Y con el tenant propio sigue sin haber nada guardado: ninguno de los 403 escribió.
         Assert.Null((await ReadAsync(await SendAsync(client, HttpMethod.Get, owner.TenantId))).Columns);
+        Assert.Equal(
+            [new Column("theirs", true)],
+            (await ReadAsync(await SendAsync(strangerClient, HttpMethod.Get, stranger.TenantId))).Columns);
     }
 
     [Fact]

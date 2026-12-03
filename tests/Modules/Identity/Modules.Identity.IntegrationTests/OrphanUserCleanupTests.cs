@@ -136,6 +136,7 @@ public sealed class OrphanUserCleanupTests
 
         Assert.Equal(0, await CountRowsAsync(connectionString, "identity.user_table_preferences", member.UserId));
     }
+
     /// <summary>
     /// Spec 2026-10-02: cuando el usuario se borra por no tener historia, su membresía quitada se
     /// borra con él y su código de asesor queda libre. Antes la fila quedaba apuntando a un usuario
