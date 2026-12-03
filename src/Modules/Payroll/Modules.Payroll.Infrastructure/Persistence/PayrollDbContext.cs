@@ -52,6 +52,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<PeriodEvent> PeriodEvents => Set<PeriodEvent>();
 
+    public DbSet<PeriodNote> PeriodNotes => Set<PeriodNote>();
+
     public DbSet<RecurringConcept> RecurringConcepts => Set<RecurringConcept>();
 
     public DbSet<Vacation> Vacations => Set<Vacation>();
@@ -70,6 +72,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigurePeriod(modelBuilder);
         ConfigurePeriodInput(modelBuilder);
         ConfigurePeriodEvent(modelBuilder);
+        ConfigurePeriodNote(modelBuilder);
         ConfigureEmployeeResult(modelBuilder);
         ConfigureRecurringConcept(modelBuilder);
         ConfigureVacation(modelBuilder);
@@ -173,6 +176,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         period.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         period.HasMany(value => value.Inputs).WithOne().HasForeignKey(input => input.PeriodId).OnDelete(DeleteBehavior.Cascade);
         period.HasMany(value => value.Events).WithOne().HasForeignKey(evt => evt.PeriodId).OnDelete(DeleteBehavior.Cascade);
+        period.HasMany(value => value.Notes).WithOne().HasForeignKey(note => note.PeriodId).OnDelete(DeleteBehavior.Cascade);
+        period.Navigation(value => value.Notes).UsePropertyAccessMode(PropertyAccessMode.Field);
         period.Navigation(value => value.Inputs).UsePropertyAccessMode(PropertyAccessMode.Field);
         period.Navigation(value => value.Events).UsePropertyAccessMode(PropertyAccessMode.Field);
         // Una quincena por empresa: abrir dos veces la misma es la carrera de ensure-current (R-13).
@@ -205,6 +210,18 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         input.Property(value => value.AlreadyPaid).HasColumnName("already_paid").HasDefaultValue(false);
         input.Property(value => value.Position).HasColumnName("position");
         input.HasIndex(value => new { value.PeriodId, value.EmployeeId }).HasDatabaseName("IX_period_inputs_period_employee");
+    }
+
+    // La nota por empleado y quincena (spec 2026-12-03): una fila por (período, empleado), dentro del agregado. El tenant sale del
+    // período, como en period_inputs. Texto libre que puede traer datos de salud: no se copia a ninguna otra tabla.
+    private static void ConfigurePeriodNote(ModelBuilder modelBuilder)
+    {
+        var note = modelBuilder.Entity<PeriodNote>();
+        note.ToTable("period_notes", Schema);
+        note.HasKey(value => new { value.PeriodId, value.EmployeeId });
+        note.Property(value => value.PeriodId).HasColumnName("period_id").HasConversion(PeriodIdConverter);
+        note.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        note.Property(value => value.Text).HasColumnName("text").HasMaxLength(500).IsRequired();
     }
 
     private static void ConfigurePeriodEvent(ModelBuilder modelBuilder)

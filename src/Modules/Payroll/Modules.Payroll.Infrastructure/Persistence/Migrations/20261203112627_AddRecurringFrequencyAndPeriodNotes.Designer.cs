@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(PayrollDbContext))]
-    [Migration("20261203111926_AddRecurringFrequencyAndPeriodNotes")]
+    [Migration("20261203112627_AddRecurringFrequencyAndPeriodNotes")]
     partial class AddRecurringFrequencyAndPeriodNotes
     {
         /// <inheritdoc />
@@ -501,6 +501,27 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.PeriodNote", b =>
+                {
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("period_id");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("text");
+
+                    b.HasKey("PeriodId", "EmployeeId");
+
+                    b.ToTable("period_notes", "payroll");
+                });
+
             modelBuilder.Entity("Modules.Payroll.Domain.RecurringConcept", b =>
                 {
                     b.Property<Guid>("Id")
@@ -783,6 +804,15 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.PeriodNote", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.PayrollPeriod", null)
+                        .WithMany("Notes")
+                        .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Payroll.Infrastructure.Persistence.EmployeeResultRow", b =>
                 {
                     b.HasOne("Modules.Payroll.Domain.PayrollPeriod", null)
@@ -797,6 +827,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Navigation("Events");
 
                     b.Navigation("Inputs");
+
+                    b.Navigation("Notes");
                 });
 #pragma warning restore 612, 618
         }

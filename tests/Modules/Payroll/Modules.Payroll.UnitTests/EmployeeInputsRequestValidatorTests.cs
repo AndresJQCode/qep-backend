@@ -130,6 +130,39 @@ public sealed class EmployeeInputsRequestValidatorTests
     public void ABodyWithoutTheListsFails() =>
         Assert.Equal(["deductions", "incomes", "overtime"], FailedInputs(new EmployeeInputsRequest(null, null, null)));
 
+    private static EmployeeInputsRequest WithNote(string? notes) => new([], [], [], notes);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Horas extras hasta el 8 de noviembre")]
+    [InlineData("Primera línea\r\nsegunda línea")]
+    public void ANoteThatIsAbsentBlankOrShortPasses(string? notes) => Assert.Empty(FailedInputs(WithNote(notes)));
+
+    [Fact]
+    public void TheLimitIs500CharactersAfterTrimming()
+    {
+        Assert.Empty(FailedInputs(WithNote(new string('a', 500))));
+        Assert.Empty(FailedInputs(WithNote($"  {new string('a', 500)}  ")));
+        Assert.Empty(FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 500)))));
+        Assert.Equal(["notes"], FailedInputs(WithNote(new string('a', 501))));
+        Assert.Equal(["notes"], FailedInputs(WithNote($"  {new string('a', 501)}")));
+        Assert.Equal(["notes"], FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 501)))));
+    }
+
+    [Fact]
+    public void ANoteTooLongOrWithTheNullCharacterSaysSoOnItsField()
+    {
+        static string MessageOf(string notes) => Assert.Single(
+            Assert.Throws<ValidationException>(() => new EmployeeInputsRequestValidator().ValidateAndThrow(WithNote(notes))).Errors).ErrorMessage;
+
+        Assert.Equal("La nota no puede pasar de 500 caracteres.", MessageOf(new string('a', 501)));
+        Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("Hola\u0000mundo"));
+        Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("\u0000"));
+        Assert.Equal(["notes"], FailedInputs(WithNote("Hola\u0000mundo")));
+    }
+
     private static string[] FailedRecurring(RecurringConceptRequest request) =>
         Failed(new RecurringConceptRequestValidator(), request);
 

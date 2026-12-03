@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -19,6 +20,27 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                 nullable: false,
                 defaultValue: "EveryHalf");
 
+            migrationBuilder.CreateTable(
+                name: "period_notes",
+                schema: "payroll",
+                columns: table => new
+                {
+                    period_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    employee_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    text = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_period_notes", x => new { x.period_id, x.employee_id });
+                    table.ForeignKey(
+                        name: "FK_period_notes_periods_period_id",
+                        column: x => x.period_id,
+                        principalSchema: "payroll",
+                        principalTable: "periods",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Cascade);
+                });
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_recurring_concepts_frequency",
                 schema: "payroll",
@@ -29,6 +51,10 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "period_notes",
+                schema: "payroll");
+
             migrationBuilder.DropCheckConstraint(
                 name: "CK_recurring_concepts_frequency",
                 schema: "payroll",

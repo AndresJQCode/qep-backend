@@ -176,10 +176,18 @@ public sealed record InputLineDto(
     bool Occasional,
     bool AlreadyPaid);
 
+/// <param name="Notes">
+/// La observación guardada del empleado en la quincena; nulo si no hay. Texto libre que puede traer datos de salud: sólo viaja en el
+/// detalle del empleado (quien tiene <c>payroll.period.read</c>), nunca en la lista de empleados ni de períodos. Un excluido llega
+/// con <c>Empty</c> (nulo) aunque la nota siga guardada, igual que sus capturas.
+/// </param>
 public sealed record EmployeeInputsDto(
-    IReadOnlyList<InputLineDto> Overtime, IReadOnlyList<InputLineDto> Incomes, IReadOnlyList<InputLineDto> Deductions)
+    IReadOnlyList<InputLineDto> Overtime,
+    IReadOnlyList<InputLineDto> Incomes,
+    IReadOnlyList<InputLineDto> Deductions,
+    string? Notes)
 {
-    public static EmployeeInputsDto Empty { get; } = new([], [], []);
+    public static EmployeeInputsDto Empty { get; } = new([], [], [], null);
 }
 
 public sealed record RecurringConceptRefDto(Guid Id, string Name, string Kind);
