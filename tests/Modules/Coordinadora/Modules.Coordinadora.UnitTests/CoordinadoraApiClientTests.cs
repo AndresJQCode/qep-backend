@@ -222,17 +222,28 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(3, _api.Requests.Count);
     }
 
-    [Fact]
-    public async Task A200WithoutGuideNumberIsTransientUnlessItNamesAnError()
+    // Sólo un Fault Sender/Client es rechazo (regla del módulo, spec §5.4). Un 200 sin número puede traer la guía con otro nombre de
+    // campo junto a un <mensaje>: liberar el pedido generaría una segunda guía que Coordinadora cobra.
+    [Theory]
+    [InlineData("<return><otra_cosa>1</otra_cosa></return>")]
+    [InlineData("<return><error>Cuenta sin saldo</error></return>")]
+    [InlineData("<return><numero>123</numero><mensaje>Guia generada</mensaje></return>")]
+    public async Task A200WithoutGuideNumberIsTransientEvenIfItNamesAnError(string body)
     {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><otra_cosa>1</otra_cosa></return>"));
+        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap(body));
+
         Assert.Equal("invalid_response", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
             await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
+    }
 
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><error>Cuenta sin saldo</error></return>"));
-        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken));
-        Assert.Equal("Cuenta sin saldo", rejected.Message);
+    // Un 4xx sin XML lo pudo responder un WAF o un proxy: no dice si Coordinadora creó la guía.
+    [Fact]
+    public async Task A4xxWithoutXmlOnCreateIsTransientNotARejection()
+    {
+        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.Forbidden, "Forbidden by policy");
+
+        Assert.Equal("http_403", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
+            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
     }
 
     [Fact]

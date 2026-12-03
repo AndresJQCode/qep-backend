@@ -152,10 +152,11 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         var parsed = CoordinadoraSoap.Parse(reply.Body);
         if (parsed is null)
         {
-            // Sin XML no se sabe qué pasó: con 2xx es «no sé si se creó»; con 4xx, un rechazo del servidor sin cuerpo útil.
+            // Sin XML no se sabe qué pasó: un 4xx sin cuerpo SOAP lo pudo responder un WAF o un proxy, y no dice si Coordinadora creó la
+            // guía. Sólo un Fault Sender/Client libera el pedido (regla del módulo, spec §5.4).
             return reply.Status is >= 200 and < 300
                 ? new CoordinadoraGuideOutcome.Transient("invalid_response")
-                : new CoordinadoraGuideOutcome.Rejected($"http_{reply.Status}", string.Empty);
+                : new CoordinadoraGuideOutcome.Transient($"http_{reply.Status}");
         }
 
         if (parsed.Fault is { } fault)
@@ -174,11 +175,9 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
             return new CoordinadoraGuideOutcome.Created(guideNumber, parsed.Pdf());
         }
 
-        // Un cuerpo sin número y sin Fault: si trae un error con nombre, es un rechazo; si no, no se sabe qué quedó en Coordinadora.
-        var error = parsed.Text("error", "mensaje", "message");
-        return error is not null
-            ? new CoordinadoraGuideOutcome.Rejected("rejected", error)
-            : new CoordinadoraGuideOutcome.Transient("invalid_response");
+        // Un cuerpo sin número y sin Fault no dice qué quedó en Coordinadora, aunque traiga un <error> o un <mensaje>: el número pudo venir
+        // con otro nombre de campo (V-2). Queda Unknown y lo resuelve una persona; liberar el pedido arriesga una segunda guía cobrada.
+        return new CoordinadoraGuideOutcome.Transient("invalid_response");
     }
 
     public async Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
