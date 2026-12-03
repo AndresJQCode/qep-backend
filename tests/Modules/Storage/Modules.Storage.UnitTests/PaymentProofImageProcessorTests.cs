@@ -1,3 +1,4 @@
+using BuildingBlocks.Infrastructure.Imaging;
 using Modules.Storage.Domain;
 using Modules.Storage.Infrastructure.Imaging;
 using SixLabors.ImageSharp;
@@ -12,9 +13,9 @@ namespace Modules.Storage.UnitTests;
 /// agrandar, WebP con pérdida y calidad 80, y sin EXIF, ICC ni XMP; una imagen corrupta se rechaza
 /// con el mismo código que usa la miniatura.
 /// </summary>
-public sealed class ImageSharpPaymentProofImageProcessorTests
+public sealed class PaymentProofImageProcessorTests
 {
-    private readonly ImageSharpPaymentProofImageProcessor _processor = new();
+    private readonly PaymentProofImageProcessor _processor = new(new ImageSharpImageOptimizer());
 
     [Theory]
     [InlineData(3000, 1500, 2000, 1000)]
@@ -110,7 +111,7 @@ public sealed class ImageSharpPaymentProofImageProcessorTests
     }
 
     // Semilla 232: firma FF D8 FF con bytes dañados que ImageSharp 3.1.12 decodifica con NullReferenceException
-    // (mismo hallazgo que ImageSharpMessagingImageCompressor). Tiene que ser imagen inválida, no un 500.
+    // (mismo hallazgo que el compresor de Mensajería). Tiene que ser imagen inválida, no un 500.
     [Theory]
     [InlineData(232)]
     public async Task ACorruptJpegWithSeededBytesIsRejectedAsInvalid(int seed)
