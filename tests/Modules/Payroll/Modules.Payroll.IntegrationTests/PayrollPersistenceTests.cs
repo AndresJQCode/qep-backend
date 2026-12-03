@@ -131,7 +131,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
                 new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4.5m, null, null),
                 new PeriodInputDraft(Commissions, ConceptKind.Income, null, 500_000.50m, true),
                 new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1_000m, false),
-                new PeriodInputDraft(SystemConcepts.All[11].Id, ConceptKind.Deduction, null, 20_000m, null),
+                new PeriodInputDraft(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, ConceptKind.Deduction, null, 20_000m, null),
             ],
             Ana,
             Now);
@@ -531,7 +531,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         const string marks = "CK_period_inputs_marks";
         Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, Occasional: true)));
         Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, null, Occasional: true)));
-        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All[11].Id, ConceptKind.Deduction, null, 1m, null, AlreadyPaid: true)));
+        Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, ConceptKind.Deduction, null, 1m, null, AlreadyPaid: true)));
         Assert.Equal(marks, await ViolationOf(new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 1m, null, null, AlreadyPaid: true)));
         Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, true, AlreadyPaid: true)));
         Assert.Null(await ViolationOf(new PeriodInputDraft(Commissions, ConceptKind.Income, null, 1m, false, Occasional: true, AlreadyPaid: true)));

@@ -79,7 +79,7 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
         var settings = await GetJsonAsync(settingsOnly, SettingsUrl(tenant, companyId));
 
         Assert.Equal(companyId, Assert.Single(companies.EnumerateArray()).GetProperty("id").GetGuid());
-        Assert.Equal(12, settings.GetProperty("concepts").GetArrayLength());
+        Assert.Equal(44, settings.GetProperty("concepts").GetArrayLength());
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
         using var settingsOnly = tenant.Client(PayrollPermissions.SettingsManage);
 
         var saved = await PutAsync(settingsOnly, SettingsUrl(tenant, companyId), SettingsBody(), "\"0\"");
-        var created = await settingsOnly.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("Auxilio de alimentación"), Ct);
+        var created = await settingsOnly.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("Auxilio de gimnasio"), Ct);
 
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -157,11 +157,11 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
         Assert.False(settings.GetProperty("dualControl").GetBoolean());
         Assert.Equal(companyId, settings.GetProperty("company").GetProperty("id").GetGuid());
         var concepts = settings.GetProperty("concepts").EnumerateArray().ToList();
-        Assert.Equal(12, concepts.Count);
+        Assert.Equal(44, concepts.Count);
         Assert.Equal(Guid.Parse("00000000-0000-0000-0001-000000000001"), concepts[0].GetProperty("id").GetGuid());
         Assert.Equal("ExtraDay", concepts[0].GetProperty("systemKey").GetString());
         Assert.Equal(JsonValueKind.Null, concepts[0].GetProperty("version").ValueKind);
-        Assert.Equal(Guid.Parse("00000000-0000-0000-0003-000000000001"), concepts[11].GetProperty("id").GetGuid());
+        Assert.Equal(Guid.Parse("00000000-0000-0000-0003-000000000001"), concepts[32].GetProperty("id").GetGuid());
         Assert.All(concepts, concept => Assert.True(concept.GetProperty("system").GetBoolean()));
     }
 
@@ -228,9 +228,9 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(1, created.GetProperty("version").GetInt64());
         Assert.Equal(1.4m, created.GetProperty("multiplier").GetDecimal());
         var concepts = settings.GetProperty("concepts").EnumerateArray().ToList();
-        Assert.Equal(13, concepts.Count);
-        Assert.Equal(created.GetProperty("id").GetGuid(), concepts[12].GetProperty("id").GetGuid());
-        Assert.Equal("Hora extra festiva", concepts[12].GetProperty("name").GetString());
+        Assert.Equal(45, concepts.Count);
+        Assert.Equal(created.GetProperty("id").GetGuid(), concepts[44].GetProperty("id").GetGuid());
+        Assert.Equal("Hora extra festiva", concepts[44].GetProperty("name").GetString());
     }
 
     [Fact]
@@ -254,10 +254,10 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
     {
         var (tenant, companyId) = await NewCompanyAsync();
         using var _ = tenant;
-        var first = await CreatedAsync(tenant.Payroll, ConceptsUrl(tenant, companyId), Income("Auxilio de alimentación"));
+        var first = await CreatedAsync(tenant.Payroll, ConceptsUrl(tenant, companyId), Income("Auxilio de conexión"));
         await tenant.Payroll.PostAsync($"{ConceptsUrl(tenant, companyId)}/{first.GetProperty("id").GetGuid()}/archive", null, Ct);
 
-        var response = await tenant.Payroll.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("  AUXILIO de alimentacion"), Ct);
+        var response = await tenant.Payroll.PostAsJsonAsync(ConceptsUrl(tenant, companyId), Income("  AUXILIO de conexion"), Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("payroll.concept.name_taken", CodeOf(await JsonOfAsync(response)));
