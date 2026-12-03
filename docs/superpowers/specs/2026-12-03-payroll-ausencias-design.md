@@ -206,8 +206,9 @@ vieja, del 25 al 28 de febrero se pagarían 6 días de incapacidad y sólo hay 4
 
 Días que cubre el contrato: 15 si cubre la quincena entera; si no, los reales hasta 15, como `WorkedDaysRule`. La cuenta
 vive en un `AbsenceCalendar` puro que recibe contrato y vacaciones, y el DTO usa el mismo. Invariante: `trabajados +
-vacaciones + ausencias = días que cubre el contrato`, y ninguno es negativo. *Las vacaciones de hoy siguen con su regla
-(`VacationCalendar` no conoce el contrato): va en tarjeta aparte, no acá.*
+vacaciones + ausencias = días que cubre el contrato`, y ninguno es negativo. *`VacationCalendar.PayrollDays` ya recibe el
+contrato y cuenta sus días con la misma `ContractCoverage` (motor `2026.12.2`, rama `fix/payroll-dias-vacaciones-contrato`);
+`AbsenceCalendar` recorta cada vacación a los días que el contrato cubre antes de contarla.*
 
 **Lo que queda abierto:** del 16 al 31 da 15 y no 16, porque la primera quincena ya pagó 15 y el mes es de 30; MinSalud
 no da ese ejemplo. Tampoco hay fuente para un febrero entero. Y una licencia **no** remunerada sólo del 31 descuenta un
@@ -279,8 +280,9 @@ dejaría pasar todo sobre lo aprobado.
   `EngineSettings`: cambiarlo sólo afecta a quien tiene incapacidad.
 - `notes` **no entra** en `EngineInput`, huella, resultado ni rastro.
 - Aprobados y Cerrados se leen de su foto. `absencePay` y `absenceDays` ausentes en un JSON viejo se leen como 0.
-- R1 no toca reglas: `PayrollEngine.Version` sigue en `2026.12.1`. Cada apertura de tipo en R2 la sube (R-26). La
-  versión no entra en la huella, así que no desactualiza a nadie.
+- R1 no toca reglas de ausencias: la versión de este spec era `2026.12.1`; hoy el motor está en `2026.12.2` por la cuenta de
+  los días de vacaciones sobre el contrato (rama `fix/payroll-dias-vacaciones-contrato`). Cada apertura de tipo en R2 la
+  sube (R-26). La versión no entra en la huella, así que no desactualiza a nadie.
 - En R1, un Liquidado que gana una ausencia queda `outdated`, y su empleado bloqueado cambia además la huella del
   conjunto (`sourceChanged`): por los dos lados no se aprueba.
 
