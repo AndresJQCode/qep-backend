@@ -132,6 +132,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<UpdateTenantSettingsCommand, TenantSettingsDto>,
             UpdateTenantSettingsHandler>();
+        // Spec 2026-12-02: un miembro crea un workspace desde su sesión.
+        services.AddScoped<
+            ICommandHandler<CreateMemberWorkspaceCommand, MemberWorkspaceDto>,
+            CreateMemberWorkspaceHandler>();
         // Spec 2026-11-30: una ruta y un etag por card de /settings.
         services.AddScoped<
             ICommandHandler<UpdateTenantIdentityCommand, TenantSettingsDto>,
@@ -175,6 +179,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
             ChangeTenantProviderHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
+            ChangeWorkspaceCreationHandler>();
         services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
