@@ -254,6 +254,8 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
         Assert.Equal(
             (sent.Conversation, SupportSurveyPrompt.ClientIdFor(sent.SurveyId), SupportSurveyPrompt.Text, (Guid?)null),
             (send.ConversationId, send.ClientId, send.Text, send.UploadId));
+        // Tarjeta as2US1vM: lo manda el worker, no una persona; el reporte no lo cuenta como respuesta.
+        Assert.Equal(SupportThreadSendPurpose.SurveyCommentPrompt, send.Purpose);
         Assert.Equal("Gracias. Si quieres, cuéntanos en un mensaje por qué elegiste esa opción.", send.Text);
         Assert.Equal(
             $"{prompt}|true|",

@@ -263,6 +263,9 @@ Registro.
 - [ ] **Importar y exportar agentes IA**: exportar un agente con traspaso a un miembro y borrador de cotización,
   importarlo en otro tenant y ver que el editor pide elegirlos.
 - [ ] **Reporte de uso de la plataforma** (`775de70c`): con sesión de QCode, y medir la consulta con datos reales.
+- [ ] **Textos automáticos de Soporte fuera de los reportes de mensajería** (`b4c082b37`, `53485d785`): medir el `UPDATE` de la
+  migración `MarkAutomaticSupportTexts` contra una copia de producción antes de desplegar (recorre `messaging.messages`); los
+  textos que mande un pod viejo tras la migración quedan sin marca (R-2). Avisar a quien mira el reporte: los números bajan.
 
 **Soporte, campana y avisos**
 

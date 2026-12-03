@@ -56,10 +56,14 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     /// Un saliente que no es atención aunque llegue al contacto: de una campaña (<c>campaign_recipients.message_id</c>, D-12), un mensaje
     /// programado (<c>scheduled_messages.sent_message_id</c>: sale cuando toca, no cuando alguien responde) o una plantilla automática
     /// (DP-2), reconocida como en <c>InboundIngestion</c>: el <c>details.template</c> del mensaje casa por nombre e idioma con la fila de
-    /// <c>message_templates</c> de su conexión, y su <c>kind</c> dice qué es. El mensaje no guarda el tipo.
+    /// <c>message_templates</c> de su conexión, y su <c>kind</c> dice qué es: la plantilla no guarda el tipo. Los textos automáticos de
+    /// Soporte (apertura con PIN y pedido del comentario de la encuesta, tarjeta as2US1vM) sí lo guardan: son texto normal con un miembro de
+    /// autor, y los reconoce la clave <c>automatic</c> de su <c>details</c> (<see cref="OutboundAutomaticJson"/>), leída por nombre. Un
+    /// <c>UPDATE</c> que reescriba el <c>details</c> de un saliente de texto borra la marca sin error.
     /// </summary>
     private static string AutomaticOutbound(string m) => $"""
-        (EXISTS (SELECT 1 FROM messaging.campaign_recipients cr WHERE cr.message_id = {m}.id)
+        ({m}.details ->> '{OutboundAutomaticJson.Key}' IS NOT NULL
+         OR EXISTS (SELECT 1 FROM messaging.campaign_recipients cr WHERE cr.message_id = {m}.id)
          OR EXISTS (SELECT 1 FROM messaging.scheduled_messages sm WHERE sm.conversation_id = {m}.conversation_id AND sm.sent_message_id = {m}.id)
          OR ({m}.kind = {(int)MessageKind.Template} AND EXISTS (
              SELECT 1 FROM messaging.message_templates mt

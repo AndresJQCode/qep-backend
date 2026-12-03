@@ -8,9 +8,12 @@ namespace Modules.Messaging.Application;
 /// <c>ClientId</c> es el id de la fila de respuesta de Soporte: un reintento con el mismo no vuelve a mandar nada. Con <c>UploadId</c>
 /// sale el adjunto que el asesor subió por la sesión de subida de Mensajería para esa conversación (sólo WhatsApp), y <c>Text</c> va
 /// como su pie;
-/// <c>FileName</c> es el nombre que vio al elegir el archivo, del que sale la extensión de la clave del staging.</summary>
+/// <c>FileName</c> es el nombre que vio al elegir el archivo, del que sale la extensión de la clave del staging. <c>Automatic</c>
+/// (tarjeta as2US1vM) dice que el texto lo manda Soporte solo (apertura con PIN, pedido del comentario de la encuesta): queda en
+/// <c>details</c> y el reporte no lo cuenta como respuesta; el autor sigue siendo el miembro. <c>null</c> es la respuesta del asesor.</summary>
 public sealed record SupportThreadReplySend(
-    Guid TenantId, Guid ConversationId, Guid ClientId, Guid AuthorMemberId, string Text, Guid? UploadId, string? FileName = null);
+    Guid TenantId, Guid ConversationId, Guid ClientId, Guid AuthorMemberId, string Text, Guid? UploadId, string? FileName = null,
+    OutboundAutomaticKind? Automatic = null);
 
 /// <summary>Soporte fase 2 (plan E13 y E14): una respuesta de un ticket por la plantilla «Aviso de respuesta». A una conversación existente
 /// (<c>ConversationId</c>) o, sin conversación, a <c>WaId</c> (sólo dígitos, con indicativo) por la conexión <c>ConnectionId</c> que eligió el
@@ -204,7 +207,8 @@ public sealed class SupportReplyOutbound(
 
         var text = send.Text.Trim();
         var draft = new OutboundDraft(
-            Guid.CreateVersion7(), conversation.Id, send.TenantId, conversation.ConnectionId, send.ClientId, text, send.AuthorMemberId, now);
+            Guid.CreateVersion7(), conversation.Id, send.TenantId, conversation.ConnectionId, send.ClientId, text, send.AuthorMemberId, now,
+            DetailsJson: OutboundAutomaticJson.Serialize(send.Automatic));
         await using var claim = await outbound.ClaimAsync(draft, ct);
         if (await OutboundGuards.TakeInFlightAsync(claim) is { } inFlight)
         {
@@ -805,7 +809,8 @@ public sealed class SupportReplyOutbound(
         var kind = OutboundMediaPolicy.KindOf(declared);
         var draft = new OutboundDraft(
             Guid.CreateVersion7(), conversation.Id, send.TenantId, conversation.ConnectionId, send.ClientId, Text: null, send.AuthorMemberId, now,
-            Kind: kind, Media: new OutboundMedia(prepared.MimeType, prepared.SizeBytes, prepared.Sha256Hex, prepared.FileName), Caption: caption);
+            Kind: kind, Media: new OutboundMedia(prepared.MimeType, prepared.SizeBytes, prepared.Sha256Hex, prepared.FileName), Caption: caption,
+            DetailsJson: OutboundAutomaticJson.Serialize(send.Automatic));
         await using var claim = await outbound.ClaimAsync(draft, ct);
         if (await OutboundGuards.TakeInFlightAsync(claim) is { } inFlight)
         {

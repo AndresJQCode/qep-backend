@@ -117,9 +117,19 @@ internal sealed class SupportReplyChannels(
         ArgumentNullException.ThrowIfNull(send);
         return Translate(await outbound.SendThreadAsync(
             new SupportThreadReplySend(
-                send.TenantId, send.ConversationId, send.ClientId, send.AuthorMemberId, send.Text, send.UploadId, send.FileName),
+                send.TenantId, send.ConversationId, send.ClientId, send.AuthorMemberId, send.Text, send.UploadId, send.FileName,
+                AutomaticOf(send.Purpose)),
             cancellationToken));
     }
+
+    // Tarjeta as2US1vM: el propósito de Soporte pasa a la marca que guarda Mensajería en details; la respuesta del asesor no lleva marca.
+    private static OutboundAutomaticKind? AutomaticOf(SupportThreadSendPurpose purpose) => purpose switch
+    {
+        SupportThreadSendPurpose.Reply => null,
+        SupportThreadSendPurpose.Opening => OutboundAutomaticKind.SupportOpening,
+        SupportThreadSendPurpose.SurveyCommentPrompt => OutboundAutomaticKind.SupportSurveyPrompt,
+        _ => throw new InvalidOperationException($"Unknown support thread send purpose '{purpose}'."),
+    };
 
     public async Task<SupportChannelSendResult> SendTemplateAsync(SupportChannelTemplateSend send, CancellationToken cancellationToken)
     {
