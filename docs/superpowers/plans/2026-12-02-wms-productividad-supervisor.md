@@ -21,7 +21,7 @@ el 2026-12-02. Rama `feature/wms-productividad-supervisor`. Tres bloques, un com
   handlers, tope inyectable, registro y rutas. RED: `ProductivityRoutesTests` y `TeamProductivityApiTests` (resumen = detalle = «Mi día»,
   suspendido y quitado, aislamiento de bodega y tenant, 403, 422, tope, turno olvidado, medianoche, número de consultas).
 - **Tarea 2.3, auditoría.** Puerto `IWmsProductivityAuditQueries`, una fila por clave y día local, guardada antes de responder. RED: las pruebas de
-  auditoría de `TeamProductivityApiTests`.
+  auditoría de `TeamProductivityApiTests`. Se commitea junto con 2.2: así ningún commit deja las rutas respondiendo sin auditar.
 
 ## Bloque 3 — Documentación
 

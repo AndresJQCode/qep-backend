@@ -3172,9 +3172,11 @@ revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se p
 escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
 marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
 asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
-`wms.discrepancy.resolve`, `wms.adjustment.approve` y `wms.count.approve`. Operario:
-`wms.document.read`, `wms.putaway.perform` y `wms.count.perform`, sin `wms.stock.read` a
-propósito (un conteo es a ciegas).
+`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage` y
+`wms.productivity.read`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
+`wms.count.perform`, `wms.pick.perform`, `wms.pack.perform` y `wms.shipment.dispatch`, sin
+`wms.stock.read` a propósito (un conteo es a ciegas). Un permiso nuevo en una plantilla no llega a los
+roles ya sembrados: se agrega desde la consola de roles.
 
 ### Acceso cruzado entre módulos, controlado
 
@@ -7082,8 +7084,8 @@ Módulo `Modules.Wms.{Domain,Application,Infrastructure,Api}`, esquema `wms`, cl
 la fila de `tenancy.tenant_modules` con `module_key = 'wms'` (con `catalog` ya prendido). Mientras el frontend no conozca la clave `wms`, la
 pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 `tenancy.module_not_enabled`; con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
 
-**Permisos.** Diecisiete, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
-`RequiredModules: [wms]`. Sólo el rol de sistema `admin` los trae; ningún otro. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
+**Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
+`RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
 `wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`. El resto es de fases
 posteriores.
@@ -7400,6 +7402,28 @@ empacaba y después de despachar) y sus `quantityPacked` y `quantityInHand` de l
   `demand_id` (el pedido de Quotations), por eso sólo se llama con pedidos `Shipped`: un cancelado puede compartirlo con su reemplazo.
 - **Respuestas repetidas:** liberar y despachar guardan su JSON en el recibo de idempotencia; el reintento de una operación anterior al despliegue
   llega sin los campos nuevos. Es inocuo: la consola los lee como ausentes y el siguiente `GET` los trae.
+
+#### Productividad de los operarios
+
+Specs `docs/superpowers/specs/2026-12-02-wms-mi-dia-design.md` («Mi día») y `2026-12-02-wms-productividad-supervisor-design.md` (el supervisor, con la
+definición de cada cifra en §5). Las tres son lecturas por bodega, con una sola regla de cálculo (`ProductivityCalculator`):
+
+| Ruta (bajo `/warehouses/{warehouseId}`) | Permiso | Respuesta |
+| --- | --- | --- |
+| `GET /me/productivity?period=today\|week` | `wms.document.read` y algún permiso de tipo de tarea | Lo propio: cifras, lista (100) y promedio anónimo de la bodega, o `null` con menos de 3 personas además de quien consulta |
+| `GET /productivity?period=&from=&to=` | `wms.productivity.read` | El equipo: `totals`, `uncreditedTasks` y `operators[]` con `figures`, `shift` (o `null`), `shiftsElsewhere`, `sharedTasks` y `byType` |
+| `GET /productivity/{memberId}?period=&from=&to=` | `wms.productivity.read` | El mismo objeto de `operators[]` en `operator`, y `completed` (200, la más reciente primero, con `completedTruncated`) |
+
+- **Períodos del supervisor:** `today` (por defecto, la fecha local de la bodega), `week`, `month` y `range` con `from` y `to` (`yyyy-MM-dd`, 31 días
+  como máximo). Un valor malo es 422 `validation.failed` con `period`, `from` o `to` en `errors`; más de 10 000 tareas cerradas en la ventana, 422
+  `wms.productivity.too_many_tasks`.
+- **403, nunca 404:** tenant o bodega ajenos, `memberId` sin nombre ni datos en el tenant. Sin el permiso, o con `wms` apagado (la
+  máscara lo quita), lo frena la política: 403 sin cuerpo.
+- **Turno olvidado:** cada turno cuenta a lo sumo hasta su fin vigente más la tolerancia; `openShifts` avisa que sigue abierto.
+- **Auditoría:** las dos rutas del supervisor escriben `wms.productivity.viewed` **antes** de responder, una vez por día local para el mismo actor,
+  recurso, bodega y fechas. Si no se puede escribir, la petición falla y no salen datos.
+- **Despliegue:** sin migración. El permiso llega a `admin` y al «Supervisor de bodega» de los tenants a los que se les prenda `wms` desde ahora; en
+  los que ya lo tienen se agrega a mano en la consola de roles, con todos los pods en el build nuevo.
 
 ## Verificación
 
