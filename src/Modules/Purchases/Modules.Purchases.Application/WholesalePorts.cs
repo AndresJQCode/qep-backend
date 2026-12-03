@@ -16,7 +16,8 @@ public sealed record WholesaleCatalogItem(
     decimal TaxRatePercent,
     Guid ProductId = default,
     string ProductName = "",
-    string? ImageUrl = null);
+    string? ImageUrl = null,
+    string? ThumbnailUrl = null);
 
 /// <summary>Una página del catálogo del mayorista con la lista que la precia (adenda del contrato: <c>priceList</c>).</summary>
 public sealed record WholesaleCatalogPage(

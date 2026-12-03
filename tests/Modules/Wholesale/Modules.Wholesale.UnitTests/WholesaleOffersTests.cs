@@ -190,6 +190,24 @@ public sealed class WholesaleOffersTests
         Assert.Equal("https://cdn.example.co/olla.png", priced[variantId].ImageUrl);
     }
 
+    // Spec 2026-12-03 miniaturas-pos-mayorista (R3): la miniatura del lector llega intacta a la oferta, en la búsqueda y al preciar.
+    [Fact]
+    public async Task OffersCarryTheThumbnailOfTheReader()
+    {
+        var withThumbnail = _catalog.AddProduct(
+            "A-1", "Olla", null, cop: 10000m, imageUrl: "https://cdn.example.co/olla.png", thumbnailUrl: "https://cdn.example.co/olla-t.webp");
+        var without = _catalog.AddProduct("A-2", "Sartén", null, cop: 10000m, imageUrl: "https://cdn.example.co/sarten.png");
+        SeedActive();
+
+        var page = await Offers().SearchAsync(_world.Tenant, _buyer, null, null, 1, 50, Ct);
+        var (_, priced) = await Offers().PriceVisibleAsync(_world.Tenant, _buyer, [withThumbnail, without], Ct);
+
+        Assert.Equal("https://cdn.example.co/olla-t.webp", page.Items.Single(offer => offer.VariantId == withThumbnail).ThumbnailUrl);
+        Assert.Null(page.Items.Single(offer => offer.VariantId == without).ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/olla-t.webp", priced[withThumbnail].ThumbnailUrl);
+        Assert.Null(priced[without].ThumbnailUrl);
+    }
+
     [Fact]
     public async Task ListPriceUsesTheWholesalerRounding()
     {

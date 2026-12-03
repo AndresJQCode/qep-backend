@@ -21,8 +21,8 @@ public sealed class WholesaleCatalogReaderTests
             new FakeTaxRateRepository(),
             images);
 
-    private static ProductImageRef Available(Guid fileId, string url, Guid? tenantId = null) =>
-        new(fileId, tenantId ?? TenantId, "image/png", true, url);
+    private static ProductImageRef Available(Guid fileId, string url, Guid? tenantId = null, string? thumbnailUrl = null) =>
+        new(fileId, tenantId ?? TenantId, "image/png", true, url, thumbnailUrl);
 
     [Fact]
     public async Task ItemsCarryProductAndVariantPhotoElseProductPhoto()
@@ -44,6 +44,44 @@ public sealed class WholesaleCatalogReaderTests
             (world.Product.Id.Value, "Camiseta básica", "https://cdn.example.co/main.png"),
             (large.ProductId, large.ProductName, large.ImageUrl));
         Assert.Equal(1, images.Calls);
+    }
+
+    // Spec 2026-12-03 miniaturas-pos-mayorista (R3): la miniatura es la del mismo archivo que la imagen, con el tenant del mayorista.
+    [Fact]
+    public async Task ItemsCarryTheThumbnailOfTheSameFileAsTheImage()
+    {
+        var world = VariantWorld.Create(TenantId, Now);
+        var images = new FakeProductImageLookup(
+            Available(world.MainFileId, "https://cdn.example.co/main.png", thumbnailUrl: "https://cdn.example.co/main-t.webp"),
+            Available(world.MediumFileId, "https://cdn.example.co/m.png", thumbnailUrl: "https://cdn.example.co/m-t.webp"));
+        var reader = Reader(world, images);
+
+        var (items, _) = await reader.SearchSellableAsync(TenantId, "COP", null, null, null, null, 1, 50, Ct);
+        var found = await reader.FindSellableAsync(TenantId, "COP", [world.Large.Id.Value], Ct);
+
+        Assert.Equal("https://cdn.example.co/m-t.webp", items.Single(item => item.VariantId == world.Medium.Id.Value).ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/main-t.webp", items.Single(item => item.VariantId == world.Large.Id.Value).ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/main-t.webp", found[world.Large.Id.Value].ThumbnailUrl);
+    }
+
+    // D-4: una foto propia sin miniatura no cae a la de la portada; y la de otro tenant o sin terminar de subir no sale.
+    [Fact]
+    public async Task AThumbnailThatIsMissingForeignOrNotAvailableIsNull()
+    {
+        var world = VariantWorld.Create(TenantId, Now);
+        var withoutThumbnail = new FakeProductImageLookup(
+            Available(world.MainFileId, "https://cdn.example.co/main.png", thumbnailUrl: "https://cdn.example.co/main-t.webp"),
+            Available(world.MediumFileId, "https://cdn.example.co/m.png"));
+        var foreign = new FakeProductImageLookup(
+            Available(world.MainFileId, "https://cdn.example.co/o.png", Guid.CreateVersion7(), "https://cdn.example.co/o-t.webp"),
+            new ProductImageRef(world.MediumFileId, TenantId, "image/png", false, "https://cdn.example.co/p.png", "https://cdn.example.co/p-t.webp"));
+
+        var (own, _) = await Reader(world, withoutThumbnail).SearchSellableAsync(TenantId, "COP", null, null, null, null, 1, 50, Ct);
+        var (other, _) = await Reader(world, foreign).SearchSellableAsync(TenantId, "COP", null, null, null, null, 1, 50, Ct);
+
+        Assert.Null(own.Single(item => item.VariantId == world.Medium.Id.Value).ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/main-t.webp", own.Single(item => item.VariantId == world.Large.Id.Value).ThumbnailUrl);
+        Assert.All(other, item => Assert.Null(item.ThumbnailUrl));
     }
 
     [Fact]
