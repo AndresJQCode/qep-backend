@@ -1367,6 +1367,28 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-03 (compras, confirmar al enviar): cambiar los ajustes de Compras exige el módulo <c>purchases</c>, tiene su política
+    /// (sin ella el <c>PUT</c> daría 500 y no 403) y va sólo a admin; ni asesor, ni facturación, ni cajero.
+    /// </summary>
+    [Fact]
+    public async Task ThePurchasesSettingsPermissionRequiresThePurchasesModuleAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var definitions = RegisteredPermissionDefinitions()
+            .ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
+        var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
+
+        Assert.Equal("purchases.settings.manage", PurchasesPermissions.SettingsManage);
+        Assert.Equal("Compras", definitions[PurchasesPermissions.SettingsManage].Category);
+        Assert.Equal([ModuleKeys.Purchases], definitions[PurchasesPermissions.SettingsManage].RequiredModules!.ToArray());
+        Assert.NotNull(await policies.GetPolicyAsync(PurchasesPermissions.SettingsManage));
+        Assert.Contains(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "cashier"));
+    }
+
+    /// <summary>
     /// Decisión del owner (2026-11-24): facturación ve las empresas y configura Siigo. De Integraciones sólo lee: crear, editar y
     /// desconectar una conexión daría también WhatsApp, Instagram y Shopify, así que sigue siendo de admin.
     /// </summary>
