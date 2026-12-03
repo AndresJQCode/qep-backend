@@ -78,6 +78,8 @@ internal sealed class ClosedXmlInitialBalanceTemplateBuilder : IInitialBalanceTe
 
         sheet.Cell(Guide.Length + 3, 1).Value =
             "Ojo: sólo se importa la hoja «Saldos». Las hojas «Instrucciones» y «Ubicaciones» son de consulta y no se leen.";
+        sheet.Cell(Guide.Length + 4, 1).Value =
+            "El archivo se carga en la bodega que eliges al subirlo: usa sólo ubicaciones de esa bodega (la columna bodega de «Ubicaciones» es de consulta). Las ubicaciones bloqueadas o en conteo no reciben saldo.";
         sheet.Column(1).AdjustToContents();
         sheet.Column(2).Width = 90;
         sheet.Column(2).Style.Alignment.WrapText = true;
@@ -102,10 +104,19 @@ internal sealed class ClosedXmlInitialBalanceTemplateBuilder : IInitialBalanceTe
             sheet.Cell(index + 2, 3).Value = location.Path;
             if (location.Status is not null)
             {
-                sheet.Cell(index + 2, 4).Value = location.Status;
+                sheet.Cell(index + 2, 4).Value = StatusText(location.Status);
             }
         }
 
         sheet.Columns().AdjustToContents();
     }
+
+    // El Excel le llega a una persona y nadie lo traduce después (a diferencia del JSON, que traduce el frontend): el estado
+    // va en español y dice por qué la fila se rechazaría (LocationBlocked / LocationCounting en InitialBalanceRowRules).
+    private static string StatusText(string status) => status switch
+    {
+        "Blocked" => "Bloqueada: no recibe saldo",
+        "Counting" => "En conteo: no recibe saldo",
+        _ => status,
+    };
 }

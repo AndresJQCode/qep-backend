@@ -78,8 +78,28 @@ public sealed class ClosedXmlInitialBalanceTemplateBuilderTests
         Assert.Equal(
             ["bodega", "ubicación", "ruta", "estado"], sheet.Row(1).CellsUsed().Select(cell => cell.GetString()).ToList());
         Assert.Equal(["BOG", "A-01", "BOG/A/A-01", string.Empty], Enumerable.Range(1, 4).Select(index => sheet.Cell(2, index).GetString()).ToList());
-        Assert.Equal(["BOG", "A-02", "BOG/A/A-02", "Blocked"], Enumerable.Range(1, 4).Select(index => sheet.Cell(3, index).GetString()).ToList());
+        Assert.Equal(
+            ["BOG", "A-02", "BOG/A/A-02", "Bloqueada: no recibe saldo"],
+            Enumerable.Range(1, 4).Select(index => sheet.Cell(3, index).GetString()).ToList());
         Assert.Equal(3, sheet.LastRowUsed()?.RowNumber());
+    }
+
+    [Fact]
+    public void ALocationInCountShowsItInSpanish()
+    {
+        using var workbook = Open(new InitialBalanceTemplateData([new InitialBalanceTemplateLocation("BOG", "C-01", "BOG/C/C-01", "Counting")]));
+
+        Assert.Equal("En conteo: no recibe saldo", workbook.Worksheet("Ubicaciones").Cell(2, 4).GetString());
+    }
+
+    [Fact]
+    public void TheInstructionsSayTheFileLoadsIntoTheChosenWarehouse()
+    {
+        using var workbook = Open(TwoLocations);
+
+        Assert.Contains(
+            workbook.Worksheet("Instrucciones").CellsUsed(),
+            cell => cell.GetString().Contains("la bodega que eliges al subirlo", StringComparison.Ordinal));
     }
 
     [Fact]
