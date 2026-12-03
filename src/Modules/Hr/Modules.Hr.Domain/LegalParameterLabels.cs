@@ -82,6 +82,8 @@ public static class LegalParameterLabels
             [LegalParameterKey.ExtraDayRate] = new("Hora extra diurna", Time, LegalParameterUnit.Fraction, true),
             [LegalParameterKey.ExtraNightRate] = new("Hora extra nocturna", Time, LegalParameterUnit.Fraction, true),
             [LegalParameterKey.NightSurchargeRate] = new("Recargo nocturno", Time, LegalParameterUnit.Fraction, true),
+            [LegalParameterKey.GeneralIllnessFirst90DaysRate] = new("Incapacidad común, días 1 a 90", Allow, LegalParameterUnit.Fraction, false),
+            [LegalParameterKey.GeneralIllnessAfter90DaysRate] = new("Incapacidad común, días 91 a 180", Allow, LegalParameterUnit.Fraction, false),
         }.ToFrozenDictionary();
 
     /// <summary>Las 27 claves que exigen fila cada año, en el orden de <see cref="LegalParameterKey"/>.</summary>

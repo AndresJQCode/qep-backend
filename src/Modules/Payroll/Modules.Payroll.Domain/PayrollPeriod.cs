@@ -167,6 +167,7 @@ public sealed class PayrollPeriod
     /// Registra una liquidación: desde Borrador, Reabierto o Liquidado. La foto legal se fija <b>sólo la primera vez</b>: reabrir y
     /// volver a liquidar conserva los montos aunque Hr tenga valores nuevos (Review Focus 3).
     /// </summary>
+    /// <param name="absencesConfirmed">Ya no se exige: el historial lo guarda sólo si llegó <c>true</c>.</param>
     public void RecordLiquidation(
         PayrollActor actor,
         bool absencesConfirmed,
@@ -182,12 +183,6 @@ public sealed class PayrollPeriod
             throw InvalidTransition();
         }
 
-        if (!absencesConfirmed)
-        {
-            throw new PayrollDomainException(
-                PayrollErrorCodes.LiquidationAbsencesUnconfirmed, "The absences of the period must be confirmed before liquidating.");
-        }
-
         var from = Status;
         LegalValuesJson ??= legalValuesJson;
         LegalValuesDate ??= legalValuesDate;
@@ -199,8 +194,20 @@ public sealed class PayrollPeriod
         LastLiquidatedBy = actor.SubjectId;
         LastLiquidatedByName = actor.DisplayName;
         LastLiquidatedAt = now;
-        AddEvent(actor, PeriodAction.Liquidated, from, PayrollPeriodStatus.Liquidated, null, true, now);
+        AddEvent(actor, PeriodAction.Liquidated, from, PayrollPeriodStatus.Liquidated, null, absencesConfirmed ? true : null, now);
         Touch(now);
+    }
+
+    /// <summary>
+    /// Agrega a la foto legal los valores que se crearon después de tomarla y que una ausencia necesita. Quien llama conserva todo lo que
+    /// la foto ya traía. Sin foto no hace nada: la primera liquidación la fija completa.
+    /// </summary>
+    public void CompleteLegalValues(string legalValuesJson)
+    {
+        if (LegalValuesJson is not null)
+        {
+            LegalValuesJson = legalValuesJson;
+        }
     }
 
     /// <summary>Los códigos de <c>approveBlockedBy</c>, en el orden del contrato; vacío si se puede aprobar.</summary>

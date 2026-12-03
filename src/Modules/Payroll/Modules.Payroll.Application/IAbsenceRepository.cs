@@ -16,6 +16,13 @@ public interface IAbsenceRepository
     Task<IReadOnlyList<Absence>> ListOverlappingAsync(
         Guid tenantId, Guid companyId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Every absence, whatever its dates, of the employees of the company that have one in that range; no tracking. The day number and
+    /// the base of an absence come from its whole chain, which can start months before.
+    /// </summary>
+    Task<IReadOnlyList<Absence>> ListOfEmployeesOverlappingAsync(
+        Guid tenantId, Guid companyId, DateOnly firstDay, DateOnly lastDay, CancellationToken cancellationToken);
+
     void Add(Absence absence);
 
     void Remove(Absence absence);

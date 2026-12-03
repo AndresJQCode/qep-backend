@@ -758,6 +758,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("AbsenceDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("absence_days");
+
                     b.Property<string>("DocumentNumber")
                         .IsRequired()
                         .HasMaxLength(30)

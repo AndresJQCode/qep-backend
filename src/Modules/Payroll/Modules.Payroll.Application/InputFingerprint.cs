@@ -32,6 +32,12 @@ public static class InputFingerprint
             node.Remove("vacations");
         }
 
+        // The same for the absences (spec 2026-12-03): without any, no fingerprint saved before them changes.
+        if (node["absences"] is JsonArray { Count: 0 })
+        {
+            node.Remove("absences");
+        }
+
         // The same for the occasional mark: an income without it and a month without occasional income hash as before it existed.
         foreach (var income in node["incomes"]!.AsArray())
         {
@@ -44,6 +50,12 @@ public static class InputFingerprint
         if (node["prior"]!["occasionalIncome"]!.GetValue<decimal>() == 0m)
         {
             node["prior"]!.AsObject().Remove("occasionalIncome");
+        }
+
+        // And for what the first half paid by absence: a month without any hashes as before the field existed.
+        if (node["prior"]!["absences"] is null or JsonArray { Count: 0 })
+        {
+            node["prior"]!.AsObject().Remove("absences");
         }
 
         foreach (var list in ListsWithConceptNames)

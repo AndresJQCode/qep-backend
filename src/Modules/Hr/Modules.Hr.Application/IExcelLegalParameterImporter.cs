@@ -31,13 +31,13 @@ public interface IExcelLegalParameterImporter
 public sealed record LegalParameterTemplateRow(
     LegalParameterKey Key, string Name, LegalParameterUnit Unit, decimal? CurrentValue, DateOnly? CurrentFrom);
 
-/// <summary>Lo que la plantilla lleva prellenado: las 30 claves y el conjunto de tramos que seguiría rigiendo en <c>NextYearStart</c>.</summary>
+/// <summary>Lo que la plantilla lleva prellenado: las 32 claves y el conjunto de tramos que seguiría rigiendo en <c>NextYearStart</c>.</summary>
 public sealed record LegalParameterTemplateData(
     DateOnly NextYearStart,
     IReadOnlyList<LegalParameterTemplateRow> Parameters,
     IReadOnlyList<LegalBracketInput> CurrentBrackets);
 
-/// <summary>Arma la plantilla <c>.xlsx</c> (adaptador ClosedXML): «Parámetros» con las 30 claves y «Tramos» con el conjunto vigente.</summary>
+/// <summary>Arma la plantilla <c>.xlsx</c> (adaptador ClosedXML): «Parámetros» con las 32 claves y «Tramos» con el conjunto vigente.</summary>
 public interface ILegalParameterTemplateBuilder
 {
     byte[] Build(LegalParameterTemplateData data);

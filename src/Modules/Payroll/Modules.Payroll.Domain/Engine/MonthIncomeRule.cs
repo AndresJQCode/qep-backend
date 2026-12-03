@@ -26,7 +26,8 @@ public static class MonthIncomeRule
         var overtimeMonth = input.Prior.Overtime + overtime;
         var nonSalaryIncomeMonth = input.Prior.NonSalaryIncome + nonSalaryIncome;
 
-        // SalaryAndPaidAbsences counts only the salary until absences exist (R-22).
+        // SalaryAndPaidAbsences counts only the salary (D-17): the whole monthly salary already includes the absence days, and adding
+        // them would take the allowance away from someone only for getting sick.
         var transportCapIncome = input.Settings.TransportCapBase == TransportCapBase.SalaryAndSalaryIncome
             ? salaryInForce + salaryIncomeMonth
             : salaryInForce;

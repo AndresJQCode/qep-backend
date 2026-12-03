@@ -2,8 +2,8 @@ namespace Modules.Payroll.Domain.Engine;
 
 /// <summary>
 /// Paso 11 (R-3, R-4, R-5, R-20): las seis líneas del empleador, siempre. Salud y pensión van sobre el IBC; la ARL sobre el IBC sin
-/// los días de vacaciones; caja, ICBF y SENA sobre el devengo salarial del mes más el valor de las vacaciones (sin la regla del
-/// 40 %). Exonerada, salud, ICBF y SENA salen en 0 con su nota.
+/// los días de vacaciones ni de ausencia; caja, ICBF y SENA sobre el devengo salarial del mes más el valor de las vacaciones y de las
+/// licencias remuneradas (sin la regla del 40 %). Exonerada, salud, ICBF y SENA salen en 0 con su nota.
 /// </summary>
 public static class EmployerContributionsRule
 {
@@ -25,7 +25,9 @@ public static class EmployerContributionsRule
             ? [legal.HighRiskPensionTotalRate, legal.PensionEmployeeRate]
             : [legal.PensionEmployerRate];
         var arl = legal.ArlRate(input.Workplace.RiskClass);
-        var arlBaseName = ibc.ArlBase == ibc.SocialSecurityIbc ? "IBC del mes" : "IBC del mes sin vacaciones";
+        var arlBaseName = ibc.ArlBase == ibc.SocialSecurityIbc
+            ? "IBC del mes"
+            : input.Absences.Count > 0 ? "IBC del mes sin vacaciones ni ausencias" : "IBC del mes sin vacaciones";
 
         return
         [

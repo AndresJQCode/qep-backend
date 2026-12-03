@@ -129,7 +129,7 @@ public static class PayrollEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new PreviewVacationQuery(tenantId, companyId, employeeId, request), cancellationToken));
 
-    // Absences of an employee (R1: registered and counted, not liquidated yet). Same permissions and `If-Match` rules as the vacations.
+    // Absences of an employee (registered, counted and, for the open types, liquidated). Same permissions and `If-Match` rules as the vacations.
     private static void MapAbsences(RouteGroupBuilder group)
     {
         const string route = "/companies/{companyId:guid}/employees/{employeeId:guid}/absences";
