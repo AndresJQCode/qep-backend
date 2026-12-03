@@ -89,7 +89,7 @@ public sealed class PayrollPeriodTests
                 new PeriodInputDraft(SystemConcepts.All[0].Id, ConceptKind.Overtime, 4.5m, null, null),
                 Income(100m),
                 Income(200m),
-                new PeriodInputDraft(SystemConcepts.All[11].Id, ConceptKind.Deduction, null, 50m, null),
+                new PeriodInputDraft(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, ConceptKind.Deduction, null, 50m, null),
             ],
             Ana,
             T0);

@@ -295,6 +295,57 @@ public sealed class InputsImportRowParserTests
     }
 
     [Fact]
+    public void ANewSystemConceptWithoutMarksTakesItsSuggestion()
+    {
+        var occasional = Parse(IncomeRow("Viáticos ocasionales", null, null));
+        var food = Parse(IncomeRow("auxilio de alimentacion", null, null));
+        var withholding = Parse(Row(concept: "Retención en la Fuente", hours: null, amount: "250000"));
+
+        Assert.Empty(occasional.Errors);
+        Assert.Equal((false, true), (occasional.Row!.Draft.SalaryConstitutive, occasional.Row.Draft.Occasional));
+        Assert.Equal((false, false), (food.Row!.Draft.SalaryConstitutive, food.Row.Draft.Occasional));
+        Assert.Equal(ConceptKind.Deduction, withholding.Row!.Draft.Kind);
+        Assert.Equal("Retención en la Fuente", withholding.Row.ConceptName);
+    }
+
+    [Fact]
+    public void AnOwnHomonymUsesItsOwnIdAndSuggestions()
+    {
+        // The company created «Primas extralegales» before as salary: its Excel keeps importing it with its classification.
+        var own = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Income, "Primas extralegales", true, null, Now);
+
+        var result = Parse(IncomeRow("primas extralegales", null, null), Context(own));
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(own.Id.Value, result.Row!.Draft.ConceptId);
+        Assert.Equal((true, false), (result.Row.Draft.SalaryConstitutive, result.Row.Draft.Occasional));
+    }
+
+    [Fact]
+    public void AnOwnHomonymOfAnotherKindWinsOverTheNewSystemConcept()
+    {
+        var own = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Income, "Celular", false, null, Now);
+
+        var result = Parse(IncomeRow("Celular", null, null), Context(own));
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(own.Id.Value, result.Row!.Draft.ConceptId);
+        Assert.Equal(ConceptKind.Income, result.Row.Draft.Kind);
+    }
+
+    [Fact]
+    public void AnArchivedOwnHomonymLeavesTheNameToTheSystemConcept()
+    {
+        var own = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Deduction, "Celular", null, null, Now);
+        own.Archive(Now);
+
+        var result = Parse(Row(concept: "Celular", hours: null, amount: "1000"), Context(own));
+
+        Assert.Empty(result.Errors);
+        Assert.Equal(Guid.Parse("00000000-0000-0000-0003-000000000006"), result.Row!.Draft.ConceptId);
+    }
+
+    [Fact]
     public void AnArchivedConceptIsNotFound()
     {
         var archived = PayrollConcept.Create(PayrollConceptId.New(), Tenant, Company, ConceptKind.Deduction, "Libranza vieja", null, null, Now);

@@ -173,7 +173,7 @@ public sealed class PayrollInputsImportApiTests : IClassFixture<PayrollApiFixtur
         Assert.Equal(["1001", "1002"], documents.Order());
 
         var values = workbook.Worksheet("Valores válidos").Column(1).CellsUsed().Skip(1).Select(cell => cell.GetString()).ToList();
-        Assert.Equal(13, values.Count);
+        Assert.Equal(44, values.Count);
         Assert.Contains("Hora extra diurna", values);
         Assert.Contains("Otra deducción", values);
         Assert.Contains("Libranza", values);

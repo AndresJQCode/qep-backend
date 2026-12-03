@@ -49,12 +49,7 @@ public sealed class GetInputsImportTemplateHandler(
             .Select(employee => new InputsTemplateEmployee(employee.DocumentNumber, LiquidationPlanner.FullNameOf(employee)))
             .ToList();
 
-        var concepts = (await catalog.LoadAsync(query.TenantId, period.CompanyId, cancellationToken))
-            .ToDtos()
-            .Where(concept => !concept.Archived)
-            .Select(concept => concept.Name)
-            .Distinct(StringComparer.CurrentCultureIgnoreCase)
-            .ToList();
+        var concepts = (await catalog.LoadAsync(query.TenantId, period.CompanyId, cancellationToken)).ImportableNames();
 
         return new InputsImportTemplateFile(
             builder.Build(new InputsImportTemplateData(employees, concepts)), InputsImportColumns.TemplateFileName);

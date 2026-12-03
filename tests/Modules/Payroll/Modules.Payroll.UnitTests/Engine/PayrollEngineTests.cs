@@ -208,7 +208,7 @@ public sealed class PayrollEngineTests
                 EngineTestData.Income(SystemConceptKey.Commissions, 100_000m, true),
                 EngineTestData.Income(SystemConceptKey.OtherIncome, 50_000m, false),
             ],
-            Deductions = [new DeductionInput(SystemConcepts.All[^1].Id, "Otra deducción", 30_000m)],
+            Deductions = [new DeductionInput(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, "Otra deducción", 30_000m)],
         };
 
         var summary = PayrollEngine.Liquidate(input).Summary;
@@ -240,14 +240,14 @@ public sealed class PayrollEngineTests
     {
         var input = EngineTestData.Input(new DateOnly(2026, 11, 1)) with
         {
-            Deductions = [new DeductionInput(SystemConcepts.All[^1].Id, "Otra deducción", 2_000_000m)],
+            Deductions = [new DeductionInput(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, "Otra deducción", 2_000_000m)],
         };
 
         var result = PayrollEngine.Liquidate(input);
 
         Assert.True(result.NegativeNet);
         Assert.True(result.Summary.Net < 0m);
-        Assert.Equal(2_000_000m, Amount(result, $"deduction:{SystemConcepts.All[^1].Id}:0"));
+        Assert.Equal(2_000_000m, Amount(result, $"deduction:{SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id}:0"));
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class PayrollEngineTests
                 EngineTestData.Overtime(SystemConceptKey.ExtraDay, 2m),
             ],
             Incomes = [EngineTestData.Income(SystemConceptKey.Commissions, 100_000m, true)],
-            Deductions = [new DeductionInput(SystemConcepts.All[^1].Id, "Otra deducción", 10_000m)],
+            Deductions = [new DeductionInput(SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id, "Otra deducción", 10_000m)],
             Recurring = [recurringIncome, recurringDeduction],
         };
 
@@ -282,7 +282,7 @@ public sealed class PayrollEngineTests
                 "health_employee",
                 "pension_employee",
                 "solidarity_fund",
-                $"deduction:{SystemConcepts.All[^1].Id}:0",
+                $"deduction:{SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id}:0",
                 "health_employer",
                 "pension_employer",
                 "arl",
