@@ -9,9 +9,9 @@ namespace Bootstrapper.Startup;
 /// <summary>
 /// Spec 2026-10-29 (réplicas múltiples), D-2: el semáforo que impide que dos pods migren o siembren a la vez. Abre una
 /// conexión propia, directa a Postgres y sin pool (<see cref="StartupLockConnectionString"/>), abre una transacción y toma
-/// <c>(Namespace, Key)</c> con <c>pg_try_advisory_xact_lock</c>, sondeando hasta que esté libre. El trabajo corre en sus propias conexiones del pool, como siempre: el
-/// candado no es una unidad de trabajo. Al terminar, bien o mal, la transacción se deshace (no escribió nada) y la conexión
-/// se cierra, y eso suelta el candado.
+/// <c>(Namespace, Key)</c> con <c>pg_try_advisory_xact_lock</c>, sondeando hasta que esté libre. El trabajo corre en sus
+/// propias conexiones del pool, como siempre: el candado no es una unidad de trabajo. Al terminar, bien o mal, la
+/// transacción se deshace (no escribió nada) y la conexión se cierra, y eso suelta el candado.
 ///
 /// Es de transacción y no de sesión a propósito: no hay <c>pg_advisory_unlock</c> que olvidar, y si el pod muere a mitad
 /// del bloque, Postgres suelta el candado al cerrarse la conexión.
@@ -102,9 +102,11 @@ public static partial class StartupLock
         {
             await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
             {
+                var acquired = false;
                 try
                 {
-                    if (await TryAcquireAsync(connection, transaction, cancellationToken))
+                    acquired = await TryAcquireAsync(connection, transaction, cancellationToken);
+                    if (acquired)
                     {
                         LogAcquired(logger, waiting.ElapsedMilliseconds, keyName);
 
@@ -116,7 +118,7 @@ public static partial class StartupLock
                 }
                 finally
                 {
-                    await ReleaseAsync(transaction, keyName, logger);
+                    await ReleaseAsync(transaction, acquired, keyName, logger);
                 }
             }
 
@@ -169,10 +171,10 @@ public static partial class StartupLock
     /// <summary>
     /// Deshace la transacción (no escribió nada). Si la conexión ya está rota —un intento cancelado, un servidor que la
     /// cortó—, el rollback puede fallar; no se deja que tape la excepción original: cerrar la conexión, que es sin pool,
-    /// suelta el candado igual. Pero se avisa: si la conexión se perdió mientras el trabajo corría, el candado se soltó
-    /// antes de tiempo y otro pod pudo empezar a migrar a la vez.
+    /// suelta el candado igual. Pero si se tenía (<paramref name="acquired"/>) se avisa: si la conexión se perdió mientras el
+    /// trabajo corría, el candado se soltó antes de tiempo y otro pod pudo empezar a migrar a la vez.
     /// </summary>
-    private static async Task ReleaseAsync(NpgsqlTransaction transaction, string keyName, ILogger logger)
+    private static async Task ReleaseAsync(NpgsqlTransaction transaction, bool acquired, string keyName, ILogger logger)
     {
         try
         {
@@ -182,7 +184,10 @@ public static partial class StartupLock
         {
             // Sólo el tipo de la excepción: su mensaje puede traer el host. El dispose de la conexión, que sigue a esto,
             // cierra la sesión y con ella el candado.
-            LogConnectionLost(logger, keyName, exception.GetType().Name);
+            if (acquired)
+            {
+                LogConnectionLost(logger, keyName, exception.GetType().Name);
+            }
         }
     }
 }

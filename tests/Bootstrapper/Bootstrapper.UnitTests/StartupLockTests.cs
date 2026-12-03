@@ -169,6 +169,21 @@ public sealed class StartupLockTests(StartupLockTests.Database database) : IClas
         Assert.True(await IsFreeAsync(ConnectionString));
     }
 
+    /// <summary>El 4110 avisa que otro pod pudo migrar a la vez. Quien perdió la conexión mientras esperaba nunca tuvo el candado.</summary>
+    [Fact]
+    public async Task LosingTheConnectionWhileWaitingIsNotLoggedAsAnEarlyRelease()
+    {
+        await using var held = await HoldLockAsync(ConnectionString);
+        var logger = new CapturingLogger();
+        var waiting = StartupLock.RunAsync(Named("b4-waiter"), "QepDatabase", logger, _ => Task.CompletedTask, Ct);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+
+        await ScalarAsync("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = 'b4-waiter'");
+
+        await Assert.ThrowsAnyAsync<NpgsqlException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.DoesNotContain(logger.Entries, entry => entry.EventId.Id == 4110);
+    }
+
     /// <summary>
     /// Spec 2026-12-03 (E-1): el primer pod crea un índice con <c>CONCURRENTLY</c> bajo el candado mientras el segundo lo espera. Con
     /// <c>pg_advisory_xact_lock</c> el segundo retenía su <c>backend_xmin</c> y el <c>CONCURRENTLY</c> lo esperaba a él: un abrazo mortal que
