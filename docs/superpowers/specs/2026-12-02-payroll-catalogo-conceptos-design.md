@@ -170,7 +170,7 @@ aprobación:
 
 Su `develop` filtra por tipo y `archived`, y no usa las claves. Aguanta los 44 sin cambios (rutas bajo `src/features/payroll/`):
 
-- **Novedades:** los desplegables pasan a 25 ingresos y 12 deducciones, sin buscador. Una línea con un concepto que ya no se ofrece se
+- **Novedades:** los desplegables pasan a 25 ingresos y 11 deducciones, sin buscador. Una línea con un concepto que ya no se ofrece se
   ve con su nombre y «(archivado)», y se puede volver a guardar (`components/capture-sheet.tsx:154-170`).
 - **Configuración:** 44 filas «Del sistema», sin acciones (`components/concepts-table.tsx:63-110`).
 - **Recurrentes:** ofrece los 4 ocasionales y el backend los rechaza con 422 en el concepto
