@@ -152,8 +152,16 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         var scene = await NewSceneAsync();
         await CreateAsync(scene, Body("2026-12-14", "2026-12-18", notes: "Texto reservado"));
 
+        Assert.Equal(JsonValueKind.Null, (await EmployeeAsync(scene)).GetProperty("employee").GetProperty("absenceDays").ValueKind);
         await LiquidatedAsync(scene);
         var first = await EmployeeAsync(scene);
+        Assert.Equal(
+            (2, 133_340m, 133_340m),
+            (first.GetProperty("employee").GetProperty("absenceDays").GetInt32(),
+                first.GetProperty("employee").GetProperty("summary").GetProperty("absencePay").GetDecimal(),
+                (await PeriodAsync(scene)).GetProperty("totals").GetProperty("absencePay").GetDecimal()));
+        await ApprovedAsync(scene);
+        Assert.Equal(2, (await EmployeeAsync(scene)).GetProperty("employee").GetProperty("absenceDays").GetInt32());
         var second = await OpenSecondHalfAsync(scene);
         await LiquidatedAsync(scene, second);
         var last = await EmployeeAsync(scene, second);

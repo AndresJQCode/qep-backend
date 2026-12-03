@@ -8,29 +8,32 @@ public sealed class PayrollColumnLayoutTests
 {
     private static readonly string[] Titles =
     [
-        "Tipo de documento", "Número de documento", "Nombre", "Cargo", "Centro de trabajo", "Días", "Días de vacaciones", "Salario",
-        "Vacaciones disfrutadas", "Auxilio",
+        "Tipo de documento", "Número de documento", "Nombre", "Cargo", "Centro de trabajo", "Días", "Días de vacaciones", "Días de ausencia", "Salario",
+        "Vacaciones disfrutadas", "Ausencias", "Auxilio",
         "Horas extras y recargos", "Otros ingresos salariales", "Ingresos no salariales", "Total devengado", "Salud", "Pensión", "FSP",
         "Otras deducciones", "Total deducciones", "Neto", "Salud empleador", "Pensión empleador", "ARL", "Caja", "ICBF", "SENA",
         "Cesantías", "Intereses a las cesantías", "Prima", "Vacaciones", "Costo empresa",
     ];
 
-    // Each field of the summary holds its position in the contract (1 to 24, VacationPay is the second): a column that reads the wrong
+    // Each field of the summary holds its position in the contract (1 to 25, VacationPay is the second and AbsencePay the last): a column that reads the wrong
     // field shows at once.
     private static readonly PayrollSummary Numbered = new(
-        1m, 2m, 3m, 4m, 5m, 6m, 7m, 8m, 9m, 10m, 11m, 12m, 13m, 14m, 15m, 16m, 17m, 18m, 19m, 20m, 21m, 22m, 23m, 24m);
+        1m, 2m, 3m, 4m, 5m, 6m, 7m, 8m, 9m, 10m, 11m, 12m, 13m, 14m, 15m, 16m, 17m, 18m, 19m, 20m, 21m, 22m, 23m, 24m, 25m);
+
+    // The absences go next to the vacation pay, before the allowance.
+    private static readonly decimal[] InColumnOrder = [1m, 2m, 25m, .. Enumerable.Range(3, 22).Select(number => (decimal)number)];
 
     private static PayrollWorkbookRow Row(PayrollSummary? summary = null) =>
-        new("CC", "1020304050", "Ana Pérez", "Analista", "Bodega - Principal", 15, 2, summary ?? Numbered);
+        new("CC", "1020304050", "Ana Pérez", "Analista", "Bodega - Principal", 15, 2, 3, summary ?? Numbered);
 
     [Fact]
-    public void TheSummaryHasTheThirtyOneColumnsInOrder()
+    public void TheSummaryHasTheThirtyThreeColumnsInOrder()
     {
         var layout = PayrollColumnLayouts.Summary;
 
         Assert.Equal("summary", layout.Key);
         Assert.Equal("Resumen", layout.SheetName);
-        Assert.Equal(31, layout.Columns.Count);
+        Assert.Equal(33, layout.Columns.Count);
         Assert.Equal(Titles, layout.Columns.Select(column => column.Header));
     }
 
@@ -40,13 +43,14 @@ public sealed class PayrollColumnLayoutTests
         var columns = PayrollColumnLayouts.Summary.Columns;
 
         var money = columns.Where(column => column.Format == PayrollColumnFormat.Money).ToList();
-        Assert.Equal(24, money.Count);
+        Assert.Equal(25, money.Count);
         Assert.All(money, column => Assert.NotNull(column.Total));
         Assert.All(
             columns.Where(column => column.Format != PayrollColumnFormat.Money),
             column => Assert.Null(column.Total));
         Assert.Equal(PayrollColumnFormat.Integer, columns.Single(column => column.Header == "Días").Format);
         Assert.Equal(PayrollColumnFormat.Integer, columns.Single(column => column.Header == "Días de vacaciones").Format);
+        Assert.Equal(PayrollColumnFormat.Integer, columns.Single(column => column.Header == "Días de ausencia").Format);
     }
 
     [Fact]
@@ -62,22 +66,23 @@ public sealed class PayrollColumnLayoutTests
         Assert.Equal("Bodega - Principal", columns[4].Value(row));
         Assert.Equal(15, columns[5].Value(row));
         Assert.Equal(2, columns[6].Value(row));
+        Assert.Equal(3, columns[7].Value(row));
 
         var money = columns.Where(column => column.Format == PayrollColumnFormat.Money).ToList();
         Assert.Equal(
-            Enumerable.Range(1, 24).Select(number => (object?)(decimal)number),
+            InColumnOrder.Select(number => (object?)number),
             money.Select(column => column.Value(row)));
         Assert.Equal(13m, columns.Single(column => column.Header == "Neto").Value(row));
         Assert.Equal(2m, columns.Single(column => column.Header == "Vacaciones disfrutadas").Value(row));
         Assert.Equal(
-            Enumerable.Range(1, 24).Select(number => (decimal?)number),
+            InColumnOrder.Select(number => (decimal?)number),
             money.Select(column => column.Total!(Numbered)));
     }
 
     [Fact]
     public void ARowWithoutPositionOrWorkplaceReadsEmptyText()
     {
-        var row = new PayrollWorkbookRow("CC", "1", "Ana", null, null, 15, 0, Numbered);
+        var row = new PayrollWorkbookRow("CC", "1", "Ana", null, null, 15, 0, 0, Numbered);
 
         var columns = PayrollColumnLayouts.Summary.Columns;
 

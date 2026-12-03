@@ -51,7 +51,7 @@ public sealed record AbsenceDto(
     AbsenceCanDto Can);
 
 /// <param name="FirstDayNumber">El ordinal del primer día en la cadena de prórrogas (1 si es la inicial).</param>
-/// <param name="EstimatedAmount">Nulo en R1 y mientras el tipo no esté abierto en el motor.</param>
+/// <param name="EstimatedAmount">Lo que pagarían las quincenas hoy; nulo si algún día no se liquida todavía (tipo cerrado o día 181) o faltan valores legales.</param>
 public sealed record AbsencePreviewDto(
     IReadOnlyList<AbsenceQuincenaDto> Quincenas,
     IReadOnlyList<AbsencePaidByDto> PaidBy,

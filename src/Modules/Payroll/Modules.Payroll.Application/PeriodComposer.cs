@@ -70,7 +70,7 @@ public sealed class PeriodComposer(
                 header,
                 new PayrollEmployeeRowDto(
                     excluded.EmployeeId, excluded.DocumentType, excluded.DocumentNumber, excluded.FullName,
-                    null, null, null, false, false, false, null, null),
+                    null, null, null, false, false, false, null, null, null),
                 EmployeeInputsDto.Empty,
                 [],
                 null,
@@ -188,7 +188,8 @@ public sealed class PeriodComposer(
                 saved?.Liquidation.FinalSettlementPending ?? pending,
                 saved?.Liquidation.NegativeNet ?? false,
                 saved is null ? null : PayrollTotalsDto.From(saved.Liquidation.Summary),
-                saved?.Liquidation.VacationDays));
+                saved?.Liquidation.VacationDays,
+                saved?.Liquidation.AbsenceDays));
         }
 
         return new View(
@@ -318,7 +319,8 @@ public sealed class PeriodComposer(
         result.Liquidation.FinalSettlementPending,
         result.Liquidation.NegativeNet,
         PayrollTotalsDto.From(result.Liquidation.Summary),
-        result.Liquidation.VacationDays);
+        result.Liquidation.VacationDays,
+        result.Liquidation.AbsenceDays);
 
     private static List<PayrollEmployeeRowDto> SortedRows(List<PayrollEmployeeRowDto> rows) => rows
         .OrderBy(row => row.FullName, StringComparer.CurrentCultureIgnoreCase)
