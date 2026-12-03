@@ -227,4 +227,7 @@ public static class WmsErrorCodes
 
     /// <summary>422 (spec 2026-12-01 §7.7): extender el turno antes de <c>warnAt</c> (el aviso «Tu turno termina en 15 min»).</summary>
     public const string ShiftExtensionNotDue = "wms.shift.extension_not_due";
+
+    /// <summary>422 (spec 2026-12-02 de productividad del supervisor §6.3): más tareas cerradas en la ventana que el tope; se acota el período.</summary>
+    public const string ProductivityTooManyTasks = "wms.productivity.too_many_tasks";
 }

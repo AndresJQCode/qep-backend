@@ -79,7 +79,13 @@ public static class WmsAuditActions
         public const string OutboundOrder = "wms.outbound_order";
         public const string OutboundRule = "wms.outbound_rule";
         public const string ShiftSchedule = "wms.shift_schedule";
+
+        /// <summary>La productividad de una persona; el id del recurso es su membresía.</summary>
+        public const string OperatorProductivity = "wms.operator_productivity";
     }
+
+    /// <summary>Spec 2026-12-02 de productividad del supervisor §8.2: quién vio las cifras del equipo (recurso = la bodega) o de una persona.</summary>
+    public const string ProductivityViewed = "wms.productivity.viewed";
 
     /// <summary>Spec 2026-12-01 §7.1: el reemplazo del horario de turnos de una bodega (recurso = la bodega), con lo que cambió.</summary>
     public const string ShiftScheduleUpdated = "wms.shift_schedule.updated";
@@ -230,7 +236,8 @@ public interface IIdentifierRepository
 /// <summary>
 /// El único escritor del Self y de las seis unidades de sistema (S5): <c>INSERT … ON CONFLICT DO NOTHING</c> en una transacción
 /// propia. Tenancy no avisa al prender un módulo, así que se provisiona en el primer acceso; los handlers de dueños, unidades y
-/// perfiles lo llaman tras autorizar, listados incluidos (única excepción a «un GET no escribe», P-8).
+/// perfiles lo llaman tras autorizar, listados incluidos (P-8: la primera excepción a «un GET no escribe»; la segunda y última es
+/// <see cref="TeamProductivityAudit"/>, que deja quién vio la productividad de quién).
 /// </summary>
 public interface IWmsProvisioner
 {

@@ -84,7 +84,7 @@ public sealed class GetMyProductivityHandler(
         // que terminan al día siguiente. Un turno de `to` extendido más de 24 h pierde lo terminado después: límite aceptado en el spec.
         var calendar = new TenantCalendar(now, zone);
         var tasks = await reads.ListCompletedTasksAsync(
-            query.TenantId, query.WarehouseId, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to).AddDays(1), cancellationToken);
+            query.TenantId, query.WarehouseId, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to).AddDays(1), null, cancellationToken);
 
         var signers = tasks
             .SelectMany(task => task.Events)

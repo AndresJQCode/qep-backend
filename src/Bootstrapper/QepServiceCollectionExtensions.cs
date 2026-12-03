@@ -1345,6 +1345,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetMyProductivityQuery, Modules.Wms.Application.MyProductivityDto>,
             Modules.Wms.Application.GetMyProductivityHandler>();
+        // Spec 2026-12-02 de productividad del supervisor §6: el resumen de la bodega y el detalle de una persona.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseProductivityQuery, Modules.Wms.Application.WarehouseProductivityDto>,
+            Modules.Wms.Application.GetWarehouseProductivityHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatorProductivityQuery, Modules.Wms.Application.OperatorProductivityDto>,
+            Modules.Wms.Application.GetOperatorProductivityHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();

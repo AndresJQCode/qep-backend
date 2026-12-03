@@ -17,14 +17,9 @@ internal sealed class ProductivityReadQueries(WmsDbContext dbContext) : IProduct
     private static readonly TaskLineStatus[] WorkedLines = [TaskLineStatus.Done, TaskLineStatus.Short];
 
     public async Task<IReadOnlyList<ProductivityTask>> ListCompletedTasksAsync(
-        Guid tenantId, Guid warehouseId, DateTimeOffset since, DateTimeOffset until, CancellationToken cancellationToken)
+        Guid tenantId, Guid warehouseId, DateTimeOffset since, DateTimeOffset until, Guid? signedBy, CancellationToken cancellationToken)
     {
-        var warehouse = new WarehouseId(warehouseId);
-        var types = KnownTaskValues.Types;
-        var tasks = await dbContext.Set<WarehouseTask>()
-            .AsNoTracking()
-            .Where(task => task.TenantId == tenantId && task.WarehouseId == warehouse && task.Status == WarehouseTaskStatus.Done
-                && task.CompletedAt >= since && task.CompletedAt < until && types.Contains(task.Type))
+        var tasks = await Completed(tenantId, warehouseId, since, until, signedBy)
             .Select(task => new { task.Id, task.Number, task.Type, CompletedAt = task.CompletedAt!.Value })
             .ToListAsync(cancellationToken);
         if (tasks.Count == 0)
@@ -54,6 +49,53 @@ internal sealed class ProductivityReadQueries(WmsDbContext dbContext) : IProduct
             .. tasks.Select(task => new ProductivityTask(
                 task.Id, task.Number, task.Type, task.CompletedAt, [.. lines[task.Id]], [.. events[task.Id]])),
         ];
+    }
+
+    public Task<int> CountCompletedTasksAsync(
+        Guid tenantId, Guid warehouseId, DateTimeOffset since, DateTimeOffset until, Guid? signedBy, CancellationToken cancellationToken) =>
+        Completed(tenantId, warehouseId, since, until, signedBy).CountAsync(cancellationToken);
+
+    // El conteo del tope y la lectura usan el mismo filtro. El del firmante aprovecha IX_task_events_member_completed (WHERE kind = 'Completed').
+    private IQueryable<WarehouseTask> Completed(Guid tenantId, Guid warehouseId, DateTimeOffset since, DateTimeOffset until, Guid? signedBy)
+    {
+        var warehouse = new WarehouseId(warehouseId);
+        var types = KnownTaskValues.Types;
+        var tasks = dbContext.Set<WarehouseTask>()
+            .AsNoTracking()
+            .Where(task => task.TenantId == tenantId && task.WarehouseId == warehouse && task.Status == WarehouseTaskStatus.Done
+                && task.CompletedAt >= since && task.CompletedAt < until && types.Contains(task.Type));
+        return signedBy is { } member
+            ? tasks.Where(task => dbContext.Set<WarehouseTaskEvent>().Any(
+                entry => entry.TaskId == task.Id && entry.Kind == TaskEventKind.Completed && entry.MemberId == member))
+            : tasks;
+    }
+
+    public async Task<IReadOnlyList<TeamProductivityShift>> ListTeamShiftsAsync(
+        Guid tenantId, Guid? memberId, DateOnly fromDay, DateOnly toDay, CancellationToken cancellationToken)
+    {
+        var kinds = KnownShiftValues.EndKinds;
+        var reasons = KnownShiftValues.EndReasons;
+        var shifts = dbContext.Set<OperatorShift>()
+            .AsNoTracking()
+            .Where(shift => shift.TenantId == tenantId && shift.BusinessDay >= fromDay && shift.BusinessDay <= toDay
+                && kinds.Contains(shift.EndKind) && (shift.EndReason == null || reasons.Contains(shift.EndReason.Value)));
+        if (memberId is { } member)
+        {
+            shifts = shifts.Where(shift => shift.MemberId == member);
+        }
+
+        return await shifts
+            .Select(shift => new TeamProductivityShift(
+                shift.Id,
+                shift.MemberId,
+                shift.WarehouseId,
+                shift.BusinessDay,
+                shift.StartedAt,
+                shift.EndsAt,
+                shift.EndKind,
+                shift.EndedAt,
+                shift.ExtendedMinutes))
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<ProductivityShift>> ListShiftsAsync(
