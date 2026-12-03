@@ -217,10 +217,12 @@ lee esos mismos DTO.
 
 - **P1. ¿Se reemplaza el original?** **Decidido (owner, 2026-12-03): sí**, igual que en comprobantes y chatbots. QEP no podrá devolver la imagen a
   más resolución que el lado máximo de su perfil.
-- **P2. ¿Qué se hace con las fotos ya subidas?** R1 sólo actúa sobre subidas nuevas. Recomendado: no hacer un proceso masivo
-  ahora; las listas ya se alivian con la miniatura. Las 64 de Origen Botánico se vuelven a subir con el script después del
-  despliegue. Reemplazarlas purga los archivos actuales de producción; los originales están en el PC del owner. Un proceso para
-  todos los tenants borraría originales sin copia y necesitaría su propio spec.
+- **P2. ¿Qué se hace con las fotos ya subidas?** **Decidido (owner, 2026-12-03):** sin proceso masivo en el backend; R1 sólo
+  actúa sobre subidas nuevas. Las 64 fotos de Origen Botánico se reemplazan **una sola vez**, después del despliegue, con el
+  script local `imagenes-origen-botanico/cargar-imagenes.ps1` y un modo `-Reemplazar`: sube las fotos nuevas y manda el `PUT` del
+  producto con la galería nueva. El backend ya purga las anteriores (`Product.ReplaceGallery` suelta las que salen,
+  `catalog.product.images-released.v1`, y Storage las borra si ninguna galería las nombra). Si algo falla antes del `PUT`, la
+  galería vieja queda intacta. El script no es parte de este spec.
 - **P3. Formato de salida.** **Decidido (owner, 2026-12-03, literal):** «Lo recomendable sería que la salida fuera en webp, excepto
   para el tema de envío de mensajes de WhatsApp que nos debemos adaptar a sus requerimientos». Reemplaza la decisión anterior del
   mismo día (PNG si tiene transparencia): WebP también guarda transparencia, así que el PNG no aporta nada en QEP.
