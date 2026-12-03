@@ -1,6 +1,7 @@
 # Nómina: catálogo de conceptos listo de fábrica
 
-Fecha: 2026-12-02. Estado: **pendiente de aprobación del owner**.
+Fecha: 2026-12-02. Estado: **aprobado por el owner** el 2026-12-02, con el comentario «Aprobado» en la tarjeta (cubre el spec y D-1 a D-5 como se
+recomendaron).
 Tarjeta: <https://trello.com/c/912zFsvs>. Se apoya en <https://trello.com/c/aMuVTujS>
 ([spec](2026-12-02-payroll-ocasionales-design.md)), ya en `develop`.
 Verificado sobre `develop` `1a4e0fb2a`; el frontend, sobre su `develop` (`e3a54234`). El texto de la tarjeta es el que trajo el
