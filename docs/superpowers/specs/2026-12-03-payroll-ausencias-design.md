@@ -1,6 +1,6 @@
 # Nómina: ausencias (incapacidades y licencias) por rango
 
-Fecha: 2026-12-03. Estado: **aprobado por el owner en la tarjeta; R1 y R2 construidas** (contrato HTTP, D-10 a D-19 y
+Fecha: 2026-12-03. Estado: **aprobado por el owner en la tarjeta; R1 y R2 construidas; R3 (A-1 a A-7) en construcción** (contrato HTTP, D-10 a D-19 y
 las respuestas propuestas a C-1 a C-10). **Investigar no equivale a la validación del contador:** el riesgo de R2 sigue
 alto. Tarjeta: <https://trello.com/c/zhlQpwV5>. Verificado sobre `develop` `1e4dd4c84`; la rama hermana, sobre
 `336cc3872`; el frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del spec
@@ -318,9 +318,9 @@ anterior (CST 236 y D. 780 art. 2.2.3.2.18); el día 181 se bloquea; el compleme
   ausencias.
 - **Redondeo:** `máximo(0; redondeo(valor del mes hasta la quincena) − lo que la primera pagó)`, para que el mes cierre
   exacto aunque la base cambie entre las dos (R-2).
-- **Tope de la base:** la tecleada y la del salario no pasan de 25 SMMLV (R-3). La de QEP sale con el tope
-  mensual, sin prorratear: si el mes anterior fue parcial y el salario pasa de 25 SMMLV, la base por día puede superar
-  tope ÷ 30. **Sin corregir, pendiente del owner:** con 50.000.000 e ingreso el 8 de octubre, 1.666.667 por día y no 1.459.088.
+- **Tope de la base:** la base por día no pasa de 25 SMMLV ÷ 30 en las tres fuentes (R-3 y A-3): la tecleada y la del
+  salario, con 30 días; la de QEP, con los días cotizados del mes parcial. Con 50.000.000 e ingreso el 8 de octubre,
+  1.459.087,5 por día y no 1.666.667.
 - **IBC del mes:** lo trabajado (con la regla del 40 %, sin las ausencias dentro) más la parte de vacaciones y la de
   ausencias, con piso por días y tope de 25 SMMLV. `UnpaidLeave` obliga a separar la base del trabajador de la del
   empleador. El rastro de `ibc` muestra cada parte. **[inv.]** El total del 40 % suma
@@ -472,9 +472,8 @@ estén, liquidar con una `GeneralIllness` responde 422 `payroll.legal_parameter.
 alcance una quincena ya calculada de **cualquier** empresa, aunque ninguna haya leído la clave (spec 2026-11-22, «Uso»).
 2025-01-01 sólo entra si no hay ninguna quincena calculada. Si las hay, entra una vigencia posterior al inicio de la
 última calculada, y en las anteriores una incapacidad común da 422 para la quincena entera de esa empresa, y volver a liquidar no lo arregla.
-Esa vigencia debe ser un 1 o un 16. **Decisión pendiente del owner**
-si en producción ya hay quincenas calculadas: aceptar esa vigencia posterior o exceptuar una clave sin filas de la regla
-de uso (cambia Hr, no está hecho).
+Esa vigencia debe ser un 1 o un 16. **Resuelto por A-1 (R3):** una clave sin filas queda fuera de la regla
+de uso, así que 2025-01-01 entra aunque haya quincenas calculadas. La segunda fila de la misma clave ya sigue la regla.
 
 **Vuelta atrás una vez cargados los dos valores:** no se vuelve a una versión anterior a R2. Un pod viejo lee toda la
 tabla, no conoce las claves y responde 500 en lo que use valores legales; el `Down` falla al volver al `CHECK` angosto en
@@ -500,7 +499,7 @@ Las aprobó el owner el 2026-12-03, por chat, literal: **«Aprobado»** (copiado
   quedan en lo pagado.
 - **Los aportes de la segunda sí pueden salir negativos con `PaidLeave`** si el IBC anterior baja mucho entre las dos: es la
   devolución dentro del mes y el total cierra. Licencia de todo noviembre, salario 3.000.000 e IBC anterior corregido de
-  8.000.000 a 3.000.000: salud 160.000 y −40.000. **Sin corregir, pendiente del owner y el contador.**
+  8.000.000 a 3.000.000: salud 160.000 y −40.000. **Se deja así (A-2, owner 2026-12-03)** y se consulta con el contador.
 - **Una ausencia que termina en la primera quincena no se ajusta:** no tiene línea en la segunda. El IBC lleva lo que se
   pagó.
 - **`PaidLeave` se paga a salario:** si cambió el salario, se ajusta igual; si cambió el IBC anterior, sólo cambia su parte
@@ -509,6 +508,30 @@ Las aprobó el owner el 2026-12-03, por chat, literal: **«Aprobado»** (copiado
 
 **Día 181 que cae en un 31:** la liquidación ya bloqueaba y la previsualización daba un valor. Ahora las dos usan el último
 día calendario (`AbsenceSupport.IsLiquidatedUpTo`): bloqueado y sin estimado.
+
+## R3: decisiones A-1 a A-7 (aprobado por el owner 2026-12-03)
+
+Tarjeta <https://trello.com/c/M64rX2hG>. El owner respondió **«Aprobado»** a las recomendaciones. Verificado sobre `develop`
+`99e3fcffa`.
+
+| | Decisión | Contrato que se construye |
+|---|---|---|
+| **A-1** | Una clave legal sin filas queda fuera de la regla de uso | `LegalParameterWriter` (formulario y carga por Excel) y `LegalParameterImportAnalyzer` (vista previa del Excel) no aplican `hr.legal_parameter.in_use` a una clave, escalar o de tramos, que **no tenía ninguna fila antes del lote**: ninguna nómina pudo leerla. Una clave con filas sigue igual (409 con conteos). `last_row`, validaciones y auditoría, sin cambio. Cambia la regla «Uso» del spec 2026-11-22 sólo en ese caso |
+| **A-2** | El aporte negativo de `PaidLeave` en la segunda quincena se queda | Sin código. Queda documentado en «Revisión de R2» y se consulta con el contador |
+| **A-3** | La base por día de una ausencia nunca supera 25 SMMLV ÷ 30, en las tres fuentes | `AbsenceBase.CappedBy`: `ibc = mínimo(ibc; IbcCapSmmlv × Smmlv × días cotizados ÷ 30)`, con la foto legal de la quincena, al liquidar y al previsualizar. Tecleada y salario van con 30 días (igual que R-3); la de QEP, con los días cotizados del mes parcial. Ejemplo: salario 50.000.000, ingreso el 8 de octubre (23 días, IBC 38.333.333): base 33.559.012,5, **1.459.087,5 por día**, no 1.666.667 |
+| **A-4** | Sin piso del mínimo en `WorkAccident` | Sin cambio hasta que responda el contador |
+| **A-5** | No se borra un empleado que tiene ausencias | `DELETE /api/v1/tenants/{tenantId}/hr/employees/{employeeId}` responde **422 `hr.employee.not_deletable`** (el código que ya usa el borrado, sin código nuevo) si el empleado tiene alguna ausencia en cualquier empresa del tenant, y `EmployeeDetailDto.canDelete` sale `false`. Hr no referencia a Payroll: puerto `IEmployeeAbsences` en Hr y `IPayrollEmployeeAbsences` en Payroll, con el adaptador en el Bootstrapper, como `IFrozenPayrollPeriods` |
+| **A-6** | Campo opcional en `POST …/absences/preview` para saber qué ausencia se edita | **Sin construir: el nombre del campo no está en el spec ni en la revisión de R1** (que sólo dice «un campo opcional nuevo en el contrato»). Ver «Pendiente de A-6» |
+| **A-7** | La auditoría sigue sin `type` ni `notes` | Sin cambio: son datos de salud |
+
+**Versión del motor:** sigue en `2026.12.3`. A-3 cambia la entrada (`AbsenceInput.PreviousMonthIbc`), no una regla del motor,
+igual que R-3. Ningún caso de oro cambia. La huella sí cambia para quien tenga la base topada (sueldo de más de 25 SMMLV con el
+mes anterior parcial en QEP): su quincena Liquidada queda por volver a liquidar.
+
+**Pendiente de A-6 (decisión del owner):** el arreglo es que la previsualización excluya la ausencia que se edita y ponga la
+candidata en su lugar (con su id, para no romper la cadena). Propuesta: `absenceId: Guid?` en el cuerpo del preview, nulo al
+crear; si no existe en esa empresa y empleado, 404 `payroll.absence.not_found`. Alternativa: `excludeAbsenceId`, como
+`excludeProductId` y `excludeCustomerId`.
 
 ## Decisiones que toma el owner
 
