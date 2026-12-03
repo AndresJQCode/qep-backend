@@ -1,0 +1,143 @@
+{
+  "name": "vacation-compensated-first-half-parafiscal-month",
+  "source": "synthetic",
+  "description": "La segunda quincena del caso vacation-compensated-during-employment: no paga nada compensado, pero la base de parafiscales del mes suma los 750 000 de la primera (MonthAccumulators.CompensatedVacationPay).",
+  "legal": "legal/2026-11-01.json",
+  "covers": [
+    "WorkedDaysRule",
+    "SalaryRule",
+    "MonthIncomeRule",
+    "TransportAllowanceRule",
+    "IbcRule",
+    "EmployeeDeductionsRule",
+    "EmployerContributionsRule",
+    "ProvisionsRule",
+    "PayrollEngine"
+  ],
+  "input": {
+    "employeeId": "11111111-1111-1111-1111-111111111111",
+    "period": {
+      "start": "2026-12-16",
+      "end": "2026-12-31",
+      "half": "Second"
+    },
+    "settings": {
+      "transportFrequency": "Biweekly",
+      "transportCapBase": "SalaryOnly",
+      "overtimeBase": "SalaryOnly",
+      "exonerated": false
+    },
+    "contractStart": "2025-01-01",
+    "salaries": [
+      {
+        "effectiveDate": "2025-01-01",
+        "monthlyAmount": 3000000,
+        "teleworker": false
+      }
+    ],
+    "workplace": {
+      "name": "Sede principal",
+      "riskClass": "I",
+      "highRiskPension": false
+    },
+    "prior": {
+      "workedDays": 15,
+      "salaryRaw": 1500000,
+      "salary": 1500000,
+      "transportRaw": 124547.5,
+      "transport": 124548,
+      "overtime": 0,
+      "salaryIncome": 0,
+      "nonSalaryIncome": 0,
+      "healthEmployee": 60000,
+      "pensionEmployee": 60000,
+      "solidarityFund": 0,
+      "healthEmployer": 127500,
+      "pensionEmployer": 180000,
+      "arl": 7900,
+      "compensationFund": 90000,
+      "icbf": 67500,
+      "sena": 45000,
+      "compensatedVacationPay": 750000
+    }
+  },
+  "expected": {
+    "workedDays": 15,
+    "vacationDays": 0,
+    "finalSettlementPending": false,
+    "negativeNet": false,
+    "lines": [
+      {
+        "code": "salary",
+        "amount": 1500000
+      },
+      {
+        "code": "transport_allowance",
+        "amount": 124547
+      },
+      {
+        "code": "ibc",
+        "amount": 3000000
+      },
+      {
+        "code": "health_employee",
+        "amount": 60000
+      },
+      {
+        "code": "pension_employee",
+        "amount": 60000
+      },
+      {
+        "code": "health_employer",
+        "amount": 127500
+      },
+      {
+        "code": "pension_employer",
+        "amount": 180000
+      },
+      {
+        "code": "arl",
+        "amount": 7800
+      },
+      {
+        "code": "compensation_fund",
+        "amount": 60000
+      },
+      {
+        "code": "icbf",
+        "amount": 45000
+      },
+      {
+        "code": "sena",
+        "amount": 30000
+      },
+      {
+        "code": "severance",
+        "amount": 135325
+      },
+      {
+        "code": "severance_interest",
+        "amount": 16245
+      },
+      {
+        "code": "premium",
+        "amount": 135325
+      },
+      {
+        "code": "vacation",
+        "amount": 62550
+      }
+    ],
+    "net": 1504547,
+    "employerCost": 2424292
+  },
+  "notes": [
+    "prior = acumulados de la primera quincena (vacation-compensated-during-employment), con compensatedVacationPay = 750 000",
+    "salary = round(1 500 000 + 1 500 000) − 1 500 000 = 1 500 000; transport = round(124 547,5 + 124 547,5) − 124 548 = 124 547",
+    "ibc del mes = 3 000 000 (sin la compensada); salud y pensión del trabajador = 120 000 − 60 000 = 60 000 cada una",
+    "health_employer = 255 000 − 127 500 = 127 500; pension_employer = 360 000 − 180 000 = 180 000; arl = techo100(15 660) − 7 900 = 7 800",
+    "base de parafiscales del mes = 3 000 000 + 750 000 de la primera quincena = 3 750 000: caja 150 000 − 90 000 = 60 000; ICBF 112 500 − 67 500 = 45 000; SENA 75 000 − 45 000 = 30 000",
+    "provisiones sobre 1 500 000 + 124 547 = 1 624 547: 135 325, 16 245, 135 325 y 62 550",
+    "net = 1 624 547 − 120 000 = 1 504 547; employerCost = 1 624 547 + aportes 450 300 + provisiones 349 445 = 2 424 292"
+  ]
+}

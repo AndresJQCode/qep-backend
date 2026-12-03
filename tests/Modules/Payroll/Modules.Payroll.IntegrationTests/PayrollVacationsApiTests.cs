@@ -536,6 +536,21 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // The compensated vacation enters the fingerprint of the quincena that pays it (spec 2026-12-03): an approved one cannot take it.
+    [Fact]
+    public async Task CompensatedInApprovedQuincenaIs422()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        await ApprovedAsync(scene);
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(VacationsUrl(scene), CompensatedBody("2026-12-05", 7.5m), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("payroll.period.not_editable", CodeOf(await JsonOfAsync(response)));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task OverlapIs409()
     {

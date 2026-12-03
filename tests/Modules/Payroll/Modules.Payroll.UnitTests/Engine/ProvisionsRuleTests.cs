@@ -62,4 +62,24 @@ public sealed class ProvisionsRuleTests
         Assert.Equal(99_960m, Line(lines, "severance").Amount);
         Assert.Equal(50_040m, Line(lines, "vacation").Amount);
     }
+
+    // L-9 (spec 2026-12-03): the payments settle what was already provisioned; neither one enters the base of this quincena.
+    [Fact]
+    public void PaymentsEnterNoProvisionBase()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2027, 1, 1), 3_000_000m);
+        var paid = CompensatedVacationRuleTests.WithCompensated(plain) with
+        {
+            Incomes =
+            [
+                EngineTestData.Income(SystemConceptKey.SeverancePayment, 3_000_000m, false),
+                EngineTestData.Income(SystemConceptKey.SeveranceInterestPayment, 360_000m, false),
+            ],
+        };
+
+        var without = PayrollEngine.Liquidate(plain).Lines.Where(line => line.Group == PayrollLineGroup.Provision);
+        var with = PayrollEngine.Liquidate(paid).Lines.Where(line => line.Group == PayrollLineGroup.Provision);
+
+        Assert.Equal(without.Select(line => (line.Code, line.Amount)), with.Select(line => (line.Code, line.Amount)));
+    }
 }

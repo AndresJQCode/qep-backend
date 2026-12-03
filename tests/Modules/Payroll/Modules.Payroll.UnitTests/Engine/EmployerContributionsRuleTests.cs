@@ -228,4 +228,25 @@ public sealed class EmployerContributionsRuleTests
         Assert.Equal(4_600m, Line(lines, "arl").Amount);
         Assert.Equal(35_000m, Line(lines, "compensation_fund").Amount);
     }
+
+    // L-3, L-4: caja, ICBF and SENA rise by their rate over the compensation; ARL, health and pension do not move.
+    [Fact]
+    public void CompensatedRaisesParafiscalsNotArl()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 12, 1), 3_000_000m) with
+        {
+            Settings = new EngineSettings(TransportFrequency.Biweekly, TransportCapBase.SalaryOnly, OvertimeBase.SalaryOnly, Exonerated: false),
+        };
+
+        var without = PayrollEngine.Liquidate(plain).Lines;
+        var with = PayrollEngine.Liquidate(CompensatedVacationRuleTests.WithCompensated(plain)).Lines;
+
+        decimal Of(IReadOnlyList<PayrollLine> lines, string code) => lines.Single(line => line.Code == code).Amount;
+        Assert.Equal(Of(without, "compensation_fund") + 30_000m, Of(with, "compensation_fund"));
+        Assert.Equal(Of(without, "icbf") + 22_500m, Of(with, "icbf"));
+        Assert.Equal(Of(without, "sena") + 15_000m, Of(with, "sena"));
+        Assert.Equal(Of(without, "arl"), Of(with, "arl"));
+        Assert.Equal(Of(without, "health_employer"), Of(with, "health_employer"));
+        Assert.Equal(Of(without, "pension_employer"), Of(with, "pension_employer"));
+    }
 }

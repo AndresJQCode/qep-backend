@@ -96,6 +96,30 @@ public sealed class InputFingerprintTests
         Assert.Equal("f3ea57eb543ff54f6822444c0837cadaf6503c5cf4d807421eb37010ec382748", InputFingerprint.Of(input));
     }
 
+    // Spec 2026-12-03: without compensated vacations, the empty list and a prior in 0 hash as before 2026.12.4 (same literal as above).
+    [Fact]
+    public void WithoutCompensatedHashesAsBefore()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m);
+
+        Assert.Empty(input.CompensatedVacations);
+        Assert.Equal("125cf020cd4c40255e43dd04984d08a9dc7c1f2eb8884a6f0dc46c5738d258d4", InputFingerprint.Of(input));
+        Assert.Equal(
+            InputFingerprint.Of(input),
+            InputFingerprint.Of(input with { Prior = input.Prior with { CompensatedVacationPay = 0m } }));
+    }
+
+    [Fact]
+    public void ACompensatedVacationOrItsMonthChangesIt()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 12, 1), 3_000_000m);
+
+        Assert.NotEqual(InputFingerprint.Of(input), InputFingerprint.Of(CompensatedVacationRuleTests.WithCompensated(input)));
+        Assert.NotEqual(
+            InputFingerprint.Of(input),
+            InputFingerprint.Of(input with { Prior = input.Prior with { CompensatedVacationPay = 750_000m } }));
+    }
+
     [Fact]
     public void TheOccasionalMarkChangesIt()
     {

@@ -380,4 +380,34 @@ public sealed class PayrollVacationLiquidationApiTests : IClassFixture<PayrollAp
         Assert.Equal(44_000m, AmountOf(employee, "pension_employee"));
         scene.Tenant.Dispose();
     }
+    // Spec 2026-12-03: 7.5 compensated days paid on Saturday the 5th at 3 000 000 = 750 000, only in the first half. Caja rises by
+    // 4 % of it in that half (90 000 on 2 250 000) and the second half still counts it in the month (150 000 − 90 000).
+    [Fact]
+    public async Task CompensatedPaidInItsQuincena()
+    {
+        var scene = await NewSceneAsync();
+        var vacation = await CreateVacationAsync(
+            scene, new { kind = "Compensated", origin = "Qep", startDate = "2026-12-05", endDate = (string?)null, compensatedDays = 7.5m });
+        var code = "vacation_compensation:" + vacation.GetProperty("id").GetGuid();
+        var periods = await OpenPeriodsAsync(scene, TwentyFifthOfDecember);
+
+        await LiquidateAsync(scene, periods["2026-12-01"]);
+        var first = await EmployeeAsync(scene, periods["2026-12-01"]);
+        Assert.Equal(750_000m, AmountOf(first, code));
+        Assert.Equal(1_500_000m, AmountOf(first, "salary"));
+        Assert.Equal(1_500_000m, AmountOf(first, "ibc"));
+        Assert.Equal(90_000m, AmountOf(first, "compensation_fund"));
+        var totals = (await PeriodAsync(scene, periods["2026-12-01"])).GetProperty("totals");
+        Assert.Equal(750_000m, totals.GetProperty("compensatedVacationPay").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("severancePayment").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("severanceInterestPayment").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("vacationPay").GetDecimal());
+
+        await LiquidateAsync(scene, periods["2026-12-16"]);
+        var second = await EmployeeAsync(scene, periods["2026-12-16"]);
+        Assert.False(HasLine(second, "vacation_compensation:"));
+        Assert.Equal(60_000m, AmountOf(second, "compensation_fund"));
+        Assert.Equal(15, second.GetProperty("employee").GetProperty("workedDays").GetInt32());
+        scene.Tenant.Dispose();
+    }
 }
