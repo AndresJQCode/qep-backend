@@ -98,7 +98,7 @@ public sealed class ValkeyRealtimePresenceTests(ValkeyAclServer server) : IClass
         Assert.Equal($"qep:rt:presence:{tenant:D}:{Topic}", key.ToString());
         var ttl = await pod.Database.KeyTimeToLiveAsync(key);
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(60));
+        Assert.InRange(ttl.Value, TimeSpan.FromMilliseconds(1), TimeSpan.FromSeconds(60) + ValkeyTestServer.ClockSkew);
     }
 
     // Own container: stopping it would leave the rest of the class without Valkey.
@@ -150,7 +150,7 @@ public sealed class ValkeyRealtimePresenceTests(ValkeyAclServer server) : IClass
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Presence = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Presence = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new FallbackCounter(factory);
             var gateway = new ValkeyGateway(

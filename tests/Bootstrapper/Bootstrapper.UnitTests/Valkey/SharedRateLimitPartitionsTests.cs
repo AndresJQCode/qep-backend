@@ -93,7 +93,7 @@ public sealed class SharedRateLimitPartitionsTests(ValkeyPlainServer server) : I
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { RateLimiting = rateLimiting } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { RateLimiting = rateLimiting } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);

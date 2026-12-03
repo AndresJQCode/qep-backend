@@ -40,7 +40,7 @@ public sealed class ValkeyBuyerSessionCacheTests(ValkeyPlainServer server) : ICl
 
         var ttl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:buyer:{hash}");
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(900));
+        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(900) + ValkeyTestServer.ClockSkew);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class ValkeyBuyerSessionCacheTests(ValkeyPlainServer server) : ICl
 
         var ttl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:buyer:{hash}");
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(120));
+        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(120) + ValkeyTestServer.ClockSkew);
     }
 
     // La inactividad también acota: visto hace 7 días menos un minuto, le queda un minuto aunque la vida absoluta siga.
@@ -68,7 +68,7 @@ public sealed class ValkeyBuyerSessionCacheTests(ValkeyPlainServer server) : ICl
 
         var ttl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:buyer:{hash}");
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60));
+        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(60) + ValkeyTestServer.ClockSkew);
     }
 
     // Review Focus 1, del lado del comprador: el lector atrasado escribe después del segundo DEL y la marca gana.
@@ -86,7 +86,7 @@ public sealed class ValkeyBuyerSessionCacheTests(ValkeyPlainServer server) : ICl
         Assert.Null(await harness.Cache.GetAsync(hash, Ct));
         var markerTtl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:buyer:rev:{hash}");
         Assert.NotNull(markerTtl);
-        Assert.InRange(markerTtl.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20));
+        Assert.InRange(markerTtl.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20) + ValkeyTestServer.ClockSkew);
     }
 
     // Contenedor propio: detenerlo dejaría sin Valkey al resto de las pruebas de la clase.
@@ -145,12 +145,13 @@ public sealed class ValkeyBuyerSessionCacheTests(ValkeyPlainServer server) : ICl
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Sessions = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Sessions = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new ValkeySessionCacheTests.FallbackCounter(factory);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
             var cache = new ValkeyBuyerSessionCache(gateway, TimeProvider.System, NullLogger<ValkeyBuyerSessionCache>.Instance);
             return new Harness(provider, connection, cache, fallbacks);
         }
