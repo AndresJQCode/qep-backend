@@ -510,6 +510,9 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
 
 ## Hotfixes y decisiones que no se ven en el código
 
+- Reapertura por un entrante (hotfix 2026-12-02, `f6a5b73af`, decisión del owner): suelta al asesor. Sin backfill: las que ya
+  estaban abiertas con asesor se liberan a mano. Un sticker, una reacción o una ubicación sueltan sin despertar al bot; en
+  Instagram el bot sólo entra si es un agente de IA. **Falta** llevarlo a `main`.
 - Cancelar un pedido del comprador (2026-11-11, merge `dd6ca631`, decisión del owner): `CancelAsync` resuelve los nombres
   de ciudad y departamento **antes** de cancelar, en el primer intento y en el reintento por concurrencia. Si Geography
   falla, el pedido no se cancela y el error se propaga; un pedido que ya no se puede cancelar responde 409 sin consultar
