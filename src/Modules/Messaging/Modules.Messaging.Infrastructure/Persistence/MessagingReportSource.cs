@@ -295,28 +295,79 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
             [.. newContacts.Select(row => new NewContactRow(row.ConversationId, Enum.Parse<ConversationChannel>(row.Channel), row.FirstInboundAt))]);
     }
 
+    /// <summary>
+    /// Las sesiones del periodo con sus relojes. Los <c>LATERAL</c> de cada sesión (fin, entrante de arranque, primera respuesta y primera
+    /// respuesta humana) leen sólo el tramo de su sesión por <c>created_at</c>. El primer entrante de la conversación (<c>firsts</c>) no depende
+    /// de la sesión y se calcula una vez por conversación (spec 2026-12-03 C-1): antes corría por sesión y leía el hilo entero cada vez, así
+    /// que la conversación que se reabre 900 veces leía su hilo 900 veces.
+    /// <para>
+    /// El fin de sesión (el primer <c>Reopened</c> con <c>created_at</c> estrictamente posterior al arranque) ya no se busca sesión por sesión:
+    /// era un barrido del resto del hilo por cada una, el 70 % del tiempo a 24 meses. Se leen una vez los <c>Reopened</c> del tenant desde el
+    /// inicio del periodo (todo arranque es posterior a él) por <c>IX_messages_events_reopened</c>, sin filtrarlos por las conversaciones con
+    /// sesión (con ese filtro el planificador los buscaba hilo por hilo y costaba más que antes), numerados por conversación en orden de <c>created_at</c> (<c>rn</c>), y a cada
+    /// arranque se le cuentan los que tienen <c>created_at &lt;= arranque</c> (<c>seg</c>, la ventana incluye los empates): esos son justo los
+    /// primeros <c>seg</c>, así que el fin es el número <c>seg + 1</c>. Un <c>Reopened</c> en el mismo instante que el arranque no lo termina,
+    /// como antes. Y el primer entrante, que era <c>min(CASE WHEN imported THEN occurred_at ELSE created_at END)</c>, es el menor de dos: el primer entrante en
+    /// vivo por <c>created_at</c> y el primer importado por <c>occurred_at</c> (<c>IX_messages_thread</c>), y éste sólo se busca antes del primero,
+    /// porque uno posterior no ganaría el <c>LEAST</c>. Una conversación sin historial no lee más que el comienzo de su hilo.
+    /// </para>
+    /// Lo amarran <c>MessagingReportSessionRowsTests</c> y la comparación fila a fila de <c>MessagingReportSummaryMeasurement</c>.
+    /// </summary>
     private Task<List<SessionRow>> SessionsAsync(
         Guid tenantId, DateTimeOffset start, DateTimeOffset end, string? channelName, CancellationToken cancellationToken) =>
         // Posicional ({0}…{3}) y no interpolado: la definición de respuesta (Reply/HumanReply) es texto SQL fijo que se compone aquí, y
         // un hueco interpolado lo volvería parámetro. Los valores siguen viajando como parámetros.
-        dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(
-            $$"""
+        dbContext.Database.SqlQuery<SessionRow>(FormattableStringFactory.Create(SessionsSql, tenantId, start, end, channelName))
+            .ToListAsync(cancellationToken);
+
+    /// <summary><c>{0}</c> = tenant, <c>{1}</c> = inicio, <c>{2}</c> = fin exclusivo, <c>{3}</c> = canal o <c>null</c>. Internal para medir este mismo texto.</summary>
+    internal static string SessionsSql => $$"""
             WITH starts AS ({{SessionStarts}}),
-            sessions AS (
-                SELECT s.*, e.at AS session_end
-                FROM starts s
+            filtered AS MATERIALIZED (
+                SELECT st.*, row_number() OVER () AS sess_no FROM starts st WHERE {3}::text IS NULL OR st.channel = {3}::text
+            ),
+            reopens AS MATERIALIZED (
+                SELECT r.conversation_id, r.created_at, row_number() OVER (PARTITION BY r.conversation_id ORDER BY r.created_at) AS rn
+                FROM messaging.messages r
+                WHERE r.tenant_id = {0} AND r.direction = 3 AND r.kind = 13 AND r.details->>'type' = 'Reopened' AND r.created_at >= {1}
+            ),
+            counted AS (
+                SELECT t.sess_no, t.is_reopen,
+                       count(*) FILTER (WHERE t.is_reopen)
+                           OVER (PARTITION BY t.conversation_id ORDER BY t.at RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS seg
+                FROM (
+                    SELECT f.conversation_id, f.session_start AS at, f.sess_no, false AS is_reopen FROM filtered f
+                    UNION ALL
+                    SELECT r.conversation_id, r.created_at, NULL, true FROM reopens r
+                ) t
+            ),
+            sessions AS MATERIALIZED (
+                SELECT f.*, next_reopen.created_at AS session_end
+                FROM filtered f
+                JOIN counted k ON k.sess_no = f.sess_no AND NOT k.is_reopen
+                LEFT JOIN reopens next_reopen ON next_reopen.conversation_id = f.conversation_id AND next_reopen.rn = k.seg + 1
+            ),
+            firsts AS (
+                SELECT c.conversation_id, LEAST(live.at, history.at) AS at
+                FROM (SELECT DISTINCT conversation_id FROM sessions) c
                 LEFT JOIN LATERAL (
-                    SELECT min(r.created_at) AS at FROM messaging.messages r
-                    WHERE r.conversation_id = s.conversation_id AND r.tenant_id = {0} AND r.direction = 3 AND r.kind = 13
-                      AND r.details->>'type' = 'Reopened' AND r.created_at > s.session_start
-                ) e ON true
-                WHERE {3}::text IS NULL OR s.channel = {3}::text
+                    SELECT l.created_at AS at FROM messaging.messages l
+                    WHERE l.conversation_id = c.conversation_id AND l.direction = 1 AND NOT l.imported
+                    ORDER BY l.created_at LIMIT 1
+                ) live ON true
+                LEFT JOIN LATERAL (
+                    SELECT h.occurred_at AS at FROM messaging.messages h
+                    WHERE h.conversation_id = c.conversation_id AND h.direction = 1 AND h.imported
+                      AND h.occurred_at < COALESCE(live.at, 'infinity'::timestamptz)
+                    ORDER BY h.occurred_at LIMIT 1
+                ) history ON true
             )
             SELECT s.conversation_id AS "ConversationId", s.connection_id AS "ConnectionId", s.channel AS "Channel",
                    s.assigned_member_id AS "AssignedMemberId", s.session_start AS "SessionStart",
                    si.at AS "StartInboundAt", fo.at AS "FirstAnyOutboundAt", fm.at AS "FirstMemberOutboundAt",
                    fm.member_id AS "FirstMemberId", fe.at AS "FirstInboundEverAt"
             FROM sessions s
+            LEFT JOIN firsts fe ON fe.conversation_id = s.conversation_id
             LEFT JOIN LATERAL (
                 SELECT min(i.created_at) AS at FROM messaging.messages i
                 WHERE i.conversation_id = s.conversation_id AND i.direction = 1 AND NOT i.imported AND i.kind <> {{(int)MessageKind.Reaction}}
@@ -333,11 +384,7 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
                   AND o.created_at > si.at AND (s.session_end IS NULL OR o.created_at < s.session_end)
                 ORDER BY o.created_at, o.id LIMIT 1
             ) fm ON true
-            LEFT JOIN LATERAL (
-                SELECT min(CASE WHEN i.imported THEN i.occurred_at ELSE i.created_at END) AS at FROM messaging.messages i
-                WHERE i.conversation_id = s.conversation_id AND i.direction = 1
-            ) fe ON true
-            """, tenantId, start, end, channelName)).ToListAsync(cancellationToken);
+            """;
 
     /// <summary>Un contacto nuevo necesita un entrante en vivo en el periodo; su primer entrante cuenta también el importado, con su occurred_at.</summary>
     private Task<List<NewContactSql>> NewContactsAsync(
