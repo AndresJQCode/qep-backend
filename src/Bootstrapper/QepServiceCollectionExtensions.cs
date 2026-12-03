@@ -858,6 +858,24 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewVacationQuery, Modules.Payroll.Application.VacationPreviewDto>,
             Modules.Payroll.Application.PreviewVacationHandler>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceComposer>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.CreateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.CreateAbsenceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.UpdateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.UpdateAbsenceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.DeleteAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.DeleteAbsenceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.ListAbsencesQuery, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.ListAbsencesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.PreviewAbsenceQuery, Modules.Payroll.Application.AbsencePreviewDto>,
+            Modules.Payroll.Application.PreviewAbsenceHandler>();
         services.AddScoped<Modules.Payroll.Application.LiquidationPlanner>();
         services.AddScoped<Modules.Payroll.Application.PeriodApprovals>();
         services.AddScoped<
