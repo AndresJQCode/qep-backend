@@ -64,13 +64,22 @@ internal sealed partial class ClosedXmlInputsImporter : IExcelInputsImporter
             indexes[expected] = index;
         }
 
+        // A template downloaded before these columns existed has none of them: their cells are simply absent from the row.
+        foreach (var optional in InputsImportColumns.Optional)
+        {
+            if (columnByName.TryGetValue(PayrollText.Fold(optional)!, out var index))
+            {
+                indexes[optional] = index;
+            }
+        }
+
         var rows = new List<ExcelInputsRow>();
         var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
         for (var rowNumber = 2; rowNumber <= lastRow; rowNumber++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = worksheet.Row(rowNumber);
-            var cells = InputsImportColumns.Read.ToDictionary(column => column, column => Cell(row, indexes[column]), StringComparer.Ordinal);
+            var cells = indexes.ToDictionary(column => column.Key, column => Cell(row, column.Value), StringComparer.Ordinal);
 
             // A blank row between the data is formatting noise, not a row to report.
             if (cells.Values.All(cell => cell is null))

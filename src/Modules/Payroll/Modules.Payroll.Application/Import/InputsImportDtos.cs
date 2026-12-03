@@ -13,7 +13,9 @@ public sealed record InputsImportRowPreviewDto(
     string Kind,
     decimal? Hours,
     decimal? Amount,
-    bool? SalaryConstitutive);
+    bool? SalaryConstitutive,
+    bool Occasional,
+    bool AlreadyPaid);
 
 public sealed record InputsImportSummaryDto(int Employees, int OvertimeLines, int IncomeLines, int DeductionLines);
 

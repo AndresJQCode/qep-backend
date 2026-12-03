@@ -11,7 +11,8 @@ public sealed record ResolvedConcept(
     SystemConceptKey? SystemKey,
     bool? DefaultSalaryConstitutive,
     decimal? Multiplier,
-    bool Archived);
+    bool Archived,
+    bool DefaultOccasional);
 
 /// <summary>El catálogo de una empresa en un momento: los doce del sistema (R-11) más los propios, archivados incluidos.</summary>
 public sealed class ConceptCatalogSnapshot
@@ -36,16 +37,18 @@ public sealed class ConceptCatalogSnapshot
         foreach (var concept in system)
         {
             byId[concept.Id] = new ResolvedConcept(
-                concept.Id, concept.Kind, concept.Name, true, concept.Key, concept.DefaultSalaryConstitutive, null, false);
+                concept.Id, concept.Kind, concept.Name, true, concept.Key, concept.DefaultSalaryConstitutive, null, false,
+                concept.DefaultOccasional);
             dtos.Add(new PayrollConceptDto(
                 concept.Id, concept.Kind.ToString(), concept.Name, true, concept.Key.ToString(),
-                concept.DefaultSalaryConstitutive, null, false, null));
+                concept.DefaultSalaryConstitutive, null, false, null, concept.DefaultOccasional));
         }
 
         foreach (var concept in ordered)
         {
             byId[concept.Id.Value] = new ResolvedConcept(
-                concept.Id.Value, concept.Kind, concept.Name, false, null, concept.DefaultSalaryConstitutive, concept.Multiplier, concept.Archived);
+                concept.Id.Value, concept.Kind, concept.Name, false, null, concept.DefaultSalaryConstitutive, concept.Multiplier, concept.Archived,
+                concept.SuggestsOccasional);
             dtos.Add(ToDto(concept));
             if (concept.ArchivedAt is { } archived)
             {
@@ -96,7 +99,8 @@ public sealed class ConceptCatalogSnapshot
         concept.DefaultSalaryConstitutive,
         concept.Multiplier,
         concept.Archived,
-        concept.Version);
+        concept.Version,
+        concept.SuggestsOccasional);
 }
 
 /// <summary>Carga el catálogo de conceptos de una empresa. Sin caché: es una lectura por solicitud.</summary>

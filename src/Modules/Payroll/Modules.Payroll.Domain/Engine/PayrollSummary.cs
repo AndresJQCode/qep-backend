@@ -1,6 +1,10 @@
 namespace Modules.Payroll.Domain.Engine;
 
 /// <summary>Los totales de una liquidación, con la misma forma que <c>PayrollTotalsDto</c>. Se derivan de las líneas, nunca se calculan aparte.</summary>
+/// <param name="NonSalaryIncome">
+/// Todo lo no constitutivo de la quincena, <b>con</b> lo ocasional: así cuadran devengado y neto. No es
+/// <see cref="MonthAccumulators.NonSalaryIncome"/>, que es lo que se mide contra el 40 % y lo deja por fuera.
+/// </param>
 public sealed record PayrollSummary(
     decimal Salary,
     decimal VacationPay,

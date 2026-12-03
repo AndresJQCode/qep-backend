@@ -39,12 +39,62 @@ public sealed class PayrollEngineTests
         Assert.False(result.NegativeNet);
         Assert.Equal(929_965m, result.Summary.Net);
         Assert.Equal(1_357_907m, result.Summary.EmployerCost);
-        Assert.Equal("2026.11.5", result.EngineVersion);
+        Assert.Equal("2026.12.1", result.EngineVersion);
         Assert.Equal(PayrollEngine.Version, result.EngineVersion);
     }
 
     [Fact]
-    public void EngineVersionIs2026Dot11Dot5() => Assert.Equal("2026.11.5", PayrollEngine.Version);
+    public void EngineVersionIs2026Dot12Dot1() => Assert.Equal("2026.12.1", PayrollEngine.Version);
+
+    // The example of the spec (D-1): 5 000 000 of salary, an occasional 5 000 000 in the first half and a non-salary 4 000 000 in the
+    // second. Total for the 40 % = 9 000 000, so only 400 000 is added to the base.
+    [Fact]
+    public void TheSecondHalfKeepsTheOccasionalOfTheFirstOutOfTheBase()
+    {
+        var first = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1), 5_000_000m) with
+        {
+            Incomes = [EngineTestData.Occasional(5_000_000m)],
+        });
+        var second = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 16), 5_000_000m) with
+        {
+            Prior = first.Month,
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 4_000_000m, false)],
+        });
+
+        Assert.Equal(2_500_000m, Amount(first, "ibc"));
+        Assert.Equal(100_000m, Amount(first, "health_employee"));
+        Assert.Equal(5_000_000m, first.Month.OccasionalIncome);
+        Assert.Equal(0m, first.Month.NonSalaryIncome);
+        // The summary is not the accumulator: it still shows the occasional among the non-salary income.
+        Assert.Equal(5_000_000m, first.Summary.NonSalaryIncome);
+
+        Assert.Equal(5_400_000m, Amount(second, "ibc"));
+        Assert.Equal(116_000m, Amount(second, "health_employee"));
+        Assert.Equal(216_000m, second.Month.PensionEmployee);
+        Assert.Equal(0m, second.Month.SolidarityFund);
+        Assert.Equal(28_200m, second.Month.Arl);
+        Assert.Equal(200_000m, second.Month.CompensationFund);
+        Assert.Equal(5_000_000m, second.Month.OccasionalIncome);
+        Assert.Equal(4_000_000m, second.Month.NonSalaryIncome);
+        Assert.Equal(14_000_000m, first.Summary.TotalEarned + second.Summary.TotalEarned);
+        Assert.Equal(13_568_000m, first.Summary.Net + second.Summary.Net);
+    }
+
+    [Fact]
+    public void AnOccasionalIncomeOnlyAddsToEarnedNetAndCost()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m);
+
+        var without = PayrollEngine.Liquidate(plain);
+        var with = PayrollEngine.Liquidate(plain with { Incomes = [EngineTestData.Occasional(3_000_000m)] });
+
+        Assert.Equal(
+            without.Lines.Select(line => (line.Code, line.Amount)),
+            with.Lines.Where(line => !line.Code.StartsWith("income:", StringComparison.Ordinal)).Select(line => (line.Code, line.Amount)));
+        Assert.Equal(without.Summary.TotalEarned + 3_000_000m, with.Summary.TotalEarned);
+        Assert.Equal(without.Summary.Net + 3_000_000m, with.Summary.Net);
+        Assert.Equal(without.Summary.EmployerCost + 3_000_000m, with.Summary.EmployerCost);
+    }
 
     [Fact]
     public void WorkedDaysExcludeVacationDays()

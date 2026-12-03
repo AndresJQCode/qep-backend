@@ -78,6 +78,10 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
                 {
                     context.AddFailure($"Incomes[{index}].SalaryConstitutive", "Indica si el ingreso constituye salario.");
                 }
+                else if (line.SalaryConstitutive == true && line.Occasional == true)
+                {
+                    context.AddFailure($"Incomes[{index}].Occasional", "Un ingreso ocasional no constituye salario.");
+                }
             }
 
             for (var index = 0; index < (request.Deductions?.Count ?? 0); index++)

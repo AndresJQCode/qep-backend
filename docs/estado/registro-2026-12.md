@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **nómina, ingresos ocasionales y marca «Ya pagado»**; lo ocasional no entra en el IBC, la ARL ni
+  el 40 % (rama `feature/payroll-ocasionales`, tarjeta `aMuVTujS`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **crear un workspace desde la sesión**, con interruptor por tenant en la consola de operador y
   quien lo crea como dueño y único miembro (rama `feature/tenancy-crear-workspace`, tarjeta `ilM5iNZr`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **regla IMPORTANTE, una migración nunca borra datos** y se alerta al owner (`CLAUDE.md`

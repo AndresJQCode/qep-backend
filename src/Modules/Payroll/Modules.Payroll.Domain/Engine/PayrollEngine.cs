@@ -8,7 +8,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.11.5";
+    public const string Version = "2026.12.1";
 
     public static EmployeeLiquidation Liquidate(EngineInput input)
     {
@@ -25,7 +25,8 @@ public static class PayrollEngine
 
         // Overtime is computed before the month income because the month adds it; its base only needs the salary income.
         var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, prior.SalaryIncome + salaryIncome);
-        var month = MonthIncomeRule.Compute(input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome);
+        var month = MonthIncomeRule.Compute(
+            input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
         var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations);
         var vacationPay = VacationPayRule.Compute(input);
 
@@ -86,7 +87,8 @@ public static class PayrollEngine
             prior.Arl + summary.Arl,
             prior.CompensationFund + summary.CompensationFund,
             prior.Icbf + summary.Icbf,
-            prior.Sena + summary.Sena);
+            prior.Sena + summary.Sena,
+            month.OccasionalIncomeMonth);
 
         return new EmployeeLiquidation(
             input.EmployeeId,

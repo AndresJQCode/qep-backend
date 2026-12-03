@@ -32,6 +32,51 @@ public sealed class InputFingerprintTests
         Assert.Equal("125cf020cd4c40255e43dd04984d08a9dc7c1f2eb8884a6f0dc46c5738d258d4", InputFingerprint.Of(input));
     }
 
+    // The same trap as the vacations, for the occasional mark: both literals were taken from the code before IncomeInput gained
+    // Occasional and MonthAccumulators gained OccasionalIncome. A liquidated period must not turn «sourceChanged» at deploy time.
+    [Fact]
+    public void AnUnmarkedIncomeKeepsTodaysFingerprint()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes =
+            [
+                EngineTestData.Income(SystemConceptKey.Commissions, 500_000m, true),
+                EngineTestData.Income(SystemConceptKey.OtherIncome, 300_000.50m, false),
+            ],
+        };
+
+        Assert.Equal("39e8788499a961e750a1264aa02645d412db77e878c5ba308381e9e9e60740a1", InputFingerprint.Of(input));
+    }
+
+    [Fact]
+    public void ASecondHalfWithAPriorKeepsTodaysFingerprint()
+    {
+        var first = PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 300_000m, false)],
+        });
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 2_500_000m) with { Prior = first.Month };
+
+        Assert.Equal(300_000m, input.Prior.NonSalaryIncome);
+        Assert.Equal("f68ffce65e122351e6b277b12cff585b0e880784e8deb75b977079be0acccf52", InputFingerprint.Of(input));
+    }
+
+    [Fact]
+    public void TheOccasionalMarkChangesIt()
+    {
+        var input = EngineTestData.Input(Day) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 100_000m, false)],
+        };
+        var occasional = input with { Incomes = [input.Incomes[0] with { Occasional = true }] };
+        var secondHalf = EngineTestData.Input(new DateOnly(2026, 11, 16));
+        var withOccasionalBefore = secondHalf with { Prior = secondHalf.Prior with { OccasionalIncome = 100_000m } };
+
+        Assert.NotEqual(InputFingerprint.Of(input), InputFingerprint.Of(occasional));
+        Assert.NotEqual(InputFingerprint.Of(secondHalf), InputFingerprint.Of(withOccasionalBefore));
+    }
+
     [Fact]
     public void AVacationChangesIt()
     {

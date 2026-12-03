@@ -89,7 +89,9 @@ public sealed class PreviewInputsImportHandler(
             row.Draft.Kind.ToString(),
             row.Draft.Hours,
             row.Draft.Amount,
-            row.Draft.SalaryConstitutive))
+            row.Draft.SalaryConstitutive,
+            row.Draft.Occasional,
+            row.Draft.AlreadyPaid))
             .ToList();
 
         return new InputsImportPreviewDto(

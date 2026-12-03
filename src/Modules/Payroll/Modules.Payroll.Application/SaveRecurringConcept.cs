@@ -75,6 +75,14 @@ public sealed class CreateRecurringConceptHandler(
         var request = command.Request;
         var concept = RecurringRules.ResolveConcept(
             await catalog.LoadAsync(command.TenantId, command.CompanyId, cancellationToken), request);
+
+        // D-5 (decisión del owner, 2026-12-02): lo que se repite cada quincena no es ocasional. Sólo al crear: los que ya existían
+        // se editan y siguen con su clasificación.
+        if (concept.DefaultOccasional)
+        {
+            throw new ValidationException([new ValidationFailure("conceptId", "Un concepto ocasional no puede ser recurrente.")]);
+        }
+
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
 
         var created = RecurringConcept.Create(
