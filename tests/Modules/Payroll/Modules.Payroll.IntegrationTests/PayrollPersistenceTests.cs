@@ -283,6 +283,32 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(1m, Assert.Single(loaded.Inputs).Amount);
     }
 
+    // Two first notes of the same employee at once: the second INSERT hits PK_period_notes before the UPDATE of periods can raise the
+    // concurrency token, so it must be translated to the same 412 and not leak as a 500.
+    [Fact]
+    public async Task TwoFirstNotesOfTheSameEmployeeAreAConcurrencyConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+
+        await using var firstScope = _world.Factory.Services.CreateAsyncScope();
+        await using var secondScope = _world.Factory.Services.CreateAsyncScope();
+        var first = (await firstScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        var second = (await secondScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        first.ReplaceInputs(employee, [], Ana, Now, "Primera");
+        second.ReplaceInputs(employee, [], Ana, Now, "Segunda");
+
+        await SaveAsync(firstScope.ServiceProvider);
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => SaveAsync(secondScope.ServiceProvider));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        var loaded = await LoadAsync(tenant, period.Id);
+        Assert.Equal(2, loaded!.Version);
+        Assert.Equal("Primera", loaded.NoteOf(employee));
+    }
+
     [Fact]
     public async Task APeriodOfAnUnknownCompanyViolatesTheForeignKey()
     {

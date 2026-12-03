@@ -245,6 +245,44 @@ public sealed class RecurringFrequencyApiTests : IClassFixture<PayrollApiFixture
         Assert.Equal(before.GetProperty("result").GetRawText(), after.GetProperty("result").GetRawText());
     }
 
+    private async Task<List<string>> AuditedFieldsAsync(string action, Guid recurringId)
+    {
+        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT changed_fields::text FROM audit.entries WHERE action = @action AND resource_id = @id", connection);
+        command.Parameters.AddWithValue("action", action);
+        command.Parameters.AddWithValue("id", recurringId.ToString());
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
+
+    [Fact]
+    public async Task TheAuditNamesFrequencyAlwaysOnCreateAndOnlyWhenItChangedOnEdit()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        using var _ = scene.Tenant;
+        var item = await CreateAsync(scene, Old());
+        var id = item.GetProperty("id").GetGuid();
+
+        item = await EditAsync(scene, item, Old(amount: 120_000m));
+        item = await EditAsync(scene, item, With("SecondHalf", 120_000m));
+        await EditAsync(scene, item, With("SecondHalf", 130_000m));
+
+        var created = Assert.Single(await AuditedFieldsAsync("payroll.recurring.created", id));
+        Assert.Contains("\"frequency\"", created, StringComparison.Ordinal);
+        var edits = await AuditedFieldsAsync("payroll.recurring.updated", id);
+        Assert.Equal(3, edits.Count);
+        Assert.Equal(1, edits.Count(row => row.Contains("\"frequency\"", StringComparison.Ordinal)));
+    }
+
     // El pod viejo no nombra la columna: la base pone EveryHalf, y el pod nuevo lo lee como tal.
     [Fact]
     public async Task ARowInsertedWithoutTheColumnIsEveryHalf()

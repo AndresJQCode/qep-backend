@@ -241,6 +241,79 @@ public sealed class PayrollPeriodNotesApiTests : IClassFixture<PayrollApiFixture
     }
 
     [Fact]
+    public async Task OnlyANoteOnALiquidatedPeriodWithLinesOfTheThreeKindsReadBackFromTheDatabaseDoesNotOutdateIt()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        using var _ = scene.Tenant;
+        object[] overtime = [new { conceptId = ExtraDay, hours = 4.5m }, new { conceptId = ExtraNight, hours = 2m }];
+        object[] incomes =
+        [
+            new { conceptId = Commissions, amount = 500_000m, salaryConstitutive = true, occasional = false, alreadyPaid = false },
+            new { conceptId = OtherIncomeId, amount = 80_000m, salaryConstitutive = false, occasional = true, alreadyPaid = true },
+        ];
+        object[] deductions = [new { conceptId = OtherDeduction, amount = 20_000m }];
+        await SaveAsync(scene, new { overtime, incomes, deductions });
+        await LiquidateAsync(scene);
+        var linesBefore = (await EmployeeAsync(scene)).GetProperty("inputs");
+        var resultBefore = (await EmployeeAsync(scene)).GetProperty("result").GetRawText();
+
+        // Every request loads the period again from the database: the comparison runs against what was persisted.
+        var saved = await SaveAsync(scene, new { overtime, incomes, deductions, notes = Note });
+
+        Assert.False(saved.GetProperty("period").GetProperty("outdated").GetBoolean());
+        var after = await EmployeeAsync(scene);
+        Assert.False(after.GetProperty("period").GetProperty("outdated").GetBoolean());
+        foreach (var list in new[] { "overtime", "incomes", "deductions" })
+        {
+            Assert.Equal(linesBefore.GetProperty(list).GetRawText(), after.GetProperty("inputs").GetProperty(list).GetRawText());
+        }
+
+        Assert.Equal(Note, NotesOf(after));
+        Assert.Equal(resultBefore, after.GetProperty("result").GetRawText());
+        Assert.Equal("Approved", (await TransitionAsync(scene, "approve")).GetProperty("period").GetProperty("status").GetString());
+    }
+
+    // The employee becomes excluded after the note was saved (Hr gets a salary below the minimum): the detail answers it empty with
+    // notes null, like its captures, and the row stays saved.
+    [Fact]
+    public async Task AnEmployeeExcludedAfterHavingANoteAnswersNullAndTheNoteStaysSaved()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        using var _ = scene.Tenant;
+        await SaveAsync(scene, Text(Note));
+        await ExecuteAsync(
+            """
+            INSERT INTO hr.salary_records
+                (id, contract_id, effective_date, amount, teleworker, below_minimum_acknowledged, created_at, updated_at)
+            SELECT @id, id, DATE '2026-11-02', 1000000, false, false, now(), now() FROM hr.employment_contracts WHERE employee_id = @employee
+            """,
+            ("id", Guid.CreateVersion7()), ("employee", scene.EmployeeId));
+
+        var excluded = await EmployeeAsync(scene);
+
+        Assert.Null(NotesOf(excluded));
+        Assert.Equal(0, excluded.GetProperty("inputs").GetProperty("incomes").GetArrayLength());
+        Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM payroll.period_notes WHERE period_id = @id", ("id", scene.PeriodId)));
+        Assert.Equal(Note, await ScalarAsync("SELECT text FROM payroll.period_notes WHERE period_id = @id", ("id", scene.PeriodId)));
+    }
+
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters) => await ScalarAsync(sql, parameters);
+
+    private async Task<object?> ScalarAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return await command.ExecuteScalarAsync(Ct);
+    }
+
+    [Fact]
     public async Task ANoteWithAChangedLineOnALiquidatedPeriodDoesOutdateIt()
     {
         var scene = await NewSceneAsync(_fixture);
