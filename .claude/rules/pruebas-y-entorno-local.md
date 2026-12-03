@@ -90,7 +90,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   D-2). Sólo `SeedStartupTests` la fija vacía; las demás factorías de integración corren en `Development` y cargan los
   user-secrets, y el candado de arranque (`StartupLockConnectionString`) y el listener de Messaging la usan en **cada** host
   de prueba. Con un valor inalcanzable, todo host falla al arrancar; con uno alcanzable, todos los hosts de prueba se
-  serializan en un solo advisory lock global (`pg_advisory_xact_lock(20261113, 1)`) de esa base, aunque cada uno tenga su
+  serializan en un solo advisory lock global (`(20261113, 1)`) de esa base, aunque cada uno tenga su
   propio contenedor. Si la necesitas en local, fíjala en el harness (vacía o al contenedor de la prueba).
 - **Las pruebas de integración comparten host por clase (`Shared<Modulo>Host`), y no todas pueden** (2026-11-14; Quotations
   bajó de 63 a 16 min). Una prueba nueva usa `sharedHost.StartTestAsync()` sólo si corre con la configuración por defecto y no
