@@ -32,3 +32,13 @@ el 2026-12-02. Rama `feature/wms-productividad-supervisor`. Tres bloques, un com
 
 El gate, `docs/estado.md`, el merge, las tarjetas `[frontend]` y `[android]` y agregar el permiso a los roles de los tenants que ya tienen `wms`
 (§12) los hace la sesión que cierra la rama o el owner.
+
+## Desviaciones del spec
+
+- **V-1, 403 sin cuerpo.** Sin el permiso, o con `wms` apagado, la respuesta es un 403 **sin cuerpo**: la política (`wms.productivity.read`, con
+  `RequiredModules: [wms]`) responde antes del handler porque la máscara de módulos quita el permiso. El spec (§6.3) dice `authorization.denied`
+  y `tenancy.module_not_enabled` con cuerpo. Pendiente de la respuesta del owner; el spec no se edita hasta entonces.
+- **V-2, días extremos.** Los días que se **leen** (turnos, disponibilidad, tareas) de un rango extremo se recortan a `[2000-01-01, pasado mañana]`; los
+  que se **responden** (`from` y `to` del contrato) no se recortan. Así `0001-01-01` o `9999-12-31` responden vacío en vez de reventar la lectura.
+- **V-3, un solo commit.** Las lecturas (tarea 2.2) y la auditoría (tarea 2.3) van en un solo commit, para que ningún commit deje las rutas
+  respondiendo sin auditar.

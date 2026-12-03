@@ -66,7 +66,7 @@ internal sealed class ProductivityReadQueries(WmsDbContext dbContext) : IProduct
                 && task.CompletedAt >= since && task.CompletedAt < until && types.Contains(task.Type));
         return signedBy is { } member
             ? tasks.Where(task => dbContext.Set<WarehouseTaskEvent>().Any(
-                entry => entry.TaskId == task.Id && entry.Kind == TaskEventKind.Completed && entry.MemberId == member))
+                entry => entry.TenantId == tenantId && entry.TaskId == task.Id && entry.Kind == TaskEventKind.Completed && entry.MemberId == member))
             : tasks;
     }
 

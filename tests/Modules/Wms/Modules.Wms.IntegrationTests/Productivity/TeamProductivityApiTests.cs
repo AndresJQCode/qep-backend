@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Net;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,7 @@ using TenantModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Productivity.MyProductivityApiTests;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
+using static Modules.Wms.IntegrationTests.Shifts.ShiftExtensionApiTests;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.Tasks.TaskTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -297,13 +299,28 @@ public sealed class TeamProductivityApiTests
         var f = await OpenFloorAsync(Local(12, 1, 10, 0));
         await using var _ = f.Database;
         using var __ = f.Factory;
-        await SeedTenantAsync(f.Factory, OtherTenantId, [TenantModuleKeys.Catalog]);
+        await SeedTenantAsync(f.Factory, OtherTenantId);
+        await SeedCallerMembershipAsync(f.Factory, OtherTenantId, OtherSubjectId);
+        using var manager = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, AllPermissions);
+        var warehouse = await CreateWarehouseAsync(manager, "OTR", OtherTenantId);
         using var lead = CreateClient(f.Factory, OtherSubjectId, OtherTenantId, WmsPermissions.ProductivityRead);
+        var summaryUrl = TeamUrl(warehouse.Id, tenantId: OtherTenantId);
+        var detailUrl = TeamUrl(warehouse.Id, member: Guid.NewGuid(), tenantId: OtherTenantId);
+
+        // Control positivo: el mismo cliente, con `wms` prendido, sí lee (un id sin nombre en el detalle es 403 de dominio, no de módulo).
+        Assert.Equal(HttpStatusCode.OK, (await lead.GetAsync(summaryUrl, Ct)).StatusCode);
+        await DeniedAsync(lead, detailUrl);
+
+        await ExecuteAsync(
+            f.Database,
+            "DELETE FROM tenancy.tenant_modules WHERE tenant_id = @tenant AND module_key = @key",
+            ("tenant", Guid.Parse(OtherTenantId)),
+            ("key", TenantModuleKeys.Wms.Value));
 
         // El permiso lleva RequiredModules [wms]: con el módulo apagado la máscara lo quita y frena la política, antes de que WmsAuthorization
         // (el respaldo) llegue a decir tenancy.module_not_enabled.
-        await WithoutThePermissionAsync(lead, TeamUrl(f.Setup.WarehouseId, tenantId: OtherTenantId));
-        await WithoutThePermissionAsync(lead, TeamUrl(f.Setup.WarehouseId, member: Guid.NewGuid(), tenantId: OtherTenantId));
+        await WithoutThePermissionAsync(lead, summaryUrl);
+        await WithoutThePermissionAsync(lead, detailUrl);
     }
 
     [Fact]
@@ -333,10 +350,120 @@ public sealed class TeamProductivityApiTests
             }
         }
 
+        // Un 422, del resumen o del detalle, no escribe auditoría.
+        Assert.Equal(0L, await AuditsAsync(f));
+
         // Sin límite de antigüedad ni de futuro: las fechas extremas responden vacío, no 500.
         Assert.Empty((await SummaryAsync(lead, f.Setup.WarehouseId, "?period=range&from=0001-01-01&to=0001-01-02")).Operators);
         Assert.Empty((await SummaryAsync(lead, f.Setup.WarehouseId, "?period=range&from=9999-12-30&to=9999-12-31")).Operators);
-        Assert.Equal(0L, await ScalarAsync<long>(f.Database, "SELECT count(*) FROM audit.entries WHERE outcome <> 'success' AND source = 'wms'"));
+        Assert.Empty((await DetailAsync(lead, f.Setup.WarehouseId, ana.MemberId, "?period=range&from=9999-12-30&to=9999-12-31")).Completed);
+    }
+
+    [Fact]
+    public async Task RealExtensionsAreCounted()
+    {
+        var f = await OpenFloorAsync(Local(12, 1, 7, 0));
+        await using var _ = f.Database;
+        using var __ = f.Factory;
+        await ScheduleAsync(f.Setup.Manager, f.Setup.WarehouseId, "Mañana", "06:00", "14:00");
+        var ana = await SeedOperatorAsync(f.Factory);
+        await PutAsync(ana.Client, "Available", f.Setup.WarehouseId);
+        // Pasado el aviso de las 14:00 y antes del cierre: extender suma 60 minutos al fin.
+        f.Clock.UtcNow = Local(12, 1, 14, 17);
+        var extended = await ExtendAsync(ana.Client, Local(12, 1, 14, 0));
+        Assert.Equal(HttpStatusCode.OK, extended.StatusCode);
+        f.Clock.UtcNow = Local(12, 1, 14, 20);
+        using var lead = Lead(f);
+
+        var shift = Row(await SummaryAsync(lead, f.Setup.WarehouseId), ana.MemberId).Shift;
+        var detailShift = (await DetailAsync(lead, f.Setup.WarehouseId, ana.MemberId)).Operator.Shift;
+
+        Assert.NotNull(shift);
+        Assert.Equal((1, 60), (shift.Extensions, shift.ExtendedMinutes));
+        Assert.Equal(shift, detailShift);
+    }
+
+    [Fact]
+    public async Task ATaskTwoPeopleWorkedIsSharedAndWhollyTheClosersOwn()
+    {
+        var f = await OpenFloorAsync(Local(12, 1, 8, 0));
+        await using var _ = f.Database;
+        using var __ = f.Factory;
+        var ana = await SeedOperatorAsync(f.Factory);
+        var beto = await SeedOperatorAsync(f.Factory, SecondOperatorSubject);
+        var created = await CreateAssignedAsync(f, ana.MemberId, lines: 2);
+        f.Clock.UtcNow = Local(12, 1, 8, 10);
+        var claimed = await ClaimAsync(ana.Client, created.Id);
+        f.Clock.UtcNow = Local(12, 1, 8, 15);
+        var half = await ConfirmAsync(ana.Client, claimed, claimed.Lines[0], Local(12, 1, 8, 15));
+        // El supervisor se la pasa a Beto, que cierra la segunda línea.
+        await ActionAsync(f.Setup.Manager, created.Id, "assign", new { memberId = beto.MemberId, reason = "Ana termina su turno", version = half.Version });
+        f.Clock.UtcNow = Local(12, 1, 8, 20);
+        var taken = await ClaimAsync(beto.Client, created.Id);
+        f.Clock.UtcNow = Local(12, 1, 8, 30);
+        var done = await ConfirmAsync(beto.Client, taken, taken.Lines.Single(line => line.Id != claimed.Lines[0].Id), Local(12, 1, 8, 30));
+        Assert.Equal("Done", done.Status);
+        f.Clock.UtcNow = Local(12, 1, 9, 0);
+        using var lead = Lead(f);
+
+        var summary = await SummaryAsync(lead, f.Setup.WarehouseId);
+        var detail = await DetailAsync(lead, f.Setup.WarehouseId, beto.MemberId);
+
+        // Entera para quien la cerró; Ana, sin crédito ni turno aquí, ni siquiera sale.
+        var row = Assert.Single(summary.Operators);
+        Assert.Equal((beto.MemberId, 1, 1, 2), (row.MemberId, row.SharedTasks, summary.Totals.TasksCompleted, row.Figures.LineCount));
+        var item = Assert.Single(detail.Completed);
+        Assert.Equal((created.Id, true), (item.TaskId, item.Shared));
+        Assert.Equal(1, detail.Operator.SharedTasks);
+        Assert.Empty((await DetailAsync(lead, f.Setup.WarehouseId, ana.MemberId)).Completed);
+    }
+
+    // §6: los nombres que lee la pantalla se fijan contra el JSON crudo, no contra los DTO del servidor (renombrar uno junto con su prueba no se vería).
+    [Fact]
+    public async Task TheJsonFieldNamesAreTheContract()
+    {
+        var f = await OpenFloorAsync(Local(12, 1, 8, 0));
+        await using var _ = f.Database;
+        using var __ = f.Factory;
+        var ana = await SeedOperatorAsync(f.Factory);
+        await PutAsync(ana.Client, "Available", f.Setup.WarehouseId);
+        await WorkAsync(f, ana, Local(12, 1, 8, 10), Local(12, 1, 8, 19), lines: 2);
+        f.Clock.UtcNow = Local(12, 1, 10, 0);
+        using var lead = Lead(f);
+
+        var summary = await JsonOfAsync(await lead.GetAsync(TeamUrl(f.Setup.WarehouseId), Ct));
+        var detail = await JsonOfAsync(await lead.GetAsync(TeamUrl(f.Setup.WarehouseId, member: ana.MemberId), Ct));
+
+        string[] header = ["warehouseId", "period", "from", "to", "timeZone"];
+        string[] figures = ["tasksCompleted", "lineCount", "taskSeconds", "linesPerHour", "avgTaskMinutes"];
+        string[] operatorFields = ["memberId", "name", "active", "figures", "sharedTasks", "shift", "shiftsElsewhere", "byType"];
+        string[] shiftFields = ["shifts", "openShifts", "workedSeconds", "pausedSeconds", "extensions", "extendedMinutes"];
+
+        Assert.Equal(Sorted([.. header, "totals", "uncreditedTasks", "operators"]), NamesOf(summary));
+        Assert.Equal(Sorted(figures), NamesOf(summary.GetProperty("totals")));
+        var row = summary.GetProperty("operators")[0];
+        Assert.Equal(Sorted(operatorFields), NamesOf(row));
+        Assert.Equal(Sorted(figures), NamesOf(row.GetProperty("figures")));
+        Assert.Equal(Sorted(shiftFields), NamesOf(row.GetProperty("shift")));
+        Assert.Equal(9, row.GetProperty("byType").GetArrayLength());
+        Assert.Equal(Sorted(["type", "figures"]), NamesOf(row.GetProperty("byType")[0]));
+        Assert.Equal(Sorted(figures), NamesOf(row.GetProperty("byType")[0].GetProperty("figures")));
+
+        Assert.Equal(Sorted([.. header, "operator", "completed", "completedTruncated"]), NamesOf(detail));
+        Assert.Equal(Sorted(operatorFields), NamesOf(detail.GetProperty("operator")));
+        Assert.Equal(
+            Sorted(["taskId", "number", "type", "lineCount", "completedAt", "durationSeconds", "shared"]),
+            NamesOf(detail.GetProperty("completed")[0]));
+
+        // Los enums y las fechas viajan como texto: el diccionario lo tiene el frontend.
+        Assert.Equal(
+            (JsonValueKind.String, JsonValueKind.String, JsonValueKind.String, JsonValueKind.String),
+            (summary.GetProperty("period").ValueKind, summary.GetProperty("from").ValueKind, row.GetProperty("byType")[0].GetProperty("type").ValueKind,
+             detail.GetProperty("completed")[0].GetProperty("type").ValueKind));
+        Assert.Equal(("Today", "2026-12-01"), (summary.GetProperty("period").GetString(), summary.GetProperty("from").GetString()));
+
+        static string[] NamesOf(JsonElement element) => Sorted(element.EnumerateObject().Select(property => property.Name));
+        static string[] Sorted(IEnumerable<string> names) => [.. names.Order(StringComparer.Ordinal)];
     }
 
     [Fact]
