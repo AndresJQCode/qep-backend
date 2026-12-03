@@ -10,7 +10,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AConversationTakenAndResolvedByAnAdvisorStartsANewRunWhenTheCustomerReopensIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var f = await ArrangeAsync(database);
         await InboundAsync(f, "w1", "Hola");
         await DrainAutomationsAsync(f.Host);
