@@ -3,8 +3,11 @@
 Fecha: 2026-12-02. Tarjeta: <https://trello.com/c/ilM5iNZr> (`[backend]`). Tarjeta del frontend que espera:
 <https://trello.com/c/v1QmJXwA>. Código leído en `develop` `636777753`; `qep-frontend` leído en su `develop` `3f2b4724`.
 
-**Estado: por aprobar.** Cambia contrato HTTP y agrega una columna. No se implementa hasta que el owner responda las
-decisiones de § 3.2.
+**Estado: aprobado por el owner el 2026-12-02, por chat («Aprobado los tres»),** con D-1 a D-6 según la recomendación.
+
+**Cambio del owner, el mismo día, por chat (literal):** «La tarjeta ilM5iNZr	el interruptor debe estar en la consola de la
+plataforma». Reemplaza D-2: el interruptor sale de `/settings` del tenant y pasa a la consola de operador (§ 4.3, § 5, § 7, § 9,
+§ 10 y § 11 ya lo reflejan). **El contrato de § 4.3 se construye como propuesta y no se mergea sin su OK.**
 
 ## 1. Pedido (copia literal)
 
@@ -77,13 +80,13 @@ Vocabulario: «workspace» es el nombre de pantalla de un **tenant**. «Tenant d
 - **DO-4.** Nace con los datos del formulario de `/register` y **no hereda nada** del actual: ni módulos, ni región, ni moneda,
   ni roles, ni miembros, ni mayorista.
 
-### 3.2 Pendientes del owner
+### 3.2 Aprobadas el 2026-12-02 (manda la columna «Recomendación»; D-2 cambió después)
 
 | # | Decisión | Recomendación | Alternativa |
 |---|---|---|---|
 | **D-1** | Ruta | `POST /api/v1/tenants/{tenantId}/workspaces`, con el tenant de origen en la ruta. Es la convención del repo (ruta con `{tenantId:guid}` más revalidación en el handler) y no cambia nada para la pantalla. | `POST /api/v1/tenants`, la de la tarjeta: el origen sale sólo de `X-Tenant-Id`. Sería la primera ruta de negocio de tenant sin el id, y no habría con qué contrastar el header. |
-| **D-2** | Quién mueve el interruptor | Quien tiene `tenancy.settings.update` en el tenant (hoy lo trae el rol `admin`, `QepServiceCollectionExtensions.cs:3431`, y lo puede llevar un rol propio del tenant). | Sólo la consola de operador, si QCode quiere control comercial. Cambia la ruta, el permiso (`operator.tenants…`) y el frontend. |
-| **D-3** | Valor inicial | **Apagado** en los tenants existentes y en los nuevos. Nadie gana una capacidad sin que un admin la prenda, y en el rollout no hay diferencia con el código viejo. | Encendido para todos. |
+| **D-2** | Quién mueve el interruptor | **Cambiada por el owner (2026-12-02):** el operador de plataforma, desde su consola, con el permiso existente `operator.modules.manage` (§ 4.3). | Lo que se aprobó primero y ya no va: quien tiene `tenancy.settings.update`, en `/settings` del tenant. |
+| **D-3** | Valor inicial | **Apagado** en los tenants existentes y en los nuevos. Nadie gana una capacidad sin que el operador la prenda, y en el rollout no hay diferencia con el código viejo. | Encendido para todos. |
 | **D-4** | ¿Manda también `Registration:PublicTenantSignupEnabled`? | **No.** Autoriza el interruptor del tenant. Hoy da igual: en producción está en `"true"` (`k8s/prod-configMap.yaml:79`). Consecuencia: si un día se apaga el signup público, los miembros de tenants con el interruptor siguen creando. | Exigir los dos. |
 | **D-5** | Módulos del workspace nuevo | Los del signup: los siete de `DefaultForNewTenants` mientras `Entitlements:GrantDefaultModulesOnSignup` sea `true` (`TenantModuleKey.cs`, `TenantModuleDefaults.cs:14-15`). | Ninguno, y la consola los prende. Más control comercial, pero el workspace nace casi vacío y distinto de uno registrado. |
 | **D-6** | Tope por persona | **5 workspaces cada 24 horas por usuario**, contando todo tenant del que es dueño creado en esa ventana (§ 6.3). | Otro número, o sin tope. |
@@ -136,30 +139,42 @@ Viaja acá, y el motivo se escribe en el DTO (regla BFF), porque el menú lo ve 
 Sale de `TenantRegionalSettings` (parámetro nuevo con default `false`), la consulta que `SessionEstablisher.cs:103` ya hace:
 **cero consultas nuevas.**
 
-### 4.3 `/api/v1/tenants/{tenantId}/settings`
+### 4.3 Consola de operador (reemplaza a `/settings`; propuesta, falta el OK del owner)
 
-- `GET` y toda respuesta `TenantSettingsResponse` suman `allowMemberWorkspaceCreation: bool` y `sectionETags.workspaces`.
-- `PUT /settings/workspaces` (nuevo), cuerpo `{ allowMemberWorkspaceCreation: bool }`, con `tenancy.settings.update` y `If-Match:
-  "<sectionETags.workspaces>"`. Responde el `TenantSettingsResponse` completo. Mismas reglas que las otras secciones
-  (`MapSectionWrite`, `TenantSettingsSectionWriter`): 428 sin header, 412 `concurrency.conflict` con un etag viejo, 403
-  `authorization.denied`, 200 sin escribir si no cambia nada. Sin la clave: 422 `validation.failed`
-  (`errors.AllowMemberWorkspaceCreation`); ausente **no** es «apagar».
-- `PUT /settings` no toca el interruptor: un frontend viejo no lo pisa.
+- `POST /api/v1/tenants/{tenantId}/operator/tenants/{targetTenantId}/workspace-creation/changes` (nuevo), cuerpo
+  `{ status: "active"|"inactive", reason, note|null }`. Mismo molde que `providers/changes`: permiso existente
+  `operator.modules.manage` (política y `OperatorAuthorization`), candado del tenant destino, sin `If-Match`.
+- **200** con `OperatorTenantDetailDto`. **404** `tenancy.tenant.not_found`. **422** `validation.failed` (con `errors`),
+  `tenancy.workspace_creation.reason_not_allowed` y `tenancy.workspace_creation.no_changes` (nuevos, evaluados en ese orden). **403**
+  `authorization.denied`. Los motivos por dirección son los de un proveedor: activar con `contract`, `courtesy` o `correction`;
+  desactivar con `nonpayment`, `cancellation` o `correction`.
+- `OperatorTenantDetailDto` suma **al final** `workspaceCreation: { status: "active"|"inactive", since, lastReason }`. `status` sale
+  de la columna; `since` y `lastReason`, del último cambio en el historial, y son `null` si la consola nunca lo tocó.
+- Historial: `kind: "workspace_creation"` con `moduleKey` y `providerKey` en `null`, y `fromStatus` y `toStatus` en
+  `active`/`inactive`. `?module=` lo deja fuera, como a los proveedores.
+- `GET` y `PUT /settings` y sus secciones **no cambian**: no muestran ni mueven el interruptor.
 
 ## 5. Interruptor: dónde vive, migración y rollout
 
 - **Columna** `tenancy.tenants.allow_member_workspace_creation boolean NOT NULL DEFAULT false`; propiedad
-  `Tenant.AllowMemberWorkspaceCreation`. Es configuración del agregado, como `Language` o `CustomerFieldPolicy`; no es un módulo
-  (no se vende ni enmascara permisos) ni amerita tabla propia.
-- `Tenant.UpdateWorkspaces(bool, DateTimeOffset)` pasa por `UpdateSettings`, como las otras secciones: sube `Version`, emite
-  `TenantSettingsUpdatedDomainEvent` con `changedFields: ["allowMemberWorkspaceCreation"]` y exige tenant activo.
-  `TenantSettingsSection.Workspaces` entra al hash de etags **sólo en su sección**: las otras tres no se mueven.
-- **Migración expand, aditiva:** un `AddColumn` con `defaultValue: false` y `HasDefaultValue(false)` en el modelo (precedente:
-  `20261122141436_AddTenantLanguage`). Sin backfill ni tabla reescrita. No toca el `CHECK` de `tenant_modules`.
+  `Tenant.AllowMemberWorkspaceCreation`. No es un módulo: no se vende ni enmascara permisos.
+- **No sube `Tenant.Version`**, como los módulos y los proveedores. La escritura es un `UPDATE` de esa sola columna por id, sin el
+  token `Version`, dentro de la transacción del candado: un guardado simultáneo de `/settings` no la pisa (EF escribe sólo las
+  columnas que cambió) ni recibe un 412 por ella, y al revés tampoco. No emite eventos, igual que suspender un tenant.
+- **Migración 1 (`AddMemberWorkspaceCreation`), expand y aditiva:** un `AddColumn` con `defaultValue: false` y
+  `HasDefaultValue(false)` en el modelo. Sin backfill ni tabla reescrita. No toca el `CHECK` de `tenant_modules`.
+- **Migración 2 (`AddWorkspaceCreationChangeKind`):** amplía `CK_tenant_changes_kind` con `workspace_creation` y ensancha
+  `tenant_changes.kind` de `varchar(16)` a `varchar(32)`, porque el valor mide 18. Las dos cosas aceptan todo lo que escribe el
+  código viejo. Ensanchar un `varchar` no reescribe la tabla; recrear el `CHECK` la recorre (es corta). **El ensanche es más que
+  ampliar el `CHECK`: va a revisión del owner (V-1).** El `Down` borra las filas `workspace_creation`.
 - **Réplicas viejas en el rollout:** insertan tenants sin nombrar la columna (queda `false`), actualizan sólo las columnas que
   conocen, y responden 404 en las rutas nuevas y sin los campos nuevos. La SPA trata el campo ausente como `false`. Hoy hay una
   réplica con `RollingUpdate`, así que la ventana es de minutos.
-- **Rollback:** el código viejo ignora la columna. Los workspaces ya creados son tenants normales. La columna no se quita.
+- **Una réplica vieja lanza al leer un `kind` que no conoce** (`TenantChangeVocabulary.ParseKind`): el `GET …/history` sin
+  `?module=` de un tenant con una fila `workspace_creation` da 500 ahí. El detalle no, porque filtra por `kind`. Se evita no
+  moviendo el interruptor hasta terminar el rollout.
+- **Rollback:** el código viejo ignora la columna y los workspaces ya creados son tenants normales, pero el historial de los
+  tenants cuyo interruptor se movió da 500 hasta volver a subir o hasta borrar esas filas. La columna no se quita.
 
 ## 6. Creación
 
@@ -228,16 +243,15 @@ Todo por `IAuditRecorder`, en la transacción del cambio. Acciones **nuevas**:
 
 | Acción | `tenant_id` | Recurso | Actor | Cuándo |
 |---|---|---|---|---|
-| `tenancy.workspace_creation.enabled` / `.disabled` | el tenant | `tenant` / el mismo | quien guardó | Además de la `tenancy.settings.updated` de siempre, y sólo si cambió |
+| `tenancy.workspace_creation.enabled` / `.disabled` | el destino | `tenant` / el mismo | **el operador** | Al cambiarlo en la consola. `changed_fields` lleva `workspace_creation:<de>-><a>` y `reason:<motivo>`, como los proveedores |
 | `tenancy.workspace.created` | **el de origen** | `tenant` / **el nuevo** | el miembro que lo creó | Además de la `tenancy.tenant.registered` del tenant nuevo, igual que hoy |
 
 Con `tenancy.workspace.created` se responde «desde qué tenant y quién»: la fila une origen, nuevo y actor. El actor es el
 `user_id`, como en el resto de la auditoría; la membresía es única por usuario y tenant, así que se deduce. Un reintento
-idempotente y un `PUT` sin cambios no escriben nada. Ninguna fila lleva nombre, slug ni correo. Los rechazos quedan en el registro
+idempotente y un cambio de la consola rechazado no escriben nada. Ninguna fila lleva nombre, slug ni correo. Los rechazos quedan en el registro
 de fallas de request de siempre, no en auditoría.
 
-`TenantSettingsSectionWriter` gana un punto para sumar la fila extra; como se descarta y se rehace en cada reintento
-(`DiscardPendingChanges`), sale una sola vez.
+El cambio de la consola deja además su fila en `tenancy.tenant_changes`, en la misma transacción.
 
 ## 8. Cachés, casos especiales y aislamiento
 
@@ -265,7 +279,7 @@ de fallas de request de siempre, no en auditoría.
 ### 8.3 Distribuidores, mayoristas y operador
 
 - **No hay «tipo de tenant» en el agregado.** Un distribuidor es un tenant normal con una fila en Wholesale que lo apunta. No se
-  hace excepción: con el interruptor apagado por defecto, es decisión de su admin.
+  hace excepción: con el interruptor apagado por defecto, es decisión del operador.
 - El workspace nuevo **no queda vinculado a ningún mayorista** ni hereda los módulos acotados de una invitación. Como su creador es
   dueño, aparece entre los que puede vincular si **otra** invitación lo pide (`ListAdministeredActiveTenantsAsync`); es lo que ya
   pasa con uno registrado.
@@ -291,26 +305,26 @@ interruptor y la membresía propia. Ningún miembro, rol, cliente ni archivo cru
 ## 9. Qué NO cambia
 
 `register-tenant`, `password/register-tenant`, `registration-policy` y la invitación de mayorista, con sus códigos;
-`RegisterOwnerTenantAsync`; `PUT /settings`, `/settings/logo` y las otras secciones con sus etags; los permisos, roles y plantillas;
-los módulos por defecto; la emisión y la caché de sesiones; CORS y CSRF; la consola de operador (no muestra el interruptor). Del
+`RegisterOwnerTenantAsync`; todo `/settings`, con sus secciones y sus etags; los permisos, roles y plantillas; los módulos por
+defecto; la emisión y la caché de sesiones; CORS y CSRF; las demás operaciones de la consola de operador. Del
 contrato viejo sólo se **agregan** campos.
 
 **Arquitectura y permisos, para la revisión:**
 
 - Permiso nuevo: **ninguno**. Política nueva: **ninguna**. Evento de outbox nuevo: **ninguno**.
 - Referencias nuevas entre módulos: **ninguna**. `tests/ArchitectureTests/`: sin cambios previstos (ni singleton ni worker nuevos).
-- Contrato HTTP: **cambia** (dos rutas, tres campos, dos códigos). Este spec es la aprobación que pide `CLAUDE.md`.
-- Migración: **una, aditiva**, en `tenancy`.
+- Contrato HTTP: **cambia** (dos rutas; los campos `canCreateWorkspaces` y `workspaceCreation`; un `kind` de historial; cuatro
+  códigos). Lo de la consola espera el OK del owner.
+- Migraciones: **dos**, en `tenancy` (§ 5).
 - `ITenantRegistration` gana un método; lo implementan también los dobles de `PasswordAuthApiTests` y `DistributorFakes`.
 
 ## 10. Pruebas (TDD: RED antes que GREEN)
 
 **Unitarias, `Modules.Tenancy.UnitTests`**
 
-- Agregado: nace en `false`; `UpdateWorkspaces` sube la versión y emite sólo `allowMemberWorkspaceCreation`; sin cambio devuelve
-  `false`; un tenant suspendido falla.
-- Etags: cambiar el interruptor mueve `workspaces` y **no** las otras tres, ni al revés.
-- Sección: 403 sin permiso o con otro tenant, 412, 422 sin la clave, filas `enabled` y `disabled`, y una sola tras un reintento.
+- Agregado: nace en `false`. Vocabulario: `workspace_creation` ida y vuelta.
+- Consola: permiso y doble capa (un no autorizado no toma el candado), 404, forma inválida, motivo por dirección, sin cambios en
+  los dos sentidos, historial y auditoría con actor y motivo, candado primero y commit al final.
 - Crear: interruptor apagado; cada estado de membresía que no es activa; tenant de origen inactivo; usuario sin correo; permisos
   vacíos con interruptor encendido **sí** crea; cupo en el límite y uno más; idempotencia con sus bordes (otro nombre, otro dueño,
   más de 10 minutos); el orden guardar, confirmar, aprovisionar; un aprovisionamiento que falla responde bien y se registra.
@@ -326,7 +340,11 @@ contrato viejo sólo se **agregan** campos.
   422 `tenancy.slug.taken`, sin restos en `tenants`, `memberships` ni `audit.entries`.
 - Filas exactas de auditoría, con origen, nuevo y actor. Módulos con `GrantDefaultModulesOnSignup` en `true` y en `false`.
 - El tenant de origen queda igual: misma versión, mismos miembros, módulos y roles.
-- Migración: una fila insertada sin la columna queda en `false`.
+- Consola: encender y apagar, el detalle y el historial (y fuera de `?module=`), auditoría, 422, no operador. Cambiar el
+  interruptor y guardar `/settings` a la vez no pierde ninguna de las dos escrituras ni da 412, y no mueve `version`. El cambio se
+  ve en el siguiente `/auth/me` y en el siguiente `POST …/workspaces`.
+- Migraciones: una fila insertada sin la columna queda en `false`; el `CHECK` acepta el `kind` nuevo y rechaza otro; el `Down` de
+  la segunda borra sus filas.
 - `/auth/me`: `canCreateWorkspaces` por tenant, también para `cashier`; `RequestQueryBudgetTests` no sube.
 - Regresión: `RegistrationApiTests`, `TenantSettingsSectionsApiTests`, `AuthSessionApiTests` y `PasswordAuthApiTests`.
 
@@ -337,9 +355,9 @@ contrato viejo sólo se **agregan** campos.
 1. **Backend primero.** La migración corre al arrancar; todo es aditivo y el interruptor está apagado, así que nadie ve nada.
 2. **Comentar el contrato final** en <https://trello.com/c/v1QmJXwA> con el `Estado`.
 3. **Frontend después:** la entrada en `UserMenu` si `canCreateWorkspaces` es `true` (ausente es `false`), el formulario de
-   `/register`, la card de `/settings`, el mapeo de `tenancy.slug.reserved` y de los dos códigos nuevos, deshabilitar el botón
+   `/register`, el interruptor en la **consola de Plataforma** (no en `/settings`) con su `kind` en el historial, el mapeo de `tenancy.slug.reserved` y de los dos códigos nuevos, deshabilitar el botón
    mientras envía, y releer `/auth/me` antes de cambiar de workspace.
-4. Cada admin lo enciende. Si hay que retirarlo: se apaga el interruptor, o se devuelve el frontend y luego el backend.
+4. El operador lo enciende por tenant, **sólo cuando ya no quede ninguna réplica vieja** (§ 5). Si hay que retirarlo: se apaga el interruptor, o se devuelve el frontend y luego el backend.
 
 Llevar `develop` a `main` lo hace el owner.
 
