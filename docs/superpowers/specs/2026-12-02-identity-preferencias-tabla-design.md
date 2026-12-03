@@ -3,7 +3,8 @@
 Fecha: 2026-12-02. Tarjeta: <https://trello.com/c/oWS2TsrE>. Habilita: <https://trello.com/c/2lnc3Swa> (`[frontend]`).
 Rama: `feature/identity-preferencias-tabla` (desde `develop` `57da3cdca`). Repo: `qep-backend`, módulo Identity y `src/Api`.
 
-**Estado.** Borrador, pendiente de aprobación del owner: agrega contrato HTTP. **Arquitectura: sin cambios** (mismo módulo, sin
+**Estado.** Aprobado por el owner el 2026-12-02, por chat: «Aprobado los tres», con P-1 y P-2 según la recomendación (contrato y
+migración aprobados; lo guardado se queda al quitar a un miembro cuyo usuario se conserva). Agrega contrato HTTP. **Arquitectura: sin cambios** (mismo módulo, sin
 referencias nuevas). **Permisos: ninguno nuevo. Migración: una, aditiva.**
 
 ## 1. Pedido
