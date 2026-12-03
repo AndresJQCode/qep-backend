@@ -53,14 +53,15 @@ internal sealed class MessagingReportSource(MessagingDbContext dbContext) : IMes
     private static readonly string SessionSettingsSql =
         $"SET TRANSACTION READ ONLY; SET LOCAL jit = off; SET LOCAL statement_timeout = '{StatementTimeoutSeconds}s'";
 
-    private const string TimeoutMessage ="El reporte tardó demasiado. Elige un rango de fechas más corto e intenta de nuevo.";
+    private const string TimeoutMessage = "El reporte tardó demasiado. Elige un rango de fechas más corto e intenta de nuevo.";
 
     /// <summary>
     /// Spec 2026-12-03 D-4 y E-3: corre <paramref name="query"/> en una transacción de solo lectura con <c>SET LOCAL jit = off</c>,
     /// <see cref="StatementTimeoutSeconds"/> y <see cref="CommandTimeoutSeconds"/>. El <c>57014</c> es 422 en <c>from</c>, como en
-    /// <see cref="MessageSearch"/> (F-2); si el que canceló fue el cliente, sale <see cref="OperationCanceledException"/>. El costo estimado de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada
-    /// una (3,7 s en la de sesiones, medido); <c>SET LOCAL</c> lo apaga sólo aquí, sin tocar el resto del backend. El tiempo de espera del
-    /// <c>DbContext</c> vuelve a como estaba al salir. Internal para que la prueba mire la sesión por este mismo camino.
+    /// <see cref="MessageSearch"/> (F-2); si el que canceló fue el cliente, sale <see cref="OperationCanceledException"/>. El costo estimado
+    /// de estas consultas pasa <c>jit_above_cost</c> y compilar costaba segundos en cada una (3,7 s en la de sesiones, medido);
+    /// <c>SET LOCAL</c> lo apaga sólo aquí, sin tocar el resto del backend. El tiempo de espera del <c>DbContext</c> vuelve a como estaba al
+    /// salir. Internal para que la prueba mire la sesión por este mismo camino.
     /// </summary>
     internal async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> query, CancellationToken cancellationToken)
     {
