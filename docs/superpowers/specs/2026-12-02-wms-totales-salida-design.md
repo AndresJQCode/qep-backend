@@ -1,6 +1,6 @@
 # WMS salidas: totales y conteo de placas en la ficha del pedido — diseño (backend)
 
-Fecha: 2026-12-02. Estado: **borrador, espera aprobación del owner** (cambia un contrato HTTP; decisiones en §9).
+Fecha: 2026-12-02. Estado: **aprobado por el owner el 2026-12-02** por chat («Aprobado los tres»), con D-1 a D-4 según la recomendación (§9).
 Repo: `qep-backend`, rama `feature/wms-totales-salida` (desde `develop` `57da3cdca`). Tarjeta: <https://trello.com/c/mw2zI6OQ>.
 Cliente: consola, W3 T7 (<https://trello.com/c/riSExIhn>), leída en `qep-frontend` `develop` `e70c0e2f`. Su spec:
 `qep-frontend/docs/superpowers/specs/2026-12-02-wms-w3-salidas-t7-design.md` §3.1, §3.2 y §8.
