@@ -6,6 +6,11 @@ namespace Modules.Quotations.Application;
 public sealed record OrderPaymentProofDto(
     Guid Id, Guid FileId, decimal Amount, DateTimeOffset UploadedAt, DateOnly? PaidOn);
 
+/// <summary>
+/// Una entrada de la cronología del pedido. Un guardado de productos (<c>ItemsChanged</c>) se une en una sola entrada
+/// (spec 2026-12-03, cronología agrupada): <c>Details</c> trae un renglón por cambio separado con <c>\n</c>, y puede
+/// pasar de 500 caracteres. La pantalla tiene que respetar los saltos de línea.
+/// </summary>
 public sealed record OrderHistoryEntryDto(
     Guid Id, string EventType, DateTimeOffset EventAt, Guid? MemberId, string? Details);
 
