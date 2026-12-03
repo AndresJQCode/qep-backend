@@ -90,8 +90,20 @@ public sealed class MessagingReportSummaryMeasurement
             ("A, 24 meses", a, new DateTimeOffset(2024, 10, 29, 0, 0, 0, Bogota)),
         };
 
+        var only = Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_CASES");
         foreach (var (name, fixture, start) in cases)
         {
+            if (only is { Length: > 0 } && !only.Split(';').Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            if (Environment.GetEnvironmentVariable("QEP_REPORT_MEASURE_EXPLAIN") == "1")
+            {
+                Say($"{name}: EXPLAIN (ANALYZE, BUFFERS) de SessionsSql, sin JIT");
+                Say(await ExplainAsync(connectionString, fixture.Tenant.TenantId, start.ToUniversalTime()));
+            }
+
             var window = new ReportWindow(DateOnly.FromDateTime(start.Date), new DateOnly(2026, 10, 28), start.ToUniversalTime(), Now);
             using var scope = fixture.Factory.Services.CreateScope();
             var source = (MessagingReportSource)scope.ServiceProvider.GetRequiredService<IMessagingReportSource>();
@@ -227,6 +239,34 @@ public sealed class MessagingReportSummaryMeasurement
         ) fe ON true
         """;
 
+    /// <summary>El plan de <see cref="MessagingReportSource.SessionsSql"/> con los mismos parámetros posicionales, sin JIT como en la app.</summary>
+    private static async Task<string> ExplainAsync(string connectionString, Guid tenantId, DateTimeOffset startUtc)
+    {
+        var sql = MessagingReportSource.SessionsSql.Replace("{0}", "$1", StringComparison.Ordinal).Replace("{1}", "$2", StringComparison.Ordinal)
+            .Replace("{2}", "$3", StringComparison.Ordinal).Replace("{3}", "$4", StringComparison.Ordinal);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using (var off = new NpgsqlCommand("SET LOCAL jit = off", connection, transaction))
+        {
+            await off.ExecuteNonQueryAsync(Ct);
+        }
+
+        await using var command = new NpgsqlCommand("EXPLAIN (ANALYZE, BUFFERS) " + sql, connection, transaction) { CommandTimeout = 0 };
+        command.Parameters.Add(new NpgsqlParameter { Value = tenantId });
+        command.Parameters.Add(new NpgsqlParameter { Value = startUtc });
+        command.Parameters.Add(new NpgsqlParameter { Value = Now });
+        command.Parameters.Add(new NpgsqlParameter { Value = DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+        var plan = new StringBuilder();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            plan.AppendLine(reader.GetString(0));
+        }
+
+        return plan.ToString();
+    }
+
     private static async Task<string> DescribeAsync(string connectionString, Guid tenantId, string name)
     {
         var messages = await CountAsync(connectionString, "SELECT count(*) FROM messaging.messages WHERE tenant_id = @t", ("t", tenantId));
@@ -295,7 +335,9 @@ public sealed class MessagingReportSummaryMeasurement
             INSERT INTO messaging.messages (id, conversation_id, tenant_id, connection_id, occurred_at, direction, kind, status, text, details,
                                             sent_by_member_id, sent_by_kind, sent_by_chatbot_id, created_at, imported)
             SELECT gen_random_uuid(), conv, @t, @c, at + offset_by - interval '2 seconds', direction, kind, status, 'hola', details::jsonb,
-                   CASE WHEN by_member THEN @member END, sent_by_kind, CASE WHEN sent_by_kind = 2 THEN @bot END, at + offset_by,
+                   CASE WHEN by_member THEN @member END, sent_by_kind, CASE WHEN sent_by_kind = 2 THEN @bot END,
+                   -- Lo importado llega todo junto, a la hora de la importación (la mitad de la vida), con su occurred_at real.
+                   CASE WHEN n % 100 = 7 AND at + offset_by < half THEN half ELSE at + offset_by END,
                    n % 100 = 7 AND at + offset_by < half
             FROM gm
             ORDER BY at + offset_by;
