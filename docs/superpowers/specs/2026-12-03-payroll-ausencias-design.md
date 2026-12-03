@@ -1,6 +1,6 @@
 # Nómina: ausencias (incapacidades y licencias) por rango
 
-Fecha: 2026-12-03. Estado: **investigado a pedido del owner y pendiente de su aprobación** (contrato HTTP, D-10 a D-19 y
+Fecha: 2026-12-03. Estado: **aprobado por el owner en la tarjeta; R1 y R2 construidas** (contrato HTTP, D-10 a D-19 y
 las respuestas propuestas a C-1 a C-10). **Investigar no equivale a la validación del contador:** el riesgo de R2 sigue
 alto. Tarjeta: <https://trello.com/c/zhlQpwV5>. Verificado sobre `develop` `1e4dd4c84`; la rama hermana, sobre
 `336cc3872`; el frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del spec
@@ -318,7 +318,9 @@ anterior (CST 236 y D. 780 art. 2.2.3.2.18); el día 181 se bloquea; el compleme
   ausencias.
 - **Redondeo:** `máximo(0; redondeo(valor del mes hasta la quincena) − lo que la primera pagó)`, para que el mes cierre
   exacto aunque la base cambie entre las dos (R-2).
-- **Tope de la base:** la tecleada y la del salario no pasan de 25 SMMLV (R-3). La de QEP ya sale con su tope.
+- **Tope de la base:** la tecleada y la del salario no pasan de 25 SMMLV (R-3). La de QEP sale con el tope
+  mensual, sin prorratear: si el mes anterior fue parcial y el salario pasa de 25 SMMLV, la base por día puede superar
+  tope ÷ 30. **Sin corregir, pendiente del owner:** con 50.000.000 e ingreso el 8 de octubre, 1.666.667 por día y no 1.459.088.
 - **IBC del mes:** lo trabajado (con la regla del 40 %, sin las ausencias dentro) más la parte de vacaciones y la de
   ausencias, con piso por días y tope de 25 SMMLV. `UnpaidLeave` obliga a separar la base del trabajador de la del
   empleador. El rastro de `ibc` muestra cada parte. **[inv.]** El total del 40 % suma
@@ -469,7 +471,8 @@ estén, liquidar con una `GeneralIllness` responde 422 `payroll.legal_parameter.
 **Límite de la carga, verificado en el código:** la consola rechaza con 409 `hr.legal_parameter.in_use` una vigencia que
 alcance una quincena ya calculada de **cualquier** empresa, aunque ninguna haya leído la clave (spec 2026-11-22, «Uso»).
 2025-01-01 sólo entra si no hay ninguna quincena calculada. Si las hay, entra una vigencia posterior al inicio de la
-última calculada, y en las anteriores una incapacidad común registrada tarde da 422. **Decisión pendiente del owner**
+última calculada, y en las anteriores una incapacidad común da 422 para la quincena entera de esa empresa, y volver a liquidar no lo arregla.
+Esa vigencia debe ser un 1 o un 16. **Decisión pendiente del owner**
 si en producción ya hay quincenas calculadas: aceptar esa vigencia posterior o exceptuar una clave sin filas de la regla
 de uso (cambia Hr, no está hecho).
 
@@ -493,8 +496,11 @@ Las aprobó el owner el 2026-12-03, por chat, literal: **«Aprobado»** (copiado
 
 **R-2, lo más simple que cierra el mes** cuando el ajuste no cabe:
 
-- **Nunca hay línea negativa.** Si la primera pagó más de lo que hoy vale el mes, la segunda paga 0 y el mes y el IBC se
+- **El pago de una ausencia nunca es negativo.** Si la primera pagó más de lo que hoy vale el mes, la segunda paga 0 y el mes y el IBC se
   quedan en lo pagado.
+- **Los aportes de la segunda sí pueden salir negativos con `PaidLeave`** si el IBC anterior baja mucho entre las dos: es la
+  devolución dentro del mes y el total cierra. Licencia de todo noviembre, salario 3.000.000 e IBC anterior corregido de
+  8.000.000 a 3.000.000: salud 160.000 y −40.000. **Sin corregir, pendiente del owner y el contador.**
 - **Una ausencia que termina en la primera quincena no se ajusta:** no tiene línea en la segunda. El IBC lleva lo que se
   pagó.
 - **`PaidLeave` se paga a salario:** si cambió el salario, se ajusta igual; si cambió el IBC anterior, sólo cambia su parte

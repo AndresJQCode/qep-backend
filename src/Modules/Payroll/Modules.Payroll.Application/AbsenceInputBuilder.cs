@@ -7,7 +7,8 @@ namespace Modules.Payroll.Application;
 internal sealed record AbsenceBase(decimal Ibc, int Days, VacationIbcSource Source)
 {
     /// <summary>
-    /// La base tecleada o del salario, sin pasar de 25 SMMLV (R-3): nadie cotiza por encima. La de QEP ya sale con su tope.
+    /// La base tecleada o del salario, sin pasar de 25 SMMLV (R-3): nadie cotiza por encima. La de QEP sale con el tope
+    /// mensual sin prorratear: en un mes parcial, la base por día puede superar tope ÷ 30 (pendiente, ver el spec).
     /// </summary>
     public AbsenceBase CappedBy(LegalValueSet legal) =>
         Source == VacationIbcSource.Qep ? this : this with { Ibc = Math.Min(Ibc, legal.IbcCapSmmlv.Value * legal.Smmlv.Value) };
