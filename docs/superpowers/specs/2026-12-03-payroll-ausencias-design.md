@@ -1,8 +1,9 @@
 # Nómina: ausencias (incapacidades y licencias) por rango
 
-Fecha: 2026-12-03. Estado: **pendiente de aprobación del owner** (contrato HTTP y D-10 a D-18) y, para el valor, **del
-contador** (C-1 a C-10). Tarjeta: <https://trello.com/c/zhlQpwV5>. Verificado sobre `develop` `1e4dd4c84`; el
-frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del spec
+Fecha: 2026-12-03. Estado: **investigado a pedido del owner y pendiente de su aprobación** (contrato HTTP, D-10 a D-19 y
+las respuestas propuestas a C-1 a C-10). **Investigar no equivale a la validación del contador:** el riesgo de R2 sigue
+alto. Tarjeta: <https://trello.com/c/zhlQpwV5>. Verificado sobre `develop` `1e4dd4c84`; la rama hermana, sobre
+`336cc3872`; el frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del spec
 `2026-11-21-nomina-periodo-y-motor-design.md`.
 
 ## Pedido del owner (literal, tarjeta kP2NpYlY)
@@ -15,6 +16,11 @@ frontend, sobre su `develop` y el análisis `57ab7caf`. Es el «proyecto 2» del
 > «día de la familia ya no aplica, lo quitaron en colombia»
 
 > «Aprobado» (2026-12-03, al análisis del frontend)
+
+> «cambiar: investiga como funciona hoy día aleluya.com o investiga en páginas de contabilidad» (2026-12-03, a este
+> spec)
+
+Los cambios que salen de esa investigación van marcados **[inv.]** con su motivo.
 
 **Ya aprobado, no se reabre:** D-1 (incapacidad común, laboral, maternidad, paternidad, licencia remunerada y no
 remunerada; sin día de la familia; suspensión y luto después) y D-3 a D-9 con la recomendación del frontend. De ésas
@@ -43,7 +49,8 @@ mirando la quincena que contiene el inicio, como las vacaciones `Qep`).
 ## Lo legal
 
 Consultado el 2026-12-03 con un lector web que resume las páginas. Los textos del CST 188, la Ley 2101 y la sentencia
-del Consejo de Estado sólo se vieron en el extracto del buscador. **El contador confirma la redacción vigente.**
+del Consejo de Estado sólo se vieron en el extracto del buscador. **El contador confirma la redacción vigente.** Lo
+nuevo está en «Cómo lo hacen otros» y en «Preguntas y respuesta propuesta».
 
 | Tema | Norma y fuente | Estado |
 |---|---|---|
@@ -51,15 +58,89 @@ del Consejo de Estado sólo se vieron en el extracto del buscador. **El contador
 | Quién paga | D. 780/2016 art. 3.2.1.10 par. 1: días 1 y 2 el empleador, desde el 3 la EPS; laboral, la ARL desde el día siguiente al accidente o diagnóstico ([texto](https://cancilleria.gov.co/sites/default/files/Normograma/docs/decreto_0780_2016_pr057.htm)). Del 181 al 540, el fondo de pensiones ([MinSalud, 2024](https://www.minsalud.gov.co/Normatividad_Nuevo/Concepto%20Jur%C3%ADdico%202024424001742752%20de%202024.pdf), leído sólo en el extracto del buscador) | Norma; después del 180, C-3 |
 | Prórroga | D. 780/2016 art. 2.2.3.3.2 par. 1: misma enfermedad o relacionada, sin interrupción mayor a 30 días calendario. Art. 2.2.3.3.1: el IBC es el del mes anterior al inicio de la **inicial** ([D. 2126/2023](https://jurinfo.jep.gov.co/Normograma/Compilacion/docs/decreto_2126_2023.htm), que sustituyó esos capítulos del D. 1427/2022) | Norma |
 | IBC en incapacidad y maternidad | D. 780/2016 arts. 3.2.1.10 y 3.2.5.1: el **valor** de la incapacidad o licencia, sin bajar del mínimo (misma fuente del art. 3.2.1.10) | Norma; con «completar al 100 %», C-2 |
-| Incapacidad laboral | Ley 776/2002 art. 3: 100 % del salario base de cotización; la ARL asume la parte del empleador en salud y pensión ([texto](https://cancilleria.gov.co/sites/default/files/Normograma/docs/ley_0776_2002.htm)) | Norma; cómo se registra, C-6 |
+| Incapacidad laboral | Ley 776/2002 art. 3: 100 % del salario base de cotización; la ARL asume la parte del empleador en salud y pensión ([texto](https://cancilleria.gov.co/sites/default/files/Normograma/docs/ley_0776_2002.htm)) | Norma; cómo se registra, C-6. **[inv.]** Base: el último IBC pagado a la ARL antes del inicio ([Ley 1562/2012 art. 5 par. 2](https://cancilleria.gov.co/sites/default/files/Normograma/docs/ley_1562_2012.htm)); el promedio de seis meses es para las demás prestaciones |
 | Maternidad y paternidad | CST art. 236: 18 y 2 semanas, la de maternidad con el salario al iniciar ([Ley 2114/2021](https://cancilleria.gov.co/sites/default/files/Normograma/docs/ley_2114_2021.htm)). La EPS liquida con el IBC del día uno (D. 780 art. 2.2.3.2.18); paternidad, el del mes del nacimiento (2.2.3.2.8) | Norma; base y parafiscales, C-7 |
 | Licencia remunerada | D. 780/2016 art. 3.2.5.1: salud y pensión completas sobre el último salario base reportado antes de empezar. Ley 21/1982 art. 17: los descansos remunerados son base parafiscal (spec de vacaciones) | Norma; ARL, C-4 |
 | Licencia no remunerada | CST art. 53: no hay salario y se puede descontar de vacaciones y cesantías ([texto](https://leyes.co/codigo_sustantivo_del_trabajo/53.htm)). Salud: sólo el empleador, sobre el último salario base (D. 780 art. 3.2.5.2). Pensión: **sin regla única**; [CSJ SL932-2018](https://normativa.colpensiones.gov.co/colpensiones/docs/csj_scl_sl932_2018_2018.htm) no obligó al empleador en un caso de 1981-1984; [Gerencie](https://www.gerencie.com/licencias-no-remuneradas.html) recomienda pactarlo | Interpretación, C-5 |
-| ARL | D. 1072/2015 art. 2.2.4.2.1.6: no se causa en incapacidad, vacaciones ni licencia **no** remunerada ([D. 1528/2015](https://cancilleria.gov.co/sites/default/files/Normograma/docs/decreto_1528_2015.htm)) | Norma; no nombra la remunerada |
-| Parafiscales | Incapacidad: no; maternidad: sí, según [MinProtección 236602/2009](https://accounter.co/normatividad/conceptos/pago-de-parafiscales-durante-el-periodo-de-incapacidad). El Consejo de Estado (2021) parece excluir la maternidad | Interpretación, C-7 |
+| ARL | D. 1072/2015 art. 2.2.4.2.1.6: no se causa en incapacidad, vacaciones ni licencia **no** remunerada ([D. 1528/2015](https://cancilleria.gov.co/sites/default/files/Normograma/docs/decreto_1528_2015.htm)) | Norma; no nombra la remunerada. **[inv.]** La UGPP la saca de la base de ARL (C-4) |
+| Parafiscales | Incapacidad: no; maternidad: sí, según [MinProtección 236602/2009](https://accounter.co/normatividad/conceptos/pago-de-parafiscales-durante-el-periodo-de-incapacidad). **[inv.]** El Consejo de Estado ([19-08-2021](https://vlex.com.co/vid/sentencia-n-25000-23-896194109), leído en resumen) excluye el auxilio por incapacidad; que excluya también la maternidad es lectura de terceros | Incapacidad, jurisprudencia; maternidad, C-7 |
 | Prestaciones en incapacidad | No suspende el contrato; la prima, sobre el salario devengado ([MinTrabajo 43865/2023](https://www.gydconsulting.com/derecho-a-prima-de-servicios-en-incapacidad-laboral-concepto-mintrabajo-radicado-n-02ee2023410600000043865/)) | Interpretación, C-8 |
-| Incapacidad en vacaciones | CST art. 188: la interrupción justificada no quita el derecho a reanudarlas ([texto](https://estatuto.co/cst/188)) | Norma; ver D-11 |
+| Incapacidad en vacaciones | CST art. 188: la interrupción justificada no quita el derecho a reanudarlas ([texto](https://estatuto.co/cst/188)) | Norma; ver D-11. **[inv.]** El D. 780 art. 2.2.3.3.8 (D. 2126/2023) es más fuerte: la incapacidad común **interrumpe** las vacaciones y se reanudan al día siguiente de terminar |
 | Día de la familia | Ley 2101/2021 art. 6: al completar la reducción de la jornada (42 h, 2026-07-15) el empleador queda exonerado ([texto](https://funcionpublica.gov.co/eva/gestornormativo/norma.php?i=166506)). Coincide con lo que dijo el owner | Norma |
+
+## Cómo lo hacen otros [inv.]
+
+Consultado el 2026-12-03, sólo páginas públicas, con un lector que resume; los PDF de UGPP y MinSalud se leyeron en su
+texto. Las páginas de Nominapp muestran títulos de Aleluya: se cuentan como una sola fuente. «s. f.» es sin fecha
+exacta (gran parte de la ayuda de Aleluya dice sólo «hace más de 3 semanas»). Si un blog contradice a la norma o a la
+UGPP, mandan éstas, y se dice.
+
+| Tema | Aleluya | Otros |
+|---|---|---|
+| Base de la incapacidad | IBC del mes anterior al inicio de la **inicial**, común y laboral ([A1], s. f.); se puede teclear otra base por novedad ([A2], 27-07-2026) | Buk: sueldo o IBC anterior, según configuración; con el mes anterior parcial, IBC ÷ días trabajados ([B1], 17-09-2026) |
+| Días 1-90 | Tres opciones por empresa: 66,67 % desde el día 1; 100 % los días 1-2 y 66,67 % después; 100 % los 90 ([A3], 06-07-2026). No publica cuál viene por defecto | Siigo: 100 % los días 1-2 en su ejemplo ([S1], s. f.). Buk: 66,67 o 100 % los días 1-2, y complemento en línea aparte. Alegra: 100, 66,66 o 50 %, tecleado ([L1], s. f.) |
+| Días 91-180 | Se contradice: 50 % en el blog ([A4], 12-11-2026) y 66,67 % del 3 al 180 en la ayuda ([A5], s. f.) | Buk, 50 %. MinSalud, 50 % ([M1], 2024) |
+| Día 181 en adelante | Fondo de pensiones; siguen salud, pensión, cesantías y prima ([A5]) | Buk no genera pago. Gerencie: fondo, 50 % ([G1], s. f.) |
+| Piso del mínimo | Lo cita por la C-543/2007 ([A6], s. f.) | Alegra y Buk lo aplican; MinSalud lo exige |
+| Prórroga | Misma enfermedad o relacionada, 30 días calendario, la marca la persona; los días 1-2 no se repiten y la original no se borra si tiene prórroga ([A7], 28-07-2026) | Igual: D. 780 art. 2.2.3.3.2. Coincide con `extensionOf` |
+| IBC y aportes en incapacidad | IBC = valor pagado; salud y pensión sí; ARL, caja, SENA e ICBF no ([A6]) | Siigo, igual. Alegra, igual en salud, pensión y ARL. Buk: IBC = pago del comprobante |
+| Incapacidad laboral | 100 % del IBC, paga la ARL ([A4]) | Buk carga el primer día a la empresa. Gerencie: la empresa paga la PILA y la ARL le reembolsa su parte ([G2], 14-09-2026) |
+| Maternidad y paternidad | Salario al iniciar; si varió, promedio del último año; 126 y 14 días ([A8], [A9], s. f.). IBC = valor; sin ARL ni parafiscales ([A10], s. f.) | Siigo Pyme menciona el promedio de 12 meses (sólo extracto). Gerencie: sin parafiscales ([G3], 14-09-2026) |
+| Licencia remunerada | Salario vigente ([A1]); parafiscales sí, ARL no ([A11], s. f.) | Siigo: salud y pensión con el IBC anterior, parafiscales sí, ARL no ([S2], s. f.). Buk: IBC anterior |
+| Licencia no remunerada | La empresa paga salud (8,5 %) y pensión sobre el último salario; asumir la parte del trabajador en pensión es configurable (12 o 16 %); sin ARL ni parafiscales ([A12], [A13], s. f.) | Siigo: la empresa asume también la parte del trabajador ([S3], s. f.). Gerencie: en pensión no hay obligación expresa, pactarlo ([G4], 25-09-2026) |
+| Prestaciones | La no remunerada resta en cesantías y vacaciones; en prima no, por defecto (configurable) ([A12]). Incapacidad: último salario devengado ([A5]); el auxilio no es base ([A4]) | Gerencie: el salario anterior a la incapacidad, no el auxilio ([G5], 28-09-2026) |
+| Día 31 y febrero | Las novedades van por días **calendario** reales; el mes es de 30 ([A14], s. f.) | MinSalud: incapacidad laboral sólo el 31 = 29 trabajados y 1 de IRL ([M2], 17-04-2026). Gerencie omite el 31, en un comentario ([G6], s. f.) |
+| Nómina ya cerrada | El período anterior se edita directo; los más viejos, activando «edición de periodos históricos» ([A15], 18-06-2026). La nómina electrónica queda «Modificada» y se reenvía ([A16], sólo extracto) | Buk: «fecha de aplicación» distinta de la de inicio |
+| Cruce con vacaciones | **No lo documenta** | Actualícese: se suspenden y se retoman ([C1], 25-05-2026) |
+| Recobro | La empresa paga y cobra a la EPS. La cuenta contable no está documentada; ofrece revisar lo no cobrado (material comercial) | CTCP 0214/2025: días 1-2, gasto; el resto, cuenta por cobrar si hay certeza razonable ([C2], 25-05-2026). Gerencie da el asiento ([G7], 10-10-2026) |
+
+De World Office y Accounter no se obtuvo detalle útil. No se vieron pantallas de ninguno: esto es lo que publican.
+
+**SMMLV 2026:** 1.750.905. El D. 1469/2025 fue suspendido el 12-02-2026, el
+[D. 159/2026](https://cancilleria.gov.co/normograma/compilacion/docs/decreto_0159_2026.htm) fijó el mismo valor y la
+prensa dice que luego revivió el original (todo visto en extractos). La cifra no cambió; no se encontró sentencia de
+fondo.
+
+[A1]: https://ayuda.aleluya.com/es/articles/15059426-asi-calcula-aleluya-el-salario-base-de-incapacidades-y-licencias
+[A2]: https://ayuda.aleluya.com/es/articles/15036343-como-edito-el-salario-promedio-para-el-calculo-de-vacaciones-incapacidades-o-licencias
+[A3]: https://ayuda.aleluya.com/es/articles/15060828-cambia-el-porcentaje-de-pago-de-las-incapacidades-de-tu-compania
+[A4]: https://aleluya.com/blog/nomina/pago-de-incapacidades/
+[A5]: https://ayuda.aleluya.com/es/articles/15860154-conoce-que-hacer-cuando-una-incapacidad-supera-los-540-dias
+[A6]: https://ayuda.aleluya.com/es/articles/15060365-conoce-como-son-los-aportes-a-seguridad-social-y-parafiscales-durante-el-periodo-de-incapacidad
+[A7]: https://ayuda.aleluya.com/es/articles/16098658-como-registrar-una-prorroga-de-incapacidad-en-aleluya
+[A8]: https://ayuda.aleluya.com/es/articles/15059433-conoce-como-calcula-aleluya-las-licencias-de-maternidad
+[A9]: https://ayuda.aleluya.com/es/articles/15059443-conoce-como-calcula-aleluya-las-licencias-de-paternidad
+[A10]: https://ayuda.aleluya.com/es/articles/15060931-aportes-a-salud-pension-y-parafiscales-durante-licencias-de-maternidad-y-paternidad
+[A11]: https://ayuda.aleluya.com/es/articles/15060938-asi-cambian-los-aportes-a-seguridad-social-y-parafiscales-cuando-tus-empleados-tienen-novedades
+[A12]: https://ayuda.aleluya.com/es/articles/15059450-conoce-como-calcula-aleluya-las-licencias-no-remuneradas-suspensiones-y-ausencia-injustificada
+[A13]: https://ayuda.aleluya.com/es/articles/15060799-como-calcular-el-ibc-de-pension-en-caso-de-licencias-no-remuneradas-ausencias-injustificadas-y-suspensiones
+[A14]: https://ayuda.aleluya.com/es/articles/15035982-asi-se-liquida-la-nomina-en-febrero-y-por-que-a-veces-veras-30-dias-aunque-el-mes-tenga-28-29-31
+[A15]: https://ayuda.aleluya.com/es/articles/15032552-elimina-una-novedad-vacaciones-incapacidad-o-licencia
+[A16]: https://ayuda.aleluya.com/es/articles/15033381-como-corregir-una-nomina-electronica-ya-emitida-sin-morir-en-el-intento
+[B1]: https://supportcenter.buk.co/hc/es-419/articles/36274923284123-C%C3%A1lculo-de-pago-e-IBC-de-Inasistencias-en-Buk
+[S1]: https://siigonube.portaldeclientes.siigo.com/calcular-el-ibc-cuando-hay-novedades-de-incapacidad-en-nomina-pro-plus/
+[S2]: https://siigonube.portaldeclientes.siigo.com/calcular-el-ibc-cuando-hay-novedad-de-licencia-remunerada-en-nomina-pro-plus/
+[S3]: https://siigonube.portaldeclientes.siigo.com/calcular-el-ibc-cuando-hay-novedad-de-licencia-no-remunerada-en-nomina-pro-plus-solo-nomina/
+[L1]: https://ayuda.alegra.com/col/calculo-del-ibc-por-incapacidad
+[G1]: https://www.gerencie.com/como-se-liquidan-los-dias-de-incapacidad-por-enfermedad-general.html
+[G2]: https://www.gerencie.com/cotizacion-a-seguridad-social-en-periodo-de-incapacidad.html
+[G3]: https://www.gerencie.com/parafiscales-en-la-licencia-de-maternidad.html
+[G4]: https://www.gerencie.com/seguridad-social-en-licencias-no-remuneradas.html
+[G5]: https://www.gerencie.com/incapacidades-laborales-al-promediar-el-salario-variable.html
+[G6]: https://www.gerencie.com/como-se-cuentan-los-dias-de-incapacidad.html
+[G7]: https://www.gerencie.com/contabilizacion-de-las-incapacidades.html
+[C1]: https://actualicese.com/interrupcion-de-las-vacaciones-por-periodo-de-incapacidad-laboral/
+[C2]: https://actualicese.com/ctcp-explica-como-es-el-tratamiento-contable-de-las-incapacidades-laborales/
+[M1]: https://www.minsalud.gov.co/Normatividad_Nuevo/Concepto%20Jur%C3%ADdico%202024424001742752%20de%202024.pdf
+[M2]: https://www.minsalud.gov.co/Atencion-y-servicios-a-la-ciudadania/RespuestasAnonimasPQR/respuesta-al-radicado-202642401258902.pdf
+[M3]: https://jurinfo.jep.gov.co/Normograma/Compilacion/docs/decreto_2126_2023.htm
+[M4]: https://cancilleria.gov.co/sites/default/files/Normograma/docs/decreto_0780_2016_pr057.htm
+[M5]: https://cancilleria.gov.co/sites/default/files/Normograma/docs/resolucion_minsaludps_3016_2017.htm
+[T1]: https://www.gydconsulting.com/derecho-a-prima-de-servicios-en-incapacidad-laboral-concepto-mintrabajo-radicado-n-02ee2023410600000043865/
+[U1]: https://legalytributarioenlinea.co.pwc.com/Repositorio%20PwC/PDF/Doctrina/UGPP/OTROS-153911-24.pdf
+[U2]: https://ugpp.gov.co/sites/default/files/Parafiscales/Cartilla-anexo-detallado-empleadores-V4.pdf
+[U3]: https://www.ugpp.gov.co/sites/default/files/Parafiscales/ABECE-Pago-Correcto-Empleadores-V1.pdf
+[U4]: https://ugpp.gov.co/sites/default/files/Parafiscales/abc_empleadores.pdf
 
 ## Rebanadas
 
@@ -70,9 +151,9 @@ además deja constancia de que la persona no trabajó. Por eso la primera entreg
   empleado con una ausencia que toca el mes hasta esa quincena queda **bloqueado** con el motivo nuevo
   `AbsenceNotSupported`: liquidar responde el `payroll.liquidation.blocked` de hoy. `confirmNoAbsences` se sigue
   exigiendo. Motor y versión no cambian.
-- **R2, con el contador: valor y bases.** Cada tipo se abre por separado cuando sus preguntas estén contestadas (una
-  lista en el dominio dice cuáles liquida el motor); los demás siguen bloqueados. Al abrir el primero,
-  `confirmNoAbsences` deja de exigirse (D-8). Un tipo bloqueado nunca se liquida mal: no se liquida.
+- **R2: valor y bases.** Cada tipo se abre por separado cuando el owner acepte la respuesta a sus preguntas (ver «Qué
+  tipos se pueden abrir»); una lista en el dominio dice cuáles liquida el motor y los demás siguen bloqueados. Al
+  abrir el primero, `confirmNoAbsences` deja de exigirse (D-8). Un tipo bloqueado nunca se liquida mal: no se liquida.
 
 En R1 **un solo registro frena la nómina de toda la empresa**. No es peor que hoy, porque con esa ausencia la
 confirmación sería falsa, pero sí más visible. Ver D-10.
@@ -102,35 +183,48 @@ traduce la exclusión a 409 `payroll.absence.overlap` y el índice y la FK de `e
 ### Migración de R2
 
 - `employee_results.absence_days integer NOT NULL DEFAULT 0`.
-- `company_settings.complete_general_illness boolean NOT NULL DEFAULT false` (D-18).
+- `company_settings.complete_general_illness boolean NOT NULL DEFAULT false` (D-18). **[inv.]** No va en la primera
+  entrega de R2: espera a C-2.
 - En Hr, dos claves legales nuevas (los dos porcentajes del CST 227), con fila vigente y el `CHECK` de `key` ampliado.
   Ahí y no en el código, porque ningún porcentaje legal vive en el motor. Los nombres los fija el plan; `value` es
-  `numeric(18,6)`, así que dos tercios cabe como `0,666667` (C-1).
+  `numeric(18,6)`. **[inv.]** Se propone `0,6667`, no `0,666667` (C-1).
 
 **Ninguna borra ni pisa datos** y las tres son aditivas. El `Down` de EF quita lo que agregó el `Up`, y con ello las
 ausencias registradas: no se corre en producción.
 
 ## Días
 
-**Nómina de 30 días.** Los días por quincena siguen la regla de `VacationCalendar.PayrollDays`: quincena completa 15,
-el 31 no suma, el final de febrero absorbe la diferencia. Una ausencia sólo del 31 tiene 0 días de nómina.
+**[inv.] Cambia la regla de días (D-19).** Antes copiaba `VacationCalendar.PayrollDays`: el 31 no sumaba y la diferencia
+de febrero se le cargaba a la ausencia. MinSalud ([M2]) dice que la novedad se reporta con sus fechas reales y que una
+incapacidad laboral sólo del 31 son 1 día de IRL y 29 trabajados; Aleluya liquida días calendario ([A14]). Con la regla
+vieja, del 25 al 28 de febrero se pagarían 6 días de incapacidad y sólo hay 4. Regla propuesta, por quincena:
 
-**Si el contrato no cubre la quincena entera** se cuentan días reales hasta 15, igual que `WorkedDaysRule`. Si no, un
-ingreso el 20 de febrero con ausencia hasta el 28 daría 9 − 11 = −2 días. La cuenta vive en un `AbsenceCalendar` puro
-que recibe las fechas del contrato, y el DTO usa el mismo. Invariante: `trabajados + vacaciones + ausencias = días que
-cubre el contrato`, y ninguno es negativo. *Las vacaciones de hoy tienen ese hueco (`VacationCalendar` no conoce el
-contrato): va en tarjeta aparte, no acá.*
+1. Días de ausencia = días **calendario**, sin pasar de `días que cubre el contrato − vacaciones`.
+2. Si ausencias y vacaciones cubren todos los días calendario de la quincena que cubre el contrato, la diferencia
+   también es ausencia: nadie cobra salario por una quincena en la que no trabajó ningún día.
+3. Lo que se suma o se recorta va al último día de la última ausencia, con su pagador.
+
+Días que cubre el contrato: 15 si cubre la quincena entera; si no, los reales hasta 15, como `WorkedDaysRule`. La cuenta
+vive en un `AbsenceCalendar` puro que recibe contrato y vacaciones, y el DTO usa el mismo. Invariante: `trabajados +
+vacaciones + ausencias = días que cubre el contrato`, y ninguno es negativo. *Las vacaciones de hoy siguen con su regla
+(`VacationCalendar` no conoce el contrato): va en tarjeta aparte, no acá.*
+
+**Lo que queda abierto:** del 16 al 31 da 15 y no 16, porque la primera quincena ya pagó 15 y el mes es de 30; MinSalud
+no da ese ejemplo. Tampoco hay fuente para un febrero entero. Y una licencia **no** remunerada sólo del 31 descuenta un
+día de salario.
 
 **Ordinal (qué día de incapacidad es).** Cuenta días **calendario** desde el inicio de la cadena, también el 31,
-porque la ley cuenta así los 2, 90 y 180. Sólo cuentan los días con incapacidad, no los de la interrupción (C-3). Que
-el 31 cuente y no se pague es C-9.
+porque la ley cuenta así los 2, 90 y 180. Sólo cuentan los días con incapacidad, no los de la interrupción (C-3).
 
-| Caso | Días de nómina |
-|---|---|
-| 10 al 20 de noviembre | 6 y 5 |
-| 25 de enero al 5 de febrero | 6 y 5 |
-| 16 al 31 de diciembre | 15 (16 calendario) |
-| 25 al 28 de febrero de 2027 | 6 (4 calendario) |
+| Caso | Días de ausencia | Regla anterior |
+|---|---|---|
+| 10 al 20 de noviembre | 6 y 5 | 6 y 5 |
+| 25 de enero al 5 de febrero | 7 y 5 | 6 y 5 |
+| Sólo el 31 de diciembre | 1 (14 trabajados) | 0 |
+| 16 al 31 de diciembre | 15 (tope; 16 calendario) | 15 |
+| 25 al 28 de febrero de 2027 | 4 (11 de salario) | 6 |
+| 16 al 28 de febrero de 2027 | 15 (quincena entera; 13 calendario) | 15 |
+| Ingreso el 20 de febrero de 2027, ausencia hasta el 28 | 9 de 9 | 9 de 9 |
 
 **Prórroga** (`extensionOf`). Sólo `GeneralIllness` y `WorkAccident`; mismo tipo, empleado y empresa; empieza después
 del fin de la anterior, con 30 días calendario de interrupción como máximo, y la anterior no tiene otra prórroga. Si
@@ -194,20 +288,28 @@ dejaría pasar todo sobre lo aprobado.
 
 Cada quincena paga sus propios días; no hay anticipo, a diferencia de las vacaciones.
 
-| Tipo | Valor por día de nómina | IBC salud y pensión | ARL | Caja, ICBF, SENA |
+| Tipo | Valor por día de ausencia | IBC salud y pensión | ARL | Caja, ICBF, SENA |
 |---|---|---|---|---|
-| `GeneralIllness` | Días 1-90: 2/3 de la base ÷ 30; 91-180: la mitad; piso SMMLV ÷ 30. Desde el 181, D-14 | El valor de la ausencia, piso SMMLV ÷ 30 | No | No |
-| + completar al 100 % | La diferencia hasta salario ÷ 30, en línea aparte | C-2 | C-2 | C-2 |
-| `WorkAccident` | 100 % de la base ÷ 30 | El valor; la ARL asume la parte del empleador (C-6) | No | No |
-| `Maternity`, `Paternity` | 100 % de la base ÷ 30 (C-7) | El valor | No | C-7 |
-| `PaidLeave` | Salario vigente **cada día** ÷ 30 | IBC anterior ÷ 30 | C-4 | Sí, sobre lo pagado |
-| `UnpaidLeave` | 0 | Sólo empleador, IBC anterior ÷ 30; trabajador 0 (C-5) | No | No |
+| `GeneralIllness` | Días 1-90: 66,67 % de la base ÷ 30, también los días 1-2; 91-180: la mitad; piso SMMLV ÷ 30. Desde el 181, bloqueado (D-14) | El valor de la ausencia, piso SMMLV ÷ 30 | No | No |
+| + completar al 100 % (aplazado, D-18) | La diferencia hasta salario ÷ 30, en línea aparte | Incluye el complemento (C-2, dudoso) | No (C-2, dudoso) | No (C-2, dudoso) |
+| `WorkAccident` | 100 % de la base ÷ 30, desde el día siguiente al accidente | El valor; la parte del empleador la asume la ARL: la empresa la paga y la cobra (C-6) | No | No |
+| `Maternity`, `Paternity` | 100 % del **salario al iniciar** ÷ 30; si varió, promedio del último año (C-7) | El valor | No | No (C-7: la UGPP se contradice) |
+| `PaidLeave` | Salario vigente **cada día** ÷ 30 | IBC anterior ÷ 30 | **No** (C-4) | Sí, sobre lo pagado |
+| `UnpaidLeave` | 0 | Sólo empleador, IBC anterior ÷ 30; trabajador 0 (C-5: la pensión es dudosa) | No | No |
 
-- **Base de incapacidades:** IBC del mes anterior al inicio de la cadena: el de QEP si las dos quincenas de ese mes
-  tienen resultado; si no, `previousMonthIbc`; si no, el salario del día anterior, con nota. Es el orden de las
-  vacaciones (`VacationInputBuilder.PreviousIbcAsync`).
+**[inv.] Qué cambió y por qué:** 66,67 % en vez de 2/3 (es lo que usan MinSalud, la Corte y Aleluya, y nunca da menos
+que 2/3); ARL de `PaidLeave` en «No» (UGPP); base de `Maternity` y `Paternity` en el salario al iniciar y no en el IBC
+anterior (CST 236 y D. 780 art. 2.2.3.2.18); el día 181 se bloquea; el complemento se aplaza.
+
+- **Base de `GeneralIllness` y `WorkAccident`:** IBC del mes anterior al inicio de la cadena: el de QEP si las dos
+  quincenas de ese mes tienen resultado; si no, `previousMonthIbc`; si no, el salario del día anterior, con nota. Es
+  el orden de las vacaciones (`VacationInputBuilder.PreviousIbcAsync`). **[inv.]** Si el mes anterior fue parcial, se
+  divide por los días cotizados y no por 30 (Buk): 1.500.000 de 15 días son 100.000 diarios. El plan verifica qué hace
+  hoy ese método.
+- **[inv.] Base de `Maternity` y `Paternity`:** salario vigente el día uno. Si hubo salario variable es el promedio del
+  último año, que QEP no puede calcular sin historia: ver D-13.
 - **Cambio de salario en medio:** mueve sólo `PaidLeave` (por tramos, como `SalaryRule`) y el complemento al 100 %. La
-  base de las demás queda fija por la cadena.
+  base de las incapacidades queda fija por la cadena, y la de maternidad y paternidad, por el día uno.
 - **Salario, auxilio y recurrentes proporcionales:** `días trabajados = cubiertos − vacaciones − ausencias`. Ningún
   tipo causa auxilio. Los recurrentes fijos siguen igual. `WorkedDays` y `MonthAccumulators.WorkedDays` van sin
   ausencias.
@@ -215,19 +317,22 @@ Cada quincena paga sus propios días; no hay anticipo, a diferencia de las vacac
   exacto.
 - **IBC del mes:** lo trabajado (con la regla del 40 %, sin las ausencias dentro) más la parte de vacaciones y la de
   ausencias, con piso por días y tope de 25 SMMLV. `UnpaidLeave` obliga a separar la base del trabajador de la del
-  empleador. El rastro de `ibc` muestra cada parte. Si el total del 40 % suma las licencias remuneradas (UGPP
-  153911/2024) es C-4.
+  empleador. El rastro de `ibc` muestra cada parte. **[inv.]** El total del 40 % suma
+  las licencias remuneradas, no las incapacidades ni las vacaciones (UGPP 153911/2024 y cartilla V4, C-4).
 - **Horas extras y exoneración:** siguen con el salario mensual vigente. **FSP:** sobre el IBC del mes, como hoy.
 - **Quincena sin ningún devengo:** las líneas de ley del trabajador se topan como con vacaciones
   (`CapWithoutEarnings`). Una deducción recurrente fija puede dar neto negativo y bloquear la aprobación, como hoy.
-- **Provisiones:** las ausencias cuentan como tiempo de servicio, salvo `UnpaidLeave`; base y prima, C-8.
+- **Provisiones:** las ausencias cuentan como tiempo de servicio, salvo `UnpaidLeave`. **[inv.]** Entran a salario
+  vigente ÷ 30, como el `serviceValue` de vacaciones en `ProvisionsRule`, nunca por el valor del auxilio de
+  incapacidad. La prima de `UnpaidLeave` es C-8. El auxilio de transporte de esos días no entra.
 - **Líneas:** `absence:{id}`, y `absence_complement:{id}` para el complemento, grupo `Earning`, con rastro (fechas,
   ordinal, días por pagador, base y fuente, norma). `salaryConstitutive: null`. `PayrollSummary.AbsencePay` las suma y
   entra en devengado y neto.
 
 **Ejemplo ficticio.** Salario e IBC anterior 3.000.000, mes completo, incapacidad común del 6 al 15: 10 días. Salario
-2.000.000; días 1-2 (empleador) 133.333 y 3-10 (EPS) 533.334: ausencia 666.667; IBC 2.666.667; salud y pensión del
-trabajador 106.667 cada una. Con «completar al 100 %», 333.333 más en su línea.
+2.000.000; días 1-2 (empleador) 133.340 y 3-10 (EPS) 533.360: ausencia 666.700; IBC 2.666.700; salud y pensión del
+trabajador 106.668 cada una. *Con 2/3 exactos daba 666.667 y 106.667.* Con «completar al 100 %», cuando exista, 333.300
+más en su línea.
 
 ## Liquidar y `confirmNoAbsences`
 
@@ -284,7 +389,7 @@ quincenas hoy.
 **Cambios en DTO de hoy:** `PayrollEmployeeDetailDto.absences: AbsenceDto[]` (las que tocan la quincena) y
 `PayrollPeriodDetailDto.absences: [{ employeeId, fullName, type, startDate, endDate, days }]`. En R2, además, la fila
 del empleado gana `absenceDays: int?`, `PayrollTotalsDto` gana `absencePay` y la configuración,
-`completeGeneralIllness`; su `PUT` sin el campo conserva lo guardado.
+`completeGeneralIllness` (con D-18, aplazada); su `PUT` sin el campo conserva lo guardado.
 
 | Código | HTTP | Cuándo |
 |---|---|---|
@@ -317,17 +422,25 @@ del empleado gana `absenceDays: int?`, `PayrollTotalsDto` gana `absencePay` y la
 La plantilla y la **importación** de novedades no cambian: son por quincena y concepto, y una ausencia es por rango.
 El «Resumen de nómina» gana dos columnas en R2 (D-16). Los ocasionales no cambian de tratamiento.
 
-## Rama hermana `feature/payroll-frecuencia-nota` (spec `a252c1e45`)
+## Rama hermana `feature/payroll-frecuencia-nota`: ya está en `develop` (`336cc3872`)
 
-- **No toca `RecurringConceptRule`:** filtra en `EngineInputFactory.RecurringOf`. Acá sí se toca esa regla, sólo en
-  los días.
-- **Chocan al mergear:** `EngineInputFactory.cs`, `PayrollDbContext.cs`, `PayrollDbContextModelSnapshot.cs`,
-  `PayrollLabels.cs`, `PayrollDtos.cs`, `PeriodComposer.cs` y sus pruebas. Son sumas cercanas, salvo el snapshot.
+Revisado con `git diff 1e4dd4c84..336cc3872`. El hallazgo se mantiene, ahora como hecho y no como previsión:
+
+- **No tocó `RecurringConceptRule`, el motor ni `InputFingerprint`:** filtra en `EngineInputFactory.RecurringOf`, que
+  ahora recibe `period.Half`. `PayrollEngine.Version` sigue en `2026.12.1`. Acá sí se toca esa regla, sólo en los
+  días.
+- **Archivos en común:** los seis previstos (`EngineInputFactory.cs`, `PayrollDbContext.cs`,
+  `PayrollDbContextModelSnapshot.cs`, `PayrollLabels.cs`, `PayrollDtos.cs`, `PeriodComposer.cs`) y dos que faltaban:
+  `PayrollUnitOfWork.cs` (412 cuando chocan dos primeras notas) y `PayrollPeriod.cs` (notas; R2 toca
+  `RecordLiquidation`). Todavía no hay código de ausencias, así que no hay conflicto que resolver: se parte de ahí.
+- **La nota quedó en `EmployeeInputsDto.Notes`,** tabla `period_notes`, y guardar sólo la nota no desactualiza. Es el
+  mismo criterio que `notes` de la ausencia, salvo que allá `null` conserva y acá borra, porque el `PUT` de acá es
+  nuevo.
 - **Semántica:** un proporcional `SecondHalf` se mide sobre los días de la segunda (su D-5); una ausencia esa quincena
   le baja todo el valor del mes. Es consecuencia de las dos reglas, no un defecto. Su nota es por quincena y la de acá
   por ausencia: no se mezclan.
-- **Orden: primero frecuencia-nota,** que es chica, no sube el motor y no espera al contador. Después esta rama trae
-  `develop`, borra su migración sin publicar y la **genera de nuevo** para que el snapshot quede sobre la otra.
+- **Orden:** esta rama trae `develop` **antes de escribir código**, y `AddAbsences` se genera sobre el snapshot que ya
+  incluye `20261203112627_AddRecurringFrequencyAndPeriodNotes`. No hay migración previa que borrar.
 
 ## Despliegue, pods viejos y vuelta atrás
 
@@ -348,25 +461,25 @@ ausencias; 3) backend R2, por tipos; 4) la pantalla deja de mandar `confirmNoAbs
 
 | | Pregunta | Recomendación y motivo |
 |---|---|---|
-| **D-10** | ¿Se parte en R1 y R2? | **Sí, con el freno.** R1 se construye y va a `develop` ya; a producción, junto con el primer tipo de R2, porque sola sólo sirve para registrar y un registro frena la nómina de la empresa. Alternativa: esperar al contador y sacar todo junto, sin avanzar la pantalla |
-| **D-11** | ¿Incapacidad durante vacaciones? | **Rechazar (409)** y pedir que se recorten primero las vacaciones. Partirlas solas mueve un pago anticipado y su foto. Costo: si esa quincena está aprobada, hay que reabrirla. Alternativa: interrupción automática, en otro spec |
-| **D-12** | ¿Ausencia que llega tarde, con la quincena Aprobada o Cerrada? | **Reabrir, registrar y volver a liquidar.** El ajuste en la quincena siguiente mezcla meses en el IBC y en la PILA. Alternativa: línea de ajuste, en otro spec |
-| **D-13** | ¿Campo opcional `previousMonthIbc`? (no está en la tarjeta) | **Sí, como en vacaciones.** Sin él, quien tuvo comisiones o extras antes de entrar a QEP se liquida sobre el salario |
-| **D-14** | ¿Incapacidad común desde el día 181? | **Valor 0 y `payer: PensionFund`** (valor nuevo frente a la tarjeta), si el contador lo confirma en C-3. Alternativa: dejar bloqueado al empleado, que frena a toda la empresa |
+| **D-10** | ¿Se parte en R1 y R2? | **Sí, con el freno.** R1 se construye y va a `develop` ya; a producción, junto con el primer tipo de R2, porque sola sólo sirve para registrar y un registro frena la nómina de la empresa. Alternativa: esperar al contador y sacar todo junto, sin avanzar la pantalla. **[inv.]** Sin cambio; el primer tipo de R2 ya tiene candidatos |
+| **D-11** | ¿Incapacidad durante vacaciones? | **Rechazar (409)** y pedir que se recorten primero las vacaciones. Partirlas solas mueve un pago anticipado y su foto. Costo: si esa quincena está aprobada, hay que reabrirla. Alternativa: interrupción automática, en otro spec. **[inv.]** Se mantiene, con un matiz: el D. 780 art. 2.2.3.3.8 ordena interrumpir y reanudar al día siguiente. Recortar a mano cumple la norma si quien registra reprograma los días; la pantalla lo tiene que decir al recibir el 409, y la interrupción automática pasa a ser una deuda, no un extra |
+| **D-12** | ¿Ausencia que llega tarde, con la quincena Aprobada o Cerrada? | **Reabrir, registrar y volver a liquidar.** El ajuste en la quincena siguiente mezcla meses en el IBC y en la PILA. Alternativa: línea de ajuste, en otro spec. **[inv.]** Sin cambio: Aleluya también edita el período cerrado; Buk ofrece la alternativa con su «fecha de aplicación» |
+| **D-13** | ¿Campo opcional `previousMonthIbc`? (no está en la tarjeta) | **Sí, como en vacaciones.** Sin él, quien tuvo comisiones o extras antes de entrar a QEP se liquida sobre el salario. **[inv.]** Se mantiene: Aleluya también deja teclear la base. Pero este campo **no sirve** para el promedio del último año de maternidad y paternidad: falta decidir otro campo o un bloqueo antes de abrir esos tipos |
+| **D-14** | ¿Incapacidad común desde el día 181? | **[inv.] Cambia: dejar bloqueado al empleado (`AbsenceNotSupported`), con `payer: PensionFund` para mostrarlo.** Antes era valor 0. Que el fondo paga está claro (Buk tampoco genera pago), pero la empresa sigue cotizando sobre el subsidio y no hay fuente firme de esa base en la nómina: un valor 0 dejaría esos días sin IBC. Costo: **frena la nómina de toda la empresa** cuando alguien llega al día 181. Alternativa: valor 0 y el IBC que fije el contador |
 | **D-15** | ¿Quién lee `notes`? | **Quien tiene `payroll.period.read`**, igual que la nota de la rama hermana. Alternativa: sólo `payroll.period.manage` |
 | **D-16** | ¿El «Resumen de nómina» suma «Días de ausencia» y «Ausencias»? | **Sí, sin tipo ni nota.** Sin ellas el devengado del Excel no cuadra por columnas. Las columnas pasan de 31 a 33 |
 | **D-17** | ¿`SalaryAndPaidAbsences` suma las ausencias al tope del auxilio? | **No; dejarla como está.** El motor compara el salario mensual completo, que ya las incluye. Sumarlas le quitaría el auxilio a alguien de 3.000.000 (3.000.000 + 666.667 > 3.501.810) sólo por enfermarse |
-| **D-18** | ¿Alcance de «completar al 100 %»? | **Sólo `GeneralIllness`, días 1 a 180, por empresa, apagado por defecto,** con `payroll.settings.manage`. El CST no lo exige y prenderlo solo subiría costos sin avisar |
+| **D-18** | ¿Alcance de «completar al 100 %»? | **Sólo `GeneralIllness`, días 1 a 180, por empresa, apagado por defecto,** con `payroll.settings.manage`. El CST no lo exige y prenderlo solo subiría costos sin avisar. **[inv.] Cambia: se aplaza hasta que C-2 tenga respuesta;** no se encontró fuente sobre su naturaleza salarial. Aleluya y Buk permiten además 100 % sólo en los días 1-2: si el owner lo quiere, el interruptor pasa a ser una lista de opciones |
+| **D-19** | **[inv.] Nueva.** ¿Cómo se cuentan el 31 y el final de febrero? | **Días calendario, con el tope y el cierre de quincena de «Días».** Sigue a MinSalud y a Aleluya. Alternativa: la regla de vacaciones (el 31 no cuenta), que sigue a Gerencie y deja los dos módulos iguales, pero en febrero paga días de incapacidad que nadie certificó |
 
-## Preguntas que contesta el contador
+## Preguntas y respuesta propuesta
 
-Todas con datos ficticios, SMMLV 2026 de 1.750.905 y mes de 30 días. Las respuestas se copian acá antes de abrir cada
-tipo.
+Todas con datos ficticios, SMMLV 2026 de 1.750.905 y mes de 30 días. Las cifras de C-2 y C-10 usan ya el 66,67 %.
 
 | | Pregunta | Abre |
 |---|---|---|
 | **C-1** | Salario 3.000.000, IBC del mes anterior 3.600.000, 10 días de incapacidad común. ¿Los días 1-2 van sobre el salario (133.333) o sobre ese IBC (160.000), y los días 3-10 sobre el IBC (640.000)? ¿Se usa 2/3 exacto (66.666,67 por cada 100.000) o 66,67 % (66.670)? Con salario mínimo, ¿los 10 días se pagan a 583.635, también los del empleador? | `GeneralIllness` |
-| **C-2** | Mismo caso con IBC anterior de 3.000.000: incapacidad 666.667 y la empresa completa 333.333. ¿Ese complemento es salario? ¿El IBC del mes es 2.666.667 o 3.000.000, y el complemento entra en el 40 %, ARL, parafiscales y prestaciones? | Complemento |
+| **C-2** | Mismo caso con IBC anterior de 3.000.000: incapacidad 666.700 y la empresa completa 333.300. ¿Ese complemento es salario? ¿El IBC del mes es 2.666.700 o 3.000.000, y el complemento entra en el 40 %, ARL, parafiscales y prestaciones? | Complemento |
 | **C-3** | Incapacidad del 1 al 10, otra del 25 al 30 por lo mismo. ¿La segunda empieza en el día 11 (sin contar los 14 de pausa) y no tiene días a cargo del empleador? Con 3.000.000, ¿del 91 al 180 son 50.000 diarios subidos al piso de 58.363,50? ¿Desde el 181 la nómina paga 0 y qué aportes sigue haciendo la empresa? | `GeneralIllness` |
 | **C-4** | Licencia remunerada de 3 días, salario 3.000.000, IBC anterior 3.300.000: se pagan 300.000. ¿La salud y pensión de esos días van sobre 330.000 o 300.000? ¿Se paga ARL? ¿Los 300.000 entran en caja, ICBF y SENA y en el total del 40 %? | `PaidLeave` |
 | **C-5** | Licencia no remunerada de 5 días, IBC anterior 3.000.000 (500.000 por los 5 días). ¿La empresa paga salud 42.500 (0 si está exonerada)? ¿Pensión del empleador 60.000, y al trabajador 0 o 20.000? | `UnpaidLeave` |
@@ -374,14 +487,56 @@ tipo.
 | **C-7** | Maternidad de 126 días, IBC anterior 3.000.000, salario al iniciar 3.200.000. ¿Se pagan 12.600.000 o 13.440.000? ¿Hay caja, ICBF y SENA sobre ese valor? Paternidad, 14 días: ¿misma base? | `Maternity`, `Paternity` |
 | **C-8** | Salario 3.000.000, 10 días de incapacidad. ¿Cesantías, prima y vacaciones del mes se provisionan sobre 3.000.000 o 2.000.000? ¿Y con 10 días de licencia no remunerada: se descuentan de cesantías y vacaciones, y también de la prima? | Todos |
 | **C-9** | Incapacidad del 16 al 31 de diciembre: 16 días calendario, 100.000 diarios de base. ¿Se pagan 15 días (nómina de 30) o 16? ¿Y del 25 al 28 de febrero, 6 o 4? | Todos |
-| **C-10** | La empresa paga en nómina lo de EPS y ARL (533.333 en el caso de C-1 con IBC de 3.000.000) y luego lo cobra. ¿Debe verse como costo de la empresa o como cuenta por cobrar en el «Costo empresa»? | Todos |
+| **C-10** | La empresa paga en nómina lo de EPS y ARL (533.360 en el caso de C-2) y luego lo cobra. ¿Debe verse como costo de la empresa o como cuenta por cobrar en el «Costo empresa»? | Todos |
+
+**[inv.] Respuesta propuesta.** Certeza: **norma clara**, **práctica mayoritaria** o **dudoso**. Es una propuesta para
+el owner; si el contador dice otra cosa, la de él la reemplaza.
+
+| | Respuesta propuesta | Certeza | Fuentes | Qué cambia en «Cálculo» |
+|---|---|---|---|---|
+| **C-1** | Todo sobre el IBC anterior al 66,67 %: 160.008 (días 1-2) + 640.032 = **800.040**. Con el mínimo, **583.635** por los 10 días, también los del empleador | Piso y base desde el día 3: norma clara. Base y porcentaje de los días 1-2, y 66,67 % en vez de 2/3: práctica mayoritaria | [M3] art. 2.2.3.3.1; [M1]; [A1]; [A3]. En contra, [G1]: el empleador liquida sobre el salario | 66,67 % en vez de 2/3. Si el IBC subió más de 40 % frente al promedio de 12 meses, la EPS no reconoce el exceso ([M3] art. 2.2.3.4.5) y queda a cargo de la empresa |
+| **C-2** | IBC del mes **3.000.000** en salud y pensión (120.000 cada una al trabajador); sin ARL, parafiscales ni 40 %; las prestaciones ya van sobre el salario | **Dudoso:** ninguna fuente trata el complemento de frente; es inferencia | [A6] (IBC = valor pagado) y [B1] (IBC = pago del comprobante, complemento en línea aparte). Si es salario: **sin fuente** | El complemento sale de la primera entrega (D-18) |
+| **C-3** | Sí: la segunda son los días 11 a 16, con **0** a cargo del empleador. Del 91 al 180, **58.363,50** diarios. Desde el 181 paga el fondo; los aportes de la empresa, sin cifra | Prórroga, 50 % y piso: norma clara. Desde el 181: pagador claro, aportes **dudosos** | [M3] art. 2.2.3.3.2; [M1]; [A7]; [B1]. Que se cotiza sobre el auxilio después del 180, sólo en extractos | Desde el 181 se bloquea (D-14) |
+| **C-4** | Salud y pensión sobre **330.000**; ARL **no**; caja, ICBF y SENA sobre **300.000** (ICBF y SENA, 0 con exoneración); los 300.000 **sí** suman al total del 40 % | Salud, pensión y parafiscales: norma clara. ARL y 40 %: criterio de la UGPP y práctica mayoritaria | [M4] art. 3.2.5.1; [U1] (24-01-2024); [U2] (s. f.); [S2]. En su ejemplo la UGPP suma a salud y pensión el valor pagado, no el IBC anterior: manda el decreto | ARL pasa a «No» y la licencia entra en el total del 40 % |
+| **C-5** | Salud del empleador **42.500** (0 si está exonerado), trabajador 0. Pensión del empleador **60.000**, trabajador 0 | Salud: norma clara. Pensión: **dudoso** | [M4] art. 3.2.5.2; [A12]; [M5] acepta 12 o 16 %. [U3] (s. f.) incluye pensión y [U2] no; con [S3] serían 80.000; con [G4], 0 si no se pacta | Nada; el tipo sigue cerrado |
+| **C-6** | Día 7, salario normal; los 10 días, **1.000.000**; base, el último IBC pagado a la ARL antes del inicio. Trabajador: 40.000 de salud y 40.000 de pensión. Los **120.000** se registran, se pagan en la PILA y se cobran (igual los 85.000 de salud patronal, si no hay exoneración). Enfermedad laboral: igual, desde el día siguiente al diagnóstico | Pago, base y quién asume: norma clara. Registrar y cobrar: práctica, una sola fuente | [Ley 1562/2012 art. 5 par. 2](https://cancilleria.gov.co/sites/default/files/Normograma/docs/ley_1562_2012.htm); [M4] art. 3.2.1.10; [A1]; [G2]. En contra, [B1]: el primer día, a la empresa | La cuota patronal sale como aporte de la empresa y el recobro queda fuera de QEP. «Último IBC pagado» se toma como el del mes anterior, igual que Aleluya |
+| **C-7** | Maternidad **13.440.000**; paternidad, 14 días, **1.493.333**. Sin caja (serían 537.600), SENA (268.800) ni ICBF (403.200) | Valor con salario fijo: norma clara. Parafiscales: práctica mayoritaria, con **la UGPP en contradicción** | CST 236; [M3] art. 2.2.3.2.18; [A8]; [A10]; [G3]. [U2] no la suma; [U4] (archivo de 25-08-2022) y MinProtección 2009, sí | La base deja de ser el IBC anterior. Con salario variable es el promedio de un año y QEP no tiene el dato. Si faltaron semanas en la gestación la EPS paga proporcional: quién asume la diferencia, **sin fuente** |
+| **C-8** | Incapacidad: las tres sobre **3.000.000**. No remunerada: cesantías y vacaciones sobre **2.000.000** y prima sobre **3.000.000** | Incapacidad: práctica mayoritaria. Cesantías y vacaciones de la no remunerada: norma clara (CST 53). Su prima: **dudoso** | [T1] (MinTrabajo 43865/2023); MinTrabajo 55767/2023 (sólo extracto); [G5]; [A5]; [A12], que reconoce la discusión sobre la prima | Provisiones como el `serviceValue` de vacaciones |
+| **C-9** | 16 al 31 de diciembre: **15** (1.500.000 de base; 1.000.050 al 66,67 %). 25 al 28 de febrero: **4** (266.680) | **Dudoso:** MinSalud contesta sólo el caso de un día 31; el resto es inferencia | [M2] (17-04-2026); [A14]; en contra, [G6] | La regla de «Días» entera (D-19), también los días que muestra R1 |
+| **C-10** | Días 1-2, costo: **133.340**. Días 3-10, cuenta por cobrar: **533.360**, si hay certeza razonable de cobro (sin 4 semanas cotizadas la EPS no reconoce). El reintegro baja el gasto o la cuenta; no es ingreso | Contabilidad: doctrina del CTCP, clara. Cómo se ve en QEP: decisión del owner, no legal | [C2] (CTCP 0214/2025); [G7]; [M3] art. 2.2.3.3.1. Aleluya no documenta el asiento | Ninguna cifra. El rastro de la línea lleva el valor por pagador; separar lo recobrable en «Costo empresa» sería un campo nuevo, sin diseñar |
+
+### Qué tipos se pueden abrir
+
+| Tipo | ¿Certeza suficiente para que el owner lo abra sin más consulta? |
+|---|---|
+| `GeneralIllness`, días 1 a 180, sin complemento | **Sí** |
+| `WorkAccident` | **Sí** |
+| `PaidLeave` | **Sí** |
+| `GeneralIllness` desde el día 181 y «completar al 100 %» | **No:** aportes (C-3) y naturaleza del complemento (C-2) |
+| `Maternity`, `Paternity` | **No:** la UGPP se contradice en parafiscales y falta la base para salario variable (C-7) |
+| `UnpaidLeave` | **No:** pensión (C-5) y prima (C-8) |
+
+**Límite de los tres «Sí»:** C-9 es dudosa. Si el owner acepta D-19 asumiendo esa duda, se abren completos; si no, se
+abren salvo las ausencias que tocan un 31 o el último día de febrero, que siguen bloqueadas.
+
+**Contradicciones entre fuentes:**
+
+- Aleluya consigo misma: días 1-2 al 66,67 o al 100 %, y días 91-180 al 50 o al 66,67 %. Se sigue a MinSalud.
+- UGPP consigo misma: [U4] suma incapacidad y maternidad a los parafiscales y [U2] no; [U3] incluye la pensión en la
+  suspensión y [U2] no. En incapacidad se sigue a [U2] y al Consejo de Estado; lo demás queda cerrado.
+- Siigo, Aleluya y Gerencie en la pensión de la no remunerada: 16 %, 12 % o nada sin pacto.
+- MinSalud y Gerencie en el día 31: se sigue a MinSalud.
+
+**No se encontró:** la naturaleza del complemento al 100 %; los aportes exactos desde el día 181; quién asume la
+maternidad proporcional; febrero entero en la PILA; en Aleluya, el cruce con vacaciones, la opción por defecto y el
+asiento del recobro. Los «casos PILA» de MinSalud (5, 7, 9 y 10) respondieron 404.
 
 ## Pruebas (TDD, 3 bloques; RED antes que GREEN)
 
 **Bloque 1 (R1): dominio, días y CRUD.**
 
-- Unitarias de `AbsenceCalendar`: la tabla de días, 31, febrero de 28 y 29, ingreso el 20 de febrero, ingreso el 17 de
-  enero, retiro a mitad, vacaciones y ausencia en la misma quincena; siempre se cumple el invariante.
+- Unitarias de `AbsenceCalendar`: la tabla de días (D-19), 31, febrero de 28 y 29, ingreso el 20 de febrero, ingreso
+  el 17 de enero, retiro a mitad, vacaciones y ausencia en la misma quincena; siempre se cumple el invariante.
 - Cadena: interrupción de 30 y 31 días, otro tipo, bifurcación, edición que la rompe, borrado con prórroga. `paidBy`
   por tipo.
 - Validadores: cada fila de la tabla de errores. Auditoría sin `type` ni texto.
@@ -398,9 +553,9 @@ tipo.
 
 **Bloque 3 (R2, uno por tipo que se abra).**
 
-- Casos de oro con las respuestas del contador, uno por pregunta: cruza quincenas, cruza mes, quincena entera ausente,
-  salario mínimo, cambio de salario, días 90/91 y 180/181, complemento, mezcla con vacaciones, recurrente
-  proporcional.
+- Casos de oro con las respuestas aceptadas, uno por pregunta del tipo que se abre: cruza quincenas, cruza mes,
+  quincena entera ausente, salario mínimo, cambio de salario, días 90/91 y 180/181 (bloqueo), mes anterior parcial,
+  mezcla con vacaciones, recurrente proporcional.
 - `InputFingerprintTests`: los literales actuales pasan sin editarse; la foto legal vieja se completa sin cambiar el
   resto.
 - `confirmNoAbsences` ausente, `true`, `false` y sin cuerpo. `PUT` de configuración sin el campo conserva.
@@ -437,6 +592,7 @@ adjuntos, saldos y solicitudes del empleado.
 
 **Clase:** R1 normal, dos bloques; R2 compleja.
 
-Risk: alto en R2, porque toca días, IBC, aportes y provisiones, y un error paga o cotiza mal. Medio en R1: no cambia
-cifras, pero frena la liquidación. Los puntos delicados son un pod viejo o una vuelta atrás con ausencias guardadas,
-el bloqueo sobre quincenas aprobadas, las cadenas de prórroga y los datos de salud.
+Risk: alto en R2, también después de investigar, porque toca días, IBC, aportes y provisiones, y un error paga o
+cotiza mal. Medio en R1: no cambia cifras, pero frena la liquidación. Los puntos delicados son un pod viejo o una
+vuelta atrás con ausencias guardadas, el bloqueo sobre quincenas aprobadas, las cadenas de prórroga y los datos de
+salud.
