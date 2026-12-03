@@ -62,6 +62,21 @@ public sealed class InputFingerprintTests
         Assert.Equal("f68ffce65e122351e6b277b12cff585b0e880784e8deb75b977079be0acccf52", InputFingerprint.Of(input));
     }
 
+    // The catalog of the system concepts does not enter the fingerprint (spec «catálogo de conceptos»): an employee with own homonyms of
+    // «Celular» and «Primas extralegales» keeps the fingerprint that the code gave before the 32 new concepts. The input names no
+    // system concept, so the literal does not depend on the catalog.
+    [Fact]
+    public void AnEmployeeWithOwnHomonymsKeepsTodaysFingerprint()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Incomes = [new IncomeInput(Guid.Parse("0190aaaa-0000-7000-8000-000000000001"), "Primas extralegales", 400_000m, true)],
+            Deductions = [new DeductionInput(Guid.Parse("0190aaaa-0000-7000-8000-000000000002"), "Celular", 35_000m)],
+        };
+
+        Assert.Equal("f3ea57eb543ff54f6822444c0837cadaf6503c5cf4d807421eb37010ec382748", InputFingerprint.Of(input));
+    }
+
     [Fact]
     public void TheOccasionalMarkChangesIt()
     {

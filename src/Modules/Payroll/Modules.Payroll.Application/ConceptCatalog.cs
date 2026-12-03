@@ -14,7 +14,10 @@ public sealed record ResolvedConcept(
     bool Archived,
     bool DefaultOccasional);
 
-/// <summary>El catálogo de una empresa en un momento: los doce del sistema (R-11) más los propios, archivados incluidos.</summary>
+/// <summary>
+/// El catálogo de una empresa en un momento: los 44 del sistema (R-11), menos los de fábrica que ceden ante un propio homónimo
+/// activo, más los propios, archivados incluidos.
+/// </summary>
 public sealed class ConceptCatalogSnapshot
 {
     private readonly IReadOnlyDictionary<Guid, ResolvedConcept> _byId;
@@ -34,11 +37,23 @@ public sealed class ConceptCatalogSnapshot
         var byId = new Dictionary<Guid, ResolvedConcept>();
         var dtos = new List<PayrollConceptDto>(system.Count + ordered.Count);
         var archivedAt = new Dictionary<Guid, DateTimeOffset>();
+
+        // Un propio activo del mismo tipo y nombre normalizado desplaza al del sistema de fábrica en la pantalla (regla 1 del spec
+        // «catálogo de conceptos»); Find lo sigue resolviendo, así lo ya capturado liquida igual.
+        var activeOwnNames = ordered
+            .Where(concept => !concept.Archived)
+            .Select(concept => (concept.Kind, concept.NormalizedName))
+            .ToHashSet();
         foreach (var concept in system)
         {
             byId[concept.Id] = new ResolvedConcept(
                 concept.Id, concept.Kind, concept.Name, true, concept.Key, concept.DefaultSalaryConstitutive, null, false,
                 concept.DefaultOccasional);
+            if (concept.YieldsToOwn && activeOwnNames.Contains((concept.Kind, PayrollText.Fold(concept.Name)!)))
+            {
+                continue;
+            }
+
             dtos.Add(new PayrollConceptDto(
                 concept.Id, concept.Kind.ToString(), concept.Name, true, concept.Key.ToString(),
                 concept.DefaultSalaryConstitutive, null, false, null, concept.DefaultOccasional));
@@ -56,12 +71,23 @@ public sealed class ConceptCatalogSnapshot
             }
         }
 
-        // The importation matches a name without case or accents among the active concepts; on a clash between kinds the system one
-        // (inserted first) wins.
+        // The importation matches a name without case or accents among the active concepts, without looking at the kind. On a clash
+        // the first of these wins (regla 2 del spec): the twelve system concepts that exist since before, the active own ones and
+        // then the 32 of the factory, so no file that works today changes of concept.
         var byName = new Dictionary<string, ResolvedConcept>(StringComparer.Ordinal);
-        foreach (var resolved in byId.Values.Where(item => !item.Archived))
+        foreach (var concept in system.Where(item => !item.YieldsToOwn))
         {
-            byName.TryAdd(PayrollText.Fold(resolved.Name)!, resolved);
+            byName.TryAdd(PayrollText.Fold(concept.Name)!, byId[concept.Id]);
+        }
+
+        foreach (var concept in ordered.Where(item => !item.Archived))
+        {
+            byName.TryAdd(concept.NormalizedName, byId[concept.Id.Value]);
+        }
+
+        foreach (var concept in system.Where(item => item.YieldsToOwn))
+        {
+            byName.TryAdd(PayrollText.Fold(concept.Name)!, byId[concept.Id]);
         }
 
         _byId = byId;

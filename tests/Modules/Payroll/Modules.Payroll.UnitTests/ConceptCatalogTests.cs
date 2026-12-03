@@ -56,18 +56,18 @@ public sealed class ConceptCatalogTests
         Assert.True(commissions.DefaultSalaryConstitutive);
         Assert.Null(commissions.Multiplier);
         Assert.False(commissions.Archived);
-        Assert.Equal(12, catalog.ToDtos().Count);
+        Assert.Equal(44, catalog.ToDtos().Count);
     }
 
     [Fact]
-    public async Task NoneOfTheTwelveSystemConceptsIsOccasional()
+    public async Task OnlyTheFourOccasionalSystemConceptsCarryTheMark()
     {
         var catalog = await new ConceptCatalog(new FakeConceptRepository()).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
 
-        Assert.Equal(12, SystemConcepts.All.Count);
-        Assert.All(SystemConcepts.All, concept => Assert.False(concept.DefaultOccasional));
-        Assert.All(catalog.ToDtos(), dto => Assert.False(dto.DefaultOccasional));
-        Assert.All(SystemConcepts.All, concept => Assert.False(catalog.Find(concept.Id)!.DefaultOccasional));
+        Assert.Equal(44, SystemConcepts.All.Count);
+        Assert.Equal(4, SystemConcepts.All.Count(concept => concept.DefaultOccasional));
+        Assert.All(SystemConcepts.All, concept => Assert.Equal(concept.DefaultOccasional, catalog.Find(concept.Id)!.DefaultOccasional));
+        Assert.All(catalog.ToDtos(), dto => Assert.Equal(SystemConcepts.Find(dto.Id)!.DefaultOccasional, dto.DefaultOccasional));
     }
 
     [Fact]
@@ -133,13 +133,131 @@ public sealed class ConceptCatalogTests
 
         var dtos = (await new ConceptCatalog(repository).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken)).ToDtos();
 
-        Assert.Equal(SystemConcepts.All.Select(concept => concept.Id), dtos.Take(12).Select(dto => dto.Id));
-        Assert.All(dtos.Take(12), dto => Assert.True(dto.System));
-        Assert.Equal(["Antigua", "Hora extra especial", "Libranza"], dtos.Skip(12).Select(dto => dto.Name));
-        Assert.True(dtos[12].Archived);
-        Assert.Equal(1.4m, dtos[13].Multiplier);
+        Assert.Equal(SystemConcepts.All.Select(concept => concept.Id), dtos.Take(44).Select(dto => dto.Id));
+        Assert.All(dtos.Take(44), dto => Assert.True(dto.System));
+        Assert.Equal(["Antigua", "Hora extra especial", "Libranza"], dtos.Skip(44).Select(dto => dto.Name));
+        Assert.True(dtos[44].Archived);
+        Assert.Equal(1.4m, dtos[45].Multiplier);
         // El del sistema no se edita: sin versión; el propio sí la trae.
         Assert.Null(dtos[0].Version);
-        Assert.NotNull(dtos[13].Version);
+        Assert.NotNull(dtos[45].Version);
+    }
+
+    private static readonly Guid Celular = Guid.Parse("00000000-0000-0000-0003-000000000006");
+
+    private static async Task<ConceptCatalogSnapshot> LoadAsync(params PayrollConcept[] own)
+    {
+        var repository = new FakeConceptRepository();
+        repository.Stored.AddRange(own);
+        return await new ConceptCatalog(repository).LoadAsync(Tenant, Company, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AnActiveOwnHomonymHidesTheSystemConceptButItStillResolves()
+    {
+        // Another case and without the accent: the same normalized name.
+        var own = Custom(Company, ConceptKind.Deduction, "  CELULAR ");
+
+        var catalog = await LoadAsync(own);
+
+        var dtos = catalog.ToDtos();
+        Assert.Equal(44, dtos.Count);
+        Assert.DoesNotContain(dtos, dto => dto.Id == Celular);
+        Assert.Contains(dtos, dto => dto.Id == own.Id.Value && !dto.System);
+        var system = catalog.Find(Celular)!;
+        Assert.True(system.System);
+        Assert.False(system.Archived);
+        Assert.Equal(own.Id.Value, catalog.FindActiveByName("celular")!.Id);
+    }
+
+    [Fact]
+    public async Task AnActiveOwnHomonymWithOtherAccentsAlsoHidesIt()
+    {
+        var own = Custom(Company, ConceptKind.Deduction, "Préstamo");
+
+        var catalog = await LoadAsync(own);
+
+        Assert.DoesNotContain(catalog.ToDtos(), dto => dto.Id == Guid.Parse("00000000-0000-0000-0003-000000000012"));
+        Assert.Equal(own.Id.Value, catalog.FindActiveByName("PRESTAMO")!.Id);
+    }
+
+    [Fact]
+    public async Task AnArchivedOwnHomonymLetsTheSystemConceptBack()
+    {
+        var own = Custom(Company, ConceptKind.Deduction, "Celular");
+        own.Archive(Now);
+
+        var catalog = await LoadAsync(own);
+
+        var dtos = catalog.ToDtos();
+        Assert.Equal(45, dtos.Count);
+        Assert.Contains(dtos, dto => dto.Id == Celular);
+        Assert.Equal(Celular, catalog.FindActiveByName("Celular")!.Id);
+        Assert.Equal(own.Id.Value, catalog.Find(own.Id.Value)!.Id);
+        Assert.True(catalog.Find(own.Id.Value)!.Archived);
+        Assert.Equal(Celular, catalog.Find(Celular)!.Id);
+    }
+
+    [Fact]
+    public async Task AReactivatedOwnHomonymHidesTheSystemConceptAgain()
+    {
+        var own = Custom(Company, ConceptKind.Deduction, "Celular");
+        own.Archive(Now);
+        own.Unarchive(Now);
+
+        var catalog = await LoadAsync(own);
+
+        Assert.DoesNotContain(catalog.ToDtos(), dto => dto.Id == Celular);
+        Assert.Equal(own.Id.Value, catalog.FindActiveByName("Celular")!.Id);
+        Assert.NotNull(catalog.Find(Celular));
+    }
+
+    [Fact]
+    public async Task AnOwnHomonymOfAnotherKindKeepsBothOnTheScreenAndWinsInTheExcel()
+    {
+        var own = Custom(Company, ConceptKind.Income, "Celular", constitutive: false);
+
+        var catalog = await LoadAsync(own);
+
+        var dtos = catalog.ToDtos();
+        Assert.Equal(45, dtos.Count);
+        Assert.Contains(dtos, dto => dto.Id == Celular);
+        Assert.Contains(dtos, dto => dto.Id == own.Id.Value);
+        Assert.Equal(own.Id.Value, catalog.FindActiveByName("Celular")!.Id);
+        Assert.NotNull(catalog.Find(Celular));
+        Assert.NotNull(catalog.Find(own.Id.Value));
+    }
+
+    [Fact]
+    public async Task AnOwnHomonymOfAnotherCompanyChangesNothing()
+    {
+        var foreign = Custom(OtherCompany, ConceptKind.Deduction, "Celular");
+
+        var catalog = await LoadAsync(foreign);
+
+        Assert.Equal(44, catalog.ToDtos().Count);
+        Assert.Contains(catalog.ToDtos(), dto => dto.Id == Celular);
+        Assert.Equal(Celular, catalog.FindActiveByName("Celular")!.Id);
+    }
+
+    // The twelve of today keep winning in the Excel, so no file that works today changes of concept.
+    [Fact]
+    public async Task AnOwnDeductionCalledLikeATodayIncomeStillLosesInTheExcel()
+    {
+        var own = Custom(Company, ConceptKind.Deduction, "Comisiones");
+
+        var catalog = await LoadAsync(own);
+
+        Assert.Equal(Guid.Parse("00000000-0000-0000-0002-000000000001"), catalog.FindActiveByName("Comisiones")!.Id);
+        Assert.Contains(catalog.ToDtos(), dto => dto.Id == own.Id.Value);
+    }
+
+    [Fact]
+    public async Task ANewSystemNameResolvesByNameWhenThereIsNoHomonym()
+    {
+        var catalog = await LoadAsync();
+
+        Assert.Equal(Celular, catalog.FindActiveByName("celular")!.Id);
+        Assert.Equal(SystemConceptKey.IncomeTaxWithholding, catalog.FindActiveByName("retencion en la fuente")!.SystemKey);
     }
 }
