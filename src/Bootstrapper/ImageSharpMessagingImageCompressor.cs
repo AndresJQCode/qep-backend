@@ -82,9 +82,14 @@ internal sealed class ImageSharpMessagingImageCompressor : IMessagingImageCompre
             return new CompressedImage(output.ToArray(), image.Width, image.Height);
         }
         catch (Exception exception) when (exception is ImageFormatException or UnknownImageFormatException
-            or InvalidImageContentException or NotSupportedException or InvalidOperationException or ArgumentException)
+            or InvalidImageContentException or NotSupportedException or InvalidOperationException or ArgumentException
+            or NullReferenceException or IndexOutOfRangeException)
         {
             // Firma de jpeg/png con contenido que no decodifica (o un formato fuera del registro): no es una imagen.
+            // NullReferenceException lo lanza el decodificador de JPEG de ImageSharp 3.1.12 con bytes dañados que llevan la
+            // firma FF D8 FF (la semilla 232 de la prueba lo reproduce en JpegDecoderCore.ParseStream). IndexOutOfRangeException
+            // es de la misma clase (fallo de datos del decodificador) aunque en el barrido no apareció. Las excepciones del
+            // stream de origen (IO, red), la cancelación y la memoria siguen saliendo.
             return null;
         }
     }
