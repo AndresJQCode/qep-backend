@@ -70,8 +70,10 @@ crean a la vez chocan en la PK y se traducen al mismo 412 que una versión vieja
 - `PUT /api/v1/tenants/{tenantId}/purchases/settings` con `{ autoConfirmOnSend: bool, version: long }` → `200` con el mismo
   cuerpo. Permiso `purchases.settings.manage`. Versión vieja → 412. Repetir el mismo valor → 200 sin subir la versión ni
   auditar.
-- Aislamiento de tenant en doble capa (ruta + handler): otro tenant → 403 `authorization.denied`, nunca 404; módulo
-  `purchases` apagado → 403 `tenancy.module_not_enabled`.
+- Aislamiento de tenant en doble capa (ruta + handler, `PurchasesAuthorization.EnsureAuthorized`): otro tenant → 403
+  `authorization.denied`, nunca 404. Con el módulo `purchases` apagado, `ModuleEntitlementMask` quita el permiso y la API
+  responde un 403 pelado, sin `tenancy.module_not_enabled` (así funciona hoy todo Compras; corregido el 2026-12-03 al leer
+  `QepServiceCollectionExtensions`).
 
 ### Permiso nuevo
 
@@ -86,7 +88,8 @@ En `TransitionPurchaseOrderHandler`, caso `Send` de una orden **no vinculada**, 
 
 1. `order.Send(...)`.
 2. `order.Confirm(lines, memberId, now)` con una confirmación por línea: `ConfirmedQuantity = Quantity` y
-   `ConfirmedUnitCost = UnitCost`, así `ConfirmedWithChanges` queda en falso y no se dispara `ConfirmLinesMismatch`.
+   `ConfirmedUnitCost = UnitCost`, así `ConfirmedWithChanges` queda en falso y no se dispara `ConfirmLinesMismatch`. Si alguna
+   línea no trae cantidad o costo (no debería pasar en una orden externa), la orden queda `Sent` y se confirma a mano.
 3. Un solo `SaveChanges`: auditoría `purchases.order.sent` (la acción del comando; sin acción `confirmed` aparte, porque el
    usuario pulsó un solo botón) y el historial de la orden con `Sent` y `Confirmed`, mismo miembro y misma hora.
 4. El correo al proveedor sale igual que hoy, después de guardar.
