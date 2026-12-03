@@ -1,6 +1,15 @@
-# Fotos de producto: optimizar al subir y usar la miniatura en las listas
+# Motor de optimización de imágenes, fotos de producto y miniaturas en las listas
 
-**Estado:** borrador, pendiente de aprobación del owner. Cambia lo que se guarda de una foto y agrega campos al contrato HTTP.
+**Estado:** borrador. El owner ya decidió P3 y P5 (2026-12-03); siguen pendientes P1, P2 y P4. Cambia lo que se guarda de una
+imagen y agrega campos al contrato HTTP.
+
+**Intención del owner (2026-12-03, literal):**
+
+> Lo recomendado yo lo que quiero ea un motor de optimozacion de imágenes que se pueda usar en diferentes partes de la app que
+> cargue imágenes y que la salida se un archivo con poco peso sin que pierda calidad y apariencia
+
+Criterio que sale de ahí: **el resultado no debe verse distinto del original a tamaño real**, y entre las opciones que lo cumplen
+gana la más liviana.
 
 ## Pedido (literal)
 
@@ -97,7 +106,7 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 
 ## Enfoques
 
-1. **Procesar al completar la subida, con el procesador de Storage (recomendado).** Reemplaza el original antes de promover, como
+1. **Procesar al completar la subida, con un motor compartido (elegido; R0).** Reemplaza el original antes de promover, como
    ya se hace con comprobantes y chatbots. Cubre consola, Shopify y la copia del mayorista, porque los tres pasan por
    `UploadCompletion`. Costo: no se conserva el original.
 2. **Reusar el compresor de Mensajería.** Da JPEG porque Meta lo exige, y eso aplana el fondo transparente de los PNG de producto.
@@ -107,35 +116,70 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 
 ## Diseño
 
-### R0 — Un solo optimizador para todos los módulos (`[backend]`, cambio de arquitectura: lo autoriza el owner)
+### R0 — Motor de optimización compartido (`[backend]`; arquitectura autorizada por el owner, P5)
 
 - Puerto `IImageOptimizer` en `BuildingBlocks.Application` y adaptador en `BuildingBlocks.Infrastructure/Imaging`, el único
   proyecto que referencia `SixLabors.ImageSharp`. Precedente: el saneador de HTML vive en `BuildingBlocks.Infrastructure/RichText` y
   lo comparten Soporte y Quotations.
-- Cada uso pide un **perfil**: lado máximo, formato de salida («el mismo que entró», JPEG o WebP), calidad, con pérdida o no, y si
-  aplana la transparencia. Perfiles: miniatura, comprobante, producto y saliente de Mensajería (JPEG, por Meta).
+- Cada uso pide un **perfil**: lado máximo, regla de formato, calidad y si aplana la transparencia. Agregar un lugar nuevo que
+  sube imágenes es elegir o declarar un perfil, no escribir otro optimizador.
+- **Regla de formato «foto»** (P3, decidida): sale en WebP con pérdida; un PNG con transparencia real (algún píxel con alfa menor a
+  255) sale en PNG sin pérdida, reducido y con compresión máxima. Un PNG con canal alfa pero todo opaco cuenta como foto.
+- **Calidad 85, no 80.** Medido con las 64 fotos de Origen Botánico a 1600 px (Pillow, `method=6`; SSIM por bloques de 8×8 sobre la
+  luminancia):
+
+  | Calidad | Peso total | SSIM mínimo | SSIM promedio |
+  |---|---|---|---|
+  | 75 | 5,2 MB | 0,914 | 0,973 |
+  | 80 | 6,5 MB | 0,927 | 0,978 |
+  | **85** | **8,4 MB** | **0,944** | **0,983** |
+  | 90 | 11,7 MB | 0,963 | 0,988 |
+
+  Con 85, el peor caso (la foto con más error medio) no se distingue del original en un recorte al 100 %. 90 pesa 40 % más para una
+  diferencia que no se ve. ImageSharp dará cifras parecidas, no iguales; la prueba de aceptación de R1 lo mide con ImageSharp.
+- **Nunca empeora:** si el resultado pesa más que lo que entró y no hubo que reducir, se guarda lo que entró, sólo sin metadatos. Un
+  JPEG ya optimizado no se recodifica para quedar peor o más pesado.
+- **Perfiles de esta entrega** (las decisiones por dueño son de quien escribe y se pueden corregir):
+
+  | Perfil | Quién lo usa | Lado máx. | Formato | Calidad |
+  |---|---|---|---|---|
+  | Foto de catálogo | `Product` (consola, Shopify, mayorista) | 1600 | regla «foto» | 85 |
+  | Banner | `Store` | 2400 | regla «foto» | 85 |
+  | Logo | `Tenant` | 1024 | conserva el formato, sin pérdida | — |
+  | Comprobante | `PaymentProof` | 2000 | WebP con pérdida | 80 (como hoy) |
+  | WhatsApp | asesor, campañas, programados, `ChatbotMedia` | 1600 | JPEG (Meta) | 85 |
+  | Encabezado de plantilla | `MessageTemplate` | 1600 | JPEG; PNG si tiene transparencia (Meta no acepta WebP) | 85 |
+  | Miniatura | variante `thumbnail` de toda imagen | 320 | WebP con pérdida | 80 |
+
+  Sin perfil quedan, a propósito: `SupportTicket` y `WmsEvidence`, que son evidencia y conviene guardar tal cual, y `User`/`Entity`,
+  la biblioteca genérica, cuyo uso no se conoce. Igual se les genera la miniatura.
+- El logo conserva su formato porque se imprime en el PDF de la cotización y en los membretes, donde un borde nítido pesa más que
+  unos KB.
 - Una sola `Configuration` restringida, un solo tope de píxeles, un solo filtro de excepciones, `TargetSize` siempre que haga falta
   reducir, `SkipMetadata` al leer PNG (GHSA-44ch-5xxf-8g8f) y un tope de optimizaciones simultáneas por proceso (falla 4).
 - Storage y Mensajería dejan de referenciar ImageSharp: `ImageSharpVariantGenerator`, `ImageSharpPaymentProofImageProcessor` e
   `ImageSharpMessagingImageCompressor` pasan a usar el puerto. Subir de versión o cerrar un aviso se hace en un solo lugar.
 - Los códigos de error no cambian (`storage.image.invalid`, `storage.image.dimensions_too_large` y el de Mensajería).
 
-### R1 — Optimizar la foto al completar la subida (`[backend]`)
+### R1 — Optimizar al completar la subida (`[backend]`)
 
-- Sólo `FileOwnerType.Product` con `image/jpeg`, `image/png` o `image/webp`, después del antivirus y antes de generar la miniatura.
-- Lado mayor **1600 px** (el mismo de Mensajería), sin agrandar, con `AutoOrient`, sin EXIF, ICC ni XMP. Nunca
-  `ColorProfileHandling.Convert` (ver `Directory.Build.props`).
-- **Formato de salida** (decisión P3): JPEG y WebP salen en WebP con pérdida q80; un **PNG sale en PNG**, como pidió el owner,
-  con la transparencia intacta.
-- Usa el perfil «producto» de R0. El comprobante sigue en 2000 px.
+- Toda imagen (`image/jpeg`, `image/png`, `image/webp`) de un dueño con perfil en la tabla de R0, después del antivirus y antes de
+  generar la miniatura. Hoy sólo se hace con `PaymentProof` y `ChatbotMedia`; se generaliza por perfil en vez de sumar un `if` por
+  dueño.
+- Sin agrandar, con `AutoOrient`, sin EXIF, ICC ni XMP. Nunca `ColorProfileHandling.Convert` (ver `Directory.Build.props`).
+- **Prueba de aceptación** con ImageSharp, sobre un juego de fotos de producto de libre uso (no las de un cliente, que no son nuestras para versionar): el perfil «foto de catálogo» deja SSIM
+  promedio de al menos 0,98 y baja el peso total en más de 80 % frente a originales de cámara. Si no lo alcanza, se ajusta la calidad, no el umbral.
 - Mismo mecanismo que `KeepPaymentProofInStagingAsync`: sube a la clave de staging, relee el checksum con `StatAsync` y llama a
-  `FileResource.ReplaceContentWithProcessedImage`, que hoy sólo acepta `PaymentProof` y `ChatbotMedia` y pasa a aceptar `Product`.
-  Luego sigue el camino normal: miniatura desde el contenido ya procesado, `PromoteAsync` con el checksum nuevo y `Promote`.
+  `FileResource.ReplaceContentWithProcessedImage`, que hoy sólo acepta `PaymentProof` y `ChatbotMedia` y pasa a aceptar todo dueño
+  con perfil. Luego sigue el camino normal: miniatura desde el contenido ya procesado, `PromoteAsync` con el checksum nuevo y
+  `Promote`.
 - Una imagen ilegible o de más de 40 MP queda en cuarentena con los códigos de hoy (`storage.image.invalid`,
   `storage.image.dimensions_too_large`).
-- **Lo que cambia hacia afuera:** un JPEG o WebP queda con `mimeType` `image/webp`, nombre `.webp` y URL pública `original.webp`;
-  un PNG conserva `image/png` y `.png`. `sizeBytes` es el nuevo. No hay campos, rutas ni códigos nuevos. El tope de subida sigue en
-  25 MB.
+- **Lo que cambia hacia afuera:** `mimeType`, nombre, `sizeBytes` y extensión de la URL pública pasan a ser los del archivo
+  optimizado (una foto JPEG queda `image/webp` y `original.webp`; un PNG transparente sigue en `.png`). No hay campos, rutas ni
+  códigos nuevos. El tope de subida sigue en 25 MB.
+- **Mensajería** deja `ImageSharpMessagingImageCompressor` y pide el perfil «WhatsApp» al motor; `ChatbotMediaProcessing` también.
+  El contrato de Mensajería con Meta no cambia: sigue saliendo JPEG.
 
 ### R2 — Miniatura con pérdida (`[backend]`, misma rama que R1)
 
@@ -170,34 +214,34 @@ lee esos mismos DTO.
 
 ## Decisiones del owner
 
-- **P1. ¿Se reemplaza el original?** Recomendado: **sí**, igual que en comprobantes y chatbots. No se podrá recuperar la foto en
-  resolución mayor a 1600 px desde QEP.
+- **P1. ¿Se reemplaza el original?** Recomendado: **sí**, igual que en comprobantes y chatbots. QEP no podrá devolver la imagen a
+  más resolución que el lado máximo de su perfil.
 - **P2. ¿Qué se hace con las fotos ya subidas?** R1 sólo actúa sobre subidas nuevas. Recomendado: no hacer un proceso masivo
   ahora; las listas ya se alivian con la miniatura. Las 64 de Origen Botánico se vuelven a subir con el script después del
   despliegue. Reemplazarlas purga los archivos actuales de producción; los originales están en el PC del owner. Un proceso para
   todos los tenants borraría originales sin copia y necesitaría su propio spec.
-- **P3. ¿Cómo sale un PNG?** El owner pidió que un PNG salga como PNG. Las opciones, con la medida de arriba:
-  a) PNG sin pérdida, sólo reducido y con compresión máxima (40,4 MB las 13: sin pérdida, pero pesado);
-  b) PNG con paleta de 256 colores (5,1 MB: liviano, aunque puede verse en degradados);
-  c) PNG sólo si tiene transparencia real y WebP si no (1 de las 13 la tiene).
-  Recomendado: **c**. Conserva la transparencia, que es lo que el PNG aporta en una foto de producto, y las demás pesan unas 25 veces
-  menos que con a).
+- **P3. ¿Cómo sale un PNG?** **Decidido (owner, 2026-12-03: «Lo recomendado»):** PNG sólo si tiene transparencia real; si no,
+  WebP. Se descartaron PNG sin pérdida siempre (40,4 MB las 13) y PNG con paleta de 256 colores (5,1 MB, puede verse en degradados).
 - **P4. Licencia de ImageSharp.** Subir a 3.2.1 o 4.1.4 cierra GHSA-44ch-5xxf-8g8f y los seis suprimidos, pero puede exigir licencia
   comercial. Recomendado: aplicar ya la mitigación de R0 (`SkipMetadata` en PNG) y que el owner decida la licencia aparte. Con R0,
   la subida toca un solo proyecto.
-- **P5. Autorizar R0**, que es un cambio de arquitectura: un paquete externo nuevo en `BuildingBlocks.Infrastructure` y Storage y
-  Mensajería pasando a depender de ese puerto.
+- **P5. Motor compartido (R0).** **Decidido (owner, 2026-12-03):** «un motor de optimozacion de imágenes que se pueda usar en
+  diferentes partes de la app». Autoriza el cambio de arquitectura de R0: ImageSharp pasa a `BuildingBlocks.Infrastructure`, y
+  Storage y Mensajería dependen del puerto. El aviso «Requiere autorización del owner» del gate por esa referencia queda cubierto por
+  esta decisión; cualquier otra desviación se le muestra aparte.
 
 ## Decisiones tomadas por quien escribe (se pueden corregir)
 
-- 1600 px y no 2000: el 25 % menos de peso en la medida, y alcanza para la ficha de la tienda.
+- 1600 px para fotos y no 2000: 25 % menos de peso en la medida, y alcanza para la ficha de la tienda.
+- Calidad 85, perfiles por dueño y los dueños sin perfil: ver la tabla de R0.
 - «Lista de productos de órdenes de compra» se entiende como el catálogo donde se eligen y su carrito. Las líneas de una orden ya
   guardada no pintan foto hoy y no se les agrega.
 
 ## Fuera de alcance
 
-Tienda pública (`qep-storefront`), app de bodega, logos, banners y plantillas. La tienda se beneficia de R1 sin cambios, porque lee
-la misma URL.
+Tienda pública (`qep-storefront`) y app de bodega, como código: se benefician del motor sin cambios, porque leen las mismas URL.
+Optimizar en el navegador antes de subir: el backend es la única garantía, porque Shopify, el mayorista y Mensajería suben sin pasar
+por el navegador.
 
 ## Pruebas (TDD)
 
@@ -207,14 +251,18 @@ la misma URL.
   simultáneas.
 - Arquitectura: sólo `BuildingBlocks.Infrastructure` referencia `SixLabors.ImageSharp`.
 - Unitaria de la miniatura: desde un PNG, la salida es WebP con pérdida (chunk `VP8 ` o `VP8X`+`VP8 `, no `VP8L`).
-- Dominio: `ReplaceContentWithProcessedImage` acepta `Product` y sigue rechazando los demás dueños.
-- Integración: subir un JPEG `Product` deja `image/webp`, nombre `.webp`, miniatura y URL pública `.webp`; un PNG sale según P3;
-  un dueño distinto queda
-  intacto; la subida de sistema (Shopify, mayorista) también optimiza; una imagen ilegible queda en cuarentena.
+- Unitaria «nunca empeora»: un JPEG chico ya optimizado sale con su contenido, sin metadatos, y no más pesado.
+- Aceptación de calidad: la de R1 (SSIM promedio de al menos 0,98 y más de 80 % menos de peso sobre el fixture).
+- Dominio: `ReplaceContentWithProcessedImage` acepta los dueños con perfil y sigue rechazando `SupportTicket`, `WmsEvidence`,
+  `User` y `Entity`.
+- Integración: subir un JPEG `Product` deja `image/webp`, nombre `.webp`, miniatura y URL pública `.webp`; un PNG transparente sigue
+  en PNG; un dueño sin perfil queda intacto; la subida de sistema (Shopify, mayorista) también optimiza; una imagen ilegible queda en
+  cuarentena; Mensajería sigue mandando JPEG.
 - POS y Compras: `thumbnailUrl` con miniatura publicada, `null` sin ella y `null` con un archivo de otro tenant.
 
 ## Migraciones y despliegue
 
 Sin migraciones. Campos opcionales: el orden de despliegue entre backend y frontend no rompe nada.
 
-Risk: medio. Reemplaza el contenido de las fotos nuevas de todos los tenants, sin vuelta atrás para esas fotos.
+Risk: medio-alto. Toca la subida de toda imagen con perfil y el envío de imágenes por WhatsApp, y reemplaza el contenido de las
+imágenes nuevas de todos los tenants, sin vuelta atrás para esas imágenes.
