@@ -88,7 +88,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         InScopeAsync(provider => provider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenantId, id, Ct));
 
     private static EmployeeResult ResultOf(
-        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null)
+        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null, int absenceDays = 0)
     {
         PayrollLine[] lines =
         [
@@ -99,7 +99,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
                 new LineTrace("techo100(IBC × 4 %)", [], [], "Exonerado")),
         ];
         var liquidation = new EmployeeLiquidation(
-            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? []);
+            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? [], absenceDays);
         return new EmployeeResult(
             employeeId, "CC", "1020304050", name, "Analista", "Bodega - Principal", liquidation, "fp-" + name,
             new Dictionary<Guid, decimal> { [Commissions] = 100_000m });
@@ -486,7 +486,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         await InScopeAsync(async provider =>
         {
             await provider.GetRequiredService<IPayrollResultStore>()
-                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos)], Ct);
+                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos, absenceDays: 3)], Ct);
             await SaveAsync(provider);
         });
         var read = await InScopeAsync(provider => provider.GetRequiredService<IPayrollResultStore>().FindAsync(tenant, period.Id, employee, Ct));
@@ -494,6 +494,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         // Block A left `0, []` placeholders when the row is read: a result with days and a photo must come back identical.
         Assert.NotNull(read);
         Assert.Equal(2, read.Liquidation.VacationDays);
+        Assert.Equal(3, read.Liquidation.AbsenceDays);
         var photo = Assert.Single(read.Liquidation.VacationPhotos);
         Assert.Equal(vacationId, photo.VacationId);
         Assert.Equal(3_000_000m, photo.SalaryAtStart);
@@ -609,7 +610,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         {
             var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
             await context.Database.ExecuteSqlAsync(
-                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, summary = summary - 'vacationPay' WHERE period_id = {period.Id.Value}",
+                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, absence_days = 0, summary = summary - 'vacationPay' - 'absencePay' WHERE period_id = {period.Id.Value}",
                 Ct);
         });
 
@@ -619,5 +620,6 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(0, read.Liquidation.VacationDays);
         Assert.Empty(read.Liquidation.VacationPhotos);
         Assert.Equal(0m, read.Liquidation.Summary.VacationPay);
+        Assert.Equal((0, 0m), (read.Liquidation.AbsenceDays, read.Liquidation.Summary.AbsencePay));
     }
 }

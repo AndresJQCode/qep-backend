@@ -20,7 +20,7 @@ public sealed record ImportLegalParametersCommand(TenantId TenantId, string File
     : ICommand<LegalParameterImportResultDto>;
 
 /// <summary>
-/// La plantilla del año que viene: las 30 claves con el valor que seguiría rigiendo el 1 de enero siguiente (el último con fecha menor
+/// La plantilla del año que viene: las 32 claves con el valor que seguiría rigiendo el 1 de enero siguiente (el último con fecha menor
 /// o igual a esa, no el de hoy: si ya hay una fila futura, arrastrar el valor de hoy la pisaría) y el conjunto de tramos vigente.
 /// «Hoy» sale del calendario del tenant operador.
 /// </summary>

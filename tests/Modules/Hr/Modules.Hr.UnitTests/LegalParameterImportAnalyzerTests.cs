@@ -104,7 +104,7 @@ public sealed class LegalParameterImportAnalyzerTests
             Task.FromResult(new TenantCalendar(Today, TimeZoneInfo.Utc));
     }
 
-    /// <summary>Lo que traería la plantilla sin tocar: las 27 claves anuales prellenadas, las tres que no son anuales vacías y el conjunto.</summary>
+    /// <summary>Lo que traería la plantilla sin tocar: las 27 claves anuales prellenadas, las cinco que no son anuales vacías y el conjunto.</summary>
     private static LegalParameterWorkbook Template()
     {
         var row = 1;

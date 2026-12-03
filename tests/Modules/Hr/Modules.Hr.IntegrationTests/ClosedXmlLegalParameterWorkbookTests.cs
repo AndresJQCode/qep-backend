@@ -84,7 +84,7 @@ public sealed class ClosedXmlLegalParameterWorkbookTests
 
         var workbook = await new ClosedXmlLegalParameterImporter().ReadAsync(Stream(bytes), Ct);
 
-        Assert.Equal(30, workbook.Parameters.Count);
+        Assert.Equal(32, workbook.Parameters.Count);
         Assert.Equal(6, workbook.Brackets.Count);
         foreach (var row in data.Parameters)
         {

@@ -17,8 +17,6 @@ public sealed record VacationPlan(
 /// </summary>
 public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayrollResultStore results)
 {
-    private const string IbcLineCode = "ibc";
-
     /// <param name="photoOverrides">By vacation id: the photo to read instead of the stored one (what-if of a paying quincena).</param>
     public async Task<VacationPlan> BuildAsync(
         PayrollPeriod period,
@@ -171,20 +169,11 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         Vacation vacation,
         CancellationToken cancellationToken)
     {
-        var previousMonth = new DateOnly(vacation.StartDate.Year, vacation.StartDate.Month, 1).AddMonths(-1);
-        var first = await periods.FindByStartAsync(period.TenantId, period.CompanyId, previousMonth, cancellationToken);
-        var second = await periods.FindByStartAsync(
-            period.TenantId, period.CompanyId, new DateOnly(previousMonth.Year, previousMonth.Month, 16), cancellationToken);
-        // «Liquidada o más»: Reopen and MarkOutdated keep the old result rows, so a stored result alone proves nothing.
-        if (IsSettled(first) && IsSettled(second))
+        var settled = await PreviousMonthIbc.FindAsync(
+            periods, results, period.TenantId, period.CompanyId, employee.EmployeeId, vacation.StartDate, cancellationToken);
+        if (settled is not null)
         {
-            var ofFirst = await results.FindAsync(period.TenantId, first.Id, employee.EmployeeId, cancellationToken);
-            var ofSecond = await results.FindAsync(period.TenantId, second.Id, employee.EmployeeId, cancellationToken);
-            var ibc = ofSecond?.Liquidation.Lines.FirstOrDefault(line => line.Code == IbcLineCode);
-            if (ofFirst is not null && ibc is not null)
-            {
-                return (ibc.Amount, VacationIbcSource.Qep);
-            }
+            return (settled.Ibc, VacationIbcSource.Qep);
         }
 
         if (vacation.PreviousMonthIbc is { } typed)
@@ -195,15 +184,7 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         return (SalaryOn(contract, vacation.StartDate.AddDays(-1)).Amount, VacationIbcSource.Salary);
     }
 
-    private static bool IsSettled([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] PayrollPeriod? period) =>
-        period is { Outdated: false, Status: PayrollPeriodStatus.Liquidated or PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed };
-
-    // The salary record in force on the day; a day before the first record takes the first one (Hr guarantees one from the start).
-    private static HrSalarySource SalaryOn(HrContractSource contract, DateOnly day)
-    {
-        var ordered = contract.Salaries.OrderBy(salary => salary.EffectiveDate).ToList();
-        return ordered.LastOrDefault(salary => salary.EffectiveDate <= day) ?? ordered.First();
-    }
+    private static HrSalarySource SalaryOn(HrContractSource contract, DateOnly day) => PreviousMonthIbc.SalaryOn(contract, day);
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 

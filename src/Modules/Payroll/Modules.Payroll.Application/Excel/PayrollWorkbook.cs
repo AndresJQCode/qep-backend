@@ -11,6 +11,7 @@ public sealed record PayrollWorkbookRow(
     string? Workplace,
     int WorkedDays,
     int VacationDays,
+    int AbsenceDays,
     PayrollSummary Summary);
 
 public sealed record PayrollWorkbookExcluded(string DocumentType, string DocumentNumber, string FullName, string Reason);

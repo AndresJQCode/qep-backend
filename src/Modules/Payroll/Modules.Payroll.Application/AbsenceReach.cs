@@ -4,9 +4,11 @@ namespace Modules.Payroll.Application;
 
 /// <summary>
 /// Lo que una quincena lee de una ausencia: tipo, fechas recortadas a [1.º del mes, fin de la quincena], el ordinal del primer día
-/// recortado en la cadena y el IBC tecleado de la inicial. Las notas no se leen.
+/// recortado en la cadena, el IBC tecleado de la inicial y la fecha en que ésta empieza: la base es el IBC del mes anterior a esa fecha.
+/// Las notas no se leen.
 /// </summary>
-public sealed record AbsenceReading(AbsenceType Type, DateOnly From, DateOnly To, int FirstDayNumber, decimal? ChainIbc);
+public sealed record AbsenceReading(
+    AbsenceType Type, DateOnly From, DateOnly To, int FirstDayNumber, decimal? ChainIbc, DateOnly ChainStart);
 
 /// <summary>
 /// Which quincenas an absence touches (spec «Períodos»): every quincena with days of it and the second half of a month whose first
@@ -70,7 +72,8 @@ public static class AbsenceReach
                 var from = absence.StartDate > monthStart ? absence.StartDate : monthStart;
                 var to = absence.EndDate < periodEnd ? absence.EndDate : periodEnd;
                 var firstDay = offsets[absence.Id] + (from.DayNumber - absence.StartDate.DayNumber) + 1;
-                return new AbsenceReading(absence.Type, from, to, firstDay, byId[heads[absence.Id]].PreviousMonthIbc);
+                var head = byId[heads[absence.Id]];
+                return new AbsenceReading(absence.Type, from, to, firstDay, head.PreviousMonthIbc, head.StartDate);
             })
             .OrderBy(reading => reading.From)
             .ThenBy(reading => reading.To)

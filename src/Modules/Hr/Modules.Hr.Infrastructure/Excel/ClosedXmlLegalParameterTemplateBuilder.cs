@@ -6,7 +6,7 @@ namespace Modules.Hr.Infrastructure.Excel;
 
 /// <summary>
 /// La plantilla anual de valores legales con ClosedXML. «Parámetros» lleva una fila por clave (30): sólo las 27 claves anuales vienen
-/// prellenadas con <c>Rige desde</c> el 1 de enero siguiente y <c>Valor nuevo</c> igual al que seguiría rigiendo; las tres que no son
+/// prellenadas con <c>Rige desde</c> el 1 de enero siguiente y <c>Valor nuevo</c> igual al que seguiría rigiendo; las cinco que no son
 /// anuales (el recargo dominical, la jornada y el inicio de la conectividad) vienen vacías, porque arrastrar su valor al 1 de enero
 /// movería la fecha desde la que rige la conectividad o cambiaría la jornada, que cambia el 15 de julio. «Tramos» trae el conjunto
 /// vigente a esa misma fecha. Las columnas que son sólo lectura van en gris y bloqueadas.

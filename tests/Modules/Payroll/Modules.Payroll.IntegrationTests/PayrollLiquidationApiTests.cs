@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain.Engine;
+using Npgsql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -200,17 +203,41 @@ public sealed class PayrollLiquidationApiTests : IClassFixture<PayrollApiFixture
         scene.Tenant.Dispose();
     }
 
+    // Spec 2026-12-03, «Liquidar y confirmNoAbsences»: nothing is required any more, and only a true is written.
     [Fact]
-    public async Task LiquidatingNeedsTheAbsenceConfirmation()
+    public async Task TheAbsenceConfirmationIsOptionalAndOnlyATrueIsKept()
     {
         var scene = await NewSceneAsync();
+        (object? Body, bool? Kept)[] cases =
+        [
+            (null, null),
+            (new { }, null),
+            (new { confirmNoAbsences = (bool?)null }, null),
+            (new { confirmNoAbsences = false }, null),
+            (Confirmed, true),
+        ];
 
-        var denied = await PostWithVersionAsync(scene.Tenant.Payroll, scene, "liquidate", body: new { confirmNoAbsences = false });
-        var missing = await PostWithVersionAsync(scene.Tenant.Payroll, scene, "liquidate");
+        foreach (var (body, kept) in cases)
+        {
+            var detail = await OkAsync(await PostWithVersionAsync(scene.Tenant.Payroll, scene, "liquidate", body: body));
 
-        await ProblemOfAsync(denied, "payroll.liquidation.absences_unconfirmed");
-        await ProblemOfAsync(missing, "payroll.liquidation.absences_unconfirmed");
-        Assert.Equal("Draft", (await DetailAsync(scene.Tenant.Payroll, scene)).GetProperty("period").GetProperty("status").GetString());
+            var confirmed = detail.GetProperty("history")[0].GetProperty("absencesConfirmed");
+            Assert.Equal(kept, confirmed.ValueKind == JsonValueKind.Null ? (bool?)null : confirmed.GetBoolean());
+        }
+
+        // The audit names the confirmation only in the last one.
+        await using var connection = new NpgsqlConnection(
+            _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase"));
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*), count(*) FILTER (WHERE changed_fields::text LIKE '%absencesConfirmed%') FROM audit.entries WHERE resource_id = @id AND action = @action",
+            connection);
+        command.Parameters.AddWithValue("id", scene.PeriodId.ToString());
+        command.Parameters.AddWithValue("action", PayrollAuditActions.PeriodLiquidated);
+        Assert.Equal(5, await CountAuditEntriesAsync(_fixture.Factory, PayrollAuditActions.PeriodLiquidated, scene.PeriodId.ToString()));
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        Assert.True(await reader.ReadAsync(Ct));
+        Assert.Equal((5L, 1L), (reader.GetInt64(0), reader.GetInt64(1)));
         scene.Tenant.Dispose();
     }
 

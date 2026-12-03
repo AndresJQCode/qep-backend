@@ -9,7 +9,7 @@ public sealed class LegalParameterLabelsTests
     {
         var keys = Enum.GetValues<LegalParameterKey>();
 
-        Assert.Equal(30, keys.Length);
+        Assert.Equal(32, keys.Length);
         foreach (var key in keys)
         {
             var label = LegalParameterLabels.Of(key);
@@ -26,6 +26,8 @@ public sealed class LegalParameterLabelsTests
         Assert.DoesNotContain(LegalParameterKey.SundaySurchargeRate, yearly);
         Assert.DoesNotContain(LegalParameterKey.WeeklyHours, yearly);
         Assert.DoesNotContain(LegalParameterKey.ConnectivityAllowanceSince, yearly);
+        Assert.DoesNotContain(LegalParameterKey.GeneralIllnessFirst90DaysRate, yearly);
+        Assert.DoesNotContain(LegalParameterKey.GeneralIllnessAfter90DaysRate, yearly);
         Assert.Contains(LegalParameterKey.IntegralSalaryFloor, yearly);
         Assert.Equal(yearly.OrderBy(k => (int)k), yearly);
     }
@@ -48,6 +50,20 @@ public sealed class LegalParameterLabelsTests
         Assert.Equal(LegalParameterGroup.WorkingTime, LegalParameterLabels.Of(LegalParameterKey.NightSurchargeRate).Group);
         Assert.Equal(LegalParameterGroup.Provisions, LegalParameterLabels.Of(LegalParameterKey.PremiumProvisionRate).Group);
         Assert.Equal(LegalParameterGroup.Contributions, LegalParameterLabels.Of(LegalParameterKey.SenaRate).Group);
+    }
+
+    // Spec 2026-12-03 (ausencias), «Migración de R2»: los dos porcentajes del CST 227. No son anuales: la ley no los cambia cada enero.
+    [Fact]
+    public void TheGeneralIllnessRatesAreFractionsWithoutAYearlyRow()
+    {
+        Assert.Equal(
+            new LegalParameterLabel(
+                "Incapacidad común, días 1 a 90", LegalParameterGroup.Allowances, LegalParameterUnit.Fraction, false),
+            LegalParameterLabels.Of(LegalParameterKey.GeneralIllnessFirst90DaysRate));
+        Assert.Equal(
+            new LegalParameterLabel(
+                "Incapacidad común, días 91 a 180", LegalParameterGroup.Allowances, LegalParameterUnit.Fraction, false),
+            LegalParameterLabels.Of(LegalParameterKey.GeneralIllnessAfter90DaysRate));
     }
 
     [Fact]

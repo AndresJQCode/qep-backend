@@ -100,7 +100,8 @@ public sealed class EngineInputFactoryTests
         IReadOnlySet<Guid>? retired = null,
         IReadOnlyList<VacationInput>? vacations = null,
         PeriodInfo? period = null,
-        MonthAccumulators? prior = null) =>
+        MonthAccumulators? prior = null,
+        IReadOnlyList<AbsenceInput>? absences = null) =>
         EngineInputFactory.Build(
             employee,
             PayrollEligibility.Evaluate(employee, (period ?? Period).Start, (period ?? Period).End, EngineTestData.Smmlv),
@@ -113,7 +114,8 @@ public sealed class EngineInputFactoryTests
             applied ?? new Dictionary<Guid, decimal>(),
             retired ?? new HashSet<Guid>(),
             prior ?? MonthAccumulators.Empty,
-            vacations ?? []);
+            vacations ?? [],
+            absences ?? []);
 
     public static TheoryData<RecurringFrequency, PayrollHalf, bool> FrequencyByHalf { get; } = new()
     {
@@ -422,5 +424,21 @@ public sealed class EngineInputFactoryTests
         Assert.Equal([vacation], withVacation.Vacations);
         Assert.Empty(without.Vacations);
         Assert.NotEqual(InputFingerprint.Of(without), InputFingerprint.Of(withVacation));
+    }
+
+    [Fact]
+    public async Task TheAbsencesTravelAndChangeTheFingerprint()
+    {
+        var catalog = await CatalogAsync();
+        var absence = EngineTestData.Absence("2026-11-03", "2026-11-06");
+
+        var withAbsence = Build(Employee(), catalog, absences: [absence]);
+        var without = Build(Employee(), catalog);
+
+        Assert.Equal([absence], withAbsence.Absences);
+        Assert.Empty(without.Absences);
+        Assert.NotEqual(InputFingerprint.Of(without), InputFingerprint.Of(withAbsence));
+        Assert.NotEqual(
+            InputFingerprint.Of(withAbsence), InputFingerprint.Of(withAbsence with { Absences = [absence with { FirstDayNumber = 2 }] }));
     }
 }

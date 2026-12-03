@@ -4,7 +4,7 @@ namespace Modules.Payroll.Application;
 
 /// <summary>
 /// What a write of absences does to the quincenas it reaches (spec «Períodos»). Unlike <see cref="VacationLocks"/> the lock does not
-/// use the fingerprint: an employee blocked in R1 has no fingerprint, and reading «no fingerprint» as «nothing changes» would let
+/// use the fingerprint: a blocked employee has no fingerprint, and reading «no fingerprint» as «nothing changes» would let
 /// every edit over an approved quincena through. It compares what the quincena reads of the employee's absences before and after.
 /// </summary>
 public sealed class AbsenceLocks(IPayrollPeriodRepository periods)

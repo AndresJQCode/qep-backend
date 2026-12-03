@@ -39,12 +39,12 @@ public sealed class PayrollEngineTests
         Assert.False(result.NegativeNet);
         Assert.Equal(929_965m, result.Summary.Net);
         Assert.Equal(1_357_907m, result.Summary.EmployerCost);
-        Assert.Equal("2026.12.2", result.EngineVersion);
+        Assert.Equal("2026.12.3", result.EngineVersion);
         Assert.Equal(PayrollEngine.Version, result.EngineVersion);
     }
 
     [Fact]
-    public void EngineVersionIs2026Dot12Dot2() => Assert.Equal("2026.12.2", PayrollEngine.Version);
+    public void EngineVersionIs2026Dot12Dot3() => Assert.Equal("2026.12.3", PayrollEngine.Version);
 
     // The example of the spec (D-1): 5 000 000 of salary, an occasional 5 000 000 in the first half and a non-salary 4 000 000 in the
     // second. Total for the 40 % = 9 000 000, so only 400 000 is added to the base.

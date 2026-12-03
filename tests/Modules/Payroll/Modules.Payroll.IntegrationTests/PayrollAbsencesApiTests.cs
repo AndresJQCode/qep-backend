@@ -33,6 +33,7 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
     private async Task<Scene> NewSceneAsync(string startDate = "2025-01-01", string salaryType = "Monthly", decimal amount = 3_000_000m)
     {
         var tenant = await NewTenantAsync(_fixture);
+        await SeedIllnessRatesAsync(_fixture);
         var company = await SeedCompanyAsync(tenant, "Comercializadora QEP S.A.S.", "Principal", "Bodega", riskClass: "I");
         var area = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/areas", new { name = "Operaciones" });
         var position = await CreatedAsync(tenant.Payroll, $"{tenant.HrBase}/positions", new { name = "Analista" });
@@ -217,7 +218,8 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
                 item.GetProperty("startDate").GetString()!, item.GetProperty("endDate").GetString()!, item.GetProperty("days").GetInt32())));
         Assert.Equal([("Employer", 2), ("Eps", 9)], PaidBy(preview));
         Assert.Equal(1, preview.GetProperty("firstDayNumber").GetInt32());
-        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        // The base is the salary: 11 days of 3,000,000 × 66.67 % ÷ 30 = 66,670 each.
+        Assert.Equal(733_370m, preview.GetProperty("estimatedAmount").GetDecimal());
         Assert.Equal(0, (await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct))).GetArrayLength());
         scene.Tenant.Dispose();
     }
@@ -263,6 +265,33 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         var preview = await OkAsync(response);
         Assert.Equal(0, preview.GetProperty("paidBy").GetArrayLength());
         Assert.Equal(3, preview.GetProperty("quincenas")[0].GetProperty("days").GetInt32());
+        // A closed type has no amount to estimate.
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
+    // The estimate is what the quincenas would pay: the floor of three days of the minimum wage is 175,090.5 and a typed base of
+    // 2,400,000 pays 2,400,000 × 66.67 % × 3 ÷ 30 = 160,008, under the floor. Day 181 leaves it without an estimate.
+    [Theory]
+    [InlineData("2026-12-02", "2026-12-04", "GeneralIllness", "2400000", "175091")]
+    [InlineData("2026-12-02", "2026-12-04", "WorkAccident", "2400000", "240000")]
+    [InlineData("2026-12-14", "2026-12-17", "PaidLeave", null, "400000")]
+    [InlineData("2026-12-02", "2027-05-31", "GeneralIllness", null, null)]
+    // Day 181 on 31 December, which the payroll month does not pay: the quincena is blocked anyway, so there is nothing to estimate.
+    [InlineData("2026-07-04", "2026-12-31", "GeneralIllness", null, null)]
+    public async Task PreviewEstimatesWhatTheQuincenasWouldPay(string start, string end, string type, string? ibc, string? expected)
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body(start, end, type: type, ibc: ibc is null ? null : decimal.Parse(ibc, CultureInfo.InvariantCulture)),
+            Ct));
+
+        var amount = preview.GetProperty("estimatedAmount");
+        Assert.Equal(
+            expected is null ? (decimal?)null : decimal.Parse(expected, CultureInfo.InvariantCulture),
+            amount.ValueKind == JsonValueKind.Null ? (decimal?)null : amount.GetDecimal());
         scene.Tenant.Dispose();
     }
 
