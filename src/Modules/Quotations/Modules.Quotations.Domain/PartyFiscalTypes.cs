@@ -14,8 +14,8 @@ public enum PartyPersonType
 }
 
 /// <summary>
-/// Tipo de documento de la parte de facturación: los siete códigos del producto (NIT, CC, CE, PASAPORTE,
-/// NIF, NIE, TAX_ID). Qué país acepta cuáles lo decide <c>DocumentTypesByCountry</c> (BuildingBlocks.Domain),
+/// Tipo de documento de la parte de facturación: los diez códigos del producto (NIT, CC, CE, PASAPORTE,
+/// NIF, NIE, TAX_ID, CED_FIS, DIMEX, CED_JUR). Qué país acepta cuáles lo decide <c>DocumentTypesByCountry</c> (BuildingBlocks.Domain),
 /// no este enum. Duplica el <c>IdentificationType</c> de Customers por la misma razón que
 /// <see cref="PartyPersonType"/>.
 /// </summary>
@@ -27,7 +27,10 @@ public enum PartyIdentificationType
     Pasaporte,
     Nif,
     Nie,
-    TaxId
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur
 }
 
 /// <summary>
@@ -52,7 +55,10 @@ public static class PartyFiscalTypesParser
             ["PASAPORTE"] = PartyIdentificationType.Pasaporte,
             ["NIF"] = PartyIdentificationType.Nif,
             ["NIE"] = PartyIdentificationType.Nie,
-            ["TAX_ID"] = PartyIdentificationType.TaxId
+            ["TAX_ID"] = PartyIdentificationType.TaxId,
+            ["CED_FIS"] = PartyIdentificationType.CedFis,
+            ["DIMEX"] = PartyIdentificationType.Dimex,
+            ["CED_JUR"] = PartyIdentificationType.CedJur
         };
 
     public static string ToWireValue(this PartyPersonType type) => type switch
@@ -73,6 +79,9 @@ public static class PartyFiscalTypesParser
         PartyIdentificationType.Nif => "NIF",
         PartyIdentificationType.Nie => "NIE",
         PartyIdentificationType.TaxId => "TAX_ID",
+        PartyIdentificationType.CedFis => "CED_FIS",
+        PartyIdentificationType.Dimex => "DIMEX",
+        PartyIdentificationType.CedJur => "CED_JUR",
         _ => throw new QuotationsDomainException(
             "quotations.party.identification_type_invalid",
             "The identification type is not one of the supported values.")

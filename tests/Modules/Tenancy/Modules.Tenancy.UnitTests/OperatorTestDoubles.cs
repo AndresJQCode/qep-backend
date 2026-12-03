@@ -75,7 +75,7 @@ internal static class OperatorSnapshots
         IReadOnlyDictionary<string, ChangeReason>? lastProviderReasons = null) =>
         new(tenantId.Value, "origen-botanico", "Origen Botánico", DateTimeOffset.UnixEpoch, status, 1,
             modules.ToArray(), lastReasons ?? new Dictionary<TenantModuleKey, ChangeReason>(), lastStatus,
-            providers ?? [], lastProviderReasons ?? new Dictionary<string, ChangeReason>());
+            providers ?? [], lastProviderReasons ?? new Dictionary<string, ChangeReason>(), false, null);
 
     public static IEnumerable<TenantModuleState> Signup() =>
         TenantModuleKeys.DefaultForNewTenants.Select(key =>
@@ -157,5 +157,18 @@ internal sealed class StepsUnitOfWork(List<string> steps) : ITenancyUnitOfWork
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>Anota en <c>Steps</c> cada llamada del gancho de módulos prendidos, para comprobar que corre después del commit.</summary>
+internal sealed class RecordingModulesActivated(List<string> steps) : ITenantModulesActivated
+{
+    public List<(TenantId TenantId, IReadOnlyList<TenantModuleKey> Keys)> Calls { get; } = [];
+
+    public Task OnActivatedAsync(TenantId tenantId, IReadOnlyList<TenantModuleKey> keys, CancellationToken cancellationToken)
+    {
+        steps.Add("activated");
+        Calls.Add((tenantId, keys));
+        return Task.CompletedTask;
     }
 }

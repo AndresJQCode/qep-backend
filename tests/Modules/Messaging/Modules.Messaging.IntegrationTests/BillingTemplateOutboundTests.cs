@@ -43,7 +43,7 @@ public sealed class BillingTemplateOutboundTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -72,7 +72,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task SendsThePositionalTemplateIntoANewOpenUnassignedConversationWithTheAssigneeAsAuthor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         // Borrar clientes (A-12 y P4): abrir la conversación con cliente toma su candado y comprueba que exista en customers.customers.
@@ -117,7 +118,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task AClosedTwentyFourHourWindowStillSendsTheTemplateIntoTheExistingConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using (var anonymous = f.Host.CreateClient())
@@ -140,7 +142,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task AConnectionThatIsNotActiveReturnsConnectionUnavailableAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
@@ -158,7 +161,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task ARejectedTokenOnSendFlagsTheConnectionAndReturnsConnectionUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.Unauthorized, FakeMetaGraphHandler.GraphError(190));
@@ -174,7 +178,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task MetaRejectingTheTemplateLeavesAFailedMessageAndReturnsFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.BadRequest, FakeMetaGraphHandler.GraphError(132015));
@@ -189,7 +194,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task AnInvalidValueIsRejectedBeforeAnyCall()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -205,7 +211,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task ALegacyPositionalReminderSendsItsFourValuesInOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -229,7 +236,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task ALegacyPositionalOverdueSendsNameCountAndTotalInOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);
@@ -259,7 +267,8 @@ public sealed class BillingTemplateOutboundTests
     [Fact]
     public async Task ANamedReminderUsesTheEncargadoAsAdvisorAndSendsOnlyItsVariables()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptMetaOk(f.Factory.MetaHandler);

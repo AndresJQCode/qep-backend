@@ -65,6 +65,11 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
         DateTimeOffset now,
         CancellationToken cancellationToken) => Task.CompletedTask;
 
+    /// <summary>Whether <see cref="OnInsertedAsync"/> also runs for a message whose <see cref="BuildAsync"/> returned no entries (it then gets an
+    /// empty list). For a message that is push-only by design; the hook must be idempotent on its own, because «no new entry» no longer means
+    /// «a repeated message». Never for a claim that exhausted its attempts.</summary>
+    protected virtual bool RunsHookWithoutEntries(OutboxRecord record) => false;
+
     // Called by the loop of NotificationsDeliveryWorker and, directly, by the tests (InternalsVisibleTo). Virtual so the loop tests can
     // count drains without a database. Returns true when the batch came full: there may be more.
     internal virtual async Task<bool> DrainAsync(CancellationToken cancellationToken)
@@ -147,7 +152,8 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
 
         var inserted = await InAppNotificationWriter.SaveAsync(
             dbContext, Consumer, record.Id, entries, resolutions, now, publisher, cancellationToken,
-            onInserted: created => OnInsertedAsync(dbContext, record, created, now, cancellationToken));
+            onInserted: created => OnInsertedAsync(dbContext, record, created, now, cancellationToken),
+            runHookWithoutEntries: attempts <= MaxAttempts && RunsHookWithoutEntries(record));
         LogEntriesCreated(logger, record.Id, inserted, Consumer);
     }
 }

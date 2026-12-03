@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 
 // Las clases comparten un servidor de Postgres (ver StartServerAsync): este tope es el que dimensiona su
 // max_connections. Mismo valor que QuotationsApiHarness.
-[assembly: CollectionBehavior(MaxParallelThreads = 16)]
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Catalog.IntegrationTests.CatalogTestDatabase.MaxParallelThreads)]
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -18,9 +19,18 @@ namespace Modules.Catalog.IntegrationTests;
 /// </summary>
 internal static class CatalogTestDatabase
 {
+    /// <summary>Las pruebas que corren a la vez (<c>CollectionBehavior</c>, arriba) y el cupo del pool.</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>Las conexiones de un host propio en el peor caso: 45 a 47 medidas al arrancar (2026-11-30), con un pool de Npgsql
+    /// sin un tope menor (los inicializadores de cada módulo corren a la vez y lo dejan lleno hasta que el host se cierra).</summary>
+    public const int OwnHostConnections = 48;
+
     private const string TemplateDatabase = "qep_template_catalog";
 
-    private static readonly Lazy<Task<PostgreSqlContainer>> SharedServer = new(StartServerAsync);
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<PostgreSqlContainer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
@@ -29,7 +39,7 @@ internal static class CatalogTestDatabase
     /// <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -44,17 +54,43 @@ internal static class CatalogTestDatabase
         return new TestDatabase(server, name);
     }
 
+    /// <summary>Un par base + host prestado del pool (<see cref="CatalogTestPool"/>): la forma normal de una prueba que corre
+    /// con la configuración por defecto (<see cref="CatalogApiFactory"/>). El host no corre <c>IHostedService</c>; una prueba que
+    /// espera el efecto de un worker, que cambia la configuración del host o que deja DDL sigue con
+    /// <see cref="StartDatabaseAsync"/> y su propio host.</summary>
+    public static Task<PooledLease> RentAsync() => CatalogTestPool.RentAsync();
+
     /// <summary>Una base vacía, sin migrar, en el mismo servidor. Para las pruebas de migración, que suben
     /// desde cero hasta una migración puntual (y bajan): un clon de la plantilla ya trae todo.</summary>
     public static async Task<TestDatabase> StartEmptyDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"e_{Guid.CreateVersion7():N}";
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{name}\"");
         return new TestDatabase(server, name);
     }
 
+    private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
+
     private static async Task<PostgreSqlContainer> StartServerAsync()
+    {
+        var server = await DockerTransientRetry.RunAsync(StartServerContainerAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    // Un intento: un contenedor que no llega a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+    private static async Task<PostgreSqlContainer> StartServerContainerAsync()
     {
         // Sin el token de una prueba: el servidor es de todas, y cancelar la primera no puede dejar a las
         // demás sin base.
@@ -67,12 +103,43 @@ internal static class CatalogTestDatabase
             // synchronous_commit y full_page_writes apagados: la base es desechable y lo que se mide es la
             // lógica, no la durabilidad.
             .WithCommand(
-                "-c", "max_connections=800",
+                "-c", "max_connections=900",
                 "-c", "fsync=off",
                 "-c", "synchronous_commit=off",
                 "-c", "full_page_writes=off")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"catalog-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer server)
+    {
+        try
+        {
+            await server.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"catalog-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
+    }
+
+    private static async Task CreateTemplateAsync(PostgreSqlContainer server)
+    {
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{TemplateDatabase}\"");
 
         // El host migra al arrancar: arrancarlo una vez contra la plantilla la deja con todo.
@@ -89,7 +156,6 @@ internal static class CatalogTestDatabase
         await ExecuteAdminAsync(
             server,
             $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{TemplateDatabase}' AND pid <> pg_backend_pid()");
-        return server;
     }
 
     private static string ConnectionStringFor(PostgreSqlContainer server, string database) =>
@@ -106,10 +172,20 @@ internal static class CatalogTestDatabase
     /// <summary>La base de una prueba en el servidor compartido.</summary>
     public sealed class TestDatabase(PostgreSqlContainer server, string name) : IAsyncDisposable
     {
+        /// <summary>La base es de un par del pool (<see cref="CatalogTestPool"/>): la borra el pool al descartar el par, y
+        /// <see cref="DisposeAsync"/> no hace nada. Así las pruebas que pasaron al pool siguen recibiendo un <c>TestDatabase</c>
+        /// (<c>var database = lease.Database;</c>) y sus ayudantes no cambian.</summary>
+        internal bool OwnedByPool { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
         {
+            if (OwnedByPool)
+            {
+                return;
+            }
+
             NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         }

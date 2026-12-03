@@ -33,6 +33,7 @@ public sealed class ExportJobWorkerTests
     [Fact]
     public async Task TheTestHostLeavesTheWorkerOutByDefault()
     {
+        // Host propio, fuera del pool: la prueba mira los workers que deja la QepApiFactory por defecto, y un host del pool no trae ninguno.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
 

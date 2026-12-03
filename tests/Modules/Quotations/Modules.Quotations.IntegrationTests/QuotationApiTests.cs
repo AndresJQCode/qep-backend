@@ -159,9 +159,9 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
     }
 
     // La regla NIT mira el país de la parte, no el del tenant: con el tenant colombiano de la prueba, una jurídica de Costa
-    // Rica se factura con TAX_ID (Costa Rica no admite NIT). Con el país del tenant no se podía guardar con ningún documento.
+    // Rica se factura con CED_JUR (Costa Rica no admite NIT ni TAX_ID). Con el país del tenant no se podía guardar con ningún documento.
     [Fact]
-    public async Task AForeignJuridicaBillsWithATaxIdOnAColombianTenant()
+    public async Task AForeignJuridicaBillsWithACedJurOnAColombianTenant()
     {
         var factory = await sharedHost.StartTestAsync();
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
@@ -175,7 +175,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
                 new QuotationPartiesRequest(
                     new QuotationPartyRequest(
                         "Distribuidora Tica S.A.", "3101123456", null, null, null, null, null,
-                        PersonType: "Juridica", IdentificationType: "TAX_ID", Country: "CR", CityName: "San José"),
+                        PersonType: "Juridica", IdentificationType: "CED_JUR", Country: "CR", CityName: "San José"),
                     null),
                 null),
             TestContext.Current.CancellationToken);
@@ -188,8 +188,9 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
     [Fact]
     public async Task SendingWithOnCustomerSaveAndABillingRowWithoutPersonTypeIsA422()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);

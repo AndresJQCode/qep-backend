@@ -11,6 +11,7 @@ public sealed class GetMyTasksHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     WmsCaller caller,
+    IWarehouseRepository warehouses,
     IWarehouseTaskRepository tasks,
     WarehouseTaskDtoComposer composer)
     : IQueryHandler<GetMyTasksQuery, MyTasksDto>
@@ -20,6 +21,7 @@ public sealed class GetMyTasksHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         var types = TaskTypePermissions.AllowedFor(executionContext);
         if (types.Count == 0)
         {
@@ -31,6 +33,15 @@ public sealed class GetMyTasksHandler(
         var assigned = (await tasks.ListAssignedToAsync(query.TenantId, query.WarehouseId, member, cancellationToken))
             .Where(task => types.Contains(task.Type))
             .ToList();
+
+        // T6 V-3 (aprobada por el owner, 2026-12-01): la NeedsRecovery que tiene reclamada (mercancía en la mano) también es suya: sale
+        // primero en «asignadas», con su estado, para que la app la retome. Sólo de esta bodega y de un tipo que puede hacer.
+        if (await tasks.FindNeedsRecoveryOfMemberAsync(query.TenantId, member, cancellationToken) is { } holding
+            && holding.WarehouseId.Value == query.WarehouseId
+            && types.Contains(holding.Type))
+        {
+            assigned.Insert(0, holding);
+        }
 
         var shown = current is not null && current.WarehouseId.Value == query.WarehouseId && types.Contains(current.Type)
             ? await composer.ComposeAsync(current, member, withEvents: false, cancellationToken)

@@ -14,7 +14,7 @@ public sealed class AssignmentApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -43,7 +43,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TakingAnswersTheSummaryAndTakingSomeoneElsesRecordsThePrevious()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var beatriz = CreateClient(f.Factory, f.BeatrizUser, f.Tenant.TenantId, ManagePermissions);
@@ -63,7 +64,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TwoTakesWithTheSameVersionAnswerOne200AndOne412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var beatriz = CreateClient(f.Factory, f.BeatrizUser, f.Tenant.TenantId, ManagePermissions);
@@ -78,7 +80,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task WithoutIfMatchIs428AndAStaleVersionIs412()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -92,7 +95,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TransferringToAnAdvisorAssignsAndRecordsTheEventAndAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -109,7 +113,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TransferringToAMemberThatCannotReplyIs422WithoutConfirmingWhy()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = await RegisterTenantAsync(f.Factory);
@@ -131,7 +136,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TransferWithoutMemberIdIsAValidationErrorOnMemberId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -145,7 +151,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task ReleasingClearsTheAssigneeAndReleasingAgainIs200WithoutABump()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "take", await VersionAsync(f));
@@ -164,7 +171,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task ResolvingKeepsTheAssigneeAndRecordsWhoResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "take", await VersionAsync(f));
@@ -180,7 +188,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task ACallerWithoutAnActiveMembershipIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var stranger = CreateClient(f.Factory, Guid.CreateVersion7(), f.Tenant.TenantId, ManagePermissions);
@@ -195,7 +204,8 @@ public sealed class AssignmentApiTests
     [Fact]
     public async Task TransferringAResolvedConversationIsAllowedAndKeepsItResolved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ActAsync(f, f.Client, "resolve", await VersionAsync(f));

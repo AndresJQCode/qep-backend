@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Shopify.Application;
+using Qep.Testing;
 using static Modules.Shopify.IntegrationTests.ShopifyApiHarness;
 
 namespace Modules.Shopify.IntegrationTests;
@@ -21,10 +22,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookSignedReturns200AndRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
         var webhookId = Guid.CreateVersion7().ToString();
 
         var response = await PostWebhookAsync(client, "orders/create", webhookId, OrderFixture("taxes-included"));
@@ -46,10 +48,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookUnsignedReturns401NoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
         var body = OrderFixture("taxes-included");
 
         var unsigned = await PostWebhookAsync(client, "orders/create", Guid.CreateVersion7().ToString(), body, signature: null);
@@ -68,10 +71,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookDuplicateOneRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
         var webhookId = Guid.CreateVersion7().ToString();
 
         var first = await PostWebhookAsync(client, "orders/create", webhookId, OrderFixture("taxes-included"));
@@ -85,10 +89,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookTooLargeReturns413()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
         // 1 MiB + 1 byte de JSON válido, firmado: el tope va antes que la firma.
         var body = Encoding.UTF8.GetBytes("{\"note\":\"" + new string('a', 1_048_577 - 11) + "\"}");
         Assert.Equal(1_048_577, body.Length);
@@ -102,6 +107,7 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookIsExemptFromCsrf()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithRealAuthentication), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -128,7 +134,7 @@ public sealed class ShopifyWebhookApiTests
         var connectionString = database.GetConnectionString();
         var logs = new RecordingLoggerProvider();
         using var factory = new QepApiFactory(connectionString) { ConfigureTestServices = services => services.AddSingleton<ILoggerProvider>(logs) };
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         var response = await PostWebhookAsync(client, "customers/data_request", webhookId: "", Encoding.UTF8.GetBytes(SecretBody));
 
@@ -154,7 +160,7 @@ public sealed class ShopifyWebhookApiTests
                 services.AddScoped<IShopifyWebhookDeliveries, FailingDeliveries>();
             },
         };
-        using var client = factory.CreateClient();
+        using var client = factory.CreateUntrackedClient();
 
         var response = await PostWebhookAsync(client, "customers/redact", "wh-down", Encoding.UTF8.GetBytes(SecretBody));
 
@@ -169,10 +175,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookBodyWithANulEscapeReturns200NoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
 
         var response = await PostWebhookAsync(
             client, "orders/create", Guid.CreateVersion7().ToString(), Encoding.UTF8.GetBytes("""{"id":1,"note":"a\u0000b"}"""));
@@ -185,10 +192,11 @@ public sealed class ShopifyWebhookApiTests
     [Fact]
     public async Task WebhookShopDomainMismatchReturns200NoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
-        using var client = factory.CreateClient();
+        var factory = lease.Factory;
+        using var client = factory.CreateUntrackedClient();
 
         var response = await PostWebhookAsync(
             client, "shop/redact", Guid.CreateVersion7().ToString(),

@@ -17,7 +17,7 @@ public sealed class ConversationAutomationDetailsApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -60,7 +60,8 @@ public sealed class ConversationAutomationDetailsApiTests
     [Fact]
     public async Task TheDetailsCarryNameVersionVariablesAndTrace()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedRunAsync(f, "Waiting", """{"cedula":"1"}""", TwoStepTrace);
@@ -84,7 +85,8 @@ public sealed class ConversationAutomationDetailsApiTests
     [Fact]
     public async Task AConversationWithoutRunsIs404NotAvailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -99,7 +101,8 @@ public sealed class ConversationAutomationDetailsApiTests
     public async Task ReadPermissionIsEnough()
     {
         // ReadPermissions es sólo messaging.conversation.read: ningún automations.* viaja con el cliente (D-C10).
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedRunAsync(f, "HandedOff", "{}", "[]", endedAt: "2026-10-22T10:10:00+00:00");
@@ -114,7 +117,8 @@ public sealed class ConversationAutomationDetailsApiTests
     [Fact]
     public async Task AnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedRunAsync(f, "Waiting", "{}", "[]");

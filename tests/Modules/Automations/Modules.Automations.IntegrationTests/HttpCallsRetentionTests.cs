@@ -13,9 +13,10 @@ public sealed class HttpCallsRetentionTests
     [Fact]
     public async Task CallsOlderThanThirtyDaysArePurged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var now = DateTimeOffset.UtcNow;
         var tenantId = Guid.CreateVersion7();
         using (var scope = factory.Services.CreateScope())

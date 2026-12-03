@@ -23,8 +23,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ADuplicatedNameBecomesNameTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         using var scope = factory.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IChatbotRepository>();
@@ -40,8 +41,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TwoPublishedChatbotsOnOneConnectionBecomeConnectionTaken()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         using var scope = factory.Services.CreateScope();
@@ -63,8 +65,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task AStaleVersionBecomesConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var chatbot = NewChatbot(tenantId, "Ventas");
         using (var seed = factory.Services.CreateScope())
@@ -93,8 +96,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task FindPublishedByConnectionIgnoresDrafts()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var draft = NewChatbot(tenantId, "Borrador");
@@ -127,8 +131,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TheConsentPromptSurvivesTheDatabase()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         var prompt = new Modules.Automations.Domain.Engine.ConsentPrompt("c", "Texto enviado", Guid.CreateVersion7());
@@ -151,8 +156,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ARunSavedBeforeTheCounterReadsZero()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var conversationId = Guid.CreateVersion7();
         // Una fila de antes de la columna: el INSERT no la nombra y la base le pone el default.
@@ -198,9 +204,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TodayCountsRunsStartedTodayOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var chatbotId = Guid.CreateVersion7();
         var dayStart = new DateTimeOffset(2026, 10, 21, 5, 0, 0, TimeSpan.Zero);
@@ -222,9 +229,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task RecordWritesAnAuditEntryWithTheResourceType()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var chatbot = NewChatbot(tenantId, "Ventas");
         var actorId = Guid.CreateVersion7();
@@ -248,8 +256,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ListServingConnectionsProjectsThePublishedOnes()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var (first, second, third) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var active = NewChatbot(tenantId, "Activo");
@@ -287,8 +296,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ListSummariesProjectsThePublishedVersionAndTheConnections()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var published = NewChatbot(tenantId, "Ventas");
@@ -321,8 +331,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task FindPublishedByConnectionReturnsAPausedChatbot()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var chatbot = NewChatbot(tenantId, "Ventas");
@@ -346,8 +357,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ListSearchesCaseInsensitivelyTreatsWildcardsAsLiteralsAndScopesByTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         using (var seed = factory.Services.CreateScope())
         {
@@ -377,9 +389,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TodayIncludesTheStartBoundExcludesTheEndBoundAndOtherTenants()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var chatbotId = Guid.CreateVersion7();
         var dayStart = new DateTimeOffset(2026, 10, 21, 5, 0, 0, TimeSpan.Zero);
@@ -399,9 +412,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ADuplicatedTemplateNameBecomesTemplateNameTaken()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         await InsertTemplateAsync(connectionString, tenantId, "Menu");
         var other = await InsertTemplateAsync(connectionString, tenantId, "Otro");
@@ -421,9 +435,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task ARacedVersionNumberBecomesConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var chatbot = NewChatbot(tenantId, "Ventas");
         using (var seed = factory.Services.CreateScope())
@@ -453,8 +468,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TheAttemptsExhaustedRuleSurvivesTheDatabase()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         var memberId = Guid.CreateVersion7();
@@ -488,8 +504,9 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task TheVersionLabelIsTheChatbotNameAndTheVersionNumber()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var chatbot = NewChatbot(tenantId, "Bienvenida");
         var first = chatbot.Publish([], Guid.CreateVersion7(), Now);
@@ -511,9 +528,10 @@ public sealed class AutomationsPersistenceTests
     [Fact]
     public async Task AnExistingRowReadsRestart()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var chatbotId = Guid.CreateVersion7();
         await ExecuteAsync(connectionString,

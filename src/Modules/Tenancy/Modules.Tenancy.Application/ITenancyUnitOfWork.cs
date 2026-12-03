@@ -7,6 +7,14 @@ public interface ITenancyUnitOfWork
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Descarta todo lo pendiente de la unidad de trabajo (el agregado, la auditoría y el outbox que no se
+    /// commitearon), para que la siguiente lectura traiga lo de la base. Lo usan las rutas por sección de
+    /// <c>/settings</c> para reaplicar tras un choque del token <c>Version</c> (spec 2026-11-30, revisión I-1).
+    /// Por defecto no está soportado: sólo lo implementa quien lo necesita.
+    /// </summary>
+    void DiscardPendingChanges() => throw new NotSupportedException();
+
+    /// <summary>
     /// Abre la transacción del comando y toma el lock de ciclo de vida del usuario con ese
     /// correo (<c>UserLifecycleLockKey</c>, BuildingBlocks), el mismo que Identity sostiene
     /// mientras decide si borra un usuario huérfano. Sin él, invitar entre la verificación de

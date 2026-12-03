@@ -128,6 +128,67 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-11-28 §4.6: el push cruza módulos por dos puertos de Notifications. El sender se elige por <c>Push:Provider</c> (<c>off</c>
+    /// por defecto registra el de log) y la compuerta es un adaptador de Bootstrapper; si cualquiera faltara, el procesador fallaría en su
+    /// primer tick, no al compilar.
+    /// </summary>
+    [Fact]
+    public void ThePushPortsResolve()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var sender = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushSender>();
+        var gate = scope.ServiceProvider.GetRequiredService<Modules.Notifications.Application.IPushRecipientGate>();
+
+        // Both classes are internal: told by name.
+        Assert.Equal("LogPushSender", sender.GetType().Name);
+        Assert.Equal("PushRecipientGate", gate.GetType().Name);
+    }
+
+    /// <summary>
+    /// Spec WMS 2026-11-30 §6.1 y §5.2.4 (R3, D-11): el observador de conexiones del hub y la alcanzabilidad del operario cruzan módulos por
+    /// un puerto de BuildingBlocks y un adaptador de Bootstrapper; si faltara el registro, el hub seguiría sin avisar a WMS (sin error) y el
+    /// barrido fallaría en su primera pasada.
+    /// </summary>
+    [Fact]
+    public void TheOperatorSignalPortsResolve()
+    {
+        // El adaptador lee Notifications:Push:Provider por IOptions, y su validador pide el entorno del host, que esta colección no trae.
+        var services = BuildPlatformServices();
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(
+            new Microsoft.Extensions.Hosting.Internal.HostingEnvironment { EnvironmentName = "Development" });
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var observers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver>();
+        var reachability = scope.ServiceProvider.GetRequiredService<Modules.Wms.Application.IWmsOperatorReachability>();
+
+        // Both classes are internal: told by name.
+        Assert.Contains(observers, observer => observer.GetType().Name == "WmsConnectionObserver");
+        // Spec WMS 2026-12-01 §4.2: el reclamo de la tarea en curso sin latido. Sin el registro, el plazo no contaría desde la desconexión y
+        // sólo el barrido lo correría (sin error).
+        Assert.Contains(observers, observer => observer.GetType().Name == "WmsClaimConnectionObserver");
+        Assert.Equal("WmsOperatorReachability", reachability.GetType().Name);
+    }
+
+    /// <summary>
+    /// Spec WMS 2026-12-02 T8 §5.5: sin el gancho del <c>CrossDock</c> la tarea cierra sin error y el pedido se queda esperando para siempre lo que ya
+    /// está en empaque. El de dependientes sigue siendo el último (spec T5 §5.7).
+    /// </summary>
+    [Fact]
+    public void TheWmsTaskClosedHooksIncludeTheCrossDockAndEndWithTheDependents()
+    {
+        var hooks = BuildPlatformServices()
+            .Where(descriptor => descriptor.ServiceType == typeof(ITaskClosedHook))
+            .Select(descriptor => descriptor.ImplementationType)
+            .ToList();
+
+        Assert.Contains(typeof(OutboundCrossDockClosedHook), hooks);
+        Assert.Equal(typeof(UnblockDependentsHook), hooks[^1]);
+    }
+
+    /// <summary>
     /// La vista por tenant NO puede ser singleton: fusiona los roles que el tenant definio, y
     /// esos cambian con un PUT, no con un deploy. Registrada como singleton, el primer
     /// tenant en preguntar dejaria su catalogo cacheado para todo el proceso — y para todos
@@ -381,7 +442,13 @@ public sealed class CompositionRootTests
         // + los dieciséis de bodegas (wms, spec WMS 2026-10-31 §11.5).
         // + el de supervisar tareas de bodega (wms.task.manage, spec 2026-11-26).
         // + el de las colas de la plataforma (operator.queues.read, spec 2026-11-27).
-        Assert.Equal(132, PermissionConstants().Length);
+        // + el de los eventos de inventario detenidos (wms.inventory_event.manage, spec 2026-11-28, autorizado por el owner).
+        // + el de pedidos de salida (wms.outbound.manage, spec WMS T5 2026-11-28 D-8, autorizado por el owner).
+        // + el de recoger pedidos (wms.pick.perform, spec WMS T6 2026-11-29 D-10, autorizado por el owner).
+        // + el de empacar (wms.pack.perform, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
+        // + el de despachar (wms.shipment.dispatch, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
+        // + el de la productividad de los operarios (wms.productivity.read, spec 2026-12-02 de productividad del supervisor §8.1 y §10, autorizado por el owner).
+        Assert.Equal(138, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -951,10 +1018,11 @@ public sealed class CompositionRootTests
         }
     }
 
-    /// <summary>Spec WMS 2026-10-31 §11.5 y spec 2026-11-26 §6.11: diecisiete permisos con [wms] (la máscara los quita con el módulo
-    /// apagado), categoría Bodegas, todos en admin y en ninguna plantilla de rol: el resto es rol custom del tenant.</summary>
+    /// <summary>Spec WMS 2026-10-31 §11.5, spec 2026-11-26 §6.11 y spec 2026-11-28 §4 y §6.3: dieciocho permisos con [wms] (la máscara los quita
+    /// con el módulo apagado), categoría Bodegas, todos en admin; sólo las dos plantillas de bodega pueden llevar alguno, y los diez que
+    /// ninguna lleva siguen sin aparecer en ninguna plantilla: el resto es rol custom del tenant.</summary>
     [Fact]
-    public void TheWmsPermissionsRequireTheWmsModuleAndGoOnlyToAdmin()
+    public void TheWmsPermissionsRequireTheWmsModuleAndGoToAdminAndOnlyTheWarehouseTemplates()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var definitions = RegisteredPermissionDefinitions().ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
@@ -978,6 +1046,16 @@ public sealed class CompositionRootTests
             (WmsPermissions.CountPerform, "wms.count", "Conteos", "perform"),
             (WmsPermissions.CountApprove, "wms.count", "Conteos", "approve"),
             (WmsPermissions.TaskManage, "wms.task", "Tareas de bodega", "manage"),
+            (WmsPermissions.InventoryEventsManage, "wms.inventory_event", "Eventos de inventario detenidos", "manage"),
+            (WmsPermissions.OutboundManage, "wms.outbound", "Pedidos de salida", "manage"),
+            // T6 D-10 (aprobado por el owner, 2026-11-29): recoger pedidos de salida.
+            (WmsPermissions.PickPerform, "wms.pick", "Picking de pedidos", "perform"),
+            // T7 §6.5 (aprobado por el owner, 2026-12-02): empacar y alistar pedidos.
+            (WmsPermissions.PackPerform, "wms.pack", "Empaque de pedidos", "perform"),
+            // T7 §6.5 (aprobado por el owner, 2026-12-02): despachar pedidos.
+            (WmsPermissions.ShipmentDispatch, "wms.shipment", "Despacho de pedidos", "dispatch"),
+            // Productividad del supervisor §8.1 (D-1, aprobado por el owner, 2026-12-02): ver las cifras de los operarios.
+            (WmsPermissions.ProductivityRead, "wms.productivity", "Productividad de operarios", "read"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -991,8 +1069,103 @@ public sealed class CompositionRootTests
             Assert.Equal([ModuleKeys.Wms], definition.RequiredModules!.ToArray());
             Assert.Equal((entity, entityLabel, action), (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
             Assert.Contains(permission, FactoryPermissions(provider, "admin"));
+        }
+
+        string[] warehouseKeys = [RoleTemplateKeys.WarehouseSupervisor, RoleTemplateKeys.WarehouseOperator];
+        string[] carriedByAWarehouseTemplate =
+        [
+            WmsPermissions.DocumentRead,
+            WmsPermissions.StockRead,
+            WmsPermissions.TaskManage,
+            WmsPermissions.DiscrepancyResolve,
+            WmsPermissions.AdjustmentApprove,
+            WmsPermissions.CountApprove,
+            WmsPermissions.OutboundManage,
+            WmsPermissions.ReceiptPerform,
+            WmsPermissions.PutawayPerform,
+            WmsPermissions.CountPerform,
+            WmsPermissions.PickPerform,
+            WmsPermissions.PackPerform,
+            WmsPermissions.ShipmentDispatch,
+            WmsPermissions.ProductivityRead,
+        ];
+        var wmsPermissions = expected.Select(row => row.Permission).ToHashSet(StringComparer.Ordinal);
+        // Una plantilla que no es de bodega no lleva ningún permiso del WMS.
+        Assert.All(
+            templates.Where(template => !warehouseKeys.Contains(template.Key)),
+            template => Assert.DoesNotContain(template.Permissions, wmsPermissions.Contains));
+        // Los nueve que ninguna plantilla lleva (administración, maestros, exportar, proponer ajustes, eventos detenidos y lo
+        // reservado): sólo `admin`. `wms.receipt.perform` salió de esta lista con T4 (D-7): lo lleva el operario.
+        foreach (var permission in wmsPermissions.Except(carriedByAWarehouseTemplate))
+        {
             Assert.All(templates, template => Assert.DoesNotContain(permission, template.Permissions));
         }
+    }
+
+    /// <summary>Spec 2026-11-28 §6.1 y §6.3: los conjuntos exactos de las dos plantillas de bodega, y que se siembran sólo al prender
+    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo.</summary>
+    [Fact]
+    public void TheWarehouseTemplatesCarryExactlyTheAgreedPermissionsAndRequireTheWmsModule()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var templates = provider.GetServices<RoleTemplate>().ToDictionary(template => template.Key, StringComparer.Ordinal);
+
+        var supervisor = templates[RoleTemplateKeys.WarehouseSupervisor];
+        var operatorTemplate = templates[RoleTemplateKeys.WarehouseOperator];
+
+        Assert.Equal(
+            new[]
+            {
+                WmsPermissions.DocumentRead,
+                WmsPermissions.StockRead,
+                WmsPermissions.TaskManage,
+                WmsPermissions.DiscrepancyResolve,
+                WmsPermissions.AdjustmentApprove,
+                WmsPermissions.CountApprove,
+                // T5 D-8 (autorizado por el owner, 2026-11-28): liberar, asignar y cancelar pedidos de salida es del supervisor.
+                WmsPermissions.OutboundManage,
+                // Productividad del supervisor D-1 (aprobado por el owner, 2026-12-02): sólo el supervisor, nunca el operario.
+                WmsPermissions.ProductivityRead,
+            }.Order(StringComparer.Ordinal),
+            supervisor.Permissions.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            new[]
+                {
+                    WmsPermissions.DocumentRead,
+                    WmsPermissions.ReceiptPerform,
+                    WmsPermissions.PutawayPerform,
+                    WmsPermissions.CountPerform,
+                    // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida.
+                    WmsPermissions.PickPerform,
+                    // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca y despacha.
+                    WmsPermissions.PackPerform,
+                    WmsPermissions.ShipmentDispatch,
+                }.Order(StringComparer.Ordinal),
+            operatorTemplate.Permissions.Order(StringComparer.Ordinal));
+        Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
+        Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);
+        Assert.All(
+            templates.Values.Where(template => template.Key is not (RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator)),
+            template => Assert.Null(template.RequiredModule));
+    }
+
+    /// <summary>Guarda de la ceguera del conteo (spec 2026-11-28 §6.1): el operario no lleva existencias, ni proponer ajustes,
+    /// ni ningún <c>*.manage</c>, <c>*.approve</c> ni <c>*.resolve</c>; sin eso vería lo esperado de un <c>Count</c> por otro camino.</summary>
+    [Fact]
+    public void WarehouseOperatorTemplateHasNoStockReadAndNoManagePermission()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var permissions = provider.GetServices<RoleTemplate>()
+            .Single(template => template.Key == RoleTemplateKeys.WarehouseOperator).Permissions;
+
+        Assert.DoesNotContain(WmsPermissions.StockRead, permissions);
+        Assert.DoesNotContain(WmsPermissions.StockExport, permissions);
+        Assert.DoesNotContain(WmsPermissions.AdjustmentPropose, permissions);
+        Assert.DoesNotContain(permissions, permission =>
+            permission.EndsWith(".manage", StringComparison.Ordinal)
+            || permission.EndsWith(".approve", StringComparison.Ordinal)
+            || permission.EndsWith(".resolve", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -1669,6 +1842,27 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec WMS 2026-11-28 §4.3 y §7: el tópico <c>wms:warehouse:{id}</c> necesita un autorizador de prefijo <c>wms</c>, o el hub lo
+    /// rechaza con el código genérico. Como el de Mensajería, lo registra <c>Program</c> (Bootstrapper no referencia <c>Wms.Api</c>);
+    /// esta prueba lo agrega igual que <c>Program</c> y comprueba que ningún otro autorizador comparte el prefijo.
+    /// </summary>
+    [Fact]
+    public void TheWmsRealtimeAuthorizerClaimsTheWmsPrefix()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        Modules.Wms.Api.WmsRealtimeExtensions.AddWmsRealtimeAuthorizer(services);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using var scope = provider.CreateScope();
+
+        var authorizers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IRealtimeTopicAuthorizer>().ToList();
+
+        var wms = Assert.Single(authorizers, authorizer => authorizer.Prefix == "wms");
+        Assert.Equal("wms.realtime.topic_forbidden", wms.ForbiddenCode);
+        Assert.Equal(authorizers.Count, authorizers.Select(authorizer => authorizer.Prefix).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    /// <summary>
     /// Observabilidad fase 2: sin el muestreador registrado los gauges de cola no publican nada y nadie se entera; y como los gauges
     /// son singleton, ValidateScopes caza que dependan de un servicio scoped (IClock lo es).
     /// </summary>
@@ -1976,9 +2170,10 @@ public sealed class CompositionRootTests
         Assert.Equal("admin", Assert.Single(catalog.ListRoles()).Role);
     }
 
-    /// <summary>Las cinco plantillas con las que se siembra cada tenant, con los mismos nombres de siempre.</summary>
+    /// <summary>Las siete plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
+    /// <c>wms</c>), con los mismos nombres de siempre y los nuevos.</summary>
     [Fact]
-    public void TheFiveTemplatesAreRegisteredWithTodaysNames()
+    public void TheSevenTemplatesAreRegisteredWithTheirNames()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
 
@@ -1992,6 +2187,8 @@ public sealed class CompositionRootTests
                 (RoleTemplateKeys.Cashier, "Cajero"),
                 (RoleTemplateKeys.SchedulingManager, "Gestor de agenda"),
                 (RoleTemplateKeys.SchedulingProvider, "Profesional de agenda"),
+                (RoleTemplateKeys.WarehouseOperator, "Operario de bodega"),
+                (RoleTemplateKeys.WarehouseSupervisor, "Supervisor de bodega"),
             },
             templates
                 .Select(template => (template.Key, template.DisplayName))

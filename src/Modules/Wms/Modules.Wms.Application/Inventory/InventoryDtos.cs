@@ -46,8 +46,8 @@ public sealed record StockTotalsDto(decimal OnHand, decimal Reserved, decimal Av
 /// <c>pageSize</c> tiene tope: la pantalla no puede pedir el filtro entero para sumarlo ella.</summary>
 public sealed record StockPageDto(IReadOnlyList<StockRowDto> Items, int Page, int PageSize, int TotalCount, StockTotalsDto Totals);
 
-/// <summary><c>Expected</c> vale 0 en este corte (RF-026, lo esperado por documentos abiertos, es fase 2) y se compone en el handler
-/// y no en la vista: <c>v_stock_summary</c> sólo conoce saldos, y así el día que exista el origen de lo esperado la vista no cambia.</summary>
+/// <summary><c>Expected</c> es lo que los documentos de entrada abiertos todavía esperan (RF-026, spec T3a §10b.12) y se compone en el handler
+/// y no en la vista: <c>v_stock_summary</c> sólo conoce saldos, así que agregar un origen de lo esperado no la cambia.</summary>
 public sealed record StockSummaryDto(
     decimal OnHand,
     decimal Received,
@@ -61,9 +61,10 @@ public sealed record StockSummaryDto(
 public sealed record MovementEndpointDto(string LocationCode, string Status);
 
 /// <summary>
-/// Un movimiento del ledger. <c>ActorName</c> y <c>DocumentNumber</c> van <c>null</c> en este corte: el nombre del actor vive en
-/// Tenancy y el número del documento en los módulos de documentos (ajustes, recepciones), que este módulo no resuelve todavía; el
-/// campo existe para que la pantalla no cambie cuando se llenen.
+/// Un movimiento del ledger. <c>ActorName</c> sale del directorio de membresías (<see cref="MovementActorNamer"/>): «Sistema» para el
+/// actor del sistema y «Sin nombre» si la membresía ya no resuelve. <c>DocumentNumber</c> va <c>null</c> en este corte: el número del
+/// documento vive en los módulos de documentos (ajustes, recepciones), que este módulo no resuelve todavía; el campo existe para que
+/// la pantalla no cambie cuando se llene.
 /// </summary>
 public sealed record MovementDto(
     Guid Id,

@@ -30,7 +30,7 @@ public sealed class InvoiceTemplateProvisioningApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string listing = """{"data":[]}""", bool uploadFails = false)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -69,7 +69,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningUploadsThePdfThenCreatesWithTheHandleAndStoresAPendingInvoiceTemplateThatTheScreenShows()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -108,7 +109,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task ProvisioningTwiceIs422InvoiceExistsWithoutTouchingMetaAndDoesNotCollideWithTheQuotation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, InvoiceUrl(f))).StatusCode);
@@ -126,7 +128,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task ARejectedInvoiceTemplateIsRecreatedAsTheNextVersionAndTheOldOneDeleted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         Assert.Equal(HttpStatusCode.Created, (await SendAsync(f.Admin, HttpMethod.Post, InvoiceUrl(f))).StatusCode);
@@ -145,7 +148,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task AnExternalInvoiceTemplateWithTheSameBodyIsAdoptedAndWithAnotherBodyIsInvoiceConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, ExternalInvoice());
         using var host = f.Factory;
         var screen = await f.Admin.GetFromJsonAsync<JsonElement>(TemplateManagementUrl(f.Tenant.TenantId, f.ConnectionId), Ct);
@@ -171,7 +175,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task TheDraftRouteAnswersTheBaseTextWithTheInvoiceVariablesAndAVariableOutsideTheListIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 
@@ -193,7 +198,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task WithoutThePermissionTheRoutesAre403AndAFreeTemplateCannotTakeTheReservedName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         using var manager = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -220,7 +226,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task AFailedUploadIs422UploadFailedAndWritesNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, uploadFails: true);
         using var host = f.Factory;
 
@@ -236,7 +243,8 @@ public sealed class InvoiceTemplateProvisioningApiTests
     [Fact]
     public async Task TheInvoiceReadinessPortReturnsTheApprovedInvoiceTemplateOfThatConnectionOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
 

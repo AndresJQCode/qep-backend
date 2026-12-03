@@ -251,3 +251,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   El documento de NIF, NIE y Tax ID viaja como el pasaporte (sólo letras y dígitos ASCII). Antes de emitir a la DIAN, factura una de
   prueba con `send_to_dian` apagado y revisa en Siigo el país, el departamento, la ciudad y el teléfono del cliente creado. **Nunca
   prendas `send_to_dian` para probar esto.** Ninguna prueba llama a Siigo: `FakeSiigoApi` sólo comprueba lo que QEP manda.
+- **El Excel de pedidos de QEP lo importa `ritual-botanico-backend` (repo aparte) para facturar en Siigo, y el acople es por
+  texto literal que no se ve desde aquí.** Su `SiigoService.GetPayment` hace `formaPago.ToUpper().Contains(clave)` contra un
+  diccionario por NIT y devuelve el ID de pago de Siigo; sin match lanza «Forma de pago no encontrada». Desde 2026-10-04
+  (commit `b48ee7a` en `main` de ese repo) el diccionario trae una clave por cada cuenta sembrada en QEP, con el texto exacto que
+  produce `OrdersExportProcessor.BankAndAccount` en mayúscula (`BANCOLOMBIA AHORROS <cuenta completa>` para Ritual, Raíces,
+  Hechizo, Armonía y Human). Además el importador (`AddShippingsCommandHandler`, NPOI `GetSheet`) exige que la hoja se llame
+  `MIGRACION 1`, sin tilde; con tilde rechaza el archivo. Antes de cambiar el nombre del banco, el número de cuenta de una empresa
+  o el formato de `bank_account`/`payment_method_N`, avisa que hay que actualizar las claves en ese repo; un push a su `main`
+  dispara el pipeline con `env=prod`. Sin cubrir: la cuenta de Panamá de Armonía (sin ID de Siigo) y Almaverde (no está en la
+  semilla de QEP).

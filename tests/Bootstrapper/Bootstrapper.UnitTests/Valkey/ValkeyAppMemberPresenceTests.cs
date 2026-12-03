@@ -153,7 +153,7 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Presence = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Presence = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);

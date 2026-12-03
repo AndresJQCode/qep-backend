@@ -27,6 +27,8 @@ public static class CustomerBillingProfileErrors
     public const string DocumentTypeNotAllowed = "customers.billing_profile.document_type_not_allowed";
     public const string PersonTypeInvalid = "customers.billing_profile.person_type_invalid";
     public const string PersonTypeRequiresNit = "customers.billing_profile.person_type_requires_nit";
+    public const string PersonTypeRequiresCedJur = "customers.billing_profile.person_type_requires_ced_jur";
+    public const string CedJurRequiresJuridica = "customers.billing_profile.ced_jur_requires_juridica";
     public const string PhoneTooLong = "customers.billing_profile.phone_too_long";
     public const string EmailInvalid = "customers.billing_profile.email_invalid";
     public const string AddressRequired = "customers.billing_profile.address_required";
@@ -35,6 +37,10 @@ public static class CustomerBillingProfileErrors
     public const string CityRequired = "customers.billing_profile.city_required";
     public const string CityLaneInvalid = "customers.billing_profile.city_lane_invalid";
     public const string RegionLaneInvalid = "customers.billing_profile.region_lane_invalid";
+
+    public const string RegionNameTooLong = "customers.billing_profile.region_name_too_long";
+
+    public const string RegionNameLaneInvalid = "customers.billing_profile.region_name_lane_invalid";
     public const string LimitReached = "customers.billing_profile.limit_reached";
     public const string NotFound = "customers.billing_profile.not_found";
     public const string PrincipalNotRemovable = "customers.billing_profile.principal_not_removable";
@@ -116,6 +122,9 @@ public sealed class CustomerBillingProfile
     /// <summary>La región, sólo fuera de <c>CO</c>.</summary>
     public Guid? RegionId { get; private set; }
 
+    /// <summary>La región escrita a mano de un país sin catálogo de regiones; excluyente con <see cref="RegionId"/>.</summary>
+    public string? RegionName { get; private set; }
+
     public IReadOnlyCollection<Guid> WithholdingTaxRateIds =>
         _withholdingTaxRates.Select(rate => rate.TaxRateId).ToArray();
 
@@ -169,6 +178,7 @@ public sealed class CustomerBillingProfile
         CityId = normalized.CityId;
         CityName = normalized.CityName;
         RegionId = normalized.RegionId;
+        RegionName = normalized.RegionName;
         VatSurplus = normalized.VatSurplus;
 
         // Se quita lo que sobra y se agrega lo que falta, como Customer.SetWithholdingTaxRates: reemplazar la lista entera
@@ -209,6 +219,9 @@ public sealed record CustomerBillingProfileDetails
 
     public Guid? RegionId { get; init; }
 
+    /// <summary>Sólo fuera de <c>CO</c> y sin <see cref="RegionId"/>; ver <see cref="CustomerContactInfo.RegionName"/>.</summary>
+    public string? RegionName { get; init; }
+
     public IReadOnlyCollection<Guid> WithholdingTaxRateIds { get; init; } = [];
 
     public bool VatSurplus { get; init; }
@@ -242,6 +255,13 @@ public sealed record CustomerBillingProfileDetails
         var cityName = NormalizeCityName(CityName);
         var cityId = EnsureCityLane(country, CityId, cityName);
         var regionId = EnsureRegionLane(country, RegionId);
+        var regionName = RegionNameRules.Normalize(
+            RegionName,
+            RegionId,
+            country,
+            CustomerBillingProfileErrors.RegionNameTooLong,
+            CustomerBillingProfileErrors.RegionNameLaneInvalid,
+            "billing profile");
 
         return new()
         {
@@ -256,6 +276,7 @@ public sealed record CustomerBillingProfileDetails
             CityId = cityId,
             CityName = cityName,
             RegionId = regionId,
+            RegionName = regionName,
             WithholdingTaxRateIds = NormalizeTaxRates(WithholdingTaxRateIds),
             VatSurplus = VatSurplus
         };
@@ -329,7 +350,8 @@ public sealed record CustomerBillingProfileDetails
             });
     }
 
-    // Misma regla que Customer.EnsurePersonTypeMatches: en Colombia una persona juridica se identifica con NIT.
+    // Misma regla que Customer.EnsurePersonTypeMatches: en Colombia una persona juridica se identifica con NIT y en Costa Rica
+    // con CED_JUR, que una persona natural no puede usar (spec 2026-11-28).
     private static string? NormalizePersonType(string? personType, string identificationType, string country)
     {
         if (string.IsNullOrWhiteSpace(personType))
@@ -342,12 +364,29 @@ public sealed record CustomerBillingProfileDetails
             ?? throw new CustomersDomainException(
                 CustomerBillingProfileErrors.PersonTypeInvalid, "The person type must be Natural or Juridica.");
 
-        if (known == Domain.PersonType.Juridica.ToWireValue()
+        var isJuridica = known == Domain.PersonType.Juridica.ToWireValue();
+        if (known == Domain.PersonType.Natural.ToWireValue()
+            && identificationType == Domain.IdentificationType.CedJur.ToWireValue())
+        {
+            throw IdentificationTypeError(
+                CustomerBillingProfileErrors.CedJurRequiresJuridica,
+                "The legal entity identification is only for legal entities.");
+        }
+
+        if (isJuridica
             && country == Customer.ColombiaCountryCode
             && identificationType != Domain.IdentificationType.Nit.ToWireValue())
         {
             throw IdentificationTypeError(
                 CustomerBillingProfileErrors.PersonTypeRequiresNit, "A legal entity is identified by its NIT.");
+        }
+
+        if (isJuridica
+            && country == DocumentTypesByCountry.CostaRicaCountryCode
+            && identificationType != Domain.IdentificationType.CedJur.ToWireValue())
+        {
+            throw IdentificationTypeError(
+                CustomerBillingProfileErrors.PersonTypeRequiresCedJur, "A legal entity is identified by its CED_JUR.");
         }
 
         return known;

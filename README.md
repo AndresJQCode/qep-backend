@@ -175,6 +175,13 @@ variable estándar `OTEL_EXPORTER_OTLP_ENDPOINT` (leída directamente por el
 exportador OTLP), junto con `OTEL_SERVICE_NAME` y, opcionalmente,
 `OTEL_RESOURCE_ATTRIBUTES` para `service.namespace`/`service.instance.id`.
 
+**Sin ningún endpoint no se exporta nada.** Los exportadores OTLP sólo se registran si hay
+`OpenTelemetry:Endpoint`, `OTEL_EXPORTER_OTLP_ENDPOINT` o la variable de la señal
+(`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`). Antes caían a
+`localhost:4317` aunque nadie escuchara, y cada host gastaba ~8 s al apagarse intentando enviar: en las
+pruebas de integración era un tercio de cada prueba. En local, si levantas un Collector, define
+`OpenTelemetry__Endpoint` como en el ejemplo de arriba.
+
 ### R2: regla de ciclo de vida de las respuestas HTTP de chatbots
 
 **Configuración obligatoria fuera del código, antes de desplegar RC-B1b** (captura de respuestas del bloque HTTP,
@@ -244,6 +251,21 @@ dotnet user-secrets set "Notifications:Infobip:ApiKey"  "<infobip-api-key>"     
 > `Notifications:ApiKey` a secas no lo lee nadie, y el arranque falla con
 > `Notifications:Infobip:ApiKey is required` sin pista de que el problema es el
 > prefijo.
+
+Firebase Cloud Messaging (push a la app del operario de bodega, spec WMS 2026-11-28 §4.6 — solo con
+`Notifications:Push:Provider=fcm`; con `off`, el default, no hace falta nada y el despliegue no depende de Firebase;
+`log` sólo existe en local y `Production` lo rechaza al arrancar):
+
+```powershell
+dotnet user-secrets set "Notifications:Push:Fcm:ProjectId" "<firebase-project-id>" --project src/Api
+# El JSON de la cuenta de servicio (rol FCM API Admin) se lee de un archivo, no se pega en la consola:
+dotnet user-secrets set "Notifications:Push:Fcm:ServiceAccountJson" (Get-Content -Raw "<ruta-al-json>") --project src/Api
+```
+
+> `ServiceAccountJson` es un secreto: se verifica contando, sin imprimirlo
+> (`dotnet user-secrets list --project src/Api | Select-String -Pattern "Push:Fcm:ServiceAccountJson" | Measure-Object`, `Count 1`).
+> En producción es el secreto del despliegue (repo `migracion-k8s`), nunca el repo. Con más de una réplica,
+> `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod recibe un push de más.
 
 Zenvia (envío de la cotización y del pedido por WhatsApp) **no va en user-secrets**: no hay cuenta
 global. Cada tenant configura la suya como conexión de Zenvia en Integraciones —token, número emisor,
@@ -1011,6 +1033,19 @@ todos los del catálogo aunque no tengan fila: `status` es `active`, `inactive` 
 En `history`, un lote de proveedor llega con `kind: "provider"` y sus cambios llevan `providerKey` (con
 `moduleKey: null`); `?module=` los deja fuera.
 
+**Creación de workspaces por tenant** (spec [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-design.md)). El
+interruptor que deja a los miembros de un tenant [crear workspaces](#crear-un-workspace-desde-la-sesión) sólo lo mueve la consola, con
+`POST …/operator/tenants/{targetTenantId}/workspace-creation/changes` y el cuerpo
+`{ "status": "active" | "inactive", "reason": "…", "note": "…" | null }`. Pide `operator.modules.manage`, no lleva `If-Match` y acepta
+los mismos motivos por dirección que un proveedor. Responde 200 con el detalle del tenant; sus errores son
+`422 tenancy.workspace_creation.reason_not_allowed`, `422 tenancy.workspace_creation.no_changes`, `422 validation.failed` y
+`404 tenancy.tenant.not_found`. El detalle trae al final `workspaceCreation: { status, since, lastReason }` (`since` y `lastReason` en
+`null` si la consola nunca lo tocó) y en `history` el lote llega con `kind: "workspaces"`, sin `moduleKey` ni `providerKey`, con
+`?module=` por fuera. Queda en auditoría como `tenancy.workspace_creation.enabled` o `.disabled`. No sube la versión del tenant y tiene
+efecto en el siguiente request. **No lo muevas durante un rollout:** un pod anterior no conoce ese `kind` y su `history` da 500 para
+ese tenant. Por lo mismo, **un rollback después de haberlo movido** deja en 500 el historial de ese tenant hasta volver a subir la
+versión nueva; lo demás sigue funcionando.
+
 **Inactivar un tenant** lo saca del selector de sesión y todo request a ese tenant recibe 403,
 incluso con la sesión ya abierta. No toca sus módulos: reactivarlo deja todo como estaba. Los
 workers, el outbox y los enlaces públicos (PDF, comprobantes) de un tenant inactivo **siguen
@@ -1448,11 +1483,12 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/auth/register-tenant`                                                        | `POST`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | token del proveedor OIDC                                                                                                                                           |
 | `/api/v1/auth/session`                                                                | `POST`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | token del proveedor OIDC                                                                                                                                           |
 | `/api/v1/auth/me`, `/api/v1/auth/logout`                                              | `GET`, `POST`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | sólo autenticación                                                                                                                                                 |
+| `/api/v1/tenants/{tenantId}/workspaces`                                               | `POST` (ver [Crear un workspace desde la sesión](#crear-un-workspace-desde-la-sesión))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `/api/v1/tenants/{tenantId}/authorization/me`                                         | `GET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | sólo autenticación (deliberado: pedir permiso para saber qué permisos se tienen es circular)                                                                       |
 | `/api/v1/tenants/{tenantId}/authorization/catalog`                                    | `GET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.read`                                                                                                                                                 |
-| `/api/v1/tenants/{tenantId}/settings`                                                 | `GET`, `PUT`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `tenancy.settings.read` / `.update`                                                                                                                                |
+| `/api/v1/tenants/{tenantId}/settings`                                                 | `GET`, `PUT`; `PUT`/`DELETE logo`; por sección `PUT identity`, `PUT`/`DELETE identity/logo`, `PUT regional`, `PUT customers` (ver [Configuración del tenant](#configuración-del-tenant))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/memberships`                                              | `POST`, `GET`, y `suspend`, `remove`, `reactivate`, `roles`, `profile` por membership                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.invite` / `.read` / `.manage`                                                                                                                         |
-| `/api/v1/tenants/{tenantId}/catalog/products`                                         | `GET` (`includeVariants`), `POST`, `export`, `price-scales/copy`, y por producto `GET`, `PUT` (`expectedVersion`), `activate`, `deactivate` (ver [Catálogo](#catálogo-opciones-variantes-y-galería))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.product.read` / `.manage`                                                                                                                                 |
+| `/api/v1/tenants/{tenantId}/catalog/products`                                         | `GET` (`includeVariants`), `POST`, `export`, `price-scales/copy`, `identifier-availability` (`code`, `barcode`, `excludeProductId`; sólo `.manage`), y por producto `GET`, `PUT` (`expectedVersion`), `activate`, `deactivate` (ver [Catálogo](#catálogo-opciones-variantes-y-galería))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/options`                                          | `GET`, `POST`, y por opción `PUT`, `DELETE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/categories`                                       | `GET`, `POST`; por categoría `PUT` y `DELETE` (`If-Match`); `PUT pos-quick-access`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/price-lists`                                      | `GET` (todas, por nombre), `POST` (201 + `Location`), y por lista `GET`, `PUT` y `DELETE` (`If-Match`; 409 `catalog.price_list.in_use` si un canal o un distribuidor la usa), `overrides` (`GET` paginado con `search`; `PUT` por lote `{ set, remove }`, `If-Match`, hasta 500 filas). Ver [Listas de precios por canal](#listas-de-precios-por-canal)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `catalog.price_list.manage`                                                                                                                                        |
@@ -1470,7 +1506,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/wholesale/categories`                                     | `GET` (las categorías del catálogo como árbol plano `{ id, name, parentId }`, para elegir la visibilidad sin `catalog.product.read`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
 | `/api/v1/tenants/{tenantId}/wholesale/distributors`                                   | `GET` (`status`=`Invited`\|`Active`\|`Blocked`, `search`, `page`, `pageSize` por defecto 50, tope 200; `counts`), `options` (`GET`, listas, asesores, empresas facturadoras y `whatsAppConnections`), `POST` (invita: 201 + `Location`; `cityId` obligatorio con `country = "CO"` y `cityName` con otro país, `address` opcional, `422 wholesale.distributor.city_not_found` si la ciudad no existe; manda el correo y, con `phone`, el aviso por WhatsApp), y por distribuidor `GET` (`phone`, `city` `{ id, name }` o `null`, `address`, `invitation.whatsAppNotice`), `PUT` (lista, asesor, empresa y, invitado, `phone`, `whatsAppConnectionId` y los datos del distribuidor: `businessName`, `country`, `identificationType`, `identificationNumber`, `contactName`, `email`, `cityId`, `cityName`, `address`, todos opcionales; `If-Match`; ver [Editar un distribuidor](#editar-un-distribuidor)), `resend-invitation`, `block`, `unblock` (`POST`, `If-Match`) y `DELETE` (sólo `Invited`, `If-Match`)                                                                                                                                                                                                                                                        | `wholesale.distributor.read` (`GET`) / `wholesale.distributor.manage` (el resto)                                                                                   |
 | `/api/v1/wholesale-invitations/{token}`                                               | `GET` (anónimo, límite `public`), `email-code` (`POST`, anónimo, `credentials`), `session` (`POST`, bearer de Google o stub, límite `credentials`), `session-with-password` (`POST`, anónimo, `credentials`), `linkable-tenants` (`GET`, sesión QEP) y `accept` (`POST`, sesión QEP); ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | —                                                                                                                                                                  |
-| `/api/v1/tenants/{tenantId}/operator/tenants`                                         | `GET`, y por tenant `GET`, `modules/changes` (`POST`), `providers/changes` (`POST`), `status` (`POST`, `If-Match`), `history` (`GET`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `operator.tenants.read` / `operator.modules.manage` / `operator.tenants.manage`, sólo en el tenant operador                                                        |
+| `/api/v1/tenants/{tenantId}/operator/tenants`                                         | `GET`, y por tenant `GET`, `modules/changes` (`POST`), `providers/changes` (`POST`), `workspace-creation/changes` (`POST`), `status` (`POST`, `If-Match`), `history` (`GET`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `operator.tenants.read` / `operator.modules.manage` / `operator.tenants.manage`, sólo en el tenant operador                 |
 | `/api/v1/tenants/{tenantId}/integrations`                                             | `catalog` (`GET`), `connections` (`GET`, `POST`), y por conexión `GET`, `PUT` (`If-Match`), `test` (`POST`), `pause` y `resume` (`POST`, `If-Match`), `DELETE` (`If-Match`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `integrations.connection.read` / `.manage`                                                                                                                         |
 | `/api/v1/tenants/{tenantId}/integrations/whatsapp/embedded-signup`                    | `POST`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `integrations.connection.manage`                                                                                                                                   |
 | `/api/v1/tenants/{tenantId}/messaging`                                                | `conversations` (`GET`), por conversación `GET`, `messages` (`GET`, `POST`), `messages/audio` (`POST`, multipart), `read` (`POST`), `resolve` (`POST`, `If-Match`, cuerpo opcional `{ reasonId }` o `{ reasonName }`) y `reopen` (`POST`, `If-Match`), `automation/pause`, `automation/resume`, `automation/start` y `automation/continue` (`POST`, `If-Match`, `.manage`; ver [Asistente en la conversación](#asistente-en-la-conversación)); `messages/search` (`GET`); `media/{messageId}` (`GET`); `conversations/{id}/customer` (`PUT`, `If-Match`, cuerpo `{ customerId }`, `.manage`; ver [Identidad, clientes y asignación](#identidad-clientes-y-asignación-spec-2026-10-10))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `messaging.conversation.read` / `.manage`                                                                                                                          |
@@ -1563,10 +1599,21 @@ del login (spec `docs/superpowers/specs/2026-10-14-version-desplegada-design.md`
 | `PUT`    | `/api/v1/tenants/{tenantId}/settings`      | `tenancy.settings.update` |
 | `PUT`    | `/api/v1/tenants/{tenantId}/settings/logo` | `tenancy.settings.update` |
 | `DELETE` | `/api/v1/tenants/{tenantId}/settings/logo` | `tenancy.settings.update` |
+| `PUT`    | `/api/v1/tenants/{tenantId}/settings/identity` | `tenancy.settings.update` |
+| `PUT`    | `/api/v1/tenants/{tenantId}/settings/identity/logo` | `tenancy.settings.update` |
+| `DELETE` | `/api/v1/tenants/{tenantId}/settings/identity/logo` | `tenancy.settings.update` |
+| `PUT`    | `/api/v1/tenants/{tenantId}/settings/regional` | `tenancy.settings.update` |
+| `PUT`    | `/api/v1/tenants/{tenantId}/settings/customers` | `tenancy.settings.update` |
 
 El `GET` devuelve la configuración y un encabezado `ETag` con su versión. El
-`PATCH` exige enviar esa versión en `If-Match`; una versión desactualizada
+`PUT /settings` y `/settings/logo` exigen enviar esa versión en `If-Match`; una versión desactualizada
 produce `412 Precondition Failed`.
+
+Las rutas por sección (spec `docs/superpowers/specs/2026-11-30-settings-por-seccion-design.md`) son una por card
+de la pantalla: `identity` (nombre y logo), `regional` y `customers`. Su `If-Match` es el etag de la sección, que
+viaja en `sectionETags` de la respuesta (no el header `ETag`, que sigue siendo la versión): sin header, `428`; con
+uno que ya no es el vigente, `412 concurrency.conflict`. Un cambio en otra sección, suspender o reactivar no mueve el
+etag de ésta; si una escritura de otra sección gana el commit, la de ésta se reaplica sola.
 
 El logo se sube primero por la biblioteca de archivos (`POST /files` con
 `ownerType: "Tenant"`, `PUT` a la URL firmada, `POST /files/{id}/complete` — ver
@@ -1646,6 +1693,83 @@ de Soporte, en el idioma del tenant). El parámetro `radicado` del enlace de con
 El PDF de cotización y de pedido y el Excel de cotizaciones van en el idioma del tenant: en `es-ES` dicen «Presupuesto» y
 «Comercial», y los archivos se llaman `Presupuesto-N.pdf` y `presupuestos-….xlsx`. Pasar un tenant a `es-ES` regenera sus PDF guardados
 en el siguiente export, porque el idioma entra a la huella; el despliegue no regenera ninguno.
+
+#### Columnas y orden de una tabla, por usuario (`/auth/preferences/tables/{table}`)
+
+Spec: [2026-12-02 preferencias de tabla](docs/superpowers/specs/2026-12-02-identity-preferencias-tabla-design.md). Rutas hermanas de
+`/auth/preferences`, del módulo Identity. Sólo exigen sesión: sin permiso del catálogo, sin auditoría y con el tenant tomado del
+claim (ni la ruta ni el cuerpo lo nombran). Empieza por la tabla `orders`.
+
+| Método y ruta                                 | Headers                          | Cuerpo                                 | Respuesta                                                              |
+| --------------------------------------------- | -------------------------------- | -------------------------------------- | ---------------------------------------------------------------------- |
+| `GET /api/v1/auth/preferences/tables/{table}` | cookie de sesión, `X-Tenant-Id`  | —                                      | `200 { "columns": [{ "id", "visible" }] }` o `200 { "columns": null }` |
+| `PUT` a la misma ruta                         | los mismos y `X-Qep-Client: web` | `{ "columns": [{ "id", "visible" }] }` | `200`, lo guardado, con la forma del `GET`                             |
+| `DELETE` a la misma ruta                      | los mismos y `X-Qep-Client: web` | —                                      | `204`, también si no había nada                                        |
+
+- **`{table}`:** sólo `orders`, exacto (`Orders` no vale). Una tabla nueva es un cambio de código (`UserTablePreference.KnownTables`),
+  sin migración.
+- **`columns: null` en el `GET`:** no hay nada guardado (nunca eligió, o restableció). Es `200` y no `404`: un `404` sólo significa
+  «backend viejo» durante un rollout. El campo viaja siempre.
+- **`PUT`:** reemplaza la lista entera y conserva el orden recibido; repetirlo da lo mismo. No recorta ni cambia mayúsculas. `columns`
+  `null` o ausente (y un cuerpo vacío) es `422`, no un borrado: para restablecer existe `DELETE`. Gana la última escritura, sin
+  `If-Match`: el guardado es un solo `INSERT ... ON CONFLICT`, así que dos `PUT` a la vez no fallan y la fila queda con la lista
+  completa del último que confirma.
+- **Reglas de `columns`:** entre 1 y 50 elementos, ninguno `null`; `id` cumple `^[a-zA-Z0-9_-]{1,32}\z` y no se repite
+  (comparación ordinal); `visible` es obligatorio. Todas ocultas es válido (`number` no viaja y siempre se ve). El backend no conoce el
+  catálogo de columnas: un id bien formado que no exista se guarda y lo descarta el cliente.
+- **Errores:** `401` sin sesión (con el stub, también sin `X-Subject-Id` o `X-Tenant-Id` válidos); `403` genérico, sin `code`, para una
+  sesión sin tenant activo (falta `X-Tenant-Id`, no es miembro o la membresía no está activa), el mismo de `/auth/preferences`; `403`
+  del middleware CSRF en `PUT` y `DELETE` sin `X-Qep-Client: web`; `422 identity.preference.table.invalid` para una tabla
+  desconocida (en los tres métodos); `422 identity.preference.columns.invalid` para `columns` inválido. Se revisa primero el tenant,
+  luego la tabla y luego las columnas. Los `422` son de dominio y **no llevan el mapa `errors`**.
+- **Almacenamiento:** `identity.user_table_preferences`, clave `(user_id, tenant_id, table_key)`, `columns jsonb`; FK a
+  `identity.users` con `ON DELETE CASCADE`, así que el borrado del usuario la limpia sin worker propio. Sin FK a tenants. Quitar a un
+  miembro cuyo usuario se conserva no borra su fila: reaparece si vuelve a ese tenant. El `PUT` lleva un tope de cuerpo de 16 KB
+  (`RequestSizeLimitAttribute`, que aplica Kestrel).
+- **Despliegue:** migración aditiva `AddUserTablePreferences` (sólo `CREATE TABLE`), que corre bajo el candado de arranque. Backend
+  primero; durante el rollout un pod viejo responde `404` y el frontend conserva su copia local. Reversa: volver a la imagen
+  anterior; la tabla queda sin uso y no se corre el `Down`, que perdería lo guardado.
+
+### Crear un workspace desde la sesión
+
+Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-design.md). «Workspace» es el nombre de pantalla de un tenant.
+
+| Método | Ruta                                    | Permiso                                                                 |
+| ------ | --------------------------------------- | ----------------------------------------------------------------------- |
+| `POST` | `/api/v1/tenants/{tenantId}/workspaces` | Ninguno: cualquier miembro activo, con el interruptor del tenant encendido |
+
+`{tenantId}` es el workspace **activo**, desde donde se crea, y tiene que coincidir con `X-Tenant-Id`. Va con la cookie de sesión y
+`X-Qep-Client: web`, sin `If-Match`. El cuerpo es `{ displayName, slug, timeZone?, language? }`; los dos opcionales, ausentes o
+vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /api/v1/tenants/{nuevo}/settings` y
+`{ tenantId, ownerUserId }`, donde `tenantId` es el **nuevo**. No emite otra cookie: la misma sesión ya sirve allá. La SPA relee
+`/auth/me` y sólo entonces cambia de workspace.
+
+- **Quién puede.** El interruptor es `tenancy.tenants.allow_member_workspace_creation`, apagado por defecto, y lo mueve la
+  [consola de operador](#consola-de-operador). Con él encendido no se mira el rol. La membresía, el estado y el interruptor se releen
+  de la base en cada pedido. No depende de `Registration:PublicTenantSignupEnabled`.
+- **Con qué nace.** Quien lo crea es su dueño con rol `admin`. Lleva los módulos del signup, país `CO` y moneda `COP`. No hereda nada
+  del tenant de origen.
+- **La pista del menú** es `activeTenants[].canCreateWorkspaces` en `/auth/me`. Sirve para dibujar la entrada, no autoriza, y no
+  refleja el tope de 24 horas.
+- **Repetir el mismo pedido** (misma persona, mismo `slug` y `displayName`) en los 10 minutos siguientes devuelve `201` con el
+  workspace ya creado, sin escribir nada.
+- **Si el aprovisionamiento falla** después de confirmar (roles o compra mínima), responde `201` igual y queda un log `Error` (4111)
+  con el id del tenant: sigue con los valores por defecto de ese módulo.
+
+| Estado | `code`                                     | Cuándo                                                                                         |
+| ------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| 401    | (ninguno)                                  | Sin sesión                                                                                     |
+| 403    | (ninguno)                                  | Sin `X-Qep-Client`                                                                             |
+| 403    | `authorization.denied`                     | Sin `X-Tenant-Id`, distinto del de la ruta, tenant ajeno, inexistente o inactivo, o membresía no activa |
+| 403    | `tenancy.workspace_creation.disabled`      | El interruptor está apagado                                                                    |
+| 422    | `validation.failed`                        | `errors.DisplayName` o `errors.Slug` vacíos; `TimeZone` de más de 100 o `Language` de más de 10 |
+| 422    | `tenancy.slug.invalid`, `.reserved`, `.taken` | Los de `register-tenant`                                                                    |
+| 422    | `tenancy.settings.display_name.invalid`, `.time_zone.invalid`, `.language.invalid` | Los de `register-tenant`                               |
+| 429    | `tenancy.workspace_creation.limit_reached` | Ya es dueño de 5 tenants creados en las últimas 24 horas (cuentan los de `/register`); trae `Retry-After` |
+| 429    | (sin cuerpo)                               | Política `credentials`: más de 10 intentos por minuto desde la misma IP                        |
+
+La auditoría guarda dos filas: `tenancy.tenant.registered` en el tenant nuevo y `tenancy.workspace.created` en el de origen, con el
+nuevo como recurso.
 
 ### Invitación de memberships
 
@@ -3090,6 +3214,25 @@ de arranque (si falla, el arranque falla). Un permiso nuevo en una plantilla só
 llega a los tenants nuevos. Un rol no se puede borrar mientras lo tenga una membresía
 `Invited`, `Active` o `Suspended` (`422 authorization.role.in_use`).
 
+Dos plantillas más llevan módulo (`RoleTemplate.RequiredModule = wms`): `warehouse_supervisor`
+(«Supervisor de bodega») y `warehouse_operator` («Operario de bodega»). No se siembran en el
+alta ni con la marca por tenant, sino cuando `wms` se prende en un tenant ya creado: la consola
+del operador (`ChangeTenantModulesHandler`) y el vínculo de distribuidor
+(`TenantModuleGrantService`) llaman, después del commit, a `ITenantModulesActivated`, y el
+adaptador de Bootstrapper `TenantRolesModuleActivation` llama a
+`ITenantRoleSeeder.SeedModuleTemplatesAsync` (si falla, log `Error` y el cambio de módulos
+sigue). Cada plantilla con módulo tiene su marca en `authorization.role_template_seeds`
+`(tenant_id, template_key)`: con marca no se vuelve a sembrar (ni duplica al apagar y prender, ni
+revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se pisa (sólo se
+escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
+marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
+asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage` y
+`wms.productivity.read`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
+`wms.count.perform`, `wms.pick.perform`, `wms.pack.perform` y `wms.shipment.dispatch`, sin
+`wms.stock.read` a propósito (un conteo es a ciegas). Un permiso nuevo en una plantilla no llega a los
+roles ya sembrados: se agrega desde la consola de roles.
+
 ### Acceso cruzado entre módulos, controlado
 
 `TenancyDbContext` mapea `AuditEntry` (que pertenece al módulo Audit) como
@@ -3242,7 +3385,7 @@ Meta» la muestra como «hace X»; no hay alerta de silencio (owner, 2026-11-16)
 Ninguna lleva tenant ni datos de la persona. El dashboard de Grafana `QEP Backend` no vive en este repo: está en
 `migracion-k8s/k8s/platform/dashboards/qep-backend-dashboard.yaml`.
 
-El cliente de Valkey (spec 2026-11-13) publica tres métricas en el meter `Qep.Platform`. Valkey **no** entra a
+El cliente de Valkey (spec 2026-11-13) publica cuatro métricas en el meter `Qep.Platform`. Valkey **no** entra a
 `/health/ready`: si se cae, cada área vuelve a su respaldo local y la caída se ve acá, no sacando pods del Service.
 
 | Métrica                         | Prometheus                                           | Etiqueta          | Qué mide                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -3250,6 +3393,7 @@ El cliente de Valkey (spec 2026-11-13) publica tres métricas en el meter `Qep.P
 | `qep.valkey.connected`          | `qep_valkey_connected`                               | —                 | 1 si el cliente del pod está conectado; 0 si está apagado (`Valkey:Enabled`), sin cadena o caído                                                                                                                                                                                                                                                                                                                                                                            |
 | `qep.valkey.fallbacks`          | `qep_valkey_fallbacks_total{area,reason}`            | `area`, `reason`  | Operaciones que no llegaron a Valkey (sin conexión, tope de `OperationTimeoutMs` o error) y usaron el respaldo del área: `presence`, `rate_limiting`, `sessions`, `permissions`, `send_budget`, `doorbells`, `api_key_touch`. `reason` es `NotConnected` (el multiplexer no estaba conectado), `TimeoutException` (pasó `OperationTimeoutMs`, 100 ms por defecto) o el tipo de la excepción (`RedisConnectionException`, `RedisServerException` con un `NOPERM` de la ACL…) |
 | `qep.valkey.operation.duration` | `qep_valkey_operation_duration_seconds` (histograma) | `area`, `outcome` | Cuánto tarda cada operación pedida con `ValkeyGateway.TryAsync`, medida desde el pod. `outcome`: `ok`, `error`, `late` (pasó el tope y después respondió; se mide al terminar) y `late_error` (pasó el tope y después falló). No mide `Publish` ni `Subscribe`, y sin conexión no hay operación que medir                                                                                                                                                                   |
+| `qep.valkey.operation.gc_pause` | `qep_valkey_operation_gc_pause_seconds` (histograma) | `area`, `outcome` | La pausa de GC del pod que cayó dentro de cada operación (`GC.GetTotalPauseDuration()` al terminar menos al empezar), registrada junto con su duración y con los mismos buckets. Separa un pod frenado por el GC de un Valkey lento |
 
 La alerta sobre las dos primeras no vive en este repo: está en `migracion-k8s`, con las demás reglas de la plataforma.
 
@@ -3319,7 +3463,18 @@ histogram_quantile(0.999, sum by (le, area) (rate(qep_valkey_operation_duration_
 ```
 
 Si las `late` caben casi todas bajo `le="0.15"` o `le="0.25"`, el tope está corto; si caen en segundos, el problema no se
-arregla subiéndolo. La segunda consulta da la proporción real de operaciones que se pierden. Para confirmar qué áreas están prendidas, en PowerShell (el ConfigMap no lleva
+arregla subiéndolo. La segunda consulta da la proporción real de operaciones que se pierden.
+
+Cuánto de cada operación fue pausa de GC del pod, con los mismos buckets que la duración:
+
+```promql
+sum by (le, area) (increase(qep_valkey_operation_gc_pause_seconds_bucket{outcome=~"late.*"}[24h]))
+sum by (area) (increase(qep_valkey_operation_gc_pause_seconds_sum{outcome=~"late.*"}[24h]))
+  / sum by (area) (increase(qep_valkey_operation_duration_seconds_sum{outcome=~"late.*"}[24h]))
+```
+
+Si las `late` llevan una pausa que cubre lo que pasaron del tope, la causa es el GC del pod, no Valkey; si la pausa es
+casi cero, el GC queda descartado. La segunda consulta da qué fracción del tiempo de las `late` fue GC. Para confirmar qué áreas están prendidas, en PowerShell (el ConfigMap no lleva
 secretos; nunca `get secret -o yaml` ni `-o json`):
 
 ```powershell
@@ -4081,8 +4236,9 @@ en `true`.
   lo cuenta.
 - **Asignación.** `POST …/conversations/{id}/take|transfer|release` con `If-Match`. Sólo el asignado
   responde (`messaging.conversation.assigned_to_other`); responder una conversación sin asignar la toma;
-  resolver no libera. Una conversación nueva de un cliente con dueño hereda el asignado si todavía puede
-  responder. `GET /messaging/assignees` lista a quién transferir. `assignedTo.isMe` lo calcula el servidor.
+  resolver no libera, pero el entrante que reabre una resuelta sí suelta al asesor. Una conversación nueva de un cliente con
+  dueño hereda el asignado de su conversación **no resuelta** más reciente con asesor, si todavía puede responder; sin ninguna,
+  nace sin asesor y el entrante se encola como el de cualquier conversación sin asesor. `GET /messaging/assignees` lista a quién transferir. `assignedTo.isMe` lo calcula el servidor.
 - **Indicador de escritura.** `POST …/conversations/{id}/typing` (`.manage`, sin cuerpo, 204) le muestra «escribiendo» al contacto en WhatsApp e
   Instagram, best effort. Es no-op si el asesor no podría contestar ya mismo, y no cambia la conversación ni la toma. Sólo sale hacia el contacto: Meta no avisa por webhook que el contacto esté escribiendo.
 - **Número compartido.** Dos clientes pueden tener el mismo WhatsApp (R3). Toda respuesta de **una** sola conversación (el detalle y las que devuelven su resumen) lleva
@@ -6981,10 +7137,10 @@ Módulo `Modules.Wms.{Domain,Application,Infrastructure,Api}`, esquema `wms`, cl
 
 **Cómo se prende.** Por la consola de operador: `POST /api/v1/tenants/{tenantId}/operator/tenants/{targetTenantId}/modules/changes`, que escribe
 la fila de `tenancy.tenant_modules` con `module_key = 'wms'` (con `catalog` ya prendido). Mientras el frontend no conozca la clave `wms`, la
-pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 `tenancy.module_not_enabled`; con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
+pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 sin cuerpo (la política frena antes que el handler: la máscara de módulos quita el permiso, así que no llega a decir `tenancy.module_not_enabled`); con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
 
-**Permisos.** Diecisiete, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
-`RequiredModules: [wms]`. Sólo el rol de sistema `admin` los trae; ningún otro. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
+**Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
+`RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
 `wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`. El resto es de fases
 posteriores.
@@ -7000,6 +7156,7 @@ posteriores.
   unidades `UND, KG, G, L, ML, M`. Lo escribe `IWmsProvisioner` con `INSERT … ON CONFLICT DO NOTHING`; una consulta directa a
   `wms.owners` de un tenant que nunca entró devuelve cero filas, y no es un error.
 - **Perfil sin fila:** el `GET /variant-profiles` lo calcula en memoria con `version: 0`; el `PUT` con `version: 0` lo crea.
+- **Selector y listado de variantes (spec 2026-11-28, G-2 y G-1).** `GET /wms/variants?search&page&pageSize` (`wms.document.read`, sin `catalog.product.read`) busca por nombre de producto, código y código de barras **exacto**, sólo variantes activas de productos activos, paginado por variante (`{ items: [{ variantId, productId, productName, variantName, code, barcode, baseUom }], page, pageSize, totalCount }`). `GET /variant-profiles/list?search&page&pageSize` (`wms.document.read`) pagina **todas** las variantes del catálogo con su perfil guardado o el default en memoria (`version: 0`); la ruta del lote `GET /variant-profiles?variantIds=` no cambia (sin ids sigue en 422). Los dos usan `IWmsCatalogReader.SearchVariantsAsync` (SQL de `WmsCatalogReader` en Bootstrapper).
 
 **`scannable` y el `ETag`.** `GET …/locations/scannable` devuelve `{ id, code, path, role }` de las ubicaciones no virtuales de la bodega y
 un `etag` que cambia cuando cambia cualquiera. La app lo guarda y manda `If-None-Match`: igual → 304 sin cuerpo. Es la cache con la que
@@ -7037,17 +7194,17 @@ un reverso: el agregado `HandlingUnit`, su tabla y sus rutas llegan con el corte
 
 | Ruta                                     | Permiso                  | Idempotencia                                              |
 | ---------------------------------------- | ------------------------ | --------------------------------------------------------- |
-| `GET /stock`                             | `wms.stock.read`         | —                                                         |
-| `GET /stock/summary`                     | `wms.stock.read`         | —                                                         |
-| `GET /stock/movements`                   | `wms.stock.read`         | —                                                         |
-| `POST /stock/export`                     | `wms.stock.export`       | — (entrega por correo)                                    |
+| `GET /stock`                             | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                 |
+| `GET /stock/summary`                     | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                   |
+| `GET /stock/movements`                   | `wms.stock.read`         | `warehouseId` ajeno o inexistente → 403                 |
+| `POST /stock/export`                     | `wms.stock.export`       | `warehouseId` del cuerpo ajeno o inexistente → 403; entrega por correo |
 | `POST /stock/movements/{id}/reverse`     | `wms.adjustment.approve` | IK                                                        |
-| `GET /adjustments`                       | `wms.document.read`      | —                                                         |
+| `GET /adjustments`                       | `wms.document.read`      | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Proposed`, `Approved`, `Posted`, `Rejected`, `all`) |
 | `POST /adjustments`                      | `wms.adjustment.propose` | IK                                                        |
 | `POST /adjustments/{id}/approve`         | `wms.adjustment.approve` | — (versión)                                               |
 | `POST /adjustments/{id}/reject`          | `wms.adjustment.approve` | — (versión)                                               |
 | `POST /adjustments/{id}/post`            | `wms.adjustment.approve` | SK: `adjustment:{id}:post:{version}`; el header se ignora |
-| `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos)                                     |
+| `POST /imports/initial-balances/preview` | `wms.adjustment.propose` | — (no escribe saldos); `warehouseId` ajeno o inexistente → 403 |
 | `POST /imports/initial-balances/commit`  | `wms.adjustment.propose` | IK                                                        |
 
 **`Idempotency-Key`.** Sin header en una ruta IK: 428 `wms.idempotency_key_required`. Misma clave y mismo cuerpo: la respuesta guardada
@@ -7107,7 +7264,12 @@ rastreo; si el owner prefiere otra regla, se relaja en `VariantLogisticsProfile.
 Spec [`docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md`](docs/superpowers/specs/2026-11-26-wms-tareas-y-operaciones-design.md)
 §6. Una tarea (`wms.tasks`, con `task_lines` y `task_events`) es una intención; el ledger es el hecho. Crear, asignar, priorizar o
 cancelar nunca mueve stock: sólo la confirmación de una línea, que escribe un movimiento `InternalMove` con documento
-`("Task", taskId, lineId)`. En este corte hay un solo tipo, `Move` (movimiento interno), y ejecutarlo exige `wms.putaway.perform`.
+`("Task", taskId, lineId)`. Hay tres tipos: `Move` (movimiento interno, `wms.putaway.perform`), `Count` (conteo ciego, `wms.count.perform`) y
+`Putaway` (almacenamiento dirigido de lo recibido, `wms.putaway.perform`; ver «Almacenamiento dirigido (T4)» más abajo).
+
+**`allowedActions` (G-7).** `TaskDto`, `TaskSummaryDto` y `AdjustmentDto` traen la lista de lo que el estado deja hacer, calculada por el dominio y cruzada con el permiso de quien llama (`wms.task.manage`, `wms.adjustment.approve`; sin él, vacía), en camelCase y en el orden de los botones. Tareas: `publish`, `hold`, `assign`, `unassign`, `changePriority`, `cancel`, `cancelLine` (en `Planned` también se asigna, se quita la asignación y se cancelan líneas). Ajustes: `approve`, `post`, `reject`. No refleja la separación de funciones del ajuste de conteo ni su vencimiento (422 al actuar).
+
+**Quién hizo qué en un ajuste (G-5).** `proposedBy`, `approvedBy` y `rejectedBy` son **membresías** (`Guid.Empty` es el sistema) y `AdjustmentDto` trae `proposedByName`, `approvedByName`, `rejectedByName` y `ownerName`; las filas anteriores guardan un id de usuario y se muestran «Sin nombre». Proponer, aprobar y rechazar exigen membresía activa (403 sin ella).
 
 **Estados.** `Planned` (creada sin publicar o retenida), `Ready` (en el pool), `Assigned` (preasignada), `InProgress` (reclamada con lease),
 `Done` y `Cancelled` (terminales). Cada transición sube `version` y deja un evento; el latido no.
@@ -7118,9 +7280,10 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
-| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | — |
-| `GET /tasks/summary?warehouseId` | `wms.document.read` | Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
-| `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo |
+| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }] }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403 |
+| `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Planned`…`Cancelled` y `all`) con los filtros salvo `status`; cada tarea trae `allowedActions` |
+| `GET /tasks/summary?warehouseId` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403. Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
+| `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
 | `GET /tasks/{id}` | `wms.document.read` | La única respuesta con `events` |
 | `POST /tasks/{id}/publish`, `/unassign` | `wms.task.manage` | `{ version }` |
 | `POST /tasks/{id}/hold` | `wms.task.manage` | `{ version, reason? }` |
@@ -7132,14 +7295,15 @@ sin `events` y se auditan.
 
 | Ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
-| `GET /tasks/mine?warehouseId` | — | `{ current, assigned }` |
-| `POST /tasks/next` | `{ warehouseId, deviceId }` | 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
+| `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
+| `POST /tasks/next` | `{ warehouseId, deviceId }` | `warehouseId` ajeno o inexistente → 403 (antes que `TaskMemberBusy`). 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
 | `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
 | `POST /tasks/{id}/lines/{lineId}/count` (IK) | `{ leaseToken, locationId, lotId?, quantityCounted, occurredAt, deviceId }` | 200 la tarea |
+| `POST /tasks/{id}/lines/{lineId}/location-full` (IK) | `{ leaseToken, locationId, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea con las sugerencias nuevas (T4); sólo un `Putaway` |
 
 `short` confirma lo encontrado hacia el destino planeado, cierra la línea como `Short` y deja la novedad en la misma transacción y con
 la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tipo `Count` (permiso `wms.count.perform`); `confirm` y
@@ -7176,7 +7340,7 @@ Una **novedad** (`Incident`) es algo que el operario o el sistema encontró dist
 
 | Ruta                                                   | Permiso                                              | Cuerpo                                                                                                                                  | Respuesta                                                                             |
 | ------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `GET /incidents?warehouseId&status&type&page&pageSize` | `wms.document.read`                                  | —                                                                                                                                       | página de novedades (BFF: códigos, nombres y producto ya resueltos)                   |
+| `GET /incidents?warehouseId&status&type&page&pageSize` | `wms.document.read`                                  | `warehouseId` ajeno o inexistente → 403                                                                                                 | página de novedades (BFF: códigos, nombres y producto ya resueltos)                   |
 | `GET /incidents/{id}`                                  | `wms.document.read`                                  | —                                                                                                                                       | la ficha, con `allowedResolutions`, `canBeRejected`, evidencia e historia             |
 | `POST /incidents` (IK)                                 | `wms.document.read` + permiso de algún tipo de tarea | `{ warehouseId, type, locationId?, variantId?, lotId?, quantity?, rawCode?, note, photoFileIds?, sourceTaskId?, occurredAt, deviceId }` | 201 la ficha (200 si se repite la clave). Sólo `UnreadableLabel` y `LocationMismatch` |
 | `POST /incidents/{id}/review`                          | `wms.discrepancy.resolve`                            | `{ version }`                                                                                                                           | la ficha                                                                              |
@@ -7215,6 +7379,107 @@ los cortes siguientes no repiten este problema.
 
 **Migraciones:** `Wms` `AddWarehouseTasks`, `AddTaskBoardIndexes` (índices del tablero y del listado), `AddTaskEventRecordedAt` (`recorded_at` en `task_events`, el orden de la historia), `AddIncidentsAndShortLines` (novedades, evidencia e historia; la línea `Short`) y `AddCountTasks` (el tipo `Count`, `task_lines.quantity_counted`) y `AddIncidentsTenantReportedIndex` (índice `(tenant_id, reported_at, number)` de la bandeja de novedades).
 
+#### Almacenamiento dirigido (T4)
+
+Spec `docs/superpowers/specs/2026-11-28-wms-t4-almacenamiento-dirigido-design.md`; plan `docs/superpowers/plans/2026-11-28-wms-t4-almacenamiento-dirigido.md`.
+
+Lo que la recepción deja en el muelle como `Received` llega a un bin y recién ahí es `Available`, guiado por el servidor. Confirmar una
+recepción, `CompleteLot`, aceptar un `LateCount` y aceptar un sobrante o un producto no esperado generan **una tarea `Putaway` por línea suelta
+(variante + lote)** en la misma transacción (numeración `task-seq` antes del ledger). El operario la pide con `POST /tasks/next`; al
+reclamarla el servidor guarda en la línea hasta tres ubicaciones (`suggestedLocations`: consolidar con lo mismo `Available`, clase de
+almacenamiento, que quepa por `max_units`, `putaway_priority` descendente, `path`), y la primera es `toLocationId`. Escanear una sugerida no
+pide motivo; otro bin pide `overrideReason` (422 `wms.task.location_mismatch` sin él). Sin candidatas el reclamo no falla: la línea queda sin
+sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Received)` a `(bin, Available)`.
+
+- **Ubicación llena.** `POST /tasks/{id}/lines/{lineId}/location-full` deja una novedad `LocationFull` sobre el bin escaneado (con su `Count`
+  ciego), no toca el ledger y vuelve a sugerir sin **ningún** bin reportado lleno para esa línea (vacías si no queda ninguno). El bin tiene que ser
+  una ubicación física de la bodega que admita almacenamiento y distinta del muelle (422 `wms.task.location_invalid`); sobre un `Move`, un
+  `Count` o una línea cerrada, 422 `wms.task.invalid_transition`.
+- **Cantidad que no coincide.** `short` con `incidentType = "QtyMismatch"` en un `Putaway` (`ShortMove` y `LocationMismatch` ahí dan 422
+  `wms.incident.type_not_allowed`): lo encontrado va al bin planeado y el `Count` del muelle verifica la diferencia. Las dos novedades nuevas
+  sólo se aceptan (`Accept`).
+- **Encender la recepción.** `GET /settings` (`wms.document.read`) devuelve `{ receivingEnabled, version }` (sin fila: apagada y `0`; la rama del
+  aviso en vivo le suma `urgentFreeTaskPush`) y `PUT /settings/receiving` (`wms.warehouse.manage`) `{ receivingEnabled, version }` la enciende o la
+  apaga: `version = 0` crea la fila, una versión vieja es 412 y apagar con documentos de entrada abiertos es 422
+  `wms.settings.receiving_has_open_documents` (con `openDocumentCount`). Se audita (`wms.settings.updated`). **Encenderla bloquea el «Recibir»
+  manual de Compras** de toda la empresa (422 `purchases.order.receive_by_wms`). El `Putaway` ya generado se ejecuta con la recepción apagada.
+- **Roles.** La plantilla `warehouse_operator` suma `wms.receipt.perform` (el operario cuenta en el muelle); las plantillas no pisan roles
+  existentes: a los tenants que ya prendieron `wms` se les agrega a mano en la consola de roles.
+- **Despliegue.** La migración `AddPutawayTasks` es sólo de expansión (`CK` más amplios, una columna nula). Antes de revertir el código hay que
+  cerrar o cancelar las `Putaway` abiertas. Hasta T5, las ventas descuentan de la ubicación general: con el putaway repartiendo en otros bins, la
+  general queda en negativo y esos bins en positivo (el total por variante y bodega sigue cuadrando).
+
+**Eventos de inventario detenidos** (spec `2026-11-28-inventario-eventos-detenidos-design.md`). El consumidor `wms.inventory-events`
+reintenta un evento que falla con la curva 5 s, 30 s, 5 min, 15 min, 30 min, 1 h, 2 h, 4 h y 8 h, y **en el intento 10 lo detiene**: deja
+de reclamarlo (su `claimed_until` pasa a `9999-12-31`), sigue sin procesar (por eso la puerta por documento sigue frenando a los eventos
+siguientes de ese documento), deja una fila en `wms.inventory_event_stops` y avisa en la campana (`WmsInventoryEventStopped`, con
+`{ stopId, documentType, documentId }`) a los miembros con `wms.inventory_event.manage`, por el evento `wms.inventory.event-stopped.v1`.
+La métrica `qep.wms.inventory.documents_stopped` cuenta las detenciones. Todo exige `wms.inventory_event.manage` (sólo `admin`).
+
+| Ruta                                                   | Cuerpo                | Respuesta                                                                                                          |
+| ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /inventory/stopped-events?status&page&pageSize`   | —                     | página, las `Stopped` primero, con `counts { stopped, retried, discarded }` del tenant entero                      |
+| `GET /inventory/stopped-events/{stopId}`               | —                     | documento, evento, intentos, error, `lines` del evento e `history` de las detenciones del mismo mensaje            |
+| `POST /inventory/stopped-events/{stopId}/retry`        | —                     | el detalle ya `Retried`; el mensaje vuelve a cero intentos y se reclama en el siguiente lote                       |
+| `POST /inventory/stopped-events/{stopId}/discard`      | `{ reason }` (≤ 500)  | `{ stop, notApplied { documentType, documentId, eventName, lines } }`; 422 `validation.failed` sin motivo           |
+
+Errores: `wms.inventory_event_stop.not_found` (404) y `wms.inventory_event_stop.not_stopped` (422, ya reintentada o descartada). Descartar
+marca el mensaje procesado **sin efecto**: el inventario de ese evento no se aplica, los siguientes del documento sí, en orden, y se audita
+(`wms.inventory_event.discarded`).
+
+#### Pedidos de salida: totales y conteo de placas
+
+Spec `docs/superpowers/specs/2026-12-02-wms-totales-salida-design.md`. Sin migración ni permisos nuevos: son campos aditivos de lectura.
+
+`OutboundOrderDto` (la ficha y lo que devuelven `POST /outbound-orders`, `GET /outbound-orders/{id}`, `allocate`, `dispatch`, `accept-short` y
+`cancel`) trae, **al final y nunca nulos**, seis campos que el servidor suma para que la consola no sume en el navegador (BFF):
+
+| Campo               | Qué es                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quantityTaken`     | `quantityInHand + quantityPicked`: lo que ya salió hacia empaque (incluye lo cruzado)                                                       |
+| `quantityInHand`    | lo que un operario lleva ahora (reservas abiertas del pedido en `HANDLING`)                                                                 |
+| `quantityPicked`    | «en empaque»: lo entregado en una estación. **Acumulado**, no baja al empacar ni al despachar                                               |
+| `quantityPacked`    | lo que quedó en placas **al terminar el empaque**; 0 mientras se empaca                                                                     |
+| `quantityWaived`    | lo renunciado con `accept-short`: pedido = asignado + en espera + faltante + renunciado                                                     |
+| `handlingUnitCount` | placas no `Closed` del pedido; **despachado**, con cuántas salió (placas distintas de sus reservas `Consumed`, igual al evento del despacho) |
+
+Cada total es la suma de las líneas **no canceladas** y vale 0 en un pedido cancelado (`IsVoid` en `OutboundOrderComposer`: una sola regla para
+línea, ficha y lista, salvo el `quantityWaived` de la línea, que viaja sin ella). Mezclan unidades base: comparan avance contra lo pedido, no son una cantidad física. `LineCount` sigue contando también las
+canceladas. La lista (`OutboundOrderSummaryDto`) no gana campos, pero su `handlingUnitCount` usa la misma regla de la ficha (antes era 0 mientras se
+empacaba y después de despachar) y sus `quantityPacked` y `quantityInHand` de lo cancelado pasaron a 0.
+
+- **Cancelado y vuelto a liberar:** el pedido cancelado y su reemplazo comparten `OrderId` y `OrderLineId`; sin el `IsVoid` en `InHandOf`, el
+  cancelado mostraba lo que el operario lleva para el nuevo (probado en `OutboundTotalsApiTests`). **`allocations` de la ficha del cancelado
+  tiene el mismo defecto y sigue sin arreglar** (filtra por `OrderId` y `OrderLineId`, sin mirar el estado ni el pedido de salida): muestra las
+  reservas abiertas del reemplazo.
+- **Sin N+1 en la lista:** `ComposeSummariesAsync` hace como máximo dos consultas de conteo por página (`IHandlingUnitRepository.CountLiveBySourceAsync`
+  para los no despachados y `IOutboundReservations.CountDispatchedUnitsAsync` para los `Shipped`), ambas con el tenant. La de despachados mira
+  `demand_id` (el pedido de Quotations), por eso sólo se llama con pedidos `Shipped`: un cancelado puede compartirlo con su reemplazo.
+- **Respuestas repetidas:** liberar y despachar guardan su JSON en el recibo de idempotencia; el reintento de una operación anterior al despliegue
+  llega sin los campos nuevos. Es inocuo: la consola los lee como ausentes y el siguiente `GET` los trae.
+
+#### Productividad de los operarios
+
+Specs `docs/superpowers/specs/2026-12-02-wms-mi-dia-design.md` («Mi día») y `2026-12-02-wms-productividad-supervisor-design.md` (el supervisor, con la
+definición de cada cifra en §5). Las tres son lecturas por bodega, con una sola regla de cálculo (`ProductivityCalculator`):
+
+| Ruta (bajo `/warehouses/{warehouseId}`) | Permiso | Respuesta |
+| --- | --- | --- |
+| `GET /me/productivity?period=today\|week` | `wms.document.read` y algún permiso de tipo de tarea | Lo propio: cifras, lista (100) y promedio anónimo de la bodega, o `null` con menos de 3 personas además de quien consulta |
+| `GET /productivity?period=&from=&to=` | `wms.productivity.read` | El equipo: `totals`, `uncreditedTasks` y `operators[]` con `figures`, `shift` (o `null`), `shiftsElsewhere`, `sharedTasks` y `byType` |
+| `GET /productivity/{memberId}?period=&from=&to=` | `wms.productivity.read` | El mismo objeto de `operators[]` en `operator`, y `completed` (200, la más reciente primero, con `completedTruncated`) |
+
+- **Períodos del supervisor:** `today` (por defecto, la fecha local de la bodega), `week`, `month` y `range` con `from` y `to` (`yyyy-MM-dd`, 31 días
+  como máximo). Un valor malo es 422 `validation.failed` con `period`, `from` o `to` en `errors`; más de 10 000 tareas cerradas en la ventana, 422
+  `wms.productivity.too_many_tasks`.
+- **403, nunca 404:** tenant o bodega ajenos, `memberId` sin nombre ni datos en el tenant. Sin el permiso, o con `wms` apagado (la
+  máscara lo quita), lo frena la política: 403 sin cuerpo.
+- **Turno olvidado:** cada turno cuenta a lo sumo hasta su fin vigente más la tolerancia; `openShifts` avisa que sigue abierto.
+- **Auditoría:** las dos rutas del supervisor escriben `wms.productivity.viewed` **antes** de responder, una vez por día local para el mismo actor,
+  recurso, bodega y fechas. Si no se puede escribir, la petición falla y no salen datos.
+- **Despliegue:** sin migración. El permiso llega a `admin` y al «Supervisor de bodega» de los tenants a los que se les prenda `wms` desde ahora; en
+  los que ya lo tienen se agrega a mano en la consola de roles, con todos los pods en el build nuevo.
+
 ## Verificación
 
 ```powershell
@@ -7229,7 +7494,11 @@ dotnet test --no-build
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
 | Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | De noche, o antes de llevar `develop` a `main` |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o antes de llevarlo a `main` |
+
+La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
+PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin
+`qcode-dev-ai`. El resultado se refleja en la tarjeta de estado de las pruebas, comparado con la corrida anterior.
 
 ```powershell
 .\scripts\test-feature.ps1                 # compara contra develop
@@ -7246,17 +7515,31 @@ completa. Lee los avisos: dicen qué quedó sin probar y qué «Requiere autoriz
 prueba de `ArchitectureTests` modificada o una referencia nueva entre módulos). El reporte queda en
 `TestResults\feature\report.md`, y sale con 1 si un paso falla, no deja `.trx` o su filtro no ejecuta ninguna prueba.
 
-Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio. Para programarlo todas las
-noches (se registra una vez, desde la raíz del checkout que quieras probar):
+Las unitarias y `ArchitectureTests` que el gate elige **corren en paralelo** (la mitad de los procesadores, con tope de 6;
+cada una con su `.trx` y su `output.log`); la integración y `Bootstrapper.UnitTests` (su Valkey de prueba usa un contenedor)
+siguen de una en una. Un gate con sólo unitarias de 9 proyectos tarda ~35 s, no minutos. Funciona en Windows PowerShell 5.1.
+
+Un reporte completo en verde vale para el commit que dice su encabezado, con el árbol limpio, y sólo si el título dice
+`terminado`: mientras la corrida sigue dice `en curso, N de M proyectos`. Para programarlo todas las noches (se registra
+una vez, desde la raíz del checkout que quieras probar; el ejemplo es del Programador de tareas de Windows, y en el Mac se
+usa el programador de allá con `pwsh`) se lanza con `tablero-pruebas.ps1` del plugin `qcode-dev-ai`, que
+corre el comando del perfil (`.claude/flujo.md` § Tablero de pruebas) y copia `TestResults\report.md` a la tarjeta
+`[pruebas]` del tablero mientras avanza:
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -File `"$PWD\scripts\run-all-tests.ps1`""
+$plugin = Get-ChildItem "$HOME\.claude\plugins\cache\qcode-dev-ai\qcode-dev-ai" -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -WorkingDirectory $PWD -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$($plugin.FullName)\scripts\tablero-pruebas.ps1`""
 Register-ScheduledTask -TaskName "qep-backend-pruebas" -Action $action -Trigger (New-ScheduledTaskTrigger -Daily -At 1am)
 ```
 
-Necesita el equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso falta no hay
-reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas del propio selector se corren con
-`powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1`.
+Para que la tarjeta se actualice, inicia sesión en Trello una vez en tu PC con
+`& "$($plugin.FullName)\scripts\tablero-pruebas.ps1" -Login -Key '<API key del equipo>'` (plugin 0.10.0 o posterior): pide
+el permiso en el navegador y guarda el token cifrado para tu usuario de Windows, sin pegar tokens. Los detalles, y la
+alternativa con `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno, están en `docs/tablero-pruebas.md` del plugin. Sin sesión
+la suite corre igual y el avance queda sólo en `TestResults\`. La clave y el token nunca van en el repo. Necesita el
+equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
+falta no hay reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas de los propios scripts se corren
+con `powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1` y `scripts\tests\SuiteProgress.Tests.ps1`.
 
 ### Correr todas las pruebas y sacar el reporte de fallas
 
@@ -7273,6 +7556,16 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
 con ese número; los demás, con 4. `-MaxThreads` pisa los dos casos: úsalo si una corrida agota puertos o conexiones.
 
+**Postgres ya migrado.** Los harness que usan `MigratedPostgres` (`tests/Shared/`, enlazado en cada proyecto de integración)
+arrancan cada contenedor desde una imagen local, `qep-postgres-migrada:<hash>`, con las migraciones ya aplicadas: la primera
+prueba que la necesita la construye (lo que tarda un arranque con migraciones) y las demás arrancan en ~1 s en vez de migrar
+los 33 módulos. El hash sale de los assemblies de producción, así que un cambio de código da una imagen nueva; las de más de 3
+días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas:
+
+```powershell
+docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach-Object { docker image rm $_ }
+```
+
 Antes de correrlo:
 
 - **Docker Desktop debe estar corriendo** (`docker info` responde). Sin daemon, todas las pruebas de integración
@@ -7283,9 +7576,23 @@ Antes de correrlo:
 
 Salida, en `TestResults/` (ignorada por git y borrada en cada corrida):
 
-- `report.md`: tabla por proyecto (total, pasan, fallan, segundos), las causas de falla más repetidas y la lista de
-  pruebas que fallan por proyecto.
+- `report.md`: en qué proyecto va y desde cuándo, la tabla por proyecto (estado, total, pasan, fallan, segundos), las
+  pruebas colgadas, las causas de falla más repetidas y la lista de pruebas que fallan por proyecto. **Se reescribe al
+  empezar y al terminar cada proyecto**, así que sirve para ver el avance sin esperar al final.
+- `progress.log`: una línea con hora por cada proyecto que empieza y termina. Para seguirlo en vivo:
+  `Get-Content TestResults\progress.log -Wait`.
 - `<proyecto>/<proyecto>.trx`: el detalle completo. Ábrelo con `Get-Content -LiteralPath` (los nombres llevan corchetes).
+- `<proyecto>/output.log` y `error.log`: lo que imprimió `dotnet test`.
+
+El estado de un proyecto es `verde`, `ROJO` (hay fallas), `abortado` (el host murió antes de terminar), `ROJO, abortado`
+(las dos cosas), `sin pruebas` o `sin trx`. El script sale con `1` si algún proyecto no quedó en `verde`, y falla sin
+correr nada si `-Filter` no coincide con ningún proyecto.
+
+**Un proyecto colgado se corta solo.** Si pasan 15 minutos sin que empiece ni termine ninguna prueba
+(`-HangMinutes`, `0` lo apaga), `--blame-hang-timeout` mata el host, el proyecto queda `abortado`, el reporte nombra las
+pruebas que seguían corriendo y la corrida sigue con el siguiente. Lo que venía después de la colgada en ese proyecto no
+corrió: repítelo por nombre. Con xunit v3 el ejecutable de pruebas sobrevive a su host, con sus contenedores y su
+memoria; el script lo detiene y lo anota en `progress.log`.
 
 La suite cubre reglas de los agregados Tenant, Membership y User, dependencias
 entre capas, aislamiento entre tenants, permisos de solo lectura, invitaciones

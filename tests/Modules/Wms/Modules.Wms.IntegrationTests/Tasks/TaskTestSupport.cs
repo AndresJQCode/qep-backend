@@ -51,6 +51,41 @@ internal static class TaskTestSupport
             sourceId ?? Guid.CreateVersion7(),
             createdAt ?? DateTimeOffset.UtcNow);
 
+    /// <summary>Un picking (T6) publicado, del sistema, con una línea por cantidad desde <paramref name="from"/> (el bin de la
+    /// configuración si falta), sin asignación: el Bloque 2 lo prueba sin pedido de salida.</summary>
+    public static WarehouseTask NewPick(
+        LedgerSetup s, Guid? from = null, DateTimeOffset? createdAt = null, Guid? lot = null, Guid? reservationId = null, params decimal[] quantities) =>
+        WarehouseTask.CreatePick(
+            s.TenantId,
+            $"T-{Guid.NewGuid():N}"[..32],
+            new WarehouseId(s.WarehouseId),
+            new OwnerId(s.OwnerId),
+            [.. (quantities.Length == 0 ? [5m] : quantities).Select(quantity => WarehouseTaskLine.CreatePick(
+                s.VariantId, lot is { } id ? new LotId(id) : null, new LocationId(from ?? s.BinA), quantity, reservationId))],
+            Guid.CreateVersion7(),
+            null,
+            createdAt ?? DateTimeOffset.UtcNow);
+
+    /// <summary>Un picking reclamado por <paramref name="member"/> desde <c>zebra-01</c> con <paramref name="taken"/> tomado de su primera
+    /// línea, sólo en el dominio (sin ledger): para probar <c>NeedsRecovery</c> y los guardas sin mover stock.</summary>
+    public static WarehouseTask HoldingPick(LedgerSetup s, Guid member, decimal taken = 2, DateTimeOffset? at = null)
+    {
+        var when = at ?? DateTimeOffset.UtcNow;
+        var task = NewPick(s, createdAt: when);
+        task.Claim(member, "zebra-01", when);
+        task.TakeLine(member, task.LeaseToken!.Value, "zebra-01", task.Lines[0].Id, taken, null, when);
+        return task;
+    }
+
+    /// <summary><see cref="HoldingPick"/> con el reclamo ya vencido en el dominio: <c>NeedsRecovery</c>.</summary>
+    public static WarehouseTask RecoveringPick(LedgerSetup s, Guid member, decimal taken = 2)
+    {
+        var when = DateTimeOffset.UtcNow;
+        var task = HoldingPick(s, member, taken, when);
+        Assert.True(task.ExpireLease(when.AddMinutes(16)));
+        return task;
+    }
+
     public static WarehouseTaskLine Line(
         LedgerSetup s, Guid from, Guid to, decimal qty = 5, Guid? lot = null, StockStatus status = StockStatus.Available) =>
         WarehouseTaskLine.Create(

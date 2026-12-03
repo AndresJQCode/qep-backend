@@ -3,6 +3,90 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige.
 
+- 2026-12-02 — Mergeado a `develop`, sin push: **totales y conteo de cajas en la ficha del pedido de salida** del WMS; la lista cambia `handlingUnitCount` y muestra 0 en lo cancelado; sin migración (rama `feature/wms-totales-salida`, tarjeta `mw2zI6OQ`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **columnas y orden de la tabla de pedidos por usuario y tenant** (`/auth/preferences/tables/orders`), con la migración aditiva `AddUserTablePreferences`; backend antes que frontend (rama `feature/identity-preferencias-tabla`, tarjeta `oWS2TsrE`).
+- 2026-12-02 — Mergeado a `develop`, sin push: el **Valkey de prueba espera con `ping`** y no con el log, que salía vacío con el reloj de Docker atrasado y colgaba la corrida (rama `fix/pruebas-valkey-espera`, tarjeta `hI2V4alr`).
+- 2026-12-02 — Mergeado a `develop`, sin push: una **conversación nueva hereda el asesor sólo de conversaciones sin resolver**, en WhatsApp e Instagram, por decisión del owner (rama `fix/messaging-heredar-asesor`, tarjeta `HgHMgr0m`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **hotfix, el entrante que reabre una conversación resuelta suelta al asesor** y vuelve a despertar al bot; la rama `hotfix/messaging-reapertura-libera-asesor` (`f6a5b73af`, sobre `main`) queda para que el owner la lleve a `main` (tarjeta `SUGppPdj`).
+- 2026-12-02 — Decisión del owner: el **tope de ramas abiertas sube de 3 a 5**, porque dos cupos los ocupan ramas en pausa; siguen 2 implementadores y las corridas de integración en fila (rama `chore/tope-de-ramas`).
+- 2026-12-02 — Mergeado a `develop`, sin push: el **PDF de la orden de compra rotula el documento del proveedor** como el de la cotización y ya no imprime `TAX_ID` (rama `fix/purchases-pdf-rotulo`, tarjeta `waUlhkg2`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **reporte de esperas de mensajería** en ruta propia (`/messaging/reports/waits/summary`), sin cambiar `summary` (rama `feature/messaging-reporte-esperas`, tarjeta `7ohHcTVW`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **pruebas rojas heredadas** de Notifications, Payroll, Scheduling y Wms corregidas, sin tocar el producto; la de Purchases espera al owner en `waUlhkg2` (rama `fix/pruebas-rojas-heredadas`, tarjeta `IHEd9HJg`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS T8 cross-docking contra faltantes**, apagado por bodega; el muelle sale de la asignación desde el despliegue (rama `feature/wms-t8-crossdock`, tarjeta `D1YPHeFW`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS T7 empaque, alistamiento y despacho** (placas, `Pack`, `Stage`, despacho SK, producto equivocado, consumidor en Quotations); se despliega con corte (rama `feature/wms-t7-empaque`, tarjeta `UxXTIbwK`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **WMS Mi día**, productividad propia del operario con promedio de bodega anónimo (rama `feature/wms-mi-dia`, tarjeta `ub6gvlJB`).
+- 2026-12-02 — Mergeado a `develop`, sin push: la **encuesta de Soporte deja de contar como respuesta** en el reporte de mensajería, por decisión del owner (rama `fix/reporte-encuesta-soporte`, tarjeta `9TlxaHPo`).
+- 2026-12-02 — Mergeado a `develop`, sin push: **reporte de mensajería exacto** — respuesta de asesor sólo humana, promedio y medianas por bucket, y usuarios atendidos por ventana (rama `feature/reporteria-mensajeria`, tarjeta `9TlxaHPo`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS T6 picking de dos pasos** (`HANDLING`, `Pick`, `NeedsRecovery`, pedido `Picking`/`Picked`); se despliega con corte (rama `feature/wms-t6-picking`, tarjeta `ywZpqnWn`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **horarios de turno por bodega y cierre automático del turno** (extensiones, lista del día, interruptor apagado hasta Android 5/5) (rama `feature/wms-turnos`, tarjeta `lnJPO3e6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **carrera de adopción de conversación vieja en Messaging** — la entrega que pierde la adopción ya no lanza `CustomerVanishedException` ni espera al lease; relee y entra en la conversación adoptada (rama `fix/messaging-carrera-bsuid`, tarjeta `ykAsECav`).
+- 2026-12-01 — Mergeado a `develop`, sin push: la **asignación de salida no usa lotes vencidos** (merge `3331c949d`, tarjeta `20VaiNKf`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **reclamo de tarea mantenido por SignalR (R1)**; el latido sigue respondiendo hasta R2 (merge `590b62e90`, tarjeta `mzyMC4M6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **flujo de pruebas** — la suite completa corre en el Mac del owner, el gate corre las unitarias en paralelo (9 proyectos en 35 s), regla de bloques y de pruebas unitarias versionadas, y `run-all-tests.ps1` sin CIM para pwsh en macOS (merge `79b0e52ac`, tarjeta `2hfjScVk`).
+- 2026-12-01 — Mergeado a `develop`, sin push, los specs aprobados de **WMS turnos por bodega** y **reclamo por SignalR** (merge `766927dfb`, tarjetas `lnJPO3e6` y `mzyMC4M6`).
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R3 a R5** (merge `f682ef3ea`, tarjeta `Sef5oi3J`): `NoSignal`, motor de asignación automática con ofertas y `next` exige `Available` tras un interruptor apagado; integración 90/90.
+- 2026-12-01 — Mergeado a `develop`, sin push: **WMS disponibilidad del operario, R1 y R2** (merges `779aa0d50` y `93f434377`, tarjeta `Sef5oi3J`; contratos
+  en las tarjetas de Android y frontend) y **la causa de los 21,8 GB de RAM de Wms**: los `FileSystemWatcher` de configuración de cada host, apagados para
+  todos los proyectos de integración con `NoConfigReload` (`4a5d04238`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **suite completa 5 h 04 min de 68 proyectos** (antes más de 11 h; Wms parado a mano por RAM) y cuatro ramas
+  cerradas en lote: reintento de Docker para «Could not find resource» (`dc94ce6d8`), `RateLimiterRelease` compartido (`6f1fb9945`, tarjeta `1PatInKh`),
+  `/settings` por sección (`95716a2c1`, tarjeta `WYyytEeP`) y tope de hosts propios en Tenancy (`711f2e785`). Quotations repetido: 1014/1014 en 11,4 min.
+- 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en los diez harness con plantilla compartida**; por proyecto
+  completo, Quotations 1 h 36 min → 12,5, Messaging 1 h 26 → 33, Automations 1 h 12 → 3, Catalog 10 → 2,5 (merge `4b94dcdf6`, tarjeta `qIjS3utI`).
+- 2026-11-30 — Mergeado a `develop`, sin push: el Valkey de prueba reintenta su arranque y guarda el log del contenedor si falla;
+  una sola copia de `ValkeyTestServer` (merge `6fbffe1e1`, tarjeta `pLjRY8jU`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **20 proyectos más arrancan Postgres desde la imagen ya migrada**. Las pruebas de
+  migración y de semillas siguen sobre base vacía (rama `perf/postgres-migrada-harness`, tarjeta `mWTnie2K`).
+- 2026-11-30 — Mergeado a `develop`, sin push: **pool de host y base en Customers.IntegrationTests**, que pasa de 1 h 47 min a 7,5 min,
+  580/580 tres veces seguidas y sin `499` (merge `9b05caa29`, tarjeta `EnVoTFea`).
+- 2026-11-30 — Mergeado a `develop`, sin push: la suite completa sólo aborta por la API de su propio checkout y no se cae si alguien lee
+  su avance (`479b86944`); la prueba de semillas de Hr dejó de depender del orden (`4caa2ba28`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **pausa de GC por operación de Valkey** (`qep.valkey.operation.gc_pause`), para saber si el
+  GC explica el ~5 % de `late` antes de `replicas: 2` (rama `feature/valkey-gc-pause`, tarjeta `DiEiuy6b`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **las dos rojas de orden de `MessageTemplateKind` en Messaging** se corrigieron; contaban
+  la posición desde el final y cada plantilla nueva las rompía (merge `f1cbf182e`, tarjeta `QYSD4euv`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **el gate sólo aborta por la API de su propio checkout** (`Api.exe` o el `Api.dll` del
+  debugger), no por la de otro worktree (rama `feature/gate-api-mismo-checkout`, tarjeta `a9o2ZwH7`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **OTLP sólo con endpoint** (cada host de prueba gastaba 8 s al apagarse) y la imagen de
+  Postgres ya migrada en Loans: de 25,0 a 13,1 s por prueba (merge `476b950b9`, tarjeta `PZ67naBf`).
+- 2026-11-29 — Mergeado a `develop`, sin push: **región en texto libre** (`regionName`) en clientes, direcciones y perfiles de un país
+  sin catálogo de regiones; desbloquea el formulario del frontend (merge `98ce83f07`, tarjeta `dLTMJz9m`).
+- 2026-11-29 — Mergeado a `develop`, sin push, por gate de lote: **pedidos de salida del WMS (T5)** y las BFF de eventos detenidos y de
+  novedades por documento (merges `4fe02b6b4`, `1133aabe3` y `12355dde9`; tarjetas `hHxFmVuE`, `YFPq4Qo6` y `7lYWvASv`).
+- 2026-11-29 — Mergeado a `develop`, sin push: el README manda a iniciar la **sesión de Trello** de la tarjeta de pruebas con
+  `tablero-pruebas.ps1 -Login` (plugin 0.10.0), sin pegar tokens (merge `0501b0789`, tarjeta `CanzLNjg`).
+- 2026-11-29 — Mergeado a `develop`, sin push: la **suite completa** reescribe `TestResults\report.md` por proyecto, corta un proyecto
+  colgado a los 15 min y sale con 1 si no queda en verde; su avance va a Trello con el plugin (merge `4489264da`, tarjeta `CanzLNjg`).
+- 2026-11-28 — Mergeado a `develop`, sin push: devolver una conversación a un **agente pausado** ya traspasa con el código `agent_paused`
+  y no como falla sin código (merge `fd88be1a1`; el frontend lo muestra en `VRrtisE8`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el **almacenamiento dirigido del WMS (T4)**: la recepción genera `Putaway` y ya se puede encender
+  con `PUT /wms/settings/receiving` (merge `f35d4647d`, tarjeta `ceXljePH`).
+- 2026-11-28 — Mergeado a `develop`, sin push: un **proveedor** ya no acepta un tipo de documento que su país no admite (422 `document_type_not_allowed`),
+  salvo vinculados y pares guardados sin cambio (merge `646cdbba7`, tarjeta `Apypxcix`; front en `6TLVucyl`).
+- 2026-11-28 — Mergeado a `develop`, sin push: el push con campana a un miembro **conectado** ya no se salta a la primera; se vuelve a mirar a los 45 s,
+  porque con ahorro de batería el celular sigue «conectado» hasta 30 s tras salir de la app (merge `60332ff1c`, tarjeta `6WesunL9`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el arreglo de **publicar un agente cuya conexión ocupa otro agente** (pausado o activo): era 500
+  (`21000`) y ahora es 409 `ai.agent.connection_taken` con el ocupante (merge `547ac58cb`, sin tarjeta: lo reportó el owner en el chat).
+- 2026-11-28 — Mergeada a `develop`, sin push, la **recepción contra la orden de compra del WMS (T3a)**, apagada hasta T4 (merge `a7ac296b9`, tarjeta `3Ft6shos`):
+  conteo desde varios celulares, confirmar al muelle y cierre que marca la orden `Received` en Compras.
+- 2026-11-28 — Mergeado a `develop`, sin push: el push de la **urgente libre** llega también al operario conectado (decisión del owner) (merge `258d4ed0f`, tarjeta `B2w1bi9b`).
+- 2026-11-28 — Mergeado a `develop`, sin push, **WMS en tiempo real, campana de tareas y push por FCM** (apagado por defecto), con el ajuste de urgente libre en `wms.settings` (merge `54bc9a8cc`, tarjeta `B2w1bi9b`).
+- 2026-11-28 — Mergeado a `develop`, sin push, los **bloques 2 y 3 de brechas de la consola WMS** (G-1, G-2, G-5 en ajustes, G-7, G-9 y los 403 que faltaban) (merge `f46201271`, tarjeta `ck9h9QAI`).
+- 2026-11-28 — Mergeado a `develop`, sin push, las **plantillas de rol de bodega** (supervisor y operario), sembradas al prender `wms` (merge `902c77e11`, tarjeta `YuAPcnkC`).
+- 2026-11-28 — Mergeado a `develop`, sin push, la **disponibilidad de código y código de barras** del catálogo, para el aviso en vivo del formulario de producto (merge `430a9b236`, tarjeta `JOCs7vNS`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el **bloque 1 de brechas de la consola WMS** (G-3, G-4, G-5, G-6, G-8) y el 403 para bodegas ajenas en los filtros (merge `1ad0190c6`, tarjeta `ck9h9QAI`).
+- 2026-11-28 — Mergeado a `develop`, sin push, los **eventos de inventario detenidos** del WMS (tope de 10 intentos, aviso y acciones del admin); también arregla la prueba de Notifications que `develop` tenía roja (merge `879ddfdcf`, tarjeta `BU0KIZxc`).
+- 2026-11-28 — Mergeado a `develop`, sin push, los **tipos de documento de Costa Rica** (`CED_FIS`, `DIMEX`, `CED_JUR`) en todos los módulos (merge `795a8771b`, tarjeta `I2t3vqCz`).
+- 2026-11-28 — Mergeado a `develop`, sin push, la **purga de los PDF de RR. HH. que se sueltan**, con barrido diario de huérfanos (merge `375641d17`, tarjeta `HguYDih9`).
+- 2026-11-28 — Mergeado a `develop`, sin push, la **ficha de novedad WMS con referencias** (evidencia con URL, ajuste y conteo con número y estado, ficha del ajuste) para el frontend W2 (merge `d2176c71d`, tarjeta `TUn0ncxt`).
+- 2026-11-28 — Mergeado a `develop`, sin push, el **bloqueo de salario y altas contra la nómina congelada** (merge
+  `b413c38ef`, tarjeta `N8gsCU6N`): 422 `hr.salary.used_by_payroll` y `canEdit` en el salario.
+- 2026-11-28 — Mergeada a `develop`, sin push, el **alta de cliente con perfiles de facturación** (merge `0b43bf5a6`,
+  tarjeta `gPRWKkXq`): `POST /customers` con `billingProfiles[]` en el mismo guardado.
+- 2026-11-28 — Mergeado a `develop`, sin push, el **inventario básico del WMS** completo (merge `8f80fc42d`, tarjeta `CW22v9pI`):
+  eventos con líneas, consumidor por documento, bodega principal y reservas; incluye la corrección del doble conteo entre réplicas.
+- 2026-11-27 — Mergeada a `develop`, sin push, la **brecha G-11 del WMS** (merge `49ab0290b`, tarjeta `ck9h9QAI`): la zona
+  y el muelle de recepción se protegen por id y no por código (decisión del owner), con migración sin backfill.
 - 2026-11-27 — Mergeada a `develop`, sin push, la **consola de colas de la plataforma** (merge `345fb9525`, tarjeta
   `CN1QTtcc`): `GET …/operator/queues` con `operator.queues.read`. El owner autorizó la prueba nueva de arquitectura.
 - 2026-11-27 — Mergeado a `develop`, sin push, **país de «Facturar a» obligatorio** (merge `0f9b7573f`, tarjeta

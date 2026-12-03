@@ -20,7 +20,7 @@ public sealed class ConversationLifecycleApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -35,7 +35,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ReadZeroesTheCounterAndAcknowledgesToMetaOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -57,7 +58,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ReadAfterAnInboundThatBumpedTheVersionIsStill204()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -78,7 +80,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ReadIsStill204WhenMetaFailsOrTheConnectionIsPaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Throw = new HttpRequestException("down");
@@ -99,7 +102,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task UnreadRaisesTheCounterToOneOnceAndNeverTalksToMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -124,7 +128,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task UnreadLeavesARealCounterAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET unread_count = 3");
@@ -138,7 +143,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task UnreadRejectsTheReadPermissionAloneOtherTenantsAndADisabledModule()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var readOnly = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);
@@ -162,7 +168,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task UnreadFromAMessageCountsTheInboundFromThereAndNeverLowersTheCounter()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -198,7 +205,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task UnreadFromAMessageRejectsAForeignMessageAndTheReadPermissionAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var anonymous = f.Factory.CreateClient();
@@ -225,7 +233,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ResolveAndReopenFollowIfMatchWithTheirCodesAndAudit()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var url = ConversationUrl(f.Tenant.TenantId, f.ConversationId);
@@ -268,7 +277,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ResolvingClearsTheMarkAndAcknowledgesOnce()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.OK, """{"success":true}""");
@@ -285,7 +295,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task AFailingReceiptStillAnswersTheResolveAs200()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.InternalServerError, FakeMetaGraphHandler.GraphError(2));
@@ -299,7 +310,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ResolvingWithNothingUnreadSendsNoReceipt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET unread_count = 0");
@@ -315,7 +327,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ResolvingAnOldConversationClearsWithoutAReceipt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET last_inbound_at = now() - interval '31 days'");
@@ -331,7 +344,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task AnInboundThatArrivesAfterLoadingMakesTheResolveConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var anonymous = f.Factory.CreateClient();
@@ -346,7 +360,8 @@ public sealed class ConversationLifecycleApiTests
     [Fact]
     public async Task ReadResolveAndReopenRejectOtherTenantsAndTheReadPermissionAlone()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var readOnly = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ReadPermissions);

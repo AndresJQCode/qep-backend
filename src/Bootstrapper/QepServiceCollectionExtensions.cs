@@ -132,6 +132,20 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<UpdateTenantSettingsCommand, TenantSettingsDto>,
             UpdateTenantSettingsHandler>();
+        // Spec 2026-12-02: un miembro crea un workspace desde su sesión.
+        services.AddScoped<
+            ICommandHandler<CreateMemberWorkspaceCommand, MemberWorkspaceDto>,
+            CreateMemberWorkspaceHandler>();
+        // Spec 2026-11-30: una ruta y un etag por card de /settings.
+        services.AddScoped<
+            ICommandHandler<UpdateTenantIdentityCommand, TenantSettingsDto>,
+            UpdateTenantIdentityHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantRegionalSettingsCommand, TenantSettingsDto>,
+            UpdateTenantRegionalSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantCustomerRequirementsCommand, TenantSettingsDto>,
+            UpdateTenantCustomerRequirementsHandler>();
         services.AddScoped<
             IQueryHandler<GetPriceRoundingQuery, PriceRoundingSettingsDto>,
             GetPriceRoundingHandler>();
@@ -165,6 +179,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
             ChangeTenantProviderHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
+            ChangeWorkspaceCreationHandler>();
         services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
@@ -252,6 +269,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
             GetCurrenciesInUseHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProductIdentifierAvailabilityQuery, ProductIdentifierAvailabilityDto>,
+            GetProductIdentifierAvailabilityHandler>();
         services.AddScoped<
             ICommandHandler<CreateProductCommand, ProductDto>,
             CreateProductHandler>();
@@ -1040,6 +1060,7 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Purchases.Application.ListSupplierCatalogCategoriesQuery, Modules.Purchases.Application.SupplierCatalogCategoriesDto>,
             Modules.Purchases.Application.ListSupplierCatalogCategoriesHandler>();
         services.AddScoped<Modules.Purchases.Application.WholesaleOrderEventApplier>();
+        services.AddScoped<Modules.Purchases.Application.WmsInboundClosedApplier>();
 
         // Wholesale, spec 2026-11-17. A mano: un handler olvidado responde 500.
         // Spec 2026-11-22: las listas pasaron a Catalog; queda la vista previa del distribuidor.
@@ -1264,6 +1285,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.SetPrincipalWarehouseCommand, Modules.Wms.Application.WarehouseDto>,
             Modules.Wms.Application.SetPrincipalWarehouseHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.SetWarehouseCrossDockCommand, Modules.Wms.Application.WarehouseDto>,
+            Modules.Wms.Application.SetWarehouseCrossDockHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListLocationsQuery, Modules.Wms.Application.LocationsDto>,
             Modules.Wms.Application.ListLocationsHandler>();
         services.AddScoped<
@@ -1287,6 +1311,54 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateOwnerCommand, Modules.Wms.Application.OwnerDto>,
             Modules.Wms.Application.UpdateOwnerHandler>();
+        // Spec WMS 2026-11-28 §4.7: los ajustes del tenant (lectura y el interruptor del push de la tarea urgente libre).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWmsSettingsQuery, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.GetWmsSettingsHandler>();
+        // Spec T4 §5.7: encender o apagar la recepción con el WMS.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateReceivingSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateReceivingSettingHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateTaskPushSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateTaskPushSettingHandler>();
+        // Spec 2026-11-30 §7.2 (R2): modos de asignación y umbrales.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateAssignmentSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateAssignmentSettingsHandler>();
+        // Spec 2026-12-01 §7.2: tolerancia y duración máxima del turno.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateShiftSettingsCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateShiftSettingsHandler>();
+        // Spec 2026-12-01 §7.1 y §7.3: el horario de turnos de una bodega y el turno que abriría ahora.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseShiftsQuery, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.GetWarehouseShiftsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReplaceWarehouseShiftsCommand, Modules.Wms.Application.WarehouseShiftScheduleDto>,
+            Modules.Wms.Application.ReplaceWarehouseShiftsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetCurrentShiftQuery, Modules.Wms.Application.CurrentShiftDto>,
+            Modules.Wms.Application.GetCurrentShiftHandler>();
+        // Spec 2026-12-01 §7.4 (S3): «Seguir trabajando».
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExtendMyShiftCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ExtendMyShiftHandler>();
+        // Spec 2026-12-01 §7.5 (S3): los turnos del día de una bodega, para el supervisor.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOperatorShiftsQuery, Modules.Wms.Application.OperatorShiftsOfDayDto>,
+            Modules.Wms.Application.ListOperatorShiftsHandler>();
+        // Spec 2026-12-02 §6 («Mi día»): la productividad propia del operario. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetMyProductivityQuery, Modules.Wms.Application.MyProductivityDto>,
+            Modules.Wms.Application.GetMyProductivityHandler>();
+        // Spec 2026-12-02 de productividad del supervisor §6: el resumen de la bodega y el detalle de una persona.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseProductivityQuery, Modules.Wms.Application.WarehouseProductivityDto>,
+            Modules.Wms.Application.GetWarehouseProductivityHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatorProductivityQuery, Modules.Wms.Application.OperatorProductivityDto>,
+            Modules.Wms.Application.GetOperatorProductivityHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListUomsQuery, Modules.Wms.Application.UomsDto>,
             Modules.Wms.Application.ListUomsHandler>();
@@ -1296,6 +1368,12 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetVariantProfilesQuery, Modules.Wms.Application.VariantProfilesDto>,
             Modules.Wms.Application.GetVariantProfilesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListVariantProfilesQuery, Modules.Wms.Application.VariantProfilePageDto>,
+            Modules.Wms.Application.ListVariantProfilesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.SearchWmsVariantsQuery, Modules.Wms.Application.WmsVariantPageDto>,
+            Modules.Wms.Application.SearchWmsVariantsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UpdateVariantProfileCommand, Modules.Wms.Application.VariantProfileDto>,
             Modules.Wms.Application.UpdateVariantProfileHandler>();
@@ -1311,6 +1389,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListAdjustmentsQuery, Modules.Wms.Application.AdjustmentPageDto>,
             Modules.Wms.Application.ListAdjustmentsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetAdjustmentQuery, Modules.Wms.Application.AdjustmentDto>,
+            Modules.Wms.Application.GetAdjustmentHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ProposeAdjustmentCommand, Modules.Wms.Application.AdjustmentDto>,
             Modules.Wms.Application.ProposeAdjustmentHandler>();
@@ -1332,6 +1413,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CommitInitialBalancesCommand, Modules.Wms.Application.InitialBalanceCommitDto>,
             Modules.Wms.Application.CommitInitialBalancesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInitialBalanceTemplateQuery, Modules.Wms.Application.InitialBalanceTemplateFile>,
+            Modules.Wms.Application.GetInitialBalanceTemplateHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ExportStockCommand, Modules.Wms.Application.StockExportAcceptedDto>,
             Modules.Wms.Application.ExportStockHandler>();
@@ -1375,6 +1459,17 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetMyTasksQuery, Modules.Wms.Application.MyTasksDto>,
             Modules.Wms.Application.GetMyTasksHandler>();
+        // Spec 2026-11-30 §7.1: el estado del operario (R1).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetMyAvailabilityQuery, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.GetMyAvailabilityHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ChangeMyAvailabilityCommand, Modules.Wms.Application.MyAvailabilityDto>,
+            Modules.Wms.Application.ChangeMyAvailabilityHandler>();
+        // Spec 2026-11-30 §7.3: el tablero de operarios de una bodega (R1).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListWarehouseOperatorsQuery, Modules.Wms.Application.WarehouseOperatorsDto>,
+            Modules.Wms.Application.ListWarehouseOperatorsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.NextTaskCommand, Modules.Wms.Application.NextTaskResultDto>,
             Modules.Wms.Application.NextTaskHandler>();
@@ -1393,9 +1488,76 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ShortTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ShortTaskLineHandler>();
+        // Spec T6 §6.1: tomar y entregar un Pick.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.TakeTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.TakeTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeliverTaskCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.DeliverTaskHandler>();
+        // Spec T7 §6.1: abrir, llenar, vaciar y cerrar placas en el empaque.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.OpenHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.PackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.PackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UnpackTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.UnpackTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CloseHandlingUnitCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.CloseHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.FinishPackCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.FinishPackHandler>();
+        // Spec T7 §5.10: producto equivocado enviado desde picking.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.WrongItemTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.WrongItemTaskLineHandler>();
+        // Spec T7 §5.8: despachar un pedido de salida (SK).
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DispatchOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.DispatchOutboundOrderHandler>();
+        // Spec T7 §5.9: aceptar el faltante y el interruptor del despacho parcial.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AcceptShortOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AcceptShortOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateDispatchSettingCommand, Modules.Wms.Application.WmsSettingsDto>,
+            Modules.Wms.Application.UpdateDispatchSettingHandler>();
+        // Spec T7 §6.1: leer una placa y su etiqueta.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetHandlingUnitQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.FindHandlingUnitByCodeQuery, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.HandlingUnitReads>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RenderHandlingUnitLabelsCommand, Modules.Wms.Application.HandlingUnitLabelsPdf>,
+            Modules.Wms.Application.RenderHandlingUnitLabelsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.LocationFullTaskLineCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.LocationFullTaskLineHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreatePutawayTaskCommand, Modules.Wms.Application.TaskDto>,
+            Modules.Wms.Application.CreatePutawayTaskHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CountTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CountTaskLineHandler>();
+        // Eventos de inventario detenidos (spec 2026-11-28 §4).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInventoryEventStopsQuery, Modules.Wms.Application.InventoryEventStopPageDto>,
+            Modules.Wms.Application.ListInventoryEventStopsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInventoryEventStopQuery, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.GetInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RetryInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDto>,
+            Modules.Wms.Application.RetryInventoryEventStopHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardInventoryEventStopCommand, Modules.Wms.Application.InventoryEventStopDiscardedDto>,
+            Modules.Wms.Application.DiscardInventoryEventStopHandler>();
         // Novedades (spec 2026-11-26 §8.5).
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListIncidentsQuery, Modules.Wms.Application.IncidentPageDto>,
@@ -1415,6 +1577,62 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.RejectIncidentCommand, Modules.Wms.Application.IncidentDto>,
             Modules.Wms.Application.RejectIncidentHandler>();
+        // Recepción contra la orden de compra (spec T3a §7).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReceivableOrdersQuery, Modules.Wms.Application.ReceivableOrderPageDto>,
+            Modules.Wms.Application.ListReceivableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenInboundDocumentCommand, Modules.Wms.Application.OpenedInboundDocument>,
+            Modules.Wms.Application.OpenInboundDocumentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListInboundDocumentsQuery, Modules.Wms.Application.InboundDocumentPageDto>,
+            Modules.Wms.Application.ListInboundDocumentsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetInboundDocumentQuery, Modules.Wms.Application.InboundDocumentDto>,
+            Modules.Wms.Application.GetInboundDocumentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.StartReceiptCommand, Modules.Wms.Application.StartedReceipt>,
+            Modules.Wms.Application.StartReceiptHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetReceiptQuery, Modules.Wms.Application.ReceiptDto>,
+            Modules.Wms.Application.GetReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecordReceiptCountCommand, Modules.Wms.Application.ReceiptCountResultDto>,
+            Modules.Wms.Application.RecordReceiptCountHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ConfirmReceiptCommand, Modules.Wms.Application.ReceiptConfirmationDto>,
+            Modules.Wms.Application.ConfirmReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardReceiptCommand, Modules.Wms.Application.ReceiptDto>,
+            Modules.Wms.Application.DiscardReceiptHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
+            Modules.Wms.Application.CloseInboundDocumentHandler>();
+        // Pedidos de salida (spec T5 §7) y sus reglas por fuente (/outbound-rules, T5c).
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundRulesQuery, Modules.Wms.Application.OutboundRuleListDto>,
+            Modules.Wms.Application.ListOutboundRulesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateOutboundRuleCommand, Modules.Wms.Application.OutboundRuleDto>,
+            Modules.Wms.Application.UpdateOutboundRuleHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListReleasableOrdersQuery, Modules.Wms.Application.ReleasableOrderPageDto>,
+            Modules.Wms.Application.ListReleasableOrdersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReleaseOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.ReleaseOutboundOrderHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListOutboundOrdersQuery, Modules.Wms.Application.OutboundOrderPageDto>,
+            Modules.Wms.Application.ListOutboundOrdersHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOutboundOrderQuery, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.GetOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AllocateOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.AllocateOutboundOrderHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CancelOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
+            Modules.Wms.Application.CancelOutboundOrderHandler>();
         // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
         // responde 500 y CompositionRootTests lo detecta.
         services.AddScoped<
@@ -1765,6 +1983,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<MarkOrderPaidCommand, OrderDto>, MarkOrderPaidHandler>();
         services.AddScoped<ICommandHandler<UnmarkOrderPaidCommand, OrderDto>, UnmarkOrderPaidHandler>();
         services.AddScoped<ICommandHandler<PrepareOrderCommand, OrderDto>, PrepareOrderHandler>();
+        // Spec WMS T7 §5.6: lo que hace el empaque terminado del WMS (lo usa QuotationsWmsEventsProcessor).
+        services.AddScoped<WmsOrderPackedApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();
@@ -1840,6 +2060,9 @@ public static class QepServiceCollectionExtensions
         // y no puede dejar al tenant sin sus roles.
         services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, TenantRolesProvisioning>();
         services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, QuotationsNewTenantProvisioning>();
+        // Spec 2026-11-28 (plantillas de rol de bodega): prender un módulo en un tenant ya creado siembra las plantillas de ese
+        // módulo. Lo llaman la consola del operador y el vínculo de distribuidor, después del commit.
+        services.AddScoped<Modules.Tenancy.Application.ITenantModulesActivated, TenantRolesModuleActivation>();
         // Los pedidos del comprador de la tienda (spec 2026-11-09): listar, leer, anular y enlazar.
         services.AddScoped<IBuyerOrderGateway, BuyerOrderGateway>();
         // La limpieza de cotizaciones al borrar variantes (spec 2026-11-08): el puerto que consume un adaptador de
@@ -2045,6 +2268,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<IQueryHandler<ListBusinessHoursQuery, BusinessHoursListDto>, ListBusinessHoursHandler>();
         // Spec 2026-10-28: reporte de mensajería; el validador entra con AddValidatorsFromAssemblyContaining de arriba.
         services.AddScoped<IQueryHandler<GetMessagingReportSummaryQuery, MessagingReportSummaryDto>, GetMessagingReportSummaryHandler>();
+        services.AddScoped<IQueryHandler<GetMessagingWaitsReportQuery, MessagingWaitsReportDto>, GetMessagingWaitsReportHandler>();
         services.AddScoped<ICommandHandler<CreateBusinessHoursCommand, BusinessHoursDto>, CreateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<UpdateBusinessHoursCommand, BusinessHoursDto>, UpdateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<DeleteBusinessHoursCommand, bool>, DeleteBusinessHoursHandler>();
@@ -2560,6 +2784,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Notifications.Application.IInAppNotificationNames, InAppNotificationNames>();
         // Spec 2026-11-22 D-1: the task notice worker asks whether the member has QEP open (the app hub's presence).
         services.AddScoped<Modules.Notifications.Application.ITaskNoticePresence, TaskNoticePresence>();
+        // Spec WMS 2026-11-28 §4.6: the push re-checks the membership and the wms module right before sending.
+        services.AddScoped<Modules.Notifications.Application.IPushRecipientGate, PushRecipientGate>();
         // Task-notices spec 2026-11-22 §5.4: the escalation reads the ticket (Support), the recipient (Tenancy, HR, Identity) and sends
         // the WhatsApp template (Messaging) only through these narrow ports.
         services.AddScoped<Modules.Notifications.Application.ITaskNoticeState, TaskNoticeState>();
@@ -2585,6 +2811,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Notifications.Application.MarkResourceNotificationsReadCommand, Modules.Notifications.Application.MarkResourceReadResultDto>,
             Modules.Notifications.Application.MarkResourceNotificationsReadHandler>();
+        // Spec 2026-11-28 §4.5: registro de dispositivos push (sólo sesión). El validador lo registra el escaneo de abajo.
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.RegisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.RegisterPushDeviceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Notifications.Application.UnregisterPushDeviceCommand, bool>,
+            Modules.Notifications.Application.UnregisterPushDeviceHandler>();
         services.AddValidatorsFromAssemblyContaining<Modules.Notifications.Application.ListInAppNotificationsValidator>();
         // Spec 2026-10-21 D-I3: el nombre de los chatbots que firman mensajes, leído de Automations.
         services.AddScoped<IAutomationsChatbotNames, AutomationsChatbotNames>();
@@ -2780,6 +3013,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Purchases.Application.IPurchaseOrderEmail, PurchaseOrderEmailSender>();
         services.AddScoped<Modules.Purchases.Application.IPurchasesCatalogLookup, PurchasesCatalogLookup>();
         services.AddScoped<Modules.Purchases.Application.IPurchasesMemberDirectory, PurchasesMemberDirectory>();
+        // Spec WMS T3a §5.6.1: Compras sabe si el tenant recibe con el WMS leyendo wms.settings por nombre (sql-entre-modulos).
+        services.AddScoped<Modules.Purchases.Application.IReceivingModeReader, PurchasesReceivingModeReader>();
         // Mayorista fase 3: el catálogo del mayorista, su motor de pedidos (por un scope propio por llamada) y el catálogo propio
         // para la confirmación, enrolado en la transacción del inbox de Compras.
         services.AddScoped<Modules.Purchases.Application.IWholesaleCatalog, PurchasesWholesaleCatalog>();
@@ -3034,9 +3269,15 @@ public static class QepServiceCollectionExtensions
 
         // Wms (spec WMS 2026-10-31 §1.3): variantes y ciudades entran por puertos propios; Wms no referencia Catalog ni Geography.
         services.AddScoped<Modules.Wms.Application.IWmsCatalogReader, WmsCatalogReader>();
+        services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
+        // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
+        services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
+        services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
         services.AddScoped<Modules.Wms.Application.IWmsMemberDirectory, WmsMemberDirectory>();
+        // Spec WMS 2026-11-30 §5.2.4 (R3, D-11): si al operario se le llega ahora (hub o dispositivo push con fcm).
+        services.AddScoped<Modules.Wms.Application.IWmsOperatorReachability, WmsOperatorReachability>();
         // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
         services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
 
@@ -3395,9 +3636,15 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.CountPerform,
                 WmsPermissions.CountApprove,
-                WmsPermissions.TaskManage
+                WmsPermissions.TaskManage,
+                WmsPermissions.InventoryEventsManage,
+                WmsPermissions.OutboundManage,
+                WmsPermissions.PickPerform,
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch,
+                WmsPermissions.ProductivityRead
             ]));
-        // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Los cinco de abajo son plantillas: no conceden
+        // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
         // el tenant edita o borra. Un permiso nuevo en una plantilla sólo llega a los tenants nuevos.
         services.AddSingleton(new RoleTemplate(
@@ -3553,6 +3800,53 @@ public static class QepServiceCollectionExtensions
                 SchedulingPermissions.AppointmentManage,
                 SchedulingPermissions.AvailabilityManage
             ]));
+        // Spec 2026-11-28 (plantillas de rol de bodega, aprobado por el owner): a diferencia de las de arriba, llevan módulo y se
+        // siembran al prender `wms` en un tenant (ITenantModulesActivated) y en la reparación del arranque, no en el alta. Sólo
+        // permisos del WMS, a propósito: uno de otro módulo haría el rol asignable con el WMS apagado. Ninguno lleva
+        // `wms.inventory_event.manage` (descartar un evento deja inventario sin aplicar) ni `*.manage` de maestros.
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.WarehouseSupervisor,
+            "Supervisor de bodega",
+            "Reparte y supervisa el trabajo de la bodega, resuelve novedades y aprueba ajustes y conteos.",
+            [
+                WmsPermissions.DocumentRead,
+                WmsPermissions.StockRead,
+                WmsPermissions.TaskManage,
+                WmsPermissions.DiscrepancyResolve,
+                WmsPermissions.AdjustmentApprove,
+                // Hoy inerte (aprobar un conteo es aprobar su ajuste, y eso lo guarda adjustment.approve): queda para que el rol no
+                // cambie cuando se use.
+                WmsPermissions.CountApprove,
+                // Spec T5 D-8 (aprobado por el owner): liberar, asignar y cancelar pedidos de salida y sus reglas. Sólo llega a tenants nuevos.
+                WmsPermissions.OutboundManage,
+                // Spec 2026-12-02 de productividad del supervisor D-1 (aprobado por el owner). Sólo llega a tenants nuevos: en los que ya tienen el
+                // rol lo agrega alguien desde la consola.
+                WmsPermissions.ProductivityRead
+            ],
+            ModuleKeys.Wms));
+        // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
+        // otro camino. Tampoco `adjustment.propose`: es de supervisión y administración. `document.read` es obligatorio para toda
+        // acción del operario (siguiente tarea, reclamar, confirmar, contar) y para reportar una novedad.
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.WarehouseOperator,
+            "Operario de bodega",
+            "Ejecuta las tareas que le asignan o le llegan por Siguiente tarea: ubicar mercancía y contar, y cuenta lo que llega al muelle.",
+            [
+                WmsPermissions.DocumentRead,
+                // D-7 (spec T4 §5.8, autorizado por el owner): sin `wms.receipt.perform` sólo `admin` contaba y confirmaba una
+                // recepción, y es el operario quien cuenta en el muelle. Las plantillas nunca pisan un rol existente: a los tenants
+                // que ya prendieron `wms` se les agrega a mano en la consola de roles.
+                WmsPermissions.ReceiptPerform,
+                WmsPermissions.PutawayPerform,
+                WmsPermissions.CountPerform,
+                // T6 D-10 (aprobado por el owner, 2026-11-29): el operario recoge los pedidos de salida. Sólo llega a tenants nuevos:
+                // a los que ya prendieron `wms` se les agrega a mano en la consola de roles, como `wms.receipt.perform` en T4.
+                WmsPermissions.PickPerform,
+                // T7 D-10 (aprobado por el owner, 2026-12-02): y los empaca y despacha. Sólo llega a tenants nuevos, como el de picking.
+                WmsPermissions.PackPerform,
+                WmsPermissions.ShipmentDispatch
+            ],
+            ModuleKeys.Wms));
         services.AddSingleton(new PermissionDefinition(
             TenancyPermissions.SettingsRead,
             "Leer configuración",
@@ -4907,6 +5201,39 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.putaway", "Ubicación de mercancía", "perform"),
         });
+        // T6 §6.5 (V-8): los atributos de `wms.putaway.perform`, riesgo incluido.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.PickPerform,
+            "Recoger pedidos (picking)",
+            "Permite tomar del bin y entregar en empaque los pedidos de salida.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.pick", "Picking de pedidos", "perform"),
+        });
+        // T7 §6.5: copia de `wms.pick.perform`, riesgo incluido.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.PackPerform,
+            "Empacar y alistar pedidos",
+            "Permite verificar y empacar en placas los pedidos de salida y llevarlas al carril de despacho.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.pack", "Empaque de pedidos", "perform"),
+        });
+        // T7 §6.5: despachar, mismo riesgo que empacar.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ShipmentDispatch,
+            "Despachar pedidos",
+            "Permite despachar las placas de un pedido de salida empacado y registrar su salida de la bodega.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.shipment", "Despacho de pedidos", "dispatch"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.DiscrepancyResolve,
             "Resolver discrepancias de recepción",
@@ -4946,6 +5273,37 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [ModuleKeys.Wms])
         {
             Shape = new("wms.task", "Tareas de bodega", "manage"),
+        });
+        // Riesgo alto: son datos del rendimiento de personas con nombre (spec 2026-12-02 de productividad del supervisor §8.1).
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ProductivityRead,
+            "Ver la productividad de los operarios",
+            "Permite ver las cifras de trabajo de cada operario de bodega: tareas, líneas por hora, tiempo trabajado y pausas.",
+            "Bodegas",
+            "high",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.productivity", "Productividad de operarios", "read"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.InventoryEventsManage,
+            "Gestionar eventos de inventario detenidos",
+            "Permite ver los eventos de inventario que dejaron de aplicarse, reintentarlos o descartarlos (descartar deja su inventario sin aplicar).",
+            "Bodegas",
+            "high",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.inventory_event", "Eventos de inventario detenidos", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.OutboundManage,
+            "Gestionar pedidos de salida",
+            "Permite liberar, asignar y cancelar los pedidos de salida de la bodega y decidir por fuente si se liberan y asignan solos.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.outbound", "Pedidos de salida", "manage"),
         });
     }
 
@@ -5557,6 +5915,15 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.PutawayPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PutawayPerform))
             .AddPolicy(
+                WmsPermissions.PickPerform,
+                policy => AddPermissionRequirement(policy, WmsPermissions.PickPerform))
+            .AddPolicy(
+                WmsPermissions.PackPerform,
+                policy => AddPermissionRequirement(policy, WmsPermissions.PackPerform))
+            .AddPolicy(
+                WmsPermissions.ShipmentDispatch,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ShipmentDispatch))
+            .AddPolicy(
                 WmsPermissions.DiscrepancyResolve,
                 policy => AddPermissionRequirement(policy, WmsPermissions.DiscrepancyResolve))
             .AddPolicy(
@@ -5567,7 +5934,17 @@ public static class QepServiceCollectionExtensions
                 policy => AddPermissionRequirement(policy, WmsPermissions.CountApprove))
             .AddPolicy(
                 WmsPermissions.TaskManage,
-                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage));
+                policy => AddPermissionRequirement(policy, WmsPermissions.TaskManage))
+            .AddPolicy(
+                WmsPermissions.ProductivityRead,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ProductivityRead))
+            .AddPolicy(
+                WmsPermissions.InventoryEventsManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))
+            // Sin esta política, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                WmsPermissions.OutboundManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.OutboundManage));
     }
 
     private static void AddPermissionRequirement(

@@ -23,8 +23,9 @@ public sealed class ChatbotMediaApiTests
     [Fact]
     public async Task TheSessionNeedsOnlyChatbotManage()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var (tenant, chatbotId) = await TenantWithChatbotAsync(factory, database.GetConnectionString());
         using var manager = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, AutomationsPermissions.ChatbotManage);
         using var reader = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, AutomationsPermissions.ChatbotRead);
@@ -44,8 +45,9 @@ public sealed class ChatbotMediaApiTests
     [Fact]
     public async Task ACompleteOfAnotherTenantsFileIsNotFoundOnFileId()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var (owner, ownerChatbotId) = await TenantWithChatbotAsync(factory, database.GetConnectionString());
         var (other, otherChatbotId) = await TenantWithChatbotAsync(factory, database.GetConnectionString());
         using var ownerClient = CreateClient(factory, owner.OwnerUserId, owner.TenantId, ManagePermissions);

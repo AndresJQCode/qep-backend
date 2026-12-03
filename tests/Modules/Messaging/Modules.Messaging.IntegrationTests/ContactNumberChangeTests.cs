@@ -13,7 +13,7 @@ public sealed class ContactNumberChangeTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -32,7 +32,8 @@ public sealed class ContactNumberChangeTests
     [Fact]
     public async Task AUserIdUpdateReKeysTheConversationAndTheCustomerKeepingTheHistory()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));
@@ -54,7 +55,8 @@ public sealed class ContactNumberChangeTests
     [InlineData(false)]
     public async Task BothSignalsInAnyOrderAndRepeatedApplyOnce(bool systemMessageFirst)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));
@@ -83,7 +85,8 @@ public sealed class ContactNumberChangeTests
     [Fact]
     public async Task ASignalAndTheFirstMessageWithTheNewBsuidInTheSameChangeLandInTheMovedConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));
@@ -115,7 +118,8 @@ public sealed class ContactNumberChangeTests
     [InlineData("module-off", "system-message")]
     public async Task TheNumberChangeAppliesEvenWithTheConnectionPausedOrTheModuleOff(string scenario, string signal)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var connectionId = await ScalarAsync<Guid>(f.ConnectionString, "SELECT id FROM integrations.connections");
@@ -137,7 +141,8 @@ public sealed class ContactNumberChangeTests
     [Fact]
     public async Task WithoutPhoneNumberIdTheUpdateRoutesByTheWaba()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));
@@ -151,7 +156,8 @@ public sealed class ContactNumberChangeTests
     [Fact]
     public async Task AConversationAlreadyCreatedWithTheNewBsuidIsNotMerged()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));
@@ -174,7 +180,8 @@ public sealed class ContactNumberChangeTests
     [Fact]
     public async Task TheNumberChangeDoesNotWaitForAnIngestionHoldingKeyShareOnTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SendAsync(f, MetaPayloads.Inbound("111", "CO.OLD", null, "wamid.1", 1760000000, "antes"));

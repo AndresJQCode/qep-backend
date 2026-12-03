@@ -38,6 +38,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task APublishedEventTravelsThroughPostgresToTheSink()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var sink = new RecordingEventSink();
@@ -65,6 +66,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task AnInboundNotifiesWithTheAssigneeAndTheWritesNotifyTheConversation()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -108,6 +110,12 @@ public sealed class RealtimeEventsTests
         await DrainDeliveriesAsync(host);
         await Task.Delay(500, Ct);
         Assert.Empty(f.Sink.Events);
+
+        // 4. Owner, 2026-12-02: el entrante que la reabre la deja sin asesor, así que suena a todo el tenant y no al asesor anterior.
+        await PostWebhookAsync(anonymous, MetaPayloads.InboundText("111", "573001234567", "wamid.in.3", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 10, "volví"));
+        await DrainDeliveriesAsync(host);
+        var reopened = await f.Sink.WaitForAsync(e => e.Kind == MessagingEventKinds.InboundMessage);
+        Assert.Null(reopened.AssignedMemberId);
     }
 
     /// <summary>Spec 2026-10-14 (Instagram) sobre el tiempo real: la bandeja es una sola, así que un DM suena igual que un
@@ -116,6 +124,7 @@ public sealed class RealtimeEventsTests
     [Fact]
     public async Task AnInstagramDmRingsAndAnEchoFromTheAppOnlyChangesTheConversation()
     {
+        // Host propio, fuera del pool: la prueba espera eventos que trae RealtimeEventsListener (un worker), y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         var sink = new RecordingEventSink();

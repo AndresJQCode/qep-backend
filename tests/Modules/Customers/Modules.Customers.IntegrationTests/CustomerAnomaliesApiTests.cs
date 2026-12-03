@@ -65,8 +65,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
     [Fact]
     public async Task SharedPhoneGroupsTheCustomersOfANumberOldestFirst()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         await EnsureCityAsync(client);
         var connectionString = database.GetConnectionString();
@@ -100,8 +101,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
     [Fact]
     public async Task SharedIdentificationNumberGroupsAcrossTypesAndFormats()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         await EnsureCityAsync(client);
         var connectionString = database.GetConnectionString();
@@ -132,8 +134,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
     [Fact]
     public async Task TheGroupsArePagedNotTheCustomers()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         await EnsureCityAsync(client);
         var connectionString = database.GetConnectionString();
@@ -161,8 +164,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
     [Fact]
     public async Task AGroupOverFiftyIsCutAndFlagged()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         await EnsureCityAsync(client);
         var connectionString = database.GetConnectionString();
@@ -210,8 +214,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
     [Fact]
     public async Task AnotherTenantIs403AndItsGroupsNeverShow()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateManager(factory);
         using var noPermission = CreateClient(factory, SubjectId, TenantId);
         await EnsureCityAsync(client);

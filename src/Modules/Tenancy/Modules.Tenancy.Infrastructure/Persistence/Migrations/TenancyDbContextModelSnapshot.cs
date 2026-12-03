@@ -189,6 +189,12 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AllowMemberWorkspaceCreation")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("allow_member_workspace_creation");
+
                     b.Property<string>("Country")
                         .IsRequired()
                         .HasMaxLength(2)
@@ -396,7 +402,7 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
 
                     b.ToTable("tenant_changes", "tenancy", t =>
                         {
-                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider')");
+                            t.HasCheckConstraint("CK_tenant_changes_kind", "kind IN ('module','tenant_status','provider','workspaces')");
 
                             t.HasCheckConstraint("CK_tenant_changes_module_key", "(kind = 'module') = (module_key IS NOT NULL)");
 
@@ -588,6 +594,8 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                     b.HasIndex("EventName", "OccurredAt");
 
                     b.HasIndex("ProcessedAt", "OccurredAt");
+
+                    b.HasIndex(new[] { "CorrelationId", "OccurredAt" }, "IX_outbox_messages_correlation_occurred");
 
                     b.ToTable("outbox_messages", "platform");
                 });

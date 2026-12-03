@@ -23,9 +23,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task PostCreatesListsAndDeletes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
 
@@ -66,9 +67,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task GetIsOrderedByTitleOrdinal()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         foreach (var title in new[] { "b", "B", "a" })
@@ -87,9 +89,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task GetShowsADeletedVariantAsNullWithInactive()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var gone = Guid.CreateVersion7();
         await ExecuteAsync(
@@ -114,9 +117,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task PostTheSameTitleTwiceIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         var first = await client.PostAsJsonAsync(Route(world), new { title = "Garantía", variantId = world.Gorra }, Ct);
@@ -140,9 +144,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task PostWithAnUnknownVariantIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
 
@@ -156,9 +161,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task PostWithAnInactiveVariantIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         await ExecuteAsync(connectionString, "UPDATE catalog.products SET is_active = false WHERE id = @id", ("id", world.Gorra));
         using var client = ClientOf(factory, world);
@@ -177,9 +183,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [InlineData("""{"title":"x","variantId":"00000000-0000-0000-0000-000000000000"}""", "variantId")]
     public async Task PostWithoutTitleOrVariantIs422WithTheField(string body, string field)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
 
@@ -193,9 +200,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task TheTitleLimitIs255CharsAfterTrimWithEmojiAtTheBoundary()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
         var atTheLimit = string.Concat(Enumerable.Repeat("🚛", 127)) + "a";
@@ -214,9 +222,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task AnotherTenantGets403OnEveryVerb()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var owner = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var intruder = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, intruder.TenantId);
@@ -237,9 +246,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task AConnectionOfAnotherTenantIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var owner = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var intruder = await RegisterTenantAsync(factory);
         await EnableShopifyAsync(connectionString, intruder.TenantId);
@@ -261,9 +271,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task WithoutOrderManagePostAndDeleteAre403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var reader = CreateClient(factory, world.Tenant.OwnerUserId, world.TenantId, OrdersPermissions.OrderRead);
 
@@ -281,9 +292,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task DeletingAnUnknownIdIs204AndAuditsNothing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         using var client = ClientOf(factory, world);
 
@@ -302,9 +314,10 @@ public sealed class ShopifyCustomLineMappingsApiTests
     [Fact]
     public async Task AMappingOfStoreADoesNotLeakToStoreBOfTheSameTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var world = await ShopifyWorld.ArrangeAsync(factory, connectionString);
         var storeB = await LinkStoreAsync(factory, world.TenantId, world.Tenant.OwnerUserId, "otra-tienda.myshopify.com", shopId: "954890", name: "Otra tienda");
         var routeB = $"/api/v1/tenants/{world.TenantId}/shopify/stores/{storeB}/custom-line-mappings";

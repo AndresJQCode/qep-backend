@@ -30,8 +30,9 @@ public sealed class ShopifyCatalogWriterTests
     [Fact]
     public async Task WithoutAnOpenShopifyTransactionItThrows()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var scope = factory.Services.CreateScope();
         var writer = scope.ServiceProvider.GetRequiredService<IShopifyCatalogWriter>();
 
@@ -41,9 +42,10 @@ public sealed class ShopifyCatalogWriterTests
     [Fact]
     public async Task ARolledBackShopifyTransactionLeavesNoProduct()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         ShopifyCatalogWrite write;
@@ -65,9 +67,10 @@ public sealed class ShopifyCatalogWriterTests
     [Fact]
     public async Task ACommittedShopifyTransactionKeepsTheProduct()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenantId = Guid.CreateVersion7();
 
         ShopifyCatalogWrite write;
@@ -85,8 +88,9 @@ public sealed class ShopifyCatalogWriterTests
     [Fact]
     public async Task ACatalogRuleComesBackAsRejectedCode()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var scope = factory.Services.CreateScope();
         await using var transaction = await scope.ServiceProvider.GetRequiredService<IShopifyUnitOfWork>().BeginTransactionAsync(Ct);
 
@@ -100,8 +104,9 @@ public sealed class ShopifyCatalogWriterTests
     [Fact]
     public async Task DefaultTaxRatesNeedNoTransaction()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var scope = factory.Services.CreateScope();
 
         var rates = await scope.ServiceProvider.GetRequiredService<IShopifyCatalogWriter>().FindDefaultTaxRatesAsync(Guid.CreateVersion7(), Ct);

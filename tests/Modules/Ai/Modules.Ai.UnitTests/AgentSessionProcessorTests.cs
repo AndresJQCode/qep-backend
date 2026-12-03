@@ -650,7 +650,10 @@ public sealed class AgentSessionProcessorTests
         Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
         Assert.Empty(world.Sessions.All);
         Assert.Empty(world.Jobs.Added);
-        Assert.Equal((HandoffCauseKind.AgentFailed, "anthropic"), (Assert.Single(world.Conversations.Handoffs).Cause.Kind, world.Conversations.Handoffs[0].Cause.Provider));
+        // Con el código agent_paused, como el traspaso de la sesión viva: sin él, el aviso del hilo dice sólo «falló».
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal(
+            (HandoffCauseKind.AgentFailed, AgentHandoffCodes.AgentPaused, "anthropic"), (handoff.Cause.Kind, handoff.Cause.Code, handoff.Cause.Provider));
     }
 
     // Revisión final, hallazgo 4: el agente que tenía la conversación ya no existe.
@@ -665,7 +668,8 @@ public sealed class AgentSessionProcessorTests
 
         Assert.Equal(AiInboxOutcomes.HandedOff, outcome);
         Assert.Empty(world.Sessions.All);
-        Assert.Equal(HandoffCauseKind.AgentFailed, Assert.Single(world.Conversations.Handoffs).Cause.Kind);
+        var handoff = Assert.Single(world.Conversations.Handoffs);
+        Assert.Equal((HandoffCauseKind.AgentFailed, (string?)null), (handoff.Cause.Kind, handoff.Cause.Code));
     }
 
     // Revisión final, hallazgo 4 (§6.8): con el módulo apagado, la conversación del agente sin sesión viva también pasa a la bandeja.

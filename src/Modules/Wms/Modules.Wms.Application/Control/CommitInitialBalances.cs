@@ -95,6 +95,8 @@ public sealed class CommitInitialBalancesHandler(
         var lines = await BuildLinesAsync(command.TenantId, preview.OwnerId.Value, warehouse, rows, now, cancellationToken);
 
         var number = await adjustments.NextNumberAsync(command.TenantId, await numberingDay.OfAsync(command.TenantId, now, cancellationToken), cancellationToken);
+        // G-5: el ajuste guarda la membresía de quien confirma (la misma que firma el ledger), no el id de usuario.
+        var actorId = await caller.RequireAsync(command.TenantId, cancellationToken);
         var adjustment = Adjustment.Propose(
             command.TenantId,
             number,
@@ -104,9 +106,9 @@ public sealed class CommitInitialBalancesHandler(
             null,
             null,
             lines,
-            executionContext.SubjectId,
+            actorId,
             now);
-        adjustment.Approve(executionContext.SubjectId, now);
+        adjustment.Approve(actorId, now);
         adjustments.Add(adjustment);
 
         var adjustmentLocation = await warehouses.GetVirtualLocationAsync(
@@ -120,7 +122,6 @@ public sealed class CommitInitialBalancesHandler(
             throw new InvalidOperationException("An initial load line must map to exactly one ledger entry.");
         }
 
-        var actorId = await caller.RequireAsync(command.TenantId, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(command.TenantId, Guid.CreateVersion7(), key, new LedgerActor(actorId, LedgerActorType.Human, null), entries),
             cancellationToken);

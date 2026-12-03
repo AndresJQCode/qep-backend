@@ -267,9 +267,10 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task TheMergeMovesTheDealItsQuotationAndTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, connectionString);
         var merged = await SeedFootprintAsync(factory, connectionString, arranged.Tenant.TenantId, arranged.Merged, arranged.Owner);
         var bystander = await SeedFootprintAsync(factory, connectionString, arranged.Tenant.TenantId, arranged.Bystander, arranged.Owner);
@@ -289,9 +290,10 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task AnotherTenantsRowsStayPut()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, connectionString);
         var other = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, other.TenantId);
@@ -312,9 +314,10 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task TheRealAdapterRunsAgainstTheMigratedSchema()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, connectionString);
         var tenantId = arranged.Tenant.TenantId;
         var other = await RegisterTenantAsync(factory);
@@ -388,9 +391,10 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task TheMergePreviewDoesNotCountSupportTickets()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, connectionString);
         await InsertSupportTicketAsync(connectionString, Guid.CreateVersion7(), arranged.Tenant.TenantId, arranged.Merged);
         using var scope = factory.Services.CreateScope();
@@ -406,6 +410,7 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task AFailureInTheLastUpdateLeavesEverythingAsItWas()
     {
+        // Host propio, fuera del pool: crea un trigger y una función (DDL) que la limpieza del pool no deshace.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -449,9 +454,10 @@ public sealed class CustomerMergeAcrossModulesApiTests
     [Fact]
     public async Task ALateQuotationEventOfAMergedCustomerLandsOnTheSurvivor()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, connectionString);
         var tenantId = arranged.Tenant.TenantId;
         using var client = Merger(arranged);

@@ -38,6 +38,9 @@ public sealed record PurchaseOrderReceivedEvent(
     /// Viajan las cantidades <b>confirmadas</b> por el proveedor, no las pedidas, y sin las líneas de cantidad confirmada 0 (las
     /// rechazadas). Una línea vinculada al mayorista puede no tener variante todavía: viaja con <c>variantId</c> nulo y el
     /// consumidor la aparta.
+    /// <para>Con <c>origin = WmsReceipt</c> (T3a, spec §5.5) las líneas siguen siendo las cantidades <b>confirmadas</b> de la orden, no lo que
+    /// llegó: lo que llegó de verdad (con faltantes y dañados) lo dice el documento de entrada del WMS, que es la verdad del inventario. El
+    /// inventario básico aparta este evento si el WMS ya recibió la orden (<c>ReceivedByWms</c>).</para>
     /// </summary>
     public static PurchaseOrderReceivedEvent From(PurchaseOrder order, string origin, DateTimeOffset occurredAt)
     {

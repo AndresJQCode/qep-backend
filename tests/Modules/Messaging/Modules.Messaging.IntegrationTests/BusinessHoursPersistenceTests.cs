@@ -39,9 +39,10 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task WeeklyAndExceptionsRoundTripThroughJsonb()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var schedule = NewSchedule(
             tenantId,
@@ -88,8 +89,9 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task UpdatingARangeIsPersistedThroughJsonb()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var schedule = NewSchedule(
             tenantId,
@@ -141,8 +143,9 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task NameExistsIgnoresCaseAndIsScopedToTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantA = Guid.CreateVersion7();
         await SaveAsync(factory, NewSchedule(tenantA, "Oficina"));
 
@@ -157,8 +160,9 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task TheNameIndexIgnoresCaseAndIsTranslatedByName()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         await SaveAsync(factory, NewSchedule(tenantId, "Oficina"));
 
@@ -171,9 +175,10 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task TwoDefaultsAreADefaultConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var first = NewSchedule(tenantId, "Uno");
         var second = NewSchedule(tenantId, "Dos");
@@ -199,9 +204,10 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task DeletingAnAssignedScheduleIsRestricted()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var schedule = NewSchedule(tenantId, "Oficina");
         await SaveAsync(factory, schedule);
@@ -219,9 +225,10 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task TwoAssignmentsOfTheSameConnectionAreAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenantId = Guid.CreateVersion7();
         var first = NewSchedule(tenantId, "Oficina");
         var second = NewSchedule(tenantId, "Soporte");
@@ -245,9 +252,10 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task TheHolidayCountryCheckRejectsOtherCountries()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var schedule = NewSchedule(Guid.CreateVersion7(), "Oficina");
         await SaveAsync(factory, schedule);
 
@@ -264,6 +272,7 @@ public sealed class BusinessHoursPersistenceTests
     [Fact]
     public async Task StatusesResolveAssignmentThenDefaultThenAlwaysOpen()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que fija el reloj (WithTestClock), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         // 2026-10-21 es miércoles; 12:00 UTC son las 07:00 en Bogotá.

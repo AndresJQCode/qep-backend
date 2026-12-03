@@ -1,13 +1,16 @@
 namespace Modules.Wms.Domain.Warehousing;
 
 /// <summary>
-/// Una bodega y su árbol de ubicaciones (spec WMS §5.2, §8). Nace con las cuatro virtuales y la zona de recepción con su
-/// muelle; el agregado carga la bodega entera porque las tablas son chicas (§11.2) y las reglas del árbol necesitan verlo todo.
+/// Una bodega y su árbol de ubicaciones (spec WMS §5.2, §8). Nace con las cuatro virtuales, la zona de recepción con su
+/// muelle y <c>HANDLING</c> (T6); el agregado carga la bodega entera porque las tablas son chicas (§11.2) y las reglas del árbol necesitan verlo todo.
 /// </summary>
 public sealed class Warehouse
 {
     public const int CodeMaxLength = 32;
     public const int NameMaxLength = 120;
+    public const short DefaultCrossDockMaxWaitHours = 24;
+    public const int MinCrossDockWaitHours = 1;
+    public const int MaxCrossDockWaitHours = 168;
 
     private readonly List<Location> _locations = [];
 
@@ -34,6 +37,28 @@ public sealed class Warehouse
     /// <summary>La ubicación donde cae el stock del inventario básico. Se guarda por id y no por código: el código se puede cambiar.
     /// Referencia blanda (sin FK): <see cref="EnsureGeneralLocation"/> la recrea si ya no está.</summary>
     public LocationId? GeneralLocationId { get; private set; }
+
+    /// <summary>La zona de recepción que nace con la bodega. Se guarda por id y no por código: el código se puede cambiar y la
+    /// protección contra el borrado (G-11) no puede depender de un texto editable. Referencia blanda, sin FK; es nula en las
+    /// bodegas creadas antes de que existiera.</summary>
+    public LocationId? ReceivingZoneId { get; private set; }
+
+    /// <summary>El muelle de recepción (<c>REC-01</c> al nacer). Se guarda por id por la misma razón que
+    /// <see cref="ReceivingZoneId"/>; la recepción lo busca por aquí y no por su código.</summary>
+    public LocationId? ReceivingDockId { get; private set; }
+
+    /// <summary>La ubicación <c>HANDLING</c> (T6): la mano o el carro del operario en una tarea de dos pasos. Se guarda por id
+    /// por la misma razón que <see cref="ReceivingZoneId"/> (G-11). Referencia blanda, sin FK; nula sólo en una bodega que un pod
+    /// viejo creó después de la migración: <see cref="EnsureHandlingLocation"/> la crea entonces.</summary>
+    public LocationId? HandlingLocationId { get; private set; }
+
+    /// <summary>Spec T8 §5.8 (O-4, D-6): si la confirmación de una recepción aparta lo recibido para pedidos de salida cortos de esta bodega.
+    /// Apagado por defecto (también en la base, para la fila que inserte un pod viejo).</summary>
+    public bool CrossDockEnabled { get; private set; }
+
+    /// <summary>Spec T8 §5.7: cuántas horas puede esperar lo cruzado en empaque antes de salir en la alerta del tablero (1..168, 24 por
+    /// defecto).</summary>
+    public short CrossDockMaxWaitHours { get; private set; } = DefaultCrossDockMaxWaitHours;
 
     public long Version { get; private set; }
 
@@ -66,9 +91,12 @@ public sealed class Warehouse
         var receiving = warehouse.Insert(
             LocationId.New(), null, LocationCodes.ReceivingZone, LocationKind.Zone, LocationRole.Receiving,
             isVirtual: false, allowsStorage: false, allowsPicking: false, LocationCapacity.None, 0, [], now);
-        warehouse.Insert(
+        var dock = warehouse.Insert(
             LocationId.New(), receiving.Id, LocationCodes.ReceivingDock, LocationKind.Dock, LocationRole.Receiving,
             isVirtual: false, allowsStorage: true, allowsPicking: false, LocationCapacity.None, 0, [], now);
+        warehouse.ReceivingZoneId = receiving.Id;
+        warehouse.ReceivingDockId = dock.Id;
+        warehouse.HandlingLocationId = warehouse.InsertHandling(now).Id;
 
         return warehouse;
     }
@@ -105,6 +133,28 @@ public sealed class Warehouse
         UpdatedAt = now;
     }
 
+    /// <summary>Spec T8 §5.8: enciende o apaga el cruce y fija el umbral de espera. Sube la versión sólo si algo cambió (devuelve si cambió).
+    /// Apagar no toca lo que ya está en curso y encender no reprocesa nada (DA-23). Unas horas fuera de 1..168 son un defecto del llamador: el
+    /// validador de la ruta ya las rechaza con su campo.</summary>
+    public bool SetCrossDock(bool enabled, int maxWaitHours, DateTimeOffset now)
+    {
+        if (maxWaitHours is < MinCrossDockWaitHours or > MaxCrossDockWaitHours)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxWaitHours), maxWaitHours, "The cross-dock wait is between 1 and 168 hours.");
+        }
+
+        if (CrossDockEnabled == enabled && CrossDockMaxWaitHours == maxWaitHours)
+        {
+            return false;
+        }
+
+        CrossDockEnabled = enabled;
+        CrossDockMaxWaitHours = (short)maxWaitHours;
+        Version++;
+        UpdatedAt = now;
+        return true;
+    }
+
     public void ClearPrincipal(DateTimeOffset now)
     {
         IsPrincipal = false;
@@ -139,6 +189,23 @@ public sealed class Warehouse
         return general;
     }
 
+    /// <summary>La ubicación <c>HANDLING</c> de la bodega (T6, V-20). Idempotente: si ya existe, la devuelve sin subir la versión.
+    /// Una bodega que un pod viejo creó después de la migración no la tiene; si conserva una ubicación de rol <c>Handling</c> sin
+    /// el id (el backfill a medias), la adopta, porque <c>IX_locations_handling</c> no admite una segunda.</summary>
+    public Location EnsureHandlingLocation(DateTimeOffset now)
+    {
+        if (HandlingLocationId is { } existingId && FindLocation(existingId) is { } existing)
+        {
+            return existing;
+        }
+
+        var handling = _locations.FirstOrDefault(location => location.Role == LocationRole.Handling) ?? InsertHandling(now);
+        HandlingLocationId = handling.Id;
+        Version++;
+        UpdatedAt = now;
+        return handling;
+    }
+
     public Location AddLocation(
         LocationId id,
         LocationId? parentId,
@@ -154,7 +221,7 @@ public sealed class Warehouse
     {
         ArgumentNullException.ThrowIfNull(storageClasses);
 
-        var normalized = ValidateLocation(null, parentId, code, kind, role, capacity, putawayPriority);
+        var normalized = ValidateLocation(null, parentId, code, kind, role, allowsStorage, allowsPicking, capacity, putawayPriority);
         return Insert(id, parentId, normalized, kind, role, false, allowsStorage, allowsPicking, capacity, putawayPriority, storageClasses, now);
     }
 
@@ -183,7 +250,14 @@ public sealed class Warehouse
             throw new WmsDomainException(WmsErrorCodes.LocationVirtualImmutable, "A virtual location cannot be edited.");
         }
 
-        var normalized = ValidateLocation(location, parentId, code, kind, role, capacity, putawayPriority);
+        // T6 (V-14): HANDLING tampoco se edita, por identidad y no por código. Más estricto que la zona y el muelle de recepción
+        // (que sí se editan): cambiarle las banderas o el rol dejaría la mercancía en la mano como candidata de asignación.
+        if (location.Id == HandlingLocationId)
+        {
+            throw new WmsDomainException(WmsErrorCodes.LocationVirtualImmutable, "The handling location cannot be edited.");
+        }
+
+        var normalized = ValidateLocation(location, parentId, code, kind, role, allowsStorage, allowsPicking, capacity, putawayPriority);
         var repath = location.ParentId != parentId || !string.Equals(location.Code, normalized, StringComparison.Ordinal);
 
         location.Apply(parentId, normalized, kind, role, allowsStorage, allowsPicking, capacity, putawayPriority, storageClasses, status, now);
@@ -203,11 +277,17 @@ public sealed class Warehouse
             throw new WmsDomainException(WmsErrorCodes.LocationVirtualImmutable, "A virtual location cannot be removed.");
         }
 
-        // RF-003: la zona de recepción y su muelle nacen con la bodega y se tratan como las virtuales. WMS-C y WMS-D asumen que
-        // REC-01 existe; si se pudiera borrar, la recepción quedaría sin dónde descargar.
-        if (location.Code is LocationCodes.ReceivingZone or LocationCodes.ReceivingDock)
+        // RF-003: la zona de recepción y su muelle nacen con la bodega y se tratan como las virtuales; si se pudieran borrar, la
+        // recepción quedaría sin dónde descargar. G-11: se protegen por identidad y no por código, porque el código se puede
+        // editar y una ubicación nueva llamada REC-01 no debe quedar protegida por accidente.
+        if (location.Id == ReceivingZoneId || location.Id == ReceivingDockId)
         {
             throw new WmsDomainException(WmsErrorCodes.LocationVirtualImmutable, "The receiving zone and its dock cannot be removed.");
+        }
+
+        if (location.Id == HandlingLocationId)
+        {
+            throw new WmsDomainException(WmsErrorCodes.LocationVirtualImmutable, "The handling location cannot be removed.");
         }
 
         if (_locations.Any(l => l.ParentId == id))
@@ -223,6 +303,10 @@ public sealed class Warehouse
         ?? throw new InvalidOperationException($"Role {role} has no virtual location.");
 
     public Location? FindLocation(LocationId id) => _locations.FirstOrDefault(l => l.Id == id);
+
+    /// <summary>T8 (D-3 y revisión T8a #3): si la ubicación es el muelle. Por identidad (la recepción usa <see cref="ReceivingDockId"/> aunque le
+    /// editen el rol) y por rol (un muelle que ya no es el de la bodega conserva su mercancía).</summary>
+    public bool IsReceiving(LocationId id) => id == ReceivingDockId || FindLocation(id)?.Role == LocationRole.Receiving;
 
     private static string NormalizeName(string name)
     {
@@ -241,6 +325,22 @@ public sealed class Warehouse
         LocationKind.Bin => 4,
         _ => -1,
     };
+
+    /// <summary>Inserta <c>HANDLING</c> con el primer código libre (<c>HANDLING</c>, <c>HANDLING-1</c>…). Un <c>Bin</c> en la raíz,
+    /// físico (cuenta en la existencia), sin almacenamiento ni picking: la mercancía en la mano nunca es candidata de asignación ni
+    /// de putaway. Por <see cref="Insert"/> y no por <see cref="AddLocation"/>: un Bin en la raíz no pasa la validación del árbol.</summary>
+    private Location InsertHandling(DateTimeOffset now)
+    {
+        var code = LocationCodes.Handling;
+        for (var suffix = 1; _locations.Exists(location => string.Equals(location.Code, code, StringComparison.Ordinal)); suffix++)
+        {
+            code = $"{LocationCodes.Handling}-{suffix}";
+        }
+
+        return Insert(
+            LocationId.New(), null, code, LocationKind.Bin, LocationRole.Handling,
+            isVirtual: false, allowsStorage: false, allowsPicking: false, LocationCapacity.None, 0, [], now);
+    }
 
     private void AddVirtual(string code, LocationRole role, DateTimeOffset now) =>
         Insert(LocationId.New(), null, code, LocationKind.Virtual, role, true, false, false, LocationCapacity.None, 0, [], now);
@@ -276,6 +376,8 @@ public sealed class Warehouse
         string code,
         LocationKind kind,
         LocationRole role,
+        bool allowsStorage,
+        bool allowsPicking,
         LocationCapacity capacity,
         int putawayPriority)
     {
@@ -284,9 +386,16 @@ public sealed class Warehouse
             throw new WmsDomainException(WmsErrorCodes.LocationKindNotAllowed, "The Virtual kind cannot be set through the API.");
         }
 
-        if (LocationCodes.IsVirtualRole(role))
+        if (LocationCodes.IsSystemRole(role))
         {
-            throw new WmsDomainException(WmsErrorCodes.LocationRoleNotAllowed, "The role is reserved for the virtual locations.");
+            throw new WmsDomainException(WmsErrorCodes.LocationRoleNotAllowed, "The role is reserved for the locations the system creates.");
+        }
+
+        // T6 (D-1): lo entregado en empaque no puede ser candidato de asignación ni de putaway, y los lectores filtran por
+        // banderas, no por rol.
+        if (role == LocationRole.Packing && (allowsStorage || allowsPicking))
+        {
+            throw new WmsDomainException(WmsErrorCodes.LocationRoleNotAllowed, "A packing station allows neither storage nor picking.");
         }
 
         var normalized = LocationCodes.Normalize(code, WmsErrorCodes.LocationCodeInvalid);

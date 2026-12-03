@@ -36,7 +36,7 @@ public sealed class SiigoProductLinksApiTests
     {
         var connectionString = database.GetConnectionString();
         var siigo = new FakeSiigoApi();
-        var factory = new QepApiFactory(connectionString, siigo);
+        var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
         await EnableSiigoAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
@@ -74,7 +74,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AutoLinkLinksOnlyUnlinkedVariantsToActiveProducts()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         var two = await CreateProductAsync(world.Client, world.TenantId, "AB-2", "Producto dos", 10_000m, null);
@@ -111,7 +112,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AutoLinkMarksTheProductsStepEvenWithoutMatches()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.On("/v1/products", HttpStatusCode.OK, SiigoProductsPage(1, 100, 0));
 
@@ -127,7 +129,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AutoLinkSkipsAmbiguousCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         var two = await CreateProductAsync(world.Client, world.TenantId, "AB-2", "Producto dos", 10_000m, null);
@@ -150,7 +153,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AutoLinkWalksEveryPageOfSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         var two = await CreateProductAsync(world.Client, world.TenantId, "AB-2", "Producto dos", 10_000m, null);
@@ -173,7 +177,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task ManualLinkReplacesAnAutoLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         world.Siigo.On(
@@ -199,7 +204,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task UnlinkingRemovesTheLinkAndLinkingAnUnknownVariantIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         world.Siigo.AddProduct("s-1", "AB-1", "Uno");
@@ -219,7 +225,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task CoverageCountsLinkedOverActiveVariants()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         var two = await CreateProductAsync(world.Client, world.TenantId, "AB-2", "Producto dos", 10_000m, null);
@@ -243,7 +250,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task TheUnlinkedFilterShowsOnlyVariantsWithoutLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var linked = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         var free = await CreateProductAsync(world.Client, world.TenantId, "AB-2", "Producto dos", 10_000m, null);
@@ -267,7 +275,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task TheListSearchesByCodeOrName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Cuaderno rayado", 10_000m, null);
         await CreateProductAsync(world.Client, world.TenantId, "ZZ-9", "Lápiz", 10_000m, null);
@@ -283,7 +292,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AnInvalidFilterIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var response = await world.Client.GetAsync(Route(world.TenantId, world.ConnectionId, "products?filter=everything"), Ct);
@@ -305,7 +315,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task ThePickerListsActiveSiigoProductsAndSearchesByCodeOrName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.AddProduct("s-1", "AB-1", "Camiseta básica");
         world.Siigo.AddProduct("s-2", "AB-2", "Pantalón largo");
@@ -325,7 +336,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task ThePickerKeepsACopyUntilRefreshAndRefreshShowsWhatWasJustCreated()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.AddProduct("s-1", "AB-1", "Uno");
         Assert.Equal(["AB-1"], CodesOf(await GetSiigoProductsAsync(world)));
@@ -340,7 +352,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task ThePickerWithAnUnusableConnectionIs409AndAnInvalidPageIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
 
         var invalid = await world.Client.GetAsync(Route(world.TenantId, world.ConnectionId, "siigo-products?page=0"), Ct);
@@ -354,7 +367,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AutoLinkWithAnUnusableConnectionIs409()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         world.Siigo.On("/auth", HttpStatusCode.Unauthorized, "{}");
 
@@ -369,7 +383,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task ALinkToACodeSiigoDoesNotHaveIs422AndCreatesNoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         world.Siigo.AddProduct("s-real", "AB-REAL", "Real");
@@ -387,7 +402,8 @@ public sealed class SiigoProductLinksApiTests
     [InlineData("s-1", false)]
     public async Task ALinkWithAnotherIdOrAnInactiveSiigoProductIs422(string sentId, bool active)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         world.Siigo.AddProduct("s-1", "AB-1", "Uno", active);
@@ -402,7 +418,8 @@ public sealed class SiigoProductLinksApiTests
     [Fact]
     public async Task AValidLinkIs201AndTakesCodeAndNameFromSiigo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         using var world = await ArrangeAsync(database);
         var one = await CreateProductAsync(world.Client, world.TenantId, "AB-1", "Producto uno", 10_000m, null);
         world.Siigo.AddProduct("s-1", "ab-1", "Nombre en Siigo");

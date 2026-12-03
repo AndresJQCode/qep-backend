@@ -81,8 +81,9 @@ public sealed class CustomerCreateWithCompanyApiTests
     [Fact]
     public async Task CreatingWithACompanyReturnsTheContactLinked()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 2);
@@ -102,8 +103,9 @@ public sealed class CustomerCreateWithCompanyApiTests
     [Fact]
     public async Task CreatingWithoutACompanyLeavesItNull()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
 
@@ -119,8 +121,9 @@ public sealed class CustomerCreateWithCompanyApiTests
     [InlineData("contact", "customers.customer.company_is_contact")]
     public async Task EachRuleRejectsTheCreation(string scenario, string code)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var ct = TestContext.Current.CancellationToken;
@@ -157,8 +160,9 @@ public sealed class CustomerCreateWithCompanyApiTests
     [Fact]
     public async Task ATakenDocumentStillNamesItsOwnerWithACompany()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 2);
@@ -176,8 +180,9 @@ public sealed class CustomerCreateWithCompanyApiTests
     [Fact]
     public async Task CreatingWithACompanyAuditsOnlyTheCreation()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
         var company = await CreateAsync(arranged, "Verde Esencial", 2);

@@ -34,14 +34,67 @@ internal sealed partial class TaskWorld
     /// <summary>La que devuelve «la mejor candidata».</summary>
     public Guid? Candidate { get; set; }
 
+    /// <summary>Spec 2026-11-30 §5.1: los modos configurados del tenant (un tipo sin entrada vale su valor por defecto, <c>Free</c>).</summary>
+    public Dictionary<WarehouseTaskType, TaskAssignmentMode> AssignmentModes { get; } = [];
+
+    /// <summary>Con qué tipos se pidió cada candidata: los del pool y los que sólo cuentan si ya están asignados.</summary>
+    public List<(IReadOnlyCollection<WarehouseTaskType> Pool, IReadOnlyCollection<WarehouseTaskType> AssignedOnly)> CandidateRequests { get; } = [];
+
+    public ITaskAssignmentModeRepository AssignmentModeRepository() => new FakeAssignmentModes(this);
+
+    private sealed class FakeAssignmentModes(TaskWorld world) : ITaskAssignmentModeRepository
+    {
+        public Task<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<WarehouseTaskType, TaskAssignmentMode>>(new Dictionary<WarehouseTaskType, TaskAssignmentMode>(world.AssignmentModes));
+
+        public Task<IReadOnlyList<TaskAssignmentModeSetting>> ListForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public void Add(TaskAssignmentModeSetting setting) => throw new NotSupportedException();
+    }
+
     /// <summary>Lo que pasa con una tarea justo antes de que el repositorio la entregue al cargarla: el barrido o un supervisor que
     /// actúan entre la lectura y el bloqueo de quien la reclama.</summary>
     public Action<WarehouseTask>? OnLoadTask { get; set; }
+
+    /// <summary>Las tareas que otra transacción tiene bloqueadas: las lecturas con <c>SKIP LOCKED</c> las saltan.</summary>
+    public HashSet<Guid> LockedElsewhere { get; } = [];
 
     /// <summary>Los ganchos que corren cuando una tarea se cierra, en orden de registro.</summary>
     public List<ITaskClosedHook> Hooks { get; } = [];
 
     public TaskClosedNotifier Notifier() => new(Hooks);
+
+    /// <summary>Los ganchos que corren cuando una tarea se reclama de cero, en orden de registro.</summary>
+    public List<ITaskClaimedHook> ClaimedHooks { get; } = [];
+
+    public TaskClaimedNotifier ClaimedNotifier() => new(ClaimedHooks);
+
+    /// <summary>Lo que el lector de candidatas de putaway devuelve a quien lo pida.</summary>
+    public List<Modules.Wms.Domain.Tasks.PutawayCandidate> PutawayCandidates { get; } = [];
+
+    public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
+
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles());
+
+    private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
+    {
+        public Task<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>> FindAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            Guid ownerId,
+            Guid variantId,
+            Guid? lotId,
+            IReadOnlyCollection<Guid> excludedLocationIds,
+            IReadOnlyCollection<Guid>? onlyLocationIds,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
+            [
+                .. world.PutawayCandidates.Where(candidate =>
+                    !excludedLocationIds.Contains(candidate.Id.Value)
+                    && (onlyLocationIds is null || onlyLocationIds.Contains(candidate.Id.Value))),
+            ]);
+    }
 
     public OperatorLineRunner LineRunner(string? key = "key-1") =>
         new(
@@ -57,21 +110,69 @@ internal sealed partial class TaskWorld
             Clock(),
             Composer(),
             Notifier(),
-            IncidentRecorder());
+            IncidentRecorder(),
+            DocumentLock());
 
     /// <summary>Las novedades que se agregaron, en orden. El doble no anota nada en <see cref="Log"/>: el orden que importa en las
     /// pruebas es el de los bloqueos, el ledger, el recibo y el guardado.</summary>
     public List<Incident> Incidents { get; } = [];
 
     public TaskIncidentRecorder IncidentRecorder() =>
-        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
+        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
+
+    /// <summary>El reloj del tenant de prueba (Colombia).</summary>
+    public static ITenantClock TenantClock() => new FakeTenantClock();
 
     public IIncidentRepository IncidentRepository() => new FakeIncidents(this);
 
     public SupervisorTaskRunner SupervisorRunner() =>
-        new(Context(), Authorization, Repository(), UnitOfWork(), Recorder(), Clock(), Caller(), Composer(), Notifier());
+        new(Context(), Authorization, Repository(), UnitOfWork(), Recorder(), Clock(), Caller(), Composer(), Notifier(), DocumentLock());
+
+    public TaskDocumentLock DocumentLock() => new(Repository(), new FakeOutbound(this), UnitOfWork());
+
+    /// <summary>T6 §5.9: el que suelta lo no tomado de un <c>Pick</c> cancelado. Las tareas de este mundo no son picking de un pedido de salida,
+    /// así que sale antes de tocar asignaciones o demanda (por eso no tienen doble).</summary>
+    public PickCancellationReleaser PickReleaser() =>
+        new(new FakeOutbound(this), new PickReleases(null!, null!), Repository(), Ledger(), null!);
+
+    // Sólo responde por el pedido de Quotations de un pedido de salida: es lo único que el candado del documento le pide.
+    private sealed class FakeOutbound(TaskWorld world) : Modules.Wms.Application.IOutboundOrderRepository
+    {
+        public Task<Guid?> FindSourceOrderIdAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(world.OrderOfOutbound.TryGetValue(id, out var orderId) ? (Guid?)orderId : null);
+
+        public void Add(Modules.Wms.Domain.Outbound.OutboundOrder order) => throw new NotSupportedException();
+
+        // Ningún pedido de salida existe en este mundo: la ficha de un Pick entrega en empaque.
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult<Modules.Wms.Domain.Outbound.OutboundOrderStatus?>(null);
+
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrder?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrder?> FindUntrackedAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Modules.Wms.Domain.Outbound.OutboundOrder?> FindActiveByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<(IReadOnlyList<Modules.Wms.Domain.Outbound.OutboundOrder> Items, int Total)> ListAsync(
+            Guid tenantId,
+            Guid? warehouseId,
+            Modules.Wms.Domain.Outbound.OutboundOrderStatus? status,
+            string? source,
+            string? search,
+            int page,
+            int pageSize,
+            CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<CrossDockCandidate>> ListCrossDockCandidatesAsync(
+            Guid tenantId, Guid warehouseId, Guid ownerId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
 
     public IExecutionContext Context() => new FakeContext(this);
 
@@ -153,10 +254,16 @@ internal sealed partial class TaskWorld
             return Task.FromResult(1);
         }
 
-        public Task FlushAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task FlushAsync(CancellationToken cancellationToken)
+        {
+            world.Log.Add("flush");
+            return Task.CompletedTask;
+        }
 
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         private sealed class Transaction : IAsyncDisposable
         {
@@ -179,10 +286,19 @@ internal sealed partial class TaskWorld
             Guid? warehouseId,
             IncidentStatus? status,
             IncidentType? type,
+            Guid? inboundDocumentId,
             int page,
             int pageSize,
             CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<int> CountOpenByInboundAsync(
+            Guid tenantId, Guid inboundDocumentId, IReadOnlyCollection<IncidentType> types, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Incidents.Count(incident =>
+                incident.TenantId == tenantId
+                && incident.InboundDocumentId == inboundDocumentId
+                && types.Contains(incident.Type)
+                && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
 
         public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Count(incident =>
@@ -190,8 +306,17 @@ internal sealed partial class TaskWorld
                 && incident.WarehouseId.Value == warehouseId
                 && incident.Status is IncidentStatus.Open or IncidentStatus.InReview));
 
+        public Task<IReadOnlyList<Incident>> ListBySourceTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Incident>>([.. world.Incidents.Where(incident => incident.TenantId == tenantId && incident.SourceTaskId == taskId)]);
+
         public Task<bool> ExistsWithOperationKeyAsync(Guid tenantId, string operationKey, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Exists(incident => incident.TenantId == tenantId && incident.OperationKey == operationKey));
+
+        public Task<Incident?> FindByFollowUpTaskAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.FollowUpTaskId == taskId));
+
+        public Task<IReadOnlyList<Guid>> ListOpenWrongItemsOfOrderAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
 
         public Task<IReadOnlyList<Incident>> ListOpenVerifiedByAsync(
             Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
@@ -210,6 +335,19 @@ internal sealed partial class TaskWorld
 
         public Task<Incident?> FindByAdjustmentAsync(Guid tenantId, Guid adjustmentId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.AdjustmentId == adjustmentId));
+
+        public Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(
+            Guid tenantId, Guid taskLineId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Incidents
+                    .Where(incident => incident.TenantId == tenantId
+                        && incident.Type == IncidentType.LocationFull
+                        && incident.SourceTaskLineId == taskLineId
+                        && incident.LocationId is not null)
+                    .Select(incident => incident.LocationId!.Value.Value)
+                    .Distinct(),
+            ]);
 
         public Task<IReadOnlyList<Guid>> ListReportersVerifiedByAsync(
             Guid tenantId, Guid countTaskId, CancellationToken cancellationToken) =>
@@ -236,6 +374,10 @@ internal sealed partial class TaskWorld
         public Task<IReadOnlySet<Guid>> FindEvidenceAsync(
             Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+
+        public Task<IReadOnlyDictionary<Guid, string>> ReadUrlsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(new Dictionary<Guid, string>());
     }
 
     private sealed class FakeTasks(TaskWorld world) : IWarehouseTaskRepository
@@ -245,7 +387,105 @@ internal sealed partial class TaskWorld
 
         public void Add(WarehouseTask task) => world.Tasks.Add(task);
 
+        public Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult(Find(tenantId, taskId) is { } task ? new TaskOrigin(task.Type, task.SourceType, task.SourceId) : null);
+
+        public void AddDependency(TaskDependency dependency) => world.Dependencies.Add(dependency);
+
+        public Task LockDependentsAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-dependents");
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<WarehouseTask>> ListBlockedDependentsAsync(
+            Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("list-dependents");
+            return Task.FromResult<IReadOnlyList<WarehouseTask>>(
+            [
+                .. world.Dependencies
+                    .Where(dependency => dependency.TenantId == tenantId && dependency.DependsOnTaskId == taskId)
+                    .Select(dependency => Find(tenantId, dependency.TaskId))
+                    .OfType<WarehouseTask>()
+                    .Where(task => task.Status == WarehouseTaskStatus.Blocked)
+                    .OrderBy(task => task.Id),
+            ]);
+        }
+
+        public Task<IReadOnlyList<WarehouseTask>> ListDependenciesAsync(
+            Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<WarehouseTask>>(
+            [
+                .. world.Dependencies
+                    .Where(dependency => dependency.TenantId == tenantId && dependency.TaskId == taskId)
+                    .Select(dependency => Find(tenantId, dependency.DependsOnTaskId))
+                    .OfType<WarehouseTask>(),
+            ]);
+
+        public Task<Guid?> FindOpenPickIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pick).Select(task => (Guid?)task.Id).FirstOrDefault());
+
+        public Task<Guid?> FindOpenPackIdAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Pack).Select(task => (Guid?)task.Id).FirstOrDefault());
+
+        public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).Any());
+
+        public Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
+            Task.FromResult(OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.CrossDock)
+                .Any(task => task.Lines.Any(line => line.QuantityConfirmed > 0m)));
+
+        public Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
+            Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CrossDockWaitingRef>>([]);
+
+        public Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, DateTimeOffset>>(new Dictionary<Guid, DateTimeOffset>());
+
+        public Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
+            Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<Guid>>(
+            [
+                .. OpenOfOrder(tenantId, outboundOrderId, type)
+                    .SelectMany(task => task.Lines)
+                    .Where(line => line.Status == TaskLineStatus.Open && line.ReservationId is not null)
+                    .Select(line => line.ReservationId!.Value),
+            ]);
+
+        public Task<IReadOnlyList<WarehouseTask>> ListOfOrderAsync(
+            Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<WarehouseTask>>(
+            [
+                .. world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type
+                    && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId),
+            ]);
+
+        public Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken) =>
+            Task.FromResult<TaskLineTake?>(null);
+
+        private IEnumerable<WarehouseTask> OpenOfOrder(Guid tenantId, Guid outboundOrderId, WarehouseTaskType type) =>
+            world.Tasks.Where(task => task.TenantId == tenantId && task.Type == type
+                && task.SourceType == TaskSourceType.OutboundOrder && task.SourceId == outboundOrderId
+                && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled));
+
+        public Task<IReadOnlyList<Guid>> ListOpenIdsBySourceAsync(
+            Guid tenantId, TaskSourceType sourceType, Guid sourceId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId && task.SourceType == sourceType && task.SourceId == sourceId
+                        && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                    .Select(task => task.Id)
+                    .Order(),
+            ]);
+
         public Task<IReadOnlyDictionary<Guid, string>> FindNumbersAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, TaskRef>> FindRefsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
@@ -277,10 +517,42 @@ internal sealed partial class TaskWorld
         public Task<WarehouseTask?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, id));
 
+        public Task<IReadOnlyList<TaskInHandRef>> ListWithStockInHandAsync(
+            Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskInHandRef>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.WarehouseId.Value == warehouseId && task.HasStockInHand
+                        && task.Status is not (WarehouseTaskStatus.InProgress or WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                    .Select(task => new TaskInHandRef(
+                        task.Id,
+                        task.Number,
+                        task.Type,
+                        task.Status,
+                        task.Status == WarehouseTaskStatus.NeedsRecovery ? task.ClaimedByMemberId : task.AssignedMemberId,
+                        task.QuantityInHand,
+                        task.LastActivityAt ?? task.CreatedAt)),
+            ]);
+
+        public Task<WarehouseTask?> FindNeedsRecoveryOfMemberAsync(
+            Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(world.Tasks.Find(task =>
+                task.Status == WarehouseTaskStatus.NeedsRecovery && task.ClaimedByMemberId == memberId));
+
         public Task<WarehouseTask?> FindInProgressOfMemberAsync(
             Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Task.FromResult(world.Tasks.Find(task =>
                 task.Status == WarehouseTaskStatus.InProgress && task.ClaimedByMemberId == memberId));
+
+        public Task<IReadOnlyList<Guid>> ListOffersToMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.Assigned
+                        && task.AssignedMemberId == memberId && task.OfferExpiresAt is not null)
+                    .Select(task => task.Id)
+                    .Order(),
+            ]);
 
         public Task<Guid?> FindOpenCountAsync(
             Guid tenantId,
@@ -312,11 +584,13 @@ internal sealed partial class TaskWorld
             Guid tenantId,
             Guid warehouseId,
             Guid memberId,
-            IReadOnlyCollection<WarehouseTaskType> types,
+            IReadOnlyCollection<WarehouseTaskType> poolTypes,
+            IReadOnlyCollection<WarehouseTaskType> assignedOnlyTypes,
             DateTimeOffset now,
             CancellationToken cancellationToken)
         {
             world.Log.Add("candidate");
+            world.CandidateRequests.Add((poolTypes, assignedOnlyTypes));
             return Task.FromResult(world.Candidate);
         }
 
@@ -348,6 +622,23 @@ internal sealed partial class TaskWorld
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<TaskStatusCount>>(
                 [.. world.Tasks.GroupBy(task => task.Status).Select(group => new TaskStatusCount(group.Key, group.Count()))]);
+
+        public Task<IReadOnlyList<TaskStatusCount>> CountListByStatusAsync(
+            Guid tenantId,
+            Guid? warehouseId,
+            WarehouseTaskType? type,
+            Guid? assignedMemberId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<TaskStatusCount>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.TenantId == tenantId
+                        && (warehouseId is null || task.WarehouseId.Value == warehouseId)
+                        && (type is null || task.Type == type)
+                        && (assignedMemberId is null || task.AssignedMemberId == assignedMemberId))
+                    .GroupBy(task => task.Status)
+                    .Select(group => new TaskStatusCount(group.Key, group.Count())),
+            ]);
 
         public Task<IReadOnlyList<TaskTypeCount>> CountOpenByTypeAsync(
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
@@ -388,13 +679,52 @@ internal sealed partial class TaskWorld
             int pageSize,
             CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<ExpiredTaskLease>> LockExpiredAsync(
-            DateTimeOffset now, int limit, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RenewableTaskLease>> LockRenewableAsync(
+            DateTimeOffset now, TimeSpan margin, RenewableTaskLease? after, int limit, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-renewable");
+            return Task.FromResult<IReadOnlyList<RenewableTaskLease>>(
+            [
+                .. world.Tasks
+                    .Where(task => task.Status == WarehouseTaskStatus.InProgress && task.LeaseExpiresAt < now + margin
+                        && task.ClaimedByMemberId is not null && !world.LockedElsewhere.Contains(task.Id))
+                    .Select(task => new RenewableTaskLease(task.TenantId, task.Id, task.ClaimedByMemberId!.Value, task.LeaseExpiresAt!.Value))
+                    .OrderBy(lease => lease.LeaseExpiresAt)
+                    .ThenBy(lease => lease.TaskId)
+                    .Where(lease => after is null || lease.LeaseExpiresAt > after.LeaseExpiresAt
+                        || (lease.LeaseExpiresAt == after.LeaseExpiresAt && lease.TaskId.CompareTo(after.TaskId) > 0))
+                    .Take(limit),
+            ]);
+        }
+
+        public Task<Guid?> LockInProgressOfMemberSkipLockedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-in-progress-skip-locked");
+            return Task.FromResult(world.Tasks
+                .Where(task => task.TenantId == tenantId && task.Status == WarehouseTaskStatus.InProgress
+                    && task.ClaimedByMemberId == memberId && !world.LockedElsewhere.Contains(task.Id))
+                .Select(task => (Guid?)task.Id)
+                .FirstOrDefault());
+        }
 
         public Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken)
         {
             world.Log.Add("task-number");
             return Task.FromResult($"TSK-{today:yyyyMMdd}-{world.Tasks.Count + 1:D4}");
+        }
+
+        public Task LockNumberingAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            world.Log.Add("lock-numbering");
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<string>> NextNumbersAsync(
+            Guid tenantId, DateOnly today, int count, CancellationToken cancellationToken)
+        {
+            world.Log.Add("task-numbers");
+            return Task.FromResult<IReadOnlyList<string>>(
+                [.. Enumerable.Range(0, count).Select(offset => $"TSK-{today:yyyyMMdd}-{world.Tasks.Count + 1 + offset:D4}")]);
         }
     }
 }

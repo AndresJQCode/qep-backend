@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -35,7 +35,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopiesTheScalesToEveryTargetInOneCall()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -77,7 +77,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopiesTheScalesWithoutTheirRestriction()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -103,7 +103,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ReplacesTheScalesTheTargetAlreadyHad()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -124,7 +124,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task WritesNothingWhenOneTargetDoesNotExist()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -142,7 +142,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task RejectsASourceWithoutScales()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m);
@@ -163,7 +163,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task RejectsAnInactiveTarget()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -185,7 +185,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task RejectsTheSourceAsItsOwnTarget()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -200,7 +200,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task RejectsAnEmptyTargetList()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(client, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -219,7 +219,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyFromVariantToVariantsOfSeveralProducts()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S", "M", "L");
@@ -265,7 +265,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyRejects201Targets()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var targets = Enumerable.Range(0, PriceScaleCopyLimits.MaxTargets + 1).Select(_ => Guid.NewGuid()).ToArray();
@@ -283,7 +283,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyAccepts200TargetsAtTheValidator()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var targets = Enumerable.Range(0, PriceScaleCopyLimits.MaxTargets).Select(_ => Guid.NewGuid()).ToArray();
@@ -298,7 +298,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyFromAMissingSourceVariantIsNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var target = await CreateProductAsync(client, "Vela de cera", "VC-001", 100m, OneScale());
@@ -314,7 +314,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyRejectsACallerFromAnotherTenantWith403()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
 
@@ -332,7 +332,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task CopyNeverReachesAVariantOfAnotherTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
         using var outsider = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
 
@@ -353,7 +353,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task RejectsACallerWithoutTheManagePermission()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var manager = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
 
         var source = await CreateProductAsync(manager, "Vela de soja", "VS-001", 100m, TwoScales(), TwelvePack);
@@ -529,7 +529,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -538,28 +538,6 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 
     /// <summary>Las extensiones de ProblemDetails llegan aplanadas en la raiz

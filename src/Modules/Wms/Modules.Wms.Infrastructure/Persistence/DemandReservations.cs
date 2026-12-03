@@ -10,9 +10,9 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// los toca. Cerrar y consumir guardan antes de volver (<see cref="IWmsUnitOfWork.FlushAsync"/>): el índice único parcial de las
 /// abiertas no es diferible, y EF no garantiza que el UPDATE de la vieja vaya antes del INSERT de la nueva.
 /// <para><b>Orden de bloqueos.</b> Ninguna operación toca <c>balance_change_queue</c> por su cuenta: sólo anota las claves. Quien
-/// llama las encola con <see cref="EnqueueChangesAsync"/> <b>después</b> del ledger, porque la cola es el último bloqueo de una
-/// transacción (<c>InventoryLedger</c>, S26). Encolar antes tomaría la fila de la cola y luego la del saldo, al revés que un
-/// asiento concurrente: un deadlock 40P01.</para>
+/// llama las pasa a la unidad de trabajo con <see cref="EnqueueChangesAsync"/>, que las encola con las del ledger al guardar: la cola
+/// es el último bloqueo de una transacción (<c>InventoryLedger</c>, S26). Encolar antes tomaría la fila de la cola y luego la del
+/// saldo, al revés que un asiento concurrente: un deadlock 40P01.</para>
 /// </summary>
 internal sealed class DemandReservations(
     WmsDbContext dbContext,
@@ -40,16 +40,16 @@ internal sealed class DemandReservations(
         return Task.CompletedTask;
     }
 
-    public async Task EnqueueChangesAsync(CancellationToken ct)
+    // Anota en la cola de la unidad de trabajo, que la encola junto con la del ledger al guardar: un solo INSERT ordenado y último.
+    public Task EnqueueChangesAsync(CancellationToken ct)
     {
-        if (_pending.Count == 0)
+        if (_pending.Count > 0)
         {
-            return;
+            balanceChanges.Stage(_pending);
+            _pending.Clear();
         }
 
-        var keys = _pending.ToArray();
-        _pending.Clear();
-        await balanceChanges.EnqueueAsync(keys, ct);
+        return Task.CompletedTask;
     }
 
     public async Task CloseAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)
@@ -62,6 +62,73 @@ internal sealed class DemandReservations(
 
         await unitOfWork.FlushAsync(ct);
         Track(open);
+    }
+
+    public async Task ShrinkAsync(
+        Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal covered, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(covered, 0m);
+
+        var open = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && reservation.DemandLineId == demandLineId
+                && reservation.Status == ReservationStatus.Open
+                && reservation.LocationId == null)
+            .SingleOrDefaultAsync(ct);
+        if (open is null)
+        {
+            return;
+        }
+
+        var rest = open.Quantity - covered;
+        open.Close();
+        await unitOfWork.FlushAsync(ct);
+        if (rest > 0m)
+        {
+            dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
+                open.TenantId, open.OwnerId, open.WarehouseId, open.VariantId, rest, open.DemandType, open.DemandId, demandLineId, clock.UtcNow));
+        }
+
+        Track([open]);
+    }
+
+    public async Task RestoreAsync(
+        Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(released, 0m);
+
+        var demand = await dbContext.Set<Reservation>()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == demandType
+                && reservation.DemandId == demandId
+                && reservation.DemandLineId == demandLineId
+                && reservation.LocationId == null)
+            .OrderByDescending(reservation => reservation.CreatedAt)
+            .ThenByDescending(reservation => reservation.Id)
+            .ToListAsync(ct);
+        if (demand.Count == 0)
+        {
+            return;
+        }
+
+        var template = demand[0];
+        var open = demand.Find(reservation => reservation.Status == ReservationStatus.Open);
+        var quantity = released + (open?.Quantity ?? 0m);
+        if (open is not null)
+        {
+            open.Close();
+            await unitOfWork.FlushAsync(ct);
+        }
+
+        dbContext.Set<Reservation>().Add(Reservation.OpenDemand(
+            template.TenantId, template.OwnerId, template.WarehouseId, template.VariantId, quantity, template.DemandType, template.DemandId,
+            demandLineId, clock.UtcNow));
+        // T6 §5.8: el faltante de un Pick suelta y re-asigna en la misma transacción, y ShrinkAsync busca la demanda abierta con una consulta:
+        // sin enviarla, la re-asignación no la vería y la demanda contaría dos veces lo que se volvió a apartar.
+        await unitOfWork.FlushAsync(ct);
+        Track([template]);
     }
 
     public async Task<IReadOnlyList<Reservation>> ConsumeAllAsync(Guid tenantId, string demandType, Guid demandId, CancellationToken ct)

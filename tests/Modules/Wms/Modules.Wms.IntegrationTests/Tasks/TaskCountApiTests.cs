@@ -17,7 +17,7 @@ public sealed class TaskCountApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static readonly string[] KnownQuantityFields =
-        ["quantityConfirmed", "quantityCounted", "quantityPlanned", "quantityRemaining"];
+        ["quantityConfirmed", "quantityCounted", "quantityInHand", "quantityPacked", "quantityPlanned", "quantityRemaining", "quantityTaken"];
 
     internal static string NewKey() => Guid.NewGuid().ToString();
 
@@ -93,6 +93,11 @@ public sealed class TaskCountApiTests
             .Order();
         Assert.Equal(KnownQuantityFields, quantityFields);
         Assert.Equal(0m, line.GetProperty("quantityConfirmed").GetDecimal());
+        // T6: los campos del picking de dos pasos también viajan en el conteo, y en cero.
+        Assert.Equal(0m, line.GetProperty("quantityTaken").GetDecimal());
+        Assert.Equal(0m, line.GetProperty("quantityInHand").GetDecimal());
+        // T7: lo empacado también viaja en el conteo, y en cero.
+        Assert.Equal(0m, line.GetProperty("quantityPacked").GetDecimal());
         Assert.DoesNotContain(
             document.RootElement.GetProperty("events").EnumerateArray(),
             value => value.GetProperty("quantity").ValueKind != JsonValueKind.Null);

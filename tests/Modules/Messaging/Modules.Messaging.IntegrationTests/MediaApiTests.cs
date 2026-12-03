@@ -51,7 +51,7 @@ public sealed class MediaApiTests
     {
         bytes ??= Encoding.UTF8.GetBytes("imagen de prueba");
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var store = new FakeMediaStore();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingMediaStore>(store)));
         var tenant = await RegisterTenantAsync(host);
@@ -76,6 +76,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task BeforeTheCopyItIs404WithoutCodeAndAfterItIsServedWithSecurityHeaders()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -108,6 +109,7 @@ public sealed class MediaApiTests
     [InlineData("image/webp")]
     public async Task AudioVideoAndRasterImagesAreServedInline(string mimeType)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, mimeType);
         using var _ = f.Factory;
@@ -130,6 +132,7 @@ public sealed class MediaApiTests
     [InlineData("bytes=12-999", "12-15", "cdef")]
     public async Task ARangeIsServedAs206WithItsContentRangeAndTheSameSecurityHeaders(string range, string served, string body)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, "video/mp4", bytes: Encoding.ASCII.GetBytes("0123456789abcdef"));
         using var _ = f.Factory;
@@ -154,6 +157,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task WithoutRangeItIs200AndAdvertisesRangesAndARangeOutsideTheObjectIs416()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, "audio/mpeg", bytes: Encoding.ASCII.GetBytes("0123456789abcdef"));
         using var _ = f.Factory;
@@ -184,6 +188,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task ATagWithoutTheTenantHeaderStillGetsTheMedia()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, "audio/ogg");
         using var _ = f.Factory;
@@ -205,6 +210,7 @@ public sealed class MediaApiTests
     [InlineData("application/pdf", "orden.pdf")]
     public async Task AnHtmlOrSvgMediaIsServedAsAttachmentWithSandbox(string mimeType, string fileName)
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, mimeType, fileName, Encoding.UTF8.GetBytes("<svg onload=alert(1)/>"));
         using var _ = f.Factory;
@@ -223,6 +229,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task AShaMismatchFailsTheAttemptAndSchedulesARetry()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, wrongSha: true);
         using var _ = f.Factory;
@@ -239,6 +246,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task AnotherTenantAndAMessageWithoutMediaAre404WithoutCode()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -263,6 +271,7 @@ public sealed class MediaApiTests
     [Fact]
     public async Task AnOverlongMediaIdKeepsTheMessageAndGivesUpOnTheMedia()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database, mediaId: new string('9', 65));
         using var _ = f.Factory;

@@ -1,13 +1,13 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Storage.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -19,7 +19,6 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
 {
     private string TenantId { get; } = Guid.CreateVersion7().ToString();
     private const string SubjectId = "01900000-0000-7000-8000-000000000012";
-    private const string PublicBaseUrl = "https://cdn.qep.test";
 
     private static readonly string[] All =
     [
@@ -32,7 +31,7 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
     [Fact]
     public async Task TrueWhileAGalleryHasTheFile()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory);
         var file = await UploadImageAsync(client, database, "una.png");
@@ -44,7 +43,7 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
     [Fact]
     public async Task FalseForAFileInNoGallery()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory);
         var file = await UploadImageAsync(client, database, "suelta.png");
@@ -55,7 +54,7 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
     [Fact]
     public async Task TrueWhileAnotherGalleryStillHasTheFile()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory);
         var file = await UploadImageAsync(client, database, "compartida.png");
@@ -70,7 +69,7 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
     [Fact]
     public async Task TheGalleryFileIndexExists()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory);
         // El cliente fuerza el arranque del host, que aplica las migraciones.
@@ -172,34 +171,10 @@ public sealed class ProductGalleryFileReferenceProbeTests(SharedCatalogHost shar
 
     private HttpClient CreateClient(QepApiFactory factory)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", SubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', All));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
-            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

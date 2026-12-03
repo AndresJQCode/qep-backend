@@ -42,6 +42,10 @@ public sealed class Incident
     /// <summary>El <c>Count</c> que verifica lo declarado, si la novedad pidió uno.</summary>
     public Guid? VerificationTaskId { get; private set; }
 
+    /// <summary>Spec T7 §5.10 (D-19): la tarea que corrige lo declarado (la <c>Exchange</c> de un <c>WrongItemPicked</c>). Al cerrarse
+    /// <c>Done</c>, su gancho resuelve la novedad.</summary>
+    public Guid? FollowUpTaskId { get; private set; }
+
     public LocationId? LocationId { get; private set; }
 
     public Guid? VariantId { get; private set; }
@@ -85,6 +89,15 @@ public sealed class Incident
     public Guid? AdjustmentId { get; private set; }
 
     public Guid? ParentIncidentId { get; private set; }
+
+    /// <summary>El documento de entrada de una novedad de recepción (sin FK: <c>Control</c> no conoce <c>Inbound</c>).</summary>
+    public Guid? InboundDocumentId { get; private set; }
+
+    /// <summary>La recepción de donde nace.</summary>
+    public Guid? ReceiptId { get; private set; }
+
+    /// <summary>La línea de la orden a la que <c>AcceptIntoStock</c> suma lo recibido.</summary>
+    public Guid? InboundSourceLineId { get; private set; }
 
     public long Version { get; private set; }
 
@@ -148,6 +161,9 @@ public sealed class Incident
             StockStatus = subject.StockStatus,
             ExpectedQty = subject.ExpectedQty,
             ActualQty = subject.ActualQty,
+            InboundDocumentId = subject.InboundDocumentId,
+            ReceiptId = subject.ReceiptId,
+            InboundSourceLineId = subject.InboundSourceLineId,
             RawCode = trimmedCode,
             RawPayload = string.IsNullOrWhiteSpace(rawPayload) ? null : rawPayload,
             Note = trimmedNote,
@@ -168,6 +184,27 @@ public sealed class Incident
         return incident;
     }
 
+    /// <summary>Una novedad que el sistema abre <b>ya resuelta</b> (la <c>ShortReceipt</c> de cerrar el documento, spec T3a §6.7): nace
+    /// <c>Resolved</c> con la resolución del catálogo, <c>ResolvedBy = </c><see cref="Guid.Empty"/>, <c>ResolvedAt</c> y su nota, y deja en la
+    /// historia los dos hechos (reportada y resuelta). Se inserta en un solo guardado, así que <c>CK_incidents_resolved</c> la ve completa.
+    /// Reportante y resolutor son el sistema.</summary>
+    public static Incident ReportResolved(
+        Guid tenantId,
+        string number,
+        WarehouseId warehouse,
+        OwnerId owner,
+        IncidentType type,
+        IncidentSubject subject,
+        string? note,
+        IncidentResolution resolution,
+        string resolutionNote,
+        DateTimeOffset now)
+    {
+        var incident = Report(tenantId, number, warehouse, owner, type, subject, note, null, null, [], Guid.Empty, null, null, now, now);
+        incident.ResolveBySystem(resolution, resolutionNote, null, now);
+        return incident;
+    }
+
     /// <summary>Enlaza el <c>Count</c> que verifica lo declarado (el que ya estaba abierto sobre la misma clave, o el que esta misma
     /// transacción acaba de crear). Se llama al nacer la novedad, antes de guardarla: no sube la versión, porque ningún supervisor
     /// la ha visto. <paramref name="taskNumber"/> es sólo para la historia.</summary>
@@ -177,6 +214,14 @@ public sealed class Incident
         VerificationTaskId = countTaskId;
         _events.Add(IncidentEvent.Record(
             TenantId, Id, IncidentEventKind.VerificationLinked, null, taskNumber, now, now));
+    }
+
+    /// <summary>Spec T7 §5.10: enlaza la tarea que corrige lo declarado. Se llama al nacer la novedad, antes de guardarla: no sube la versión
+    /// ni deja hecho (un <see cref="IncidentEventKind"/> nuevo sería un riesgo de despliegue; el DTO ya muestra la tarea).</summary>
+    public void LinkFollowUp(Guid taskId)
+    {
+        EnsureUnresolved("link-follow-up");
+        FollowUpTaskId = taskId;
     }
 
     /// <summary>El saldo cambió desde el conteo y el sistema pidió uno nuevo (decisión del owner, 2026-11-27): la novedad pasa a
@@ -300,6 +345,11 @@ public sealed class Incident
     {
         EnsureCanResolve(resolution);
         var trimmed = Trimmed(note, NoteMaxLength, "La nota de la resolución");
+        if (resolution is IncidentResolution.ReturnToSupplier or IncidentResolution.WriteOff && trimmed is null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.IncidentInvalid, "La nota es obligatoria para devolver o dar de baja.");
+        }
+
         Status = IncidentStatus.Resolved;
         Resolution = resolution;
         ResolvedBy = by;
@@ -342,14 +392,14 @@ public sealed class Incident
         _events.Add(IncidentEvent.Record(TenantId, Id, IncidentEventKind.Rejected, by, null, now, now));
     }
 
-    /// <summary>Separación de funciones (DA-17, DA-47): quien reportó no acepta en el stock su propia novedad, porque eso mueve stock.
-    /// Se comparan membresías, nunca <c>SubjectId</c>.</summary>
+    /// <summary>Separación de funciones (DA-17, DA-47): quien reportó no acepta en el stock su propia novedad, porque eso mueve stock;
+    /// tampoco completa el lote de su propia <c>LotMissing</c> (spec T3a §12 Q2). Se comparan membresías, nunca <c>SubjectId</c>.</summary>
     public void EnsureNotSelfResolution(IncidentResolution resolution, Guid by)
     {
-        if (resolution == IncidentResolution.AcceptIntoStock && ReportedBy != Guid.Empty && ReportedBy == by)
+        if (resolution is IncidentResolution.AcceptIntoStock or IncidentResolution.CompleteLot && ReportedBy != Guid.Empty && ReportedBy == by)
         {
             throw new WmsDomainException(
-                WmsErrorCodes.IncidentSelfResolution, "Quien reportó la novedad no puede aceptarla en el stock.");
+                WmsErrorCodes.IncidentSelfResolution, "Quien reportó la novedad no puede resolverla: tiene que hacerlo otra persona.");
         }
     }
 

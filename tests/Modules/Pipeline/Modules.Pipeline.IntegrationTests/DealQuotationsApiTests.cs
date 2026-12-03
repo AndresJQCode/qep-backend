@@ -35,9 +35,10 @@ public sealed class DealQuotationsApiTests
     [Fact]
     public async Task LinkingALooseQuotationMakesItPrimaryAndTheAmountReadOnly()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
@@ -64,9 +65,10 @@ public sealed class DealQuotationsApiTests
     [Fact]
     public async Task ForeignUnknownAndUnlinkedQuotationsAre422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");
@@ -91,9 +93,10 @@ public sealed class DealQuotationsApiTests
     [Fact]
     public async Task LinkingMovesTheQuotationAndPrimaryChangesTheAmount()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var tenant = await RegisterTenantAsync(factory);
         await EnablePipelineAsync(connectionString, tenant.TenantId);
         var (customerId, _) = await SeedCustomerAsync(factory, tenant.TenantId, "Laura");

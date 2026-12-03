@@ -67,6 +67,40 @@ public static class LedgerEntryRules
         }
     }
 
+    /// <summary>Un cambio de lo apartado pasa por las mismas reglas de seguimiento que un movimiento: el lote que exige o prohíbe el perfil. Soltar
+    /// (cantidad negativa) siempre se permite aunque la ubicación se haya bloqueado después; apartar no.</summary>
+    public static void ValidateShift(ReservationShift shift, LedgerVariantRules variant, LedgerLocationInfo location)
+    {
+        ArgumentNullException.ThrowIfNull(shift);
+        ArgumentNullException.ThrowIfNull(variant);
+        ArgumentNullException.ThrowIfNull(location);
+
+        switch (variant.Tracking)
+        {
+            case TrackingPolicy.Lot when shift.Key.LotId is null:
+                throw new WmsDomainException(WmsErrorCodes.LotRequired, "La variante se controla por lote: lo apartado necesita lote.");
+            case TrackingPolicy.None when shift.Key.LotId is not null:
+                throw new WmsDomainException(WmsErrorCodes.LotNotAllowed, "La variante no se controla por lote: lo apartado no puede traer lote.");
+            case TrackingPolicy.Serial:
+                throw new WmsDomainException(WmsErrorCodes.SerialRequired, "La variante se controla por serie: no se aparta por ubicación.");
+            default:
+                break;
+        }
+
+        if (shift.Quantity > 0m)
+        {
+            if (location.IsBlocked)
+            {
+                throw new WmsDomainException(WmsErrorCodes.LocationBlocked, "La ubicación está bloqueada.");
+            }
+
+            if (location.IsCounting)
+            {
+                throw new WmsDomainException(WmsErrorCodes.LocationCounting, "La ubicación está en conteo.");
+            }
+        }
+    }
+
     private static void EnsureTracking(LedgerEntry entry, LedgerVariantRules variant)
     {
         switch (variant.Tracking)

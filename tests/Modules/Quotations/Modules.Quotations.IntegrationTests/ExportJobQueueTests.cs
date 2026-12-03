@@ -19,8 +19,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task ClaimTakesADueJobWithATenMinuteLeaseAndConsumesAnAttempt()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var jobId = await EnqueueExportJobAsync(factory, TenantId, RequesterId);
         var now = DateTimeOffset.UtcNow;
 
@@ -40,8 +41,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task ClaimSkipsAJobWaitingItsBackoff()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await EnqueueExportJobAsync(factory, TenantId, RequesterId);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -57,8 +59,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task TwoConcurrentClaimsNeverTakeTheSameJob()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var first = await EnqueueExportJobAsync(factory, TenantId, RequesterId);
         var second = await EnqueueExportJobAsync(factory, TenantId, RequesterId);
 
@@ -87,8 +90,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task AJobLockedByAnotherTransactionIsSkippedWithoutWaiting()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await EnqueueExportJobAsync(factory, TenantId, RequesterId);
 
         await using var holderScope = factory.Services.CreateAsyncScope();
@@ -114,8 +118,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task AnExpiredLeaseIsReclaimedAndALiveOneIsNot()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var jobId = await EnqueueExportJobAsync(factory, TenantId, RequesterId);
         await ClaimAsync(factory);
         await ExpireExportLeaseAsync(factory, jobId);
@@ -132,8 +137,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task CountPendingCountsBothKindsOnlyForThatRequester()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await EnqueueExportJobAsync(factory, TenantId, RequesterId, ExportJobKind.Quotations);
         await EnqueueExportJobAsync(factory, TenantId, RequesterId, ExportJobKind.Orders);
         await EnqueueExportJobAsync(factory, TenantId, Guid.CreateVersion7(), ExportJobKind.Orders);
@@ -152,8 +158,9 @@ public sealed class ExportJobQueueTests
     [Fact]
     public async Task PurgeDeletesOnlyFinishedJobsOlderThanTheCutoff()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var now = DateTimeOffset.UtcNow;
         var old = await InsertFinishedAsync(factory, now.AddDays(-31));
         var recent = await InsertFinishedAsync(factory, now.AddDays(-29));

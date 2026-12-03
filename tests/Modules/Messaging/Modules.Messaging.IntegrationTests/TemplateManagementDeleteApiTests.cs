@@ -26,7 +26,7 @@ public sealed class TemplateManagementDeleteApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, bool metaSaysGone = false, Func<HttpResponseMessage>? deleteAnswer = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -54,7 +54,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingCallsMetaWithHsmIdAndNameRemovesTheRowAndAudits()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -71,7 +72,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingWhatMetaNoLongerHasIs204AndRemovesTheRowAnyway()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, metaSaysGone: true);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -87,7 +89,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task AMetaRejectionOfTheDeletionIs422WithTheDeletionTextAndKeepsTheRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, deleteAnswer: () => FakeMetaGraphHandler.Json(HttpStatusCode.BadRequest,
             """{"error":{"message":"(#100) Invalid parameter","type":"OAuthException","code":100,"error_user_title":"Invalid parameter","error_user_msg":"The template is locked by an active review.","fbtrace_id":"t"}}"""));
         using var host = f.Factory;
@@ -122,7 +125,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingAnImageTemplateWritesTheReleaseInTheSameTransaction()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -142,7 +146,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingReleasesCurrentAndRetiredImages()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -165,7 +170,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task AFailedDeleteWritesNoRelease()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, deleteAnswer: () => FakeMetaGraphHandler.Json(HttpStatusCode.InternalServerError, FakeMetaGraphHandler.GraphError(1)));
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -181,7 +187,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task AnUnknownTemplateIdIs404AndNeverReachesMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await IdsByNameAsync(f);
@@ -196,7 +203,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingATemplateUsedByAScheduledCampaignIs422AndKeepsTheRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);
@@ -229,7 +237,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task DeletingTheQuotationTemplateUsedByAScheduledCampaignIs422()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         await IdsByNameAsync(f);
@@ -255,7 +264,8 @@ public sealed class TemplateManagementDeleteApiTests
     [Fact]
     public async Task WithoutThePermissionIs403()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var host = f.Factory;
         var ids = await IdsByNameAsync(f);

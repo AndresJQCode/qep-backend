@@ -188,7 +188,11 @@ public sealed record ActiveTenantResponse(
     /// <summary>El idioma **efectivo** de la persona en este tenant (`es-419` | `es-ES`, spec
     /// 2026-11-22): el suyo si eligió, si no el del tenant. Viaja en la sesión porque la SPA elige el
     /// diccionario antes de la primera pintura, y `cashier` no puede leer `/settings`.</summary>
-    string Language);
+    string Language,
+    /// <summary>Si la persona puede crear un workspace desde este tenant (spec 2026-12-02): el interruptor que mueve la consola de
+    /// operador. Viaja acá porque el menú lo ve todo miembro y `cashier` no puede leer `/settings`. Es una pista para dibujar la
+    /// entrada, no una autorización: `POST …/workspaces` lo relee de la base, y acá no cuenta el tope de 24 horas.</summary>
+    bool CanCreateWorkspaces);
 
 /// <summary>The effective customer field policy of a tenant: when the document and the city are required.</summary>
 public sealed record SessionCustomerFieldPolicyResponse(

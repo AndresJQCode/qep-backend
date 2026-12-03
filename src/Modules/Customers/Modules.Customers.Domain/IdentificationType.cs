@@ -3,7 +3,7 @@ using BuildingBlocks.Domain.Identification;
 namespace Modules.Customers.Domain;
 
 /// <summary>
-/// Los siete códigos de documento que el producto conoce. Qué país acepta cuáles lo decide
+/// Los diez códigos de documento que el producto conoce. Qué país acepta cuáles lo decide
 /// <c>DocumentTypesByCountry</c> (BuildingBlocks.Domain), no este enum.
 ///
 /// Enum cerrado y no texto libre porque el formulario ya los ofrece como lista cerrada
@@ -12,7 +12,7 @@ namespace Modules.Customers.Domain;
 /// y el indice unico deja pasar el duplicado que existe para frenar.
 ///
 /// Los nombres viajan al contrato HTTP como las cadenas que el frontend ya manda —NIT, CC, CE,
-/// PASAPORTE, NIF, NIE, TAX_ID—; la traduccion vive en <see cref="IdentificationTypeParser"/>.
+/// PASAPORTE, NIF, NIE, TAX_ID y, de Costa Rica, CED_FIS, DIMEX y CED_JUR—; la traduccion vive en <see cref="IdentificationTypeParser"/>.
 /// </summary>
 public enum IdentificationType
 {
@@ -22,7 +22,10 @@ public enum IdentificationType
     Pasaporte,
     Nif,
     Nie,
-    TaxId
+    TaxId,
+    CedFis,
+    Dimex,
+    CedJur
 }
 
 public static class IdentificationTypeParser
@@ -36,7 +39,10 @@ public static class IdentificationTypeParser
             ["PASAPORTE"] = IdentificationType.Pasaporte,
             ["NIF"] = IdentificationType.Nif,
             ["NIE"] = IdentificationType.Nie,
-            ["TAX_ID"] = IdentificationType.TaxId
+            ["TAX_ID"] = IdentificationType.TaxId,
+            ["CED_FIS"] = IdentificationType.CedFis,
+            ["DIMEX"] = IdentificationType.Dimex,
+            ["CED_JUR"] = IdentificationType.CedJur
         };
 
     /// <summary>La cadena que viaja en el JSON, en mayusculas como la manda el formulario.</summary>
@@ -49,6 +55,9 @@ public static class IdentificationTypeParser
         IdentificationType.Nif => "NIF",
         IdentificationType.Nie => "NIE",
         IdentificationType.TaxId => "TAX_ID",
+        IdentificationType.CedFis => "CED_FIS",
+        IdentificationType.Dimex => "DIMEX",
+        IdentificationType.CedJur => "CED_JUR",
         _ => throw new CustomersDomainException(
             "customers.customer.identification_type_invalid",
             "The identification type is not one of the supported values.")

@@ -26,6 +26,14 @@ public static class WmsEndpoints
         ImportEndpoints.Map(group);
         TaskEndpoints.Map(group);
         IncidentEndpoints.Map(group);
+        InboundEndpoints.Map(group);
+        OutboundEndpoints.Map(group);
+        InventoryEventStopEndpoints.Map(group);
+        SettingsEndpoints.Map(group);
+        AvailabilityEndpoints.Map(group);
+        ShiftEndpoints.Map(group);
+        HandlingUnitEndpoints.Map(group);
+        ProductivityEndpoints.Map(group);
 
         return endpoints;
     }

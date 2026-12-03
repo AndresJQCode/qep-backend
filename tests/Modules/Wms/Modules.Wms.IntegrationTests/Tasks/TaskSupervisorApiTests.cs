@@ -171,6 +171,27 @@ public sealed class TaskSupervisorApiTests
         await CreateAsync(s.Manager, Body(s, [Line(s.VariantId, s.Receiving, destination)]));
     }
 
+    // T6 §5.2: HANDLING es física, pero lo que hay ahí es la mano de un operario en una tarea de dos pasos; un Move no la toca. El
+    // destino ya lo frenaba AllowsStorage (V-13); el origen necesita la regla nueva.
+    [Fact]
+    public async Task CreatingAMoveFromHandlingIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var destination = await CreateDestinationAsync(s);
+        var handling = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Role == "Handling").Id;
+
+        foreach (var line in new[] { Line(s.VariantId, handling, destination), Line(s.VariantId, s.BinA, handling) })
+        {
+            var response = await CreateRawAsync(s.Manager, Body(s, [line]));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("wms.task.location_invalid", await CodeOfAsync(response));
+        }
+    }
+
     [Fact]
     public async Task ALotOfAnotherVariantIs404LotNotFound()
     {

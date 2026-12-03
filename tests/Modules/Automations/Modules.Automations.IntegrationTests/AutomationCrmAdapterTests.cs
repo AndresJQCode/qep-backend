@@ -1,9 +1,7 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Automations.Application;
 using Modules.Automations.Domain.Flow;
 using Modules.Customers.Application;
@@ -52,24 +50,16 @@ public sealed class AutomationCrmAdapterTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string? userId = UserId)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var failure = new AutomationDataConsentsAdapterTests.EnsureFailure();
         var overrides = new CrmOverrides();
-        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IMessagingNotifier>();
-            services.AddSingleton<IMessagingNotifier, SilentNotifier>();
-            var directory = services.Single(descriptor => descriptor.ServiceType == typeof(IMessagingCustomerDirectory));
-            services.Remove(directory);
-            services.AddScoped(provider => AutomationDataConsentsAdapterTests.FailingEnsureDirectory.Wrap(
-                (IMessagingCustomerDirectory)ActivatorUtilities.CreateInstance(provider, directory.ImplementationType!), failure));
-            services.RemoveAll<IChatbotCustomerTags>();
-            services.AddScoped<IChatbotCustomerTags>(provider =>
-                new OverridableTags(ActivatorUtilities.CreateInstance<ChatbotCustomerTags>(provider), overrides));
-            services.RemoveAll<IChatbotDealMover>();
-            services.AddScoped<IChatbotDealMover>(provider =>
-                new OverridableDeals(ActivatorUtilities.CreateInstance<ChatbotDealMover>(provider), overrides));
-        }));
+        factory.Replace<IMessagingNotifier>(new SilentNotifier());
+        factory.Decorate<IMessagingCustomerDirectory>((_, directory) =>
+            AutomationDataConsentsAdapterTests.FailingEnsureDirectory.Wrap(directory, failure));
+        // El servicio real de Customers y de Pipeline (ChatbotCustomerTags, ChatbotDealMover), salvo lo que la prueba pisa.
+        factory.Decorate<IChatbotCustomerTags>((_, tags) => new OverridableTags(tags, overrides));
+        factory.Decorate<IChatbotDealMover>((_, deals) => new OverridableDeals(deals, overrides));
+        var host = factory;
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Ventas", "111", "222");
@@ -135,7 +125,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task AddTagCreatesAndLinksTheCustomerWhenMissing()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var tagId = await SeedTagAsync(f);
@@ -156,7 +147,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task NoUserIsNoCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database, userId: null);
         using var _ = f.Factory;
         var tagId = await SeedTagAsync(f);
@@ -172,7 +164,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task UnavailableCustomerIsCustomerUnavailable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var tagId = await SeedTagAsync(f);
@@ -187,7 +180,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task TagMappingCoversEveryOutcome()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         (ChatbotTagOutcome Outcome, string Code)[] table =
@@ -213,7 +207,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task DealMappingCoversEveryOutcomeAndPassesTheLinkedCustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await EnablePipelineAsync(f);
@@ -248,7 +243,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task ADomainErrorIsFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Overrides.Tags = () => throw new TestDomainException();
@@ -260,7 +256,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task AConcurrencyConflictFromTheTagsPropagates()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Overrides.Tags = () => throw new RequestConcurrencyException("concurrency.conflict", "Deadlock detected.");
@@ -273,7 +270,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task MoveDealNeverCreatesACustomer()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await EnablePipelineAsync(f);
@@ -293,7 +291,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task AModuleOffIsModuleOff()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var tagId = await SeedTagAsync(f);
@@ -311,7 +310,8 @@ public sealed class AutomationCrmAdapterTests
     [Fact]
     public async Task AnUnknownConversationIsFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var other = new CrmActionContext(f.TenantId, Guid.CreateVersion7());

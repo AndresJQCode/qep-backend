@@ -106,7 +106,7 @@ public sealed record CompanyResponse(
 ///
 /// <c>City</c> es una sola columna para los dos carriles: el nombre de DIVIPOLA en Colombia y
 /// el texto libre fuera de ella, asi la grilla no ramifica (BFF). <c>Country</c> y
-/// <c>DocumentType</c> viajan para que la grilla rotule el documento (NIT, NIF, TAX_ID...) sin
+/// <c>DocumentType</c> viajan para que la grilla rotule el documento (NIT, NIF, TAX_ID, CED_JUR...) sin
 /// pedir el detalle.
 ///
 /// <c>AccountNumbers</c> repite los numeros de <c>BankAccounts</c> a proposito: es el contrato

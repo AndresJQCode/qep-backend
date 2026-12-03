@@ -17,7 +17,7 @@ public sealed class ConversationsApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database, string[]? permissions = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -34,7 +34,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task TheListIsOrderedByActivityWithCountsCustomerAndConnectionName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         // Un cliente de QEP con ese teléfono (Customers calcula phone_e164 = +573001234567); la ingesta lo vincula
@@ -76,7 +77,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task TheConversationOfAContactCarriesItsCompany()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var ids = await CreateCustomersAsync(f.Factory, f.Tenant, ("Acme SAS", "300 111 0000"), ("Ana Pérez", "300 123 4567"));
@@ -102,7 +104,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task TheConversationOfAPersonWithoutCompanyCarriesCompanyNull()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await CreateCustomerAsync(f.Factory, f.Tenant, name: "Ana Pérez", phone: "300 123 4567");
@@ -123,7 +126,8 @@ public sealed class ConversationsApiTests
     [InlineData("Laura 9", null)]
     public async Task TheSearchMatchesProfileNumberAndCustomerName(string search, string? expectedWaId)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await CreateCustomerAsync(f.Factory, f.Tenant, name: "Droguería Central", phone: "300 123 4567");
@@ -143,7 +147,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task WithoutMessagesLastMessageIsNullAndAMediaWithoutCaptionHasNoPreview()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await SeedConversationAsync(f.Factory, f.Tenant.TenantId, f.ConnectionId, "573005555555");
@@ -166,7 +171,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task ADeletedConnectionShowsAPlaceholderName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await IngestAsync(f, "573001234567", "w1", 1760000100, "a");
@@ -180,7 +186,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task TheDetailAnswersTheSameShapeAnd404InsideTheTenant()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await IngestAsync(f, "573001234567", "w1", 1760000100, "a");
@@ -198,7 +205,8 @@ public sealed class ConversationsApiTests
     [Fact]
     public async Task ModuleOffMissingPermissionAndAnotherTenantAre403WithTheirCode()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await IngestAsync(f, "573001234567", "w1", 1760000100, "a");

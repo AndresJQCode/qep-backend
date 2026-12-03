@@ -16,6 +16,7 @@ namespace Modules.Integrations.IntegrationTests;
 /// margen y no antes, un solo refresco por tienda aunque corran dos vueltas, el reenlace no se pisa con el refresco, un 4xx
 /// deja la conexión en <c>token_expired</c> desde cualquier estado recuperable y un guardado fallido se recupera solo.
 /// </summary>
+// Host propio, fuera del pool: cada prueba espera la primera vuelta del ShopifyTokenRefreshWorker que corre solo (LinkAsync), y los hosts del pool no corren workers.
 public sealed class ShopifyTokenRefreshWorkerTests
 {
     private const string RefreshedAccess = "shpat_worker-refreshed-SENTINEL";

@@ -8,6 +8,10 @@ namespace Modules.Wms.Domain;
 public static class WmsErrorCodes
 {
     public const string WarehouseNotFound = "wms.warehouse.not_found";
+
+    /// <summary>422: la bodega existe pero está inactiva y no recibe (abrir un documento de entrada; decisión del owner, 2026-11-28).</summary>
+    public const string WarehouseInactive = "wms.warehouse.inactive";
+
     public const string WarehouseCodeTaken = "wms.warehouse.code_taken";
     public const string WarehouseCodeInvalid = "wms.warehouse.code_invalid";
     public const string WarehouseCityUnknown = "wms.warehouse.city_unknown";
@@ -53,6 +57,25 @@ public static class WmsErrorCodes
     // Ledger y saldos (plan WMS-D). UomPrecisionExceeded ya viene de WMS-B.
     public const string StockInsufficient = "wms.stock.insufficient";
     public const string StockReserved = "wms.stock.reserved";
+
+    /// <summary>409: la asignación que una entrada llevaba cambió entre su lectura y el bloqueo de los saldos (otra confirmación la movió
+    /// o la cerró); se reintenta.</summary>
+    public const string ReservationChanged = "wms.reservation.changed";
+
+    // Pedidos de salida (spec T5 2026-11-28 §7).
+    public const string OutboundNotFound = "wms.outbound.not_found";
+    public const string OutboundSourceOrderNotFound = "wms.outbound.source_order_not_found";
+    public const string OutboundOrderNotReleasable = "wms.outbound.order_not_releasable";
+    public const string OutboundStockStateInvalid = "wms.outbound.stock_state_invalid";
+    public const string OutboundAlreadyReleased = "wms.outbound.already_released";
+    public const string OutboundOrderEventPending = "wms.outbound.order_event_pending";
+    public const string OutboundAllocationContended = "wms.outbound.allocation_contended";
+    public const string OutboundInvalidTransition = "wms.outbound.invalid_transition";
+    public const string OutboundWarehouseInvalid = "wms.outbound.warehouse_invalid";
+    public const string OutboundRuleInvalid = "wms.outbound.rule_invalid";
+
+    /// <summary>422: el pedido no trae ninguna línea física con variante (todo son servicios): no hay nada que sacar de la bodega.</summary>
+    public const string OutboundNoPhysicalLines = "wms.outbound.no_physical_lines";
     public const string StockStatusInvalid = "wms.stock.status_invalid";
     public const string IdempotencyKeyRequired = "wms.idempotency_key_required";
     public const string IdempotencyKeyReused = "wms.idempotency_key_reused";
@@ -128,6 +151,24 @@ public static class WmsErrorCodes
     public const string TaskQuantityExceedsRemaining = "wms.task.quantity_exceeds_remaining";
     public const string TaskLineInvalid = "wms.task.line_invalid";
 
+    // Picking de dos pasos (spec T6 §6.4).
+    public const string TaskStockInHand = "wms.task.stock_in_hand";
+    public const string TaskNothingInHand = "wms.task.nothing_in_hand";
+
+    // Empaque en placas (spec T7 §6.4).
+    public const string HandlingUnitNotFound = "wms.handling_unit.not_found";
+    public const string HandlingUnitInvalid = "wms.handling_unit.invalid";
+    public const string HandlingUnitClosed = "wms.handling_unit.closed";
+    public const string HandlingUnitNotBuilding = "wms.handling_unit.not_building";
+    public const string HandlingUnitSplitLocation = "wms.handling_unit.split_location";
+    public const string PackLooseStockLeft = "wms.pack.loose_stock_left";
+    public const string PackBoxOpen = "wms.pack.box_open";
+    public const string TaskBlockedByIncident = "wms.task.blocked_by_incident";
+    public const string TaskNotAWrongItem = "wms.task.not_a_wrong_item";
+    public const string OutboundOrderChanged = "wms.outbound.order_changed";
+    public const string OutboundDispatchMismatch = "wms.outbound.dispatch_mismatch";
+    public const string OutboundPartialDispatchDisabled = "wms.outbound.partial_dispatch_disabled";
+
     // Novedades (spec 2026-11-26 §8).
     public const string IncidentTypeNotAllowed = "wms.incident.type_not_allowed";
     public const string IncidentInvalid = "wms.incident.invalid";
@@ -135,4 +176,58 @@ public static class WmsErrorCodes
     public const string IncidentNotFound = "wms.incident.not_found";
     public const string IncidentSelfResolution = "wms.incident.self_resolution";
     public const string IncidentResolutionNotAllowed = "wms.incident.resolution_not_allowed";
+
+    // Recepción contra la orden de compra (spec T3a 2026-11-28 §7 y §12).
+    public const string InboundSourceNotReceivable = "wms.inbound.source_not_receivable";
+    public const string InboundAlreadyReceived = "wms.inbound.already_received";
+    public const string InboundLineWithoutVariant = "wms.inbound.line_without_variant";
+    public const string InboundNotPhysical = "wms.inbound.not_physical";
+    public const string InboundReceiptInProgress = "wms.inbound.receipt_in_progress";
+    public const string InboundNothingReceived = "wms.inbound.nothing_received";
+    public const string InboundShortfallNotAcknowledged = "wms.inbound.shortfall_not_acknowledged";
+    public const string InboundNotFound = "wms.inbound.not_found";
+
+    /// <summary>422: el tenant tiene la recepción con el WMS apagada (spec §12 B1); toda escritura de recepción lo responde.</summary>
+    public const string InboundReceivingDisabled = "wms.inbound.receiving_disabled";
+
+    /// <summary>422: la bodega no tiene muelle de recepción (<c>receiving_dock_id</c> nulo, spec §12 I1).</summary>
+    public const string InboundWarehouseWithoutDock = "wms.inbound.warehouse_without_dock";
+
+    /// <summary>422: cerrar con una <c>LotMissing</c> o una <c>LateCount</c> abiertas (spec §12 B3).</summary>
+    public const string InboundPendingIncidents = "wms.inbound.pending_incidents";
+
+    public const string ReceiptNotFound = "wms.receipt.not_found";
+    public const string ReceiptEmpty = "wms.receipt.empty";
+    public const string ReceiptCountNegative = "wms.receipt.count_negative";
+    public const string ReceiptNotCounting = "wms.receipt.not_counting";
+
+    /// <summary>422: apagar la recepción con documentos de entrada abiertos (spec T4 §5.7); el problema trae <c>openDocumentCount</c>.</summary>
+    public const string SettingsReceivingHasOpenDocuments = "wms.settings.receiving_has_open_documents";
+
+    /// <summary>422: el lote ya existe con otro vencimiento (spec §12, menores).</summary>
+    public const string LotExpiryMismatch = "wms.lot.expiry_mismatch";
+    // Eventos de inventario detenidos (spec 2026-11-28 §4). El 404 sale por ResourceNotFoundException en Application.
+    public const string InventoryEventStopNotFound = "wms.inventory_event_stop.not_found";
+    public const string InventoryEventStopNotStopped = "wms.inventory_event_stop.not_stopped";
+    public const string InventoryEventStopReasonInvalid = "wms.inventory_event_stop.reason_invalid";
+
+    // En vivo (spec 2026-11-28 §4.3): el mensaje del HubException cuando Subscribe("wms:warehouse:{id}") se rechaza. Propio de WMS: la app
+    // sólo sigue sin el tópico.
+    public const string RealtimeTopicForbidden = "wms.realtime.topic_forbidden";
+
+    /// <summary>422 (spec 2026-11-30 §7.7): <c>OffShift</c> → <c>Paused</c>. Para pausar primero se inicia el turno.</summary>
+    public const string AvailabilityInvalidTransition = "wms.availability.invalid_transition";
+
+    /// <summary>422 (spec 2026-11-30 §7.7 y D-8, R5): «Siguiente tarea» sin estar <c>Available</c>, con
+    /// <c>Wms:Availability:NextRequiresAvailable</c> prendido.</summary>
+    public const string AvailabilityNotAvailable = "wms.availability.not_available";
+
+    /// <summary>422 (spec 2026-12-01 §7.7): extender el turno sin un turno abierto (fuera de turno, o el turno ya llegó a su cierre).</summary>
+    public const string ShiftNotOpen = "wms.shift.not_open";
+
+    /// <summary>422 (spec 2026-12-01 §7.7): extender el turno antes de <c>warnAt</c> (el aviso «Tu turno termina en 15 min»).</summary>
+    public const string ShiftExtensionNotDue = "wms.shift.extension_not_due";
+
+    /// <summary>422 (spec 2026-12-02 de productividad del supervisor §6.3): más tareas cerradas en la ventana que el tope; se acota el período.</summary>
+    public const string ProductivityTooManyTasks = "wms.productivity.too_many_tasks";
 }

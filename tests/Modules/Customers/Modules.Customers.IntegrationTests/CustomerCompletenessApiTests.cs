@@ -26,8 +26,9 @@ public sealed class CustomerCompletenessApiTests
     [Fact]
     public async Task TheDetailAndTheListSayWhetherTheRecordIsCompleteAndTheListFilters()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -56,8 +57,9 @@ public sealed class CustomerCompletenessApiTests
     [InlineData("1")]
     public async Task AnUnknownIsCompleteIsAValidationErrorOnThatKey(string value)
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
 
@@ -71,8 +73,9 @@ public sealed class CustomerCompletenessApiTests
     [Fact]
     public async Task APutWithoutAnAddressCompletesTheRecordWithAnEmptyBook()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -94,8 +97,9 @@ public sealed class CustomerCompletenessApiTests
     [Fact]
     public async Task APutWithEverythingCompletesTheRecordWithANewCuc()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -126,8 +130,9 @@ public sealed class CustomerCompletenessApiTests
     [Fact]
     public async Task AnIncompletePutIsStillTheUsualValidationError()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -153,8 +158,9 @@ public sealed class CustomerCompletenessApiTests
     {
         // Spec 2026-10-10 §6.2: completar recalcula phone_e164 como el alta; si se perdiera, la bandeja dejaría
         // de encontrar al cliente por su número.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -177,8 +183,9 @@ public sealed class CustomerCompletenessApiTests
     public async Task AnIncompleteRecordGetsNoAddressUntilItIsCompleted()
     {
         // Spec 2026-10-10 §5.2: no hay edición parcial de un incompleto; la libreta nace al completarlo.
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         using var client = CreateManager(factory);
         var city = await EnsureCityAsync(client);
@@ -196,8 +203,9 @@ public sealed class CustomerCompletenessApiTests
     [Fact]
     public async Task CompletingAWhatsAppCustomerWithoutCityPassesWhenTheCityIsOptional()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         await SeedTenantAsync(factory);
         await SetTenantCustomerFieldPolicyAsync(factory, true, true, false, true);
         using var client = CreateManager(factory);

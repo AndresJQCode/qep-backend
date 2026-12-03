@@ -30,10 +30,14 @@ internal static class IncidentModel
         incident.ToTable("incidents", Schema, table =>
         {
             table.HasCheckConstraint(
-                "CK_incidents_type", "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict')");
+                "CK_incidents_type",
+                "type IN ('ShortMove','LocationMismatch','UnreadableLabel','CountVariance','SyncConflict',"
+                + "'OverReceipt','UnexpectedItem','DamagedOnReceipt','ShortReceipt','LotMissing','LateCount',"
+                + "'LocationFull','QtyMismatch','ShortPick','PackShort','PackOver','OrderChanged','WrongItemPicked')");
             table.HasCheckConstraint("CK_incidents_status", "status IN ('Open','InReview','Resolved','Rejected')");
             table.HasCheckConstraint(
-                "CK_incidents_resolution", "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock')");
+                "CK_incidents_resolution",
+                "resolution IS NULL OR resolution IN ('Accept','AcceptIntoStock','ReturnToSupplier','WriteOff','CompleteLot','Adjust')");
             table.HasCheckConstraint(
                 "CK_incidents_resolved", "status <> 'Resolved' OR (resolution IS NOT NULL AND resolved_at IS NOT NULL)");
             table.HasCheckConstraint(
@@ -54,6 +58,8 @@ internal static class IncidentModel
         incident.Property(value => value.SourceTaskId).HasColumnName("source_task_id");
         incident.Property(value => value.SourceTaskLineId).HasColumnName("source_task_line_id");
         incident.Property(value => value.VerificationTaskId).HasColumnName("verification_task_id");
+        // T7 §5.10: la Exchange que corrige un WrongItemPicked, sin FK como verification_task_id.
+        incident.Property(value => value.FollowUpTaskId).HasColumnName("follow_up_task_id");
         incident.Property(value => value.LocationId)
             .HasColumnName("location_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
@@ -84,6 +90,10 @@ internal static class IncidentModel
         incident.Property(value => value.BatchId).HasColumnName("batch_id");
         incident.Property(value => value.AdjustmentId).HasColumnName("adjustment_id");
         incident.Property(value => value.ParentIncidentId).HasColumnName("parent_incident_id");
+        // Las novedades de recepción nombran su documento, su recepción y su línea sin FK: Control no conoce Inbound.
+        incident.Property(value => value.InboundDocumentId).HasColumnName("inbound_document_id");
+        incident.Property(value => value.ReceiptId).HasColumnName("receipt_id");
+        incident.Property(value => value.InboundSourceLineId).HasColumnName("inbound_source_line_id");
         incident.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
 
         incident.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(WmsDbContext.IncidentNumberIndex);
@@ -96,6 +106,9 @@ internal static class IncidentModel
             .HasFilter("status IN ('Open','InReview')");
         incident.HasIndex(value => value.VerificationTaskId, "IX_incidents_verification")
             .HasFilter("verification_task_id IS NOT NULL");
+        // El gancho de cierre de la Exchange busca su novedad por la tarea.
+        incident.HasIndex(value => new { value.TenantId, value.FollowUpTaskId }, "IX_incidents_follow_up")
+            .HasFilter("follow_up_task_id IS NOT NULL");
         // La bandeja (GET /incidents) ordena por reported_at y number descendentes dentro del tenant.
         incident.HasIndex(value => new { value.TenantId, value.ReportedAt, value.Number }, "IX_incidents_tenant_reported");
         incident.HasIndex(value => value.AdjustmentId, "IX_incidents_adjustment")
@@ -103,6 +116,10 @@ internal static class IncidentModel
         // «¿La variante tiene novedades abiertas?» (DA-51: no se puede desactivar con una novedad abierta).
         incident.HasIndex(value => new { value.TenantId, value.VariantId }, "IX_incidents_variant_open")
             .HasFilter("status IN ('Open','InReview') AND variant_id IS NOT NULL");
+
+        // «¿Qué novedades de recepción siguen abiertas en este documento?» (close las mira, spec T3a §12 B3).
+        incident.HasIndex(value => new { value.TenantId, value.InboundDocumentId, value.Type }, "IX_incidents_inbound_open")
+            .HasFilter("status IN ('Open','InReview') AND inbound_document_id IS NOT NULL");
 
         incident.HasOne<Warehouse>()
             .WithMany()

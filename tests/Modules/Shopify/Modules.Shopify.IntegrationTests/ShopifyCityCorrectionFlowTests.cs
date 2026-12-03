@@ -45,9 +45,10 @@ public sealed class ShopifyCityCorrectionFlowTests
     [Fact]
     public async Task AResolvedEventInTheOutboxSeedsJobsOnceEvenIfProcessedTwice()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (messageId, synonymId, operatorId, tenantId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var (mirrorA, orderA, customerA, mirrorB, orderB) =
             (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -98,9 +99,10 @@ public sealed class ShopifyCityCorrectionFlowTests
     [Fact]
     public async Task AMalformedEventIsMarkedProcessedWithoutJobs()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var messageId = Guid.CreateVersion7();
         await InsertOutboxAsync(connectionString, messageId, CitySynonymEventsProcessor.CorrectedEvent, """{"synonymId":"not-a-guid"}""");
 
@@ -318,9 +320,10 @@ public sealed class ShopifyCityCorrectionFlowTests
     [Fact]
     public async Task ACorrectedEventWaitsForTheSynonymLockAndSeesTheCorrectionWrittenUnderIt()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var (synonymId, valle, cali, calima) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var (tenantId, orderId) = (Guid.CreateVersion7(), Guid.CreateVersion7());
 
@@ -560,9 +563,10 @@ public sealed class ShopifyCityCorrectionFlowTests
     [Fact]
     public async Task AClaimSkipsAJobAnotherReplicaIsFinishingInsteadOfWaiting()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         var job = ShopifyCityCorrectionJob.Resolve(
             Guid.CreateVersion7(), Guid.CreateVersion7(), ShopifyCityCorrectionTarget.Order, Guid.CreateVersion7(), Guid.CreateVersion7(),
             Guid.CreateVersion7(), null, DateTimeOffset.UtcNow);

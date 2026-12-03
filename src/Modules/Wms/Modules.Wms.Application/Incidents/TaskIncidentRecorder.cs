@@ -211,10 +211,32 @@ public sealed class TaskIncidentRecorder(
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(line);
 
-        // La evidencia se valida antes de numerar: una foto ajena no toma el lock de numeración.
-        var evidence = await ResolveEvidenceAsync(task.TenantId, photoFileIds, cancellationToken);
         var subject = new IncidentSubject(
             task.Id, line.Id, line.FromLocationId, line.VariantId, lot, line.StockStatus, expected, actual);
+        return await ReportAsync(task, subject, type, note, photoFileIds, member, deviceId, operationKey, reportedAt, now, cancellationToken);
+    }
+
+    /// <summary>Como <see cref="ReportFromLineAsync"/> pero con el sujeto armado por quien llama: el bin lleno de un almacenamiento
+    /// dirigido no es el origen de la línea (spec T4 §5.5). Mismo orden de bloqueos: evidencia → <c>count-key</c> y el <c>Count</c>
+    /// abierto → <c>incident-seq</c> → <c>task-seq</c>.</summary>
+    public async Task<Incident> ReportAsync(
+        WarehouseTask task,
+        IncidentSubject subject,
+        IncidentType type,
+        string? note,
+        IReadOnlyList<Guid>? photoFileIds,
+        Guid member,
+        string deviceId,
+        string operationKey,
+        DateTimeOffset reportedAt,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(subject);
+
+        // La evidencia se valida antes de numerar: una foto ajena no toma el lock de numeración.
+        var evidence = await ResolveEvidenceAsync(task.TenantId, photoFileIds, cancellationToken);
         // Antes de numerar: el count-key y el Count abierto van antes que incident-seq (ver LockVerificationAsync).
         var verification = await LockVerificationAsync(
             type, subject, task.TenantId, task.WarehouseId.Value, task.OwnerId.Value, cancellationToken);

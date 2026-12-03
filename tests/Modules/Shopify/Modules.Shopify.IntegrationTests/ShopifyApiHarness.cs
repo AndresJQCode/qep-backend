@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Catalog.Application;
 using Modules.Companies.Application;
@@ -17,7 +18,12 @@ using Modules.Shopify.Api;
 using Modules.Shopify.Infrastructure.Workers;
 using Modules.Tenancy.Application;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
+
+// Un tope explícito de hilos, como Customers, Messaging y Catalog: cada host propio llena su pool de Npgsql al arrancar (42
+// conexiones medidas) y el servidor compartido tiene que aguantar el peor caso (ShopifyTestPoolTests.TheSharedServerFitsTheWorstCaseOfTheAssembly).
+[assembly: CollectionBehavior(MaxParallelThreads = Modules.Shopify.IntegrationTests.ShopifyApiHarness.MaxParallelThreads)]
 
 namespace Modules.Shopify.IntegrationTests;
 
@@ -47,19 +53,36 @@ internal static class ShopifyApiHarness
         TenancyPermissions.SettingsUpdate,
     ];
 
+    /// <summary>Las pruebas que corren a la vez. Sin tope eran una por procesador (32 en la máquina del owner), y con 32 hosts propios
+    /// de 42 conexiones el servidor respondía 53300 (2026-11-30). También es el cupo del pool (<see cref="ShopifyTestPool"/>).</summary>
+    public const int MaxParallelThreads = 16;
+
+    /// <summary>El <c>MaxPoolSize</c> de la cadena de cada host. Un host propio lo llena al arrancar (los inicializadores de cada módulo
+    /// corren a la vez) y lo tiene hasta que se cierra; uno del pool, sin workers, usa 2 o 3.</summary>
+    public const int HostMaxPoolSize = 40;
+
     private const string TemplateDatabase = "qep_template_shopify";
 
     private static readonly string[] AdvisorRole = ["advisor"];
 
-    private static readonly Lazy<Task<PostgreSqlContainer>> SharedServer = new(StartServerAsync);
+    // El servidor arrancado, o la falla que no es pasajera, una vez por ensamblado (SharedServerStart, tests/Shared): un
+    // transitorio de Docker se reintenta y una plantilla rota hace fallar al instante a todas las pruebas, no de a una.
+    private static readonly SharedServerStart<PostgreSqlContainer> SharedServer = new(StartServerAsync);
 
     // Postgres rechaza dos CREATE DATABASE simultáneos desde la misma plantilla: los clones van de a uno.
     private static readonly SemaphoreSlim CloneGate = new(1, 1);
 
+    /// <summary>Un par base + host prestado del pool (<see cref="ShopifyTestPool"/>): la forma normal de una prueba que corre con
+    /// la configuración por defecto. El host no corre <c>IHostedService</c> (los workers que las pruebas corren a mano se crean con
+    /// <c>ActivatorUtilities</c>, igual que antes); una prueba que espera un worker que corre solo, que cambia la configuración del
+    /// host (<c>ConfigureTestServices</c>, <c>OperatorTenantId</c>, <c>WithWebHostBuilder</c>) o que deja DDL sigue con
+    /// <see cref="StartDatabaseAsync"/> y su propio <see cref="QepApiFactory"/>. La fábrica prestada no se dispone: es del pool.</summary>
+    public static Task<PooledLease> RentAsync() => ShopifyTestPool.RentAsync();
+
     /// <summary>Una base limpia y migrada para esta prueba. Se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
     {
-        var server = await SharedServer.Value;
+        var server = await SharedServerAsync();
         var name = $"t_{Guid.CreateVersion7():N}";
         await CloneGate.WaitAsync(TestContext.Current.CancellationToken);
         try
@@ -87,15 +110,68 @@ internal static class ShopifyApiHarness
         return (T)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    private static Task<PostgreSqlContainer> SharedServerAsync() => SharedServer.GetAsync();
+
     private static async Task<PostgreSqlContainer> StartServerAsync()
     {
+        var server = await DockerTransientRetry.RunAsync(StartServerContainerAsync);
+        try
+        {
+            await CreateTemplateAsync(server);
+        }
+        catch
+        {
+            // La plantilla falló con el contenedor ya arriba: sin esto quedaría vivo y el siguiente intento levantaría otro.
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    // Un intento: un contenedor que no llega a estar listo se dispone antes de lanzar, para que el reintento no deje otro vivo.
+    private static async Task<PostgreSqlContainer> StartServerContainerAsync()
+    {
+        // Sin el token de una prueba: el servidor es de todas, y cancelar la primera no puede dejar a las demás sin base.
         var server = new PostgreSqlBuilder("postgres:18-alpine")
             .WithDatabase("qep")
             .WithUsername("qep")
             .WithPassword("qep-integration")
-            .WithCommand("-c", "max_connections=400")
+            // El peor caso: un host propio por hilo (16 × 42) más los pares del pool (16 × 4) = 736.
+            .WithCommand("-c", "max_connections=800")
             .Build();
-        await server.StartAsync(CancellationToken.None);
+        try
+        {
+            await server.StartAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"shopify-harness: the shared Postgres did not start ({exception.GetType().Name}: {exception.Message})");
+            await DisposeQuietlyAsync(server);
+            throw;
+        }
+
+        return server;
+    }
+
+    private static async Task DisposeQuietlyAsync(PostgreSqlContainer server)
+    {
+        try
+        {
+            await server.DisposeAsync();
+        }
+#pragma warning disable CA1031 // El contenedor ya falló: la excepción que importa es la del arranque, no la de su cierre.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            TestContext.Current.SendDiagnosticMessage(
+                $"shopify-harness: could not dispose a failed Postgres container ({exception.GetType().Name})");
+        }
+    }
+
+    private static async Task CreateTemplateAsync(PostgreSqlContainer server)
+    {
         await ExecuteAdminAsync(server, $"CREATE DATABASE \"{TemplateDatabase}\"");
 
         // El host migra al arrancar: arrancarlo una vez contra la plantilla la deja con todo.
@@ -107,7 +183,6 @@ internal static class ShopifyApiHarness
         // Una conexión viva a la plantilla haría fallar todos los clones.
         NpgsqlConnection.ClearAllPools();
         await ExecuteAdminAsync(server, $"ALTER DATABASE \"{TemplateDatabase}\" WITH ALLOW_CONNECTIONS false");
-        return server;
     }
 
     private static string ConnectionStringFor(PostgreSqlContainer server, string database) =>
@@ -124,16 +199,37 @@ internal static class ShopifyApiHarness
     /// <summary>La base de una prueba.</summary>
     public sealed class TestDatabase(PostgreSqlContainer server, string name) : IAsyncDisposable
     {
+        /// <summary>La base es de un par del pool (<see cref="ShopifyTestPool"/>): la borra el pool al descartar el par, y
+        /// <see cref="DisposeAsync"/> no hace nada. Así las pruebas que pasaron al pool siguen recibiendo un <c>TestDatabase</c>
+        /// (<c>var database = lease.Database;</c>) y sus ayudantes no cambian.</summary>
+        internal bool OwnedByPool { get; set; }
+
         public string GetConnectionString() => ConnectionStringFor(server, name);
 
         public async ValueTask DisposeAsync()
         {
+            if (OwnedByPool)
+            {
+                return;
+            }
+
             NpgsqlConnection.ClearPool(new NpgsqlConnection(GetConnectionString()));
             await ExecuteAdminAsync(server, $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");
         }
     }
 
-    public sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
+    /// <summary>La cadena con la que el host se conecta: la de la base con <c>MaxPoolSize</c> en 40 (cada host tiene su pool de
+    /// Npgsql y el servidor acepta 800 conexiones). El pool del ensamblado usa ésta como cadena del par, para que su
+    /// <c>NpgsqlConnection.ClearPool</c> suelte las conexiones del host.</summary>
+    public static string HostConnectionString(string connectionString) =>
+        new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
+
+    /// <param name="hostedServices">
+    /// Con <c>false</c> el host no registra ningún <c>IHostedService</c> (los workers de fondo, también los que el harness deja,
+    /// como el refresco de tokens). Es como arrancan los hosts del pool (<see cref="ShopifyTestPool"/>): con un host vivo por hilo,
+    /// los workers de todos consultaban el mismo Postgres sin que ninguna prueba los pidiera.
+    /// </param>
+    public sealed class QepApiFactory(string connectionString, bool hostedServices = true) : WebApplicationFactory<Program>
     {
         /// <summary>Ajuste opcional del contenedor para una prueba (los puertos que todavía no tienen adaptador, un doble con
         /// compuerta).</summary>
@@ -172,8 +268,13 @@ internal static class ShopifyApiHarness
                 builder.ConfigureTestServices(configure);
             }
 
+            if (!hostedServices)
+            {
+                builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
+            }
+
             builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = 40 }.ConnectionString);
+            builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Pinned, never inherited: the developer's user-secrets may turn the seed on.
             builder.UseSetting("Seed:Enabled", "false");
             builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
@@ -255,9 +356,11 @@ internal static class ShopifyApiHarness
         (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
             File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "graphql", name + ".json")))!;
 
+    // Sin que la fábrica lo guarde (CreateUntrackedClient): un host del pool vive todo el ensamblado y su lista de clientes sólo
+    // crecería. Mismas opciones que factory.CreateClient(); el cliente lo dispone la prueba.
     public static HttpClient CreateClient(WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
         if (permissions.Length > 0)

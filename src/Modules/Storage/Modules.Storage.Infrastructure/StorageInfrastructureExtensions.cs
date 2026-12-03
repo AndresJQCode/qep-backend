@@ -101,6 +101,9 @@ public static class StorageInfrastructureExtensions
         services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<TemplateHeaderImageSweep>());
         services.AddScoped<ChatbotMediaSweep>();
         services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<ChatbotMediaSweep>());
+        // Spec 2026-11-28: los PDF de RRHH huérfanos; purga con la misma HrDocumentPurge del consumidor del aviso.
+        services.AddScoped<HrDocumentOrphanSweep>();
+        services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<HrDocumentOrphanSweep>());
         services.AddHostedService<UnreferencedFileSweepWorker>();
         // Spec 2026-09-16, D12: la reconciliación de payment-proofs/, en modo solo-registrar hasta
         // que alguien apague Storage:PaymentProofOrphanCleanup:DryRun.

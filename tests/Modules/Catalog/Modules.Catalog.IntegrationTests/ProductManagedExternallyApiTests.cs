@@ -1,10 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
 using Npgsql;
+using Qep.Testing;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -30,7 +30,7 @@ public sealed class ProductManagedExternallyApiTests(SharedCatalogHost sharedHos
     [Fact]
     public async Task PutRenamingAnImportedProductIs422ManagedExternally()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory);
         var product = await CreateImportedProductAsync(client);
 
@@ -48,7 +48,7 @@ public sealed class ProductManagedExternallyApiTests(SharedCatalogHost sharedHos
     [Fact]
     public async Task PutChangingTheTaxRateOfAnImportedProductIs200()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory);
         var product = await CreateImportedProductAsync(client);
         var taxRateId = await CreateTaxRateAsync(client);
@@ -108,32 +108,10 @@ public sealed class ProductManagedExternallyApiTests(SharedCatalogHost sharedHos
 
     private HttpClient CreateClient(QepApiFactory factory)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", SubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", TenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', Permissions));
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Fijado, nunca heredado: los user-secrets del developer pueden prender la semilla.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

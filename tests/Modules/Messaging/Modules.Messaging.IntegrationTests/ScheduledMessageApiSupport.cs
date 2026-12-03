@@ -52,7 +52,7 @@ internal sealed class ScheduledFixture : IDisposable
     public static async Task<ScheduledFixture> ArrangeAsync(TestDatabase database, Action<IServiceCollection>? configure = null)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeMessagingBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {

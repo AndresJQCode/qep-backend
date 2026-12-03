@@ -85,6 +85,32 @@ public sealed class PurchaseOrderPdfMapperTests
             (cop.TenantName, cop.Number, cop.IssuedOn, cop.SupplierName, cop.SupplierIdentification, cop.Currency, cop.Notes));
     }
 
+    // Tarjeta waUlhkg2 (owner, 2026-12-02): el PDF lo lee el proveedor, así que el tipo va con su rótulo y no con el código del cable.
+    [Theory]
+    [InlineData("NIT", "NIT 900123456")]
+    [InlineData("CC", "CC 900123456")]
+    [InlineData("CE", "CE 900123456")]
+    [InlineData("PASAPORTE", "Pasaporte 900123456")]
+    [InlineData("NIF", "NIF 900123456")]
+    [InlineData("NIE", "NIE 900123456")]
+    [InlineData("TAX_ID", "Identificación tributaria 900123456")]
+    [InlineData("CED_FIS", "Cédula física 900123456")]
+    [InlineData("DIMEX", "DIMEX 900123456")]
+    [InlineData("CED_JUR", "Cédula jurídica 900123456")]
+    [InlineData("NUEVO", "NUEVO 900123456")]
+    [InlineData("", "900123456")]
+    public void MapLabelsTheSupplierDocumentType(string type, string expected)
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(2m, 100m, 200m)], new PurchaseOrderTotalsDto(200m, 38m, 238m)),
+            Supplier with { IdentificationType = type },
+            "Mayorista S.A.S.",
+            Regional(),
+            Bogota);
+
+        Assert.Equal(expected, document.SupplierIdentification);
+    }
+
     [Fact]
     public void MapPrintsADashWhereAnOrderWithoutPricesHasNoAmount()
     {

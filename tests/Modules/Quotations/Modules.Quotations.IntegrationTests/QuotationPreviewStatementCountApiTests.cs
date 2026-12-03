@@ -155,8 +155,9 @@ public sealed class QuotationPreviewStatementCountApiTests(SharedQuotationsHost 
     [Fact]
     public async Task AddingItemsToAnOrderDoesNotReadMoreForMoreLines()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
@@ -194,8 +195,9 @@ public sealed class QuotationPreviewStatementCountApiTests(SharedQuotationsHost 
     [Fact]
     public async Task TheQuotationBatchDoesNotReadMoreForMoreLines()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);

@@ -101,6 +101,7 @@ internal static class StockEndpoints
 
     private static async Task<IResult> ListMovementsAsync(
         Guid tenantId,
+        Guid? warehouseId,
         Guid? variantId,
         Guid? locationId,
         Guid? lotId,
@@ -116,6 +117,7 @@ internal static class StockEndpoints
         Results.Ok(await dispatcher.QueryAsync(
             new ListStockMovementsQuery(
                 tenantId,
+                warehouseId,
                 variantId,
                 locationId,
                 lotId,

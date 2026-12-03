@@ -1,10 +1,9 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Messaging.Application;
 using Modules.Storage.Application;
+using Qep.Testing;
 using static Modules.Automations.IntegrationTests.AutomationsApiHarness;
 
 namespace Modules.Automations.IntegrationTests;
@@ -28,15 +27,13 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task APublishedImageMessageReachesMetaByLink()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var notifier = new RecordingNotifier();
-        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IMessagingNotifier>();
-            services.AddSingleton<IMessagingNotifier>(notifier);
-        }));
+        factory.Replace<IMessagingNotifier>(notifier);
+        var host = factory;
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Servicio", PhoneNumberId, "222");
@@ -45,7 +42,7 @@ public sealed partial class EngineEndToEndTests
         using var admin = CreateClient(host, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var chatbotId = await PublishChatbotAsync(
             admin, tenant.TenantId, ImageFlow.Replace("{fileId}", session.FileId.ToString(), StringComparison.Ordinal), connectionId);
-        using var f = new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateClient(), notifier, new BotMeta(factory.MetaHandler));
+        using var f = new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateUntrackedClient(), notifier, new BotMeta(factory.MetaHandler));
 
         await InboundAsync(f, "w1", "hola");
         await DrainAutomationsAsync(f.Host);
@@ -68,7 +65,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task AFileShownInAConversationIsNotReleased()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, fileId) = await ArrangeBotSentImageAsync(database);
         using var _ = f;
         Assert.Equal(1, await ExecuteAsync(f.ConnectionString,
@@ -90,7 +88,8 @@ public sealed partial class EngineEndToEndTests
     [Fact]
     public async Task DeletingTheChatbotKeepsAFileTheInboxShows()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var (f, fileId) = await ArrangeBotSentImageAsync(database);
         using var _ = f;
 
@@ -115,13 +114,10 @@ public sealed partial class EngineEndToEndTests
     private static async Task<(Fixture Fixture, Guid FileId)> ArrangeBotSentImageAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var notifier = new RecordingNotifier();
-        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.RemoveAll<IMessagingNotifier>();
-            services.AddSingleton<IMessagingNotifier>(notifier);
-        }));
+        factory.Replace<IMessagingNotifier>(notifier);
+        var host = factory;
         var tenant = await RegisterTenantAsync(host);
         await EnableAutomationsAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Servicio", PhoneNumberId, "222");
@@ -130,7 +126,7 @@ public sealed partial class EngineEndToEndTests
         using var admin = CreateClient(host, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
         var chatbotId = await PublishChatbotAsync(
             admin, tenant.TenantId, ImageFlow.Replace("{fileId}", session.FileId.ToString(), StringComparison.Ordinal), connectionId);
-        var f = new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateClient(), notifier, new BotMeta(factory.MetaHandler));
+        var f = new Fixture(factory, host, connectionString, tenant, connectionId, chatbotId, host.CreateUntrackedClient(), notifier, new BotMeta(factory.MetaHandler));
         await InboundAsync(f, "w1", "hola");
         await DrainAutomationsAsync(f.Host);
         Assert.Equal(session.FileId, await ScalarAsync<Guid>(connectionString, "SELECT storage_file_id FROM messaging.message_media"));

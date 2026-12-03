@@ -26,7 +26,11 @@ internal sealed partial class TaskWorld
         public Task<Warehouse?> GetAsync(Guid tenantId, WarehouseId id, CancellationToken ct)
         {
             world.Log.Add("warehouse-tree");
-            return Task.FromResult(tenantId == Tenant && id == world.Warehouse.Id ? world.Warehouse : null);
+            return Task.FromResult(
+                tenantId != Tenant ? null
+                : id == world.Warehouse.Id ? world.Warehouse
+                : id == world.OtherWarehouse.Id ? world.OtherWarehouse
+                : null);
         }
 
         public Task<IReadOnlyList<Warehouse>> ListAsync(Guid tenantId, bool includeInactive, CancellationToken ct)
@@ -47,6 +51,9 @@ internal sealed partial class TaskWorld
 
         public void Add(Warehouse warehouse) => throw new NotSupportedException();
 
+        public Task<bool> ExistsAsync(Guid tenantId, WarehouseId id, CancellationToken ct) =>
+            Task.FromResult(tenantId == Tenant && id == world.Warehouse.Id);
+
         public Task<Warehouse?> FindPrincipalAsync(Guid tenantId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Location?> GetLocationAsync(Guid tenantId, LocationId id, CancellationToken ct) => throw new NotSupportedException();
@@ -60,8 +67,15 @@ internal sealed partial class TaskWorld
             throw new NotSupportedException();
     }
 
-    private sealed class FakeCatalog : IWmsCatalogReader
+    private sealed class FakeCatalog(TaskWorld world) : IWmsCatalogReader
     {
+        public Task<WmsVariantPage> SearchVariantsAsync(
+            Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct)
+        {
+            world.CatalogSearches.Add((search, activeOnly, page, pageSize));
+            return Task.FromResult(new WmsVariantPage([.. world.CatalogHits], world.CatalogHits.Count));
+        }
+
         public Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>(
@@ -86,12 +100,15 @@ internal sealed partial class TaskWorld
         public void Add(Lot lot) => world.Lots.Add(lot);
     }
 
-    private sealed class FakeProfiles : IVariantProfileRepository
+    private sealed class FakeProfiles(TaskWorld world) : IVariantProfileRepository
     {
         public Task<IReadOnlyList<VariantLogisticsProfile>> ListAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
+            Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct)
+        {
+            world.ProfileReads++;
+            return Task.FromResult<IReadOnlyList<VariantLogisticsProfile>>(
                 variantIds.Contains(Variant) ? [VariantLogisticsProfile.CreateDefault(Tenant, Variant, Variant, [12], 0, Start)] : []);
+        }
 
         public void Add(VariantLogisticsProfile profile) => throw new NotSupportedException();
 
@@ -106,9 +123,12 @@ internal sealed partial class TaskWorld
     private sealed class FakeMembers(TaskWorld world) : IWmsMemberDirectory
     {
         public Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+            Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct)
+        {
+            world.NameReads++;
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
                 world.Names.Where(pair => memberIds.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value));
+        }
 
         public Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct) =>
             Task.FromResult(world.Eligible.Contains(memberId));
@@ -122,4 +142,7 @@ internal sealed partial class TaskWorld
     }
 
     public List<Lot> Lots { get; } = [];
+
+    /// <summary>Lecturas del directorio de nombres.</summary>
+    public int NameReads { get; set; }
 }

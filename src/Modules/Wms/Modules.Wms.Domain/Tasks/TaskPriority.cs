@@ -6,7 +6,6 @@ public static class TaskPriority
 {
     public const int UrgentBonus = 10;
     public const int AgingStepMinutes = 20;
-    public const int AgingCap = 3;
 
     public static int Score(int priority, bool urgent, DateTimeOffset? releasedAt, DateTimeOffset? dueAt, DateTimeOffset now) =>
         priority + (urgent ? UrgentBonus : 0) + Aging(releasedAt, now) + DueTier(dueAt, now);
@@ -20,10 +19,10 @@ public static class TaskPriority
         : due <= now.AddHours(2) ? 1
         : 0;
 
-    /// <summary>Un punto por cada tramo completo en el pool, con tope: lo viejo sube, pero no le gana a un corte. Nunca resta, aunque
-    /// los relojes de dos réplicas no coincidan.</summary>
+    /// <summary>Un punto por cada tramo completo en el pool, sin tope (spec T5 D-5): una espera acotada para todo tipo de tarea, así un
+    /// Move o un Count no quedan sin atender frente a picks continuos. Nunca resta, aunque los relojes de dos réplicas no coincidan.</summary>
     private static int Aging(DateTimeOffset? releasedAt, DateTimeOffset now) =>
         releasedAt is not { } released
             ? 0
-            : (int)Math.Clamp((now - released).Ticks / TimeSpan.FromMinutes(AgingStepMinutes).Ticks, 0, AgingCap);
+            : (int)Math.Clamp((now - released).Ticks / TimeSpan.FromMinutes(AgingStepMinutes).Ticks, 0, int.MaxValue / 2);
 }

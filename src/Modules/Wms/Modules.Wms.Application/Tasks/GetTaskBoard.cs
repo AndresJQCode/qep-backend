@@ -25,8 +25,8 @@ public sealed class GetTaskBoardHandler(
         ArgumentNullException.ThrowIfNull(query);
         await authorization.EnsureAsync(
             executionContext, query.TenantId, WmsPermissions.DocumentRead, warehouseId: query.WarehouseId, ct: cancellationToken);
-        _ = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
-            ?? throw WmsNotFound.Warehouse(query.WarehouseId);
+        // Una bodega que no es del tenant (o no existe) es 403, nunca 404: el 404 confirmaría que el id existe en otro tenant.
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var byStatus = (await tasks.CountByStatusAsync(query.TenantId, query.WarehouseId, cancellationToken))
             .ToDictionary(count => count.Status, count => count.Count);
@@ -62,9 +62,21 @@ public sealed class GetTaskBoardHandler(
             .Where(task => !eligible[TaskTypePermissions.For(task.Type)].Contains(task.AssignedMemberId)
                 || !eligible[WmsPermissions.DocumentRead].Contains(task.AssignedMemberId))
             .ToList();
+        // T6 V-5: lo que tiene mercancía en la mano y nadie tiene en curso (NeedsRecovery, o Assigned tras reasignarla).
+        var recovery = await tasks.ListWithStockInHandAsync(query.TenantId, query.WarehouseId, cancellationToken);
+        // T8 §5.7 (D-11): calculado al leer, con el umbral de la bodega.
+        var warehouse = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
+            ?? throw WmsNotFound.Warehouse(query.WarehouseId);
+        var crossDocked = await tasks.ListCrossDockWaitingAsync(
+            query.TenantId, query.WarehouseId, CrossDockWaiting.Cutoff(now, warehouse.CrossDockMaxWaitHours), cancellationToken);
         var names = await members.FindNamesAsync(
             query.TenantId,
-            [.. working.Select(task => task.ClaimedByMemberId!.Value).Concat(stale.Select(task => task.AssignedMemberId)).Distinct()],
+            [
+                .. working.Select(task => task.ClaimedByMemberId!.Value)
+                    .Concat(stale.Select(task => task.AssignedMemberId))
+                    .Concat(recovery.Where(task => task.MemberId is not null).Select(task => task.MemberId!.Value))
+                    .Distinct(),
+            ],
             cancellationToken);
 
         return new TaskBoardDto(
@@ -96,6 +108,18 @@ public sealed class GetTaskBoardHandler(
                 .. stale.Select(task => new TaskStaleAssignmentDto(
                     task.TaskId, task.Number, task.AssignedMemberId, names.GetValueOrDefault(task.AssignedMemberId) ?? "Sin nombre")),
             ],
-            openIncidents);
+            openIncidents,
+            [
+                .. recovery.Select(task => new TaskRecoveryDto(
+                    task.TaskId,
+                    task.Number,
+                    task.Type.ToString(),
+                    task.Status.ToString(),
+                    task.MemberId,
+                    task.MemberId is { } member ? names.GetValueOrDefault(member) ?? "Sin nombre" : null,
+                    task.QuantityInHand,
+                    task.Since)),
+            ],
+            [.. crossDocked.Select(item => new CrossDockWaitingDto(item.OutboundOrderId, item.OrderNumber, item.Status, item.Quantity, item.Since))]);
     }
 }

@@ -1,13 +1,26 @@
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
 /// <summary>Lo que se mira, fuera de la novedad, para decidir si <c>AcceptIntoStock</c> tiene algo seguro que aplicar: el destino de la
-/// línea de origen, lo que le falta por confirmar (nulo si la línea ya no se encuentra) y si la variante se controla por lote.</summary>
-internal sealed record AcceptIntoStockFacts(Guid? LineDestination, decimal? LineRemaining, bool VariantIsLotTracked)
+/// línea de origen, lo que le falta por confirmar (nulo si la línea ya no se encuentra), si la variante se controla por lote y el tipo
+/// de la tarea de la línea (un <c>Putaway</c> deja el stock <c>Available</c> en el destino) y su estado (T6, V-11).</summary>
+internal sealed record AcceptIntoStockFacts(
+    Guid? LineDestination,
+    decimal? LineRemaining,
+    bool VariantIsLotTracked,
+    WarehouseTaskType LineTaskType = WarehouseTaskType.Move,
+    WarehouseTaskStatus LineTaskStatus = WarehouseTaskStatus.Done)
 {
+    /// <summary>T6 §5.10 (D-9): un <c>Replenish</c> abierto todavía puede llevar la asignación que la línea no confirmó; aceptar el
+    /// movimiento sin ella dejaría al siguiente <c>confirm</c> intentando llevar una fila que ya viajó.</summary>
+    public bool LineTaskStillCarriesAllocation =>
+        LineTaskType == WarehouseTaskType.Replenish && LineTaskStatus is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled);
+
     public static AcceptIntoStockFacts None { get; } = new(null, null, false);
 }
 
@@ -36,7 +49,8 @@ internal static class IncidentResolutionRules
             && !PayloadTargetsAnotherDestination(incident.RawPayload, destination)
             && (!facts.VariantIsLotTracked || incident.LotId is not null)
             && facts.LineRemaining is { } remaining
-            && incident.ActualQty <= remaining;
+            && incident.ActualQty <= remaining
+            && !facts.LineTaskStillCarriesAllocation;
     }
 
     // El cuerpo crudo de un confirm trae toLocationId; el de short o count no. Un valor que no se puede leer cuenta como otro destino:
@@ -68,13 +82,18 @@ internal static class IncidentResolutionRules
         }
     }
 
-    public static IReadOnlyList<string> Allowed(Incident incident, AcceptIntoStockFacts facts)
+    /// <summary>Una novedad de recepción ofrece lo que dice el catálogo, salvo <c>AcceptIntoStock</c> y <c>CompleteLot</c> cuando su
+    /// documento ya está cerrado (spec T3a §6.5); el resto de los tipos sigue la regla de T2.</summary>
+    public static IReadOnlyList<string> Allowed(Incident incident, AcceptIntoStockFacts facts, bool inboundClosed = false)
     {
         ArgumentNullException.ThrowIfNull(incident);
+        var receiving = IncidentCatalog.IsReceiving(incident.Type);
         return IsClosed(incident)
             ? []
             : [.. IncidentCatalog.ResolutionsOf(incident.Type)
-                .Where(resolution => resolution != IncidentResolution.AcceptIntoStock || CanAcceptIntoStock(incident, facts))
+                .Where(resolution => receiving
+                    ? !(inboundClosed && resolution is IncidentResolution.AcceptIntoStock or IncidentResolution.CompleteLot)
+                    : resolution != IncidentResolution.AcceptIntoStock || CanAcceptIntoStock(incident, facts))
                 .Select(resolution => resolution.ToString())
                 .Order(StringComparer.Ordinal)];
     }
@@ -92,7 +111,9 @@ public sealed class IncidentDtoComposer(
     ILotRepository lots,
     IWmsMemberDirectory members,
     IWarehouseTaskRepository tasks,
-    IVariantProfileRepository profiles)
+    IVariantProfileRepository profiles,
+    IInboundDocumentRepository inboundDocuments,
+    IncidentReferenceReader references)
 {
     private const string UnknownName = "Sin nombre";
     private const string SystemName = "Sistema";
@@ -110,10 +131,14 @@ public sealed class IncidentDtoComposer(
         // La historia sigue el orden del servidor (RecordedAt); los hechos de una transacción comparten fecha y un UUID v7 no ordena
         // dentro del mismo milisegundo: dentro de una fecha manda el tipo, que el enum declara en orden causal.
         var history = incident.Events.OrderBy(value => value.RecordedAt).ThenBy(value => value.Kind).ThenBy(value => value.Id).ToList();
+        // T7 §5.10: el operario del pick sale de lo que la novedad guardó de su último LineTaken.
+        var pickedBy = incident.Type == IncidentType.WrongItemPicked ? WrongItemFacts.FromJson(incident.RawPayload)?.PickedBy : null;
         var extraMembers = history.Where(value => value.MemberId is not null).Select(value => value.MemberId!.Value)
-            .Concat(incident.ResolvedBy is { } resolver ? [resolver] : []);
+            .Concat(incident.ResolvedBy is { } resolver ? [resolver] : [])
+            .Concat(pickedBy is { } picker ? [picker] : []);
         var lookups = await LoadAsync(incident.TenantId, [incident], extraMembers, cancellationToken);
         var summary = ToSummary(incident, lookups);
+        var linked = await references.ReadAsync(incident, cancellationToken);
 
         var lotCode = incident.LotId is { } lotId
             ? (await lots.GetManyAsync(incident.TenantId, [lotId.Value], cancellationToken)).GetValueOrDefault(lotId.Value)?.Code
@@ -125,6 +150,11 @@ public sealed class IncidentDtoComposer(
         {
             facts = await ReadFactsAsync(tasks, profiles, incident, lineId, cancellationToken);
         }
+
+        // Una novedad de recepción ofrece AcceptIntoStock y CompleteLot sólo con su documento todavía abierto (spec T3a §6.5).
+        var inboundClosed = incident.InboundDocumentId is { } documentId
+            && IncidentCatalog.IsReceiving(incident.Type)
+            && await inboundDocuments.FindStatusAsync(incident.TenantId, documentId, cancellationToken) == InboundDocumentStatus.Closed;
 
         return new IncidentDto(
             summary.Id,
@@ -148,6 +178,10 @@ public sealed class IncidentDtoComposer(
             summary.VerificationTaskId,
             summary.AdjustmentId,
             summary.Version,
+            linked.AdjustmentNumber,
+            linked.AdjustmentStatus,
+            linked.VerificationTaskNumber,
+            linked.VerificationTaskStatus,
             incident.LotId?.Value,
             lotCode,
             incident.StockStatus?.ToString(),
@@ -162,16 +196,23 @@ public sealed class IncidentDtoComposer(
             incident.ResolutionNote,
             incident.BatchId,
             incident.ParentIncidentId,
-            IncidentResolutionRules.Allowed(incident, facts),
+            IncidentResolutionRules.Allowed(incident, facts, inboundClosed),
             IncidentResolutionRules.CanBeRejected(incident),
             [.. incident.Evidence.OrderBy(value => value.Position)
-                .Select(value => new IncidentEvidenceDto(value.FileId, value.Kind.ToString(), value.RawValue))],
+                .Select(value => new IncidentEvidenceDto(
+                    value.FileId, value.Kind.ToString(), value.RawValue, linked.EvidenceUrls.GetValueOrDefault(value.FileId)))],
             [.. history.Select(value => new IncidentEventDto(
                 value.Kind.ToString(),
                 value.MemberId,
                 value.MemberId is { } member ? NameOf(lookups.Names, member) : null,
                 value.Detail,
-                value.OccurredAt))]);
+                value.OccurredAt))],
+            incident.InboundDocumentId,
+            incident.ReceiptId,
+            incident.Evidence.Count > 0,
+            pickedBy,
+            pickedBy is { } pickerId ? NameOf(lookups.Names, pickerId) : null,
+            incident.FollowUpTaskId);
     }
 
     /// <summary>Lo que <c>AcceptIntoStock</c> mira de la línea y de la variante: la misma lectura estrecha que usa <c>resolve</c>, sin
@@ -188,7 +229,8 @@ public sealed class IncidentDtoComposer(
         lines.TryGetValue(lineId, out var line);
         var lotTracked = incident.VariantId is { } variant
             && (await profiles.FindAsync(incident.TenantId, variant, cancellationToken))?.Tracking == TrackingPolicy.Lot;
-        return new AcceptIntoStockFacts(line?.ToLocationId, line?.Remaining, lotTracked);
+        return new AcceptIntoStockFacts(
+            line?.ToLocationId, line?.Remaining, lotTracked, line?.TaskType ?? WarehouseTaskType.Move, line?.TaskStatus ?? WarehouseTaskStatus.Done);
     }
 
     public async Task<IReadOnlyList<IncidentSummaryDto>> ComposeSummariesAsync(
@@ -250,7 +292,8 @@ public sealed class IncidentDtoComposer(
             incident.SourceTaskId is { } taskId ? lookups.TaskNumbers.GetValueOrDefault(taskId) : null,
             incident.VerificationTaskId,
             incident.AdjustmentId,
-            incident.Version);
+            incident.Version,
+            incident.InboundDocumentId);
     }
 
     private static string NameOf(IReadOnlyDictionary<Guid, string> names, Guid memberId) =>

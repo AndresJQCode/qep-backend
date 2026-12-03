@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
 using Npgsql;
+using Qep.Testing;
+using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -193,7 +195,10 @@ public sealed class MembershipPhoneApiTests(SharedTenancyHost host) : IClassFixt
     [Fact]
     public async Task ListShowsTheHrPhoneWhenThereIsNoOwn()
     {
-        var factory = Factory().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        // Host propio, fuera del pool: sustituye IMemberPhoneDirectory con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        using var baseFactory = new QepApiFactory(database.GetConnectionString());
+        using var factory = baseFactory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
             services.AddScoped<IMemberPhoneDirectory, EveryoneHasAnHrPhone>()));
         var (tenantId, _, ownerUserId) = await RegisterTenantWithOwnerAsync(factory);
         using var admin = ClientFor(factory, ownerUserId, tenantId);
@@ -229,7 +234,7 @@ public sealed class MembershipPhoneApiTests(SharedTenancyHost host) : IClassFixt
     }
 
     private QepApiFactory Factory() =>
-        host.Factory(connectionString => new QepApiFactory(connectionString));
+        host.Factory();
 
     private static Task<HttpResponseMessage> PutOwnPhoneAsync(HttpClient client, string tenantId, string? phone) =>
         client.PutAsJsonAsync($"/api/v1/tenants/{tenantId}/memberships/me/phone", new { phone }, Ct);
@@ -248,7 +253,7 @@ public sealed class MembershipPhoneApiTests(SharedTenancyHost host) : IClassFixt
 
     private static HttpClient ClientFor(WebApplicationFactory<Program> factory, Guid subjectId, string tenantId)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         return client;
@@ -373,27 +378,5 @@ public sealed class MembershipPhoneApiTests(SharedTenancyHost host) : IClassFixt
         public Task<IReadOnlyDictionary<Guid, string>> FindHrPhonesAsync(
             Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, string>>(memberIds.ToDictionary(id => id, _ => OtherPhone));
-    }
-
-    private sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-            builder.UseSetting("Registration:PublicTenantSignupEnabled", "true");
-        }
     }
 }

@@ -125,3 +125,32 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `Vari
   lista y cobra el base en un tenant con lista. El canal de Quotations sale del origen del pedido (`QuotationPriceChannels.For`):
   la tienda y la edición de un pedido `Store` usan `Store`; el resto, `Quotations`. Y un precio fijo sólo reemplaza (D-2): sin
   precio base en la moneda no hay precio, por eso los filtros SQL «tiene precio en la moneda» siguen valiendo.
+- **Cambiar `quotation.typ` no regenera ningún PDF ya emitido.** `QuotationPdf.IsStaleFor` compara `Quotation.Version`, el logo del
+  tenant, el formato numérico y la huella de las secciones configurables, pero **la plantilla no está en la clave de caché**: toda
+  cotización con fila en `quotation_pdfs` sigue sirviendo el objeto viejo de R2 hasta que alguien la edite (cualquier edición sube
+  la `Version`). Para ver un cambio de plantilla, usa una cotización nueva o edita una; antes de concluir que el render está mal,
+  descarta esto (2026-09-10: se rediseñó la plantilla y en la app salía el diseño viejo). Cerrarlo de raíz exige una versión de
+  plantilla en la clave (columna y migración) y sigue abierto.
+- **`qcode-pdf` es genérico y compartido: no guarda plantillas.** El `source` Typst viaja entero en cada `POST /pdf`
+  (`X-Api-Key`; `400 {error, details}` si no compila). La fuente que sirve es `Liberation Sans`; pedir una inexistente **no falla**,
+  Typst avisa por `warning` y cae a la serif por defecto, y el documento sale feo sin que nada se ponga rojo. La versión de Typst
+  la fija el `ARG TYPST_VERSION` del `Dockerfile` de `qcode-pdf`, y una plantilla puede compilar en tu `typst` local y no en el
+  servicio: un WebP rompía `POST /quotations/{id}/pdf` con 422 `quotation.pdf.render_failed` (el 400 del renderer envuelto) con
+  Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). No hay endpoint de versión (`/health` sólo da `{"status":"ok"}`): se
+  le pregunta al compilador haciéndolo fallar, con `#panic("V=" + repr(sys.version))` como `source` (la versión vuelve en
+  `details`). Para probar un formato o una plantilla sin desplegar, el MCP del servicio (`validate_typst`) o `QuotationTemplateTests`
+  con `TYPST_BIN` apuntando a un `typst` real. Renderiza a PNG y **míralo**: que compile no es que esté bien (una versión salió
+  sin tildes y con la fecha en ISO, y compilaba perfecto). Quien consume el servicio hoy son `qep` y `envios-venezuela`; el
+  segundo no tiene ninguna prueba que compile sus plantillas.
+- **En una cotización nadie pisa el precio ni el descuento a mano.** `QuotationItem.UnitPrice` es un snapshot del precio base
+  del producto al agregar la línea y no se recalcula; el descuento sale de `QuotationDiscountResolver` según la escala de precios
+  del producto para esa cantidad (una cantidad fuera de toda escala da 0 %), y el código dice que «nunca es editable a mano —
+  decisión confirmada». Actualizar una línea sólo recibe `quantity`, y los únicos overrides (`QuotationOverrides`) son de
+  facturación y entrega. `QuotationHistoryEntry.Details` existe en la tabla pero ningún handler lo escribe. Por eso un pedido de
+  «reporte de cambios de precio» no tiene un log de decisiones humanas que leer: el cambio de precio que sí existe es el del
+  catálogo, sobre el producto, y esa es la fuente.
+- **El layout del Excel de pedidos lo siembra una semilla que sólo crea:** un layout ya guardado no se entera de las llaves
+  nuevas y hay que cambiarlo a mano en la pantalla de columnas (y «Restaurar todo» no sirve: deja las llaves nuevas ocultas). En
+  producción corre con `Seed__Enabled: "true"`, así que borrar la fila del tenant sembrado y reiniciar el pod lo recrea desde
+  `QuotationsSeeder.OrdersExportColumns`, **perdiendo lo editado a mano**; el borrado va **después** de desplegar la imagen con
+  el seeder nuevo, o se recrea con el viejo (2026-10-03, «Valor Unit» pasó a neto).

@@ -7,6 +7,7 @@ namespace Modules.Wms.Application;
 /// <summary><c>Limit</c> va de 1 a 200 (50 si el cliente no lo manda); <c>Cursor</c> nulo arranca desde el movimiento más reciente.</summary>
 public sealed record ListStockMovementsQuery(
     Guid TenantId,
+    Guid? WarehouseId,
     Guid? VariantId,
     Guid? LocationId,
     Guid? LotId,
@@ -44,15 +45,18 @@ public sealed class ListStockMovementsHandler(
     IExecutionContext executionContext,
     WmsAuthorization authorization,
     IStockReadQueries queries,
+    IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     IVariantProfileRepository profiles,
+    MovementActorNamer actorNamer,
     IValidator<ListStockMovementsQuery> validator)
     : IQueryHandler<ListStockMovementsQuery, MovementPageDto>
 {
     public async Task<MovementPageDto> HandleAsync(ListStockMovementsQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        await authorization.EnsureAsync(executionContext, query.TenantId, WmsPermissions.StockRead, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, query.TenantId, WmsPermissions.StockRead, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
         MovementCursor? after = null;
@@ -63,6 +67,7 @@ public sealed class ListStockMovementsHandler(
 
         var filter = new MovementFilter(
             query.TenantId,
+            query.WarehouseId,
             query.VariantId,
             query.LocationId,
             query.LotId,
@@ -80,6 +85,9 @@ public sealed class ListStockMovementsHandler(
         var snapshots = (await catalog.GetVariantsAsync(query.TenantId, variantIds, cancellationToken)).ToDictionary(snapshot => snapshot.VariantId);
         var baseUoms = (await profiles.ListAsync(query.TenantId, variantIds, cancellationToken))
             .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+
+        // G-5: los nombres de quienes hicieron los movimientos, en una sola lectura por página.
+        var actors = await actorNamer.LoadAsync(query.TenantId, result.Rows.Select(row => row.ActorId), cancellationToken);
 
         var items = result.Rows.Select(row => new MovementDto(
             row.Id,
@@ -104,7 +112,7 @@ public sealed class ListStockMovementsHandler(
             row.BatchId,
             row.ReversesMovementId,
             row.ActorId,
-            ActorName: null,
+            actors.NameOf(row.ActorId),
             row.ActorType,
             row.DeviceId)).ToList();
 

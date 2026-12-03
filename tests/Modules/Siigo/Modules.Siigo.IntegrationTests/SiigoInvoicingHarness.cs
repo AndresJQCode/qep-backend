@@ -136,7 +136,7 @@ internal static class SiigoInvoicingHarness
     {
         var connectionString = database.GetConnectionString();
         var siigo = new FakeSiigoApi();
-        var factory = new QepApiFactory(connectionString, siigo);
+        var factory = FactoryFor(connectionString, siigo);
         var tenant = await RegisterTenantAsync(factory);
         await EnableSiigoAsync(connectionString, tenant.TenantId);
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
@@ -273,7 +273,7 @@ internal static class SiigoInvoicingHarness
         var ct = TestContext.Current.CancellationToken;
         var route = $"/api/v1/tenants/{world.TenantId}/siigo/invoice-batches";
         var created = await ReadAsync(await world.Client.PostAsJsonAsync(route, new { orderIds = new[] { world.OrderId }, payments }, ct));
-        await world.Factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().Single().DrainAsync(ct);
+        await BatchWorkerOf(world.Factory).DrainAsync(ct);
         var batch = await ReadAsync(await world.Client.GetAsync($"{route}/{created.GetProperty("id").GetGuid()}", ct));
         // Una excepción que el ejecutor no traduce la traga el worker y deja la tanda abierta: sin esto la prueba seguiría como si nada.
         Assert.Equal("Finished", batch.GetProperty("status").GetString());

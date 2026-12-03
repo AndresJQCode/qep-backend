@@ -214,6 +214,29 @@ public sealed class StockProbeTests
         Assert.Empty(fromAnotherTenant);
     }
 
+    // T6 §5.3: un picking en NeedsRecovery sigue abierto (su línea todavía va a escribir en el ledger): protege la variante.
+    [Fact]
+    public async Task CatalogRefusesToDeleteAVariantInANeedsRecoveryTask()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var variant = await CreateVariantAsync(factory, "V-RECOVERY", null, [12]);
+        var task = Tasks.TaskTestSupport.NewPick(s with { VariantId = variant }, quantities: [5m, 5m]);
+        task.Claim(Guid.CreateVersion7(), "zebra-01", DateTimeOffset.UtcNow);
+        task.TakeLine(task.ClaimedByMemberId!.Value, task.LeaseToken!.Value, "zebra-01", task.Lines[0].Id, 2, null, DateTimeOffset.UtcNow);
+        Assert.True(task.ExpireLease(DateTimeOffset.UtcNow.AddMinutes(16)));
+        await Tasks.TaskTestSupport.SaveAsync(factory, task);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var checker = scope.ServiceProvider.GetRequiredService<Modules.Catalog.Application.IVariantUsageChecker>();
+        var used = await checker.FindUsedAsync(s.TenantId, [variant], Ct);
+
+        Assert.Equal(Modules.Wms.Domain.Tasks.WarehouseTaskStatus.NeedsRecovery, task.Status);
+        Assert.Contains(variant, used);
+    }
+
     // DA-51: una novedad abierta (puede escribir al ledger al resolverse) protege la variante; la resuelta o rechazada, no.
     [Fact]
     public async Task TheRealCheckerSeesAnOpenIncidentAgainstTheMigratedSchema()
@@ -262,6 +285,53 @@ public sealed class StockProbeTests
         // Un Count abierto no escribe al ledger, pero su línea abierta cuenta como cualquier otra: el supervisor la ve en el tablero.
         Assert.Equal(new HashSet<Guid> { openVariant }, used.ToHashSet());
     }
+
+    // Spec T5 (DA-37): la línea de un pedido de salida no cancelado protege la variante; la del cancelado, no.
+    [Fact]
+    public async Task TheRealCheckerSeesALiveOutboundLineAgainstTheMigratedSchema()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var liveVariant = await CreateVariantAsync(factory, "V-LIVE-OUTBOUND", null, [12]);
+        var cancelledVariant = await CreateVariantAsync(factory, "V-CANCELLED-OUTBOUND", null, [12]);
+        var live = NewOutboundOrder(s, liveVariant);
+        var cancelled = NewOutboundOrder(s, cancelledVariant);
+        cancelled.Cancel("prueba", DateTimeOffset.UtcNow);
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            var repository = save.ServiceProvider.GetRequiredService<IOutboundOrderRepository>();
+            repository.Add(live);
+            repository.Add(cancelled);
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var checker = scope.ServiceProvider.GetRequiredService<Modules.Catalog.Application.IVariantUsageChecker>();
+        var used = await checker.FindUsedAsync(s.TenantId, [liveVariant, cancelledVariant], Ct);
+        var fromAnotherTenant = await checker.FindUsedAsync(Guid.CreateVersion7(), [liveVariant], Ct);
+
+        Assert.Equal(new HashSet<Guid> { liveVariant }, used.ToHashSet());
+        Assert.Empty(fromAnotherTenant);
+    }
+
+    private static Modules.Wms.Domain.Outbound.OutboundOrder NewOutboundOrder(LedgerSetup s, Guid variantId) =>
+        Modules.Wms.Domain.Outbound.OutboundOrder.Release(
+            s.TenantId,
+            s.WarehouseId,
+            s.OwnerId,
+            Guid.CreateVersion7(),
+            "PED-" + Guid.NewGuid().ToString("N")[..6],
+            null,
+            null,
+            "Manual",
+            1,
+            null,
+            Modules.Wms.Domain.Outbound.OutboundReleaseVia.Supervisor,
+            Guid.CreateVersion7(),
+            [new Modules.Wms.Domain.Outbound.OutboundLineSnapshot(Guid.CreateVersion7(), variantId, 2m, true)],
+            DateTimeOffset.UtcNow);
 
     private static object UpdateBody(string name, bool isActive) =>
         new { name, identification = "900123", contactEmail = "acme@example.com", isActive, version = 1 };

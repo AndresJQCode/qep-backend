@@ -160,8 +160,9 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
     [Fact]
     public async Task ASendWhoseSaveFailsLeavesNoEventAndTheQuotationInDraft()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
@@ -191,8 +192,9 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
     [Fact]
     public async Task AConversionWhoseSaveFailsLeavesNoEventAndNoOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
@@ -219,8 +221,9 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
     [Fact]
     public async Task ACancellationWhoseSaveFailsLeavesNoEventAndTheOrderUncancelled()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory, CancellerPermissions);
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);

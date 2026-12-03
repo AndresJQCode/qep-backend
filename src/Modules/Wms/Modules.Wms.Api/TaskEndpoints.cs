@@ -2,14 +2,21 @@ using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 
 namespace Modules.Wms.Api;
 
 /// <summary>El motor de tareas (spec 2026-11-26 §6.11). El supervisor actúa con <c>wms.task.manage</c> y ve con
 /// <c>wms.document.read</c>. Crear una tarea es IK (header <c>Idempotency-Key</c>).</summary>
-internal static class TaskEndpoints
+internal static partial class TaskEndpoints
 {
+    private const string LogCategory = "Modules.Wms.Api.TaskEndpoints";
+
+    // Spec 2026-12-01 §6.3 (D-3): el latido queda sólo por la app vieja; este log dice cuándo deja de usarse para poder retirarlo (R2).
+    [LoggerMessage(Level = LogLevel.Information, Message = "Wms legacy task heartbeat called for tenant {TenantId}, task {TaskId}.")]
+    private static partial void LogLegacyHeartbeat(ILogger logger, Guid tenantId, Guid taskId);
+
     public static void Map(RouteGroupBuilder group)
     {
         ArgumentNullException.ThrowIfNull(group);
@@ -24,6 +31,20 @@ internal static class TaskEndpoints
             .RequireIdempotencyKey()
             .RequireAuthorization(WmsPermissions.TaskManage)
             .Accepts<CreateMoveTaskRequest>("application/json")
+            .Produces<TaskDto>(StatusCodes.Status201Created)
+            .Produces<TaskDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // El rescate de un almacenamiento dirigido (spec T4 D-8): lo que quedó en el muelle sin tarea, por el supervisor.
+        group.MapPost("/tasks/putaway", CreatePutawayAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.TaskManage)
+            .Accepts<CreatePutawayTaskRequest>("application/json")
             .Produces<TaskDto>(StatusCodes.Status201Created)
             .Produces<TaskDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -90,12 +111,98 @@ internal static class TaskEndpoints
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // «Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): la ruta exige ver documentos y el handler, el permiso del tipo.
+        OperatorAction<LocationFullRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/location-full", LocationFullAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
         // El conteo ciego de una línea de Count (DA-40): la ruta exige ver documentos y el handler, el permiso del tipo (contar).
         OperatorAction<CountTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/count", CountAsync)
             .RequireIdempotencyKey()
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // El picking de dos pasos (spec T6 §6.1): la ruta exige ver documentos y el handler, el permiso del tipo (wms.pick.perform).
+        OperatorAction<TakeTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/take", TakeAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<DeliverTaskRequest, TaskDto>(group, "/tasks/{id:guid}/deliver", DeliverAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // El empaque en placas (spec T7 §6.1): la ruta exige ver documentos y el handler, el permiso del tipo (wms.pack.perform).
+        OperatorAction<OpenHandlingUnitRequest, TaskDto>(group, "/tasks/{id:guid}/boxes", OpenBoxAsync)
+            .RequireIdempotencyKey()
+            .Produces<TaskDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<PackTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/pack", PackAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<UnpackTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/unpack", UnpackAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<CloseHandlingUnitRequest, TaskDto>(group, "/tasks/{id:guid}/boxes/{handlingUnitId:guid}/close", CloseBoxAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        OperatorAction<FinishPackRequest, TaskDto>(group, "/tasks/{id:guid}/finish", FinishAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+        // T7 §5.10: producto equivocado enviado desde picking.
+        OperatorAction<WrongItemTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/wrong-item", WrongItemAsync)
+            .RequireIdempotencyKey()
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> WrongItemAsync(
+        Guid tenantId, Guid id, Guid lineId, WrongItemTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(WrongItemTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> FinishAsync(
+        Guid tenantId, Guid id, FinishPackRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(FinishPackCommand.From(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> OpenBoxAsync(
+        Guid tenantId, Guid id, OpenHandlingUnitRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(OpenHandlingUnitCommand.From(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{id}", task);
+    }
+
+    private static async Task<IResult> PackAsync(
+        Guid tenantId, Guid id, Guid lineId, PackTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(PackTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> UnpackAsync(
+        Guid tenantId, Guid id, Guid lineId, UnpackTaskLineRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UnpackTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> CloseBoxAsync(
+        Guid tenantId,
+        Guid id,
+        Guid handlingUnitId,
+        CloseHandlingUnitRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(CloseHandlingUnitCommand.From(tenantId, id, handlingUnitId, request), cancellationToken));
+
+    private static async Task<IResult> TakeAsync(
+        Guid tenantId,
+        Guid id,
+        Guid lineId,
+        TakeTaskLineRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(TakeTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> DeliverAsync(
+        Guid tenantId, Guid id, DeliverTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(DeliverTaskCommand.From(tenantId, id, request), cancellationToken));
 
     private static RouteHandlerBuilder OperatorAction<TRequest, TResponse>(RouteGroupBuilder group, string route, Delegate handler)
         where TRequest : notnull =>
@@ -124,9 +231,17 @@ internal static class TaskEndpoints
         Results.Ok(await dispatcher.SendAsync(ClaimTaskCommand.From(tenantId, id, request), cancellationToken));
 
     private static async Task<IResult> HeartbeatAsync(
-        Guid tenantId, Guid id, HeartbeatTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
-        Results.Ok(await dispatcher.SendAsync(
-            new HeartbeatTaskCommand(tenantId, id, request.LeaseToken), cancellationToken));
+        Guid tenantId,
+        Guid id,
+        HeartbeatTaskRequest request,
+        IRequestDispatcher dispatcher,
+        ILoggerFactory loggers,
+        CancellationToken cancellationToken)
+    {
+        var logger = loggers.CreateLogger(LogCategory);
+        LogLegacyHeartbeat(logger, tenantId, id);
+        return Results.Ok(await dispatcher.SendAsync(new HeartbeatTaskCommand(tenantId, id, request.LeaseToken), cancellationToken));
+    }
 
     private static async Task<IResult> UnclaimAsync(
         Guid tenantId, Guid id, UnclaimTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -152,6 +267,16 @@ internal static class TaskEndpoints
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
             ShortTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
+
+    private static async Task<IResult> LocationFullAsync(
+        Guid tenantId,
+        Guid id,
+        Guid lineId,
+        LocationFullRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            LocationFullTaskLineCommand.From(tenantId, id, lineId, request), cancellationToken));
 
     private static async Task<IResult> CountAsync(
         Guid tenantId,
@@ -243,6 +368,13 @@ internal static class TaskEndpoints
         Guid tenantId, CreateMoveTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
     {
         var task = await dispatcher.SendAsync(CreateMoveTaskCommand.From(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
+    }
+
+    private static async Task<IResult> CreatePutawayAsync(
+        Guid tenantId, CreatePutawayTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(CreatePutawayTaskCommand.From(tenantId, request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/wms/tasks/{task.Id}", task);
     }
 

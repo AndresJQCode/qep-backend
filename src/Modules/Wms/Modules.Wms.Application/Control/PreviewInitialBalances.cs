@@ -69,6 +69,12 @@ public sealed class PreviewInitialBalancesHandler(
         await authorization.EnsureAsync(
             executionContext, command.TenantId, WmsPermissions.AdjustmentPropose, warehouseId: command.WarehouseId, ct: cancellationToken);
 
+        // Una bodega que no es del tenant (o no existe) es 403, nunca 404 (el 404 confirmaría que el id existe en otro tenant), y se
+        // mira antes que el archivo.
+        var warehouseId = new WarehouseId(command.WarehouseId);
+        var warehouse = await warehouses.GetAsync(command.TenantId, warehouseId, cancellationToken)
+            ?? throw WmsAuthorization.Denied();
+
         if (command.Length is <= 0 or > MaxFileBytes)
         {
             throw new WmsDomainException(WmsErrorCodes.ImportInvalidFile, "El archivo está vacío o pesa más de 5 MB.");
@@ -83,9 +89,6 @@ public sealed class PreviewInitialBalancesHandler(
         var ownerId = await ResolveOwnerAsync(command, cancellationToken);
         await authorization.EnsureAsync(
             executionContext, command.TenantId, WmsPermissions.AdjustmentPropose, ownerId, command.WarehouseId, cancellationToken);
-        var warehouseId = new WarehouseId(command.WarehouseId);
-        var warehouse = await warehouses.GetAsync(command.TenantId, warehouseId, cancellationToken)
-            ?? throw WmsNotFound.Warehouse(command.WarehouseId);
 
         var sheet = reader.Parse(command.Content, cancellationToken);
         if (!sheet.HasExpectedColumns || sheet.Rows.Count == 0)

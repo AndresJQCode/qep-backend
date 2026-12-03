@@ -30,6 +30,9 @@ internal sealed partial class TaskWorld
 
     public Warehouse Warehouse { get; }
 
+    /// <summary>Otra bodega del mismo tenant: existe para el repositorio, pero no tiene ubicaciones ni tareas.</summary>
+    public Warehouse OtherWarehouse { get; } = Warehouse.Create(WarehouseId.New(), Tenant, "MED", "Medellín", null, Start);
+
     public LocationId From { get; }
 
     public LocationId To { get; }
@@ -49,11 +52,26 @@ internal sealed partial class TaskWorld
     /// <summary>Qué se pidió y en qué orden: bloqueos, ledger, recibo y guardado.</summary>
     public List<string> Log { get; } = [];
 
+    /// <summary>Lecturas de perfiles logísticos: van aparte de <see cref="Log"/>, que fija el orden de bloqueos y escrituras.</summary>
+    public int ProfileReads { get; set; }
+
     /// <summary>Las ubicaciones que se pidieron por código, una lista por llamada.</summary>
     public List<IReadOnlyCollection<LocationId>> LocationReads { get; } = [];
 
     public WarehouseTaskLine Line(decimal quantity = 5, LotId? lot = null) =>
         WarehouseTaskLine.Create(Variant, lot, StockStatus.Available, From, To, quantity);
+
+    /// <summary>Quién espera a quién (<c>wms.task_dependencies</c>).</summary>
+    public List<TaskDependency> Dependencies { get; } = [];
+
+    /// <summary>El pedido de Quotations de cada pedido de salida: sólo con esto una tarea que nació de uno toma el candado del documento.</summary>
+    public Dictionary<Guid, Guid> OrderOfOutbound { get; } = [];
+
+    public WarehouseTask Add(WarehouseTask task)
+    {
+        Tasks.Add(task);
+        return task;
+    }
 
     public WarehouseTask AddTask(bool publish = true, Guid? assignTo = null, params WarehouseTaskLine[] lines)
     {
@@ -64,10 +82,25 @@ internal sealed partial class TaskWorld
         return task;
     }
 
+    /// <summary>Una línea de picking (T6) desde <see cref="From"/>, sin destino y sin asignación.</summary>
+    public WarehouseTaskLine PickLine(decimal quantity = 5, LotId? lot = null) =>
+        WarehouseTaskLine.CreatePick(Variant, lot, From, quantity, null);
+
+    /// <summary>Un picking publicado (T6), del sistema, de un pedido de salida cualquiera.</summary>
+    public WarehouseTask AddPick(params WarehouseTaskLine[] lines)
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, $"TSK-20261126-{Tasks.Count + 1:D4}", Warehouse.Id, Owner, lines.Length == 0 ? [PickLine()] : lines,
+            Guid.CreateVersion7(), null, Start);
+        Tasks.Add(task);
+        return task;
+    }
+
     private Location AddLocation(LocationId? parent, string code, LocationKind kind, bool allowsStorage) =>
         Warehouse.AddLocation(
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);
 
     public WarehouseTaskDtoComposer Composer() =>
-        new(new FakeWarehouses(this), new FakeCatalog(), new FakeLots(this), new FakeProfiles(), new FakeMembers(this), new FakeClock(this));
+        new(Context(), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this), CandidateReader(), new FakeOutbound(this), new FakeHandlingUnits(this), HandlingUnitComposer(),
+            new PackFinishReader(null!, new FakeWarehouses(this), new FakeHandlingUnits(this), new FakeIncidents(this), null!));
 }

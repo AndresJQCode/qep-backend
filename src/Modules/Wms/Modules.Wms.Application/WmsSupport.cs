@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
@@ -57,6 +58,20 @@ public sealed class WmsCaller(IMembershipDirectory membershipDirectory, IExecuti
         await FindAsync(tenantId, cancellationToken) ?? throw WmsAuthorization.Denied();
 }
 
+/// <summary>Un `warehouseId` de filtro que no es una bodega del tenant (de otro tenant o inexistente) es 403 `authorization.denied`,
+/// nunca una página vacía ni 404: el vacío no distingue «sin saldo» de «no es tuya» y el 404 confirmaría que el id existe en otro tenant.
+/// Sin filtro no lee nada.</summary>
+internal static class WmsWarehouseFilter
+{
+    public static async Task EnsureOwnedAsync(IWarehouseRepository warehouses, Guid tenantId, Guid? warehouseId, CancellationToken cancellationToken)
+    {
+        if (warehouseId is { } id && await warehouses.GetAsync(tenantId, new WarehouseId(id), cancellationToken) is null)
+        {
+            throw WmsAuthorization.Denied();
+        }
+    }
+}
+
 // Las búsquedas siempre están acotadas al tenant del llamador: «no encontrado» significa «no está entre tus recursos». Uno de otro
 // tenant no llega hasta acá, la autorización lo frena antes con 403.
 internal static class WmsNotFound
@@ -73,6 +88,9 @@ internal static class WmsNotFound
     public static ResourceNotFoundException Incident(Guid id) =>
         new(WmsErrorCodes.IncidentNotFound, $"Incident '{id}' was not found.");
 
+    public static ResourceNotFoundException InventoryEventStop(Guid id) =>
+        new(WmsErrorCodes.InventoryEventStopNotFound, $"Inventory event stop '{id}' was not found.");
+
     public static ResourceNotFoundException Adjustment(Guid id) =>
         new(WmsErrorCodes.AdjustmentNotFound, $"Adjustment '{id}' was not found.");
 
@@ -87,6 +105,26 @@ internal static class WmsNotFound
 
     public static ResourceNotFoundException TaskLine(Guid id) =>
         new(WmsErrorCodes.TaskNotFound, $"Task line '{id}' was not found.");
+
+    public static ResourceNotFoundException InboundDocument(Guid id) =>
+        new(WmsErrorCodes.InboundNotFound, $"Inbound document '{id}' was not found.");
+
+    public static ResourceNotFoundException Receipt(Guid id) =>
+        new(WmsErrorCodes.ReceiptNotFound, $"Receipt '{id}' was not found.");
+
+    public static ResourceNotFoundException OutboundOrder(Guid id) =>
+        new(WmsErrorCodes.OutboundNotFound, $"Outbound order '{id}' was not found.");
+
+    public static ResourceNotFoundException SourceOrder(Guid id) =>
+        new(WmsErrorCodes.OutboundSourceOrderNotFound, $"Order '{id}' was not found.");
+}
+
+/// <summary>El nombre que una acción permitida lleva en el contrato (<c>allowedActions</c>): el del enum en camelCase.</summary>
+internal static class WmsActionNames
+{
+    public static IReadOnlyList<string> Of<TAction>(IEnumerable<TAction> actions)
+        where TAction : struct, Enum =>
+        [.. actions.Select(action => char.ToLowerInvariant(action.ToString()[0]) + action.ToString()[1..])];
 }
 
 internal static class WmsVersions

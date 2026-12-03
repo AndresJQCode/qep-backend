@@ -13,7 +13,7 @@ public sealed class InventoryLedgerMigrationTests
     [Fact]
     public async Task TheLedgerMigrationCreatesTheTablesTheViewsAndTheQueue()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         var options = new DbContextOptionsBuilder<WmsDbContext>()
             .UseNpgsql(
                 database.GetConnectionString(),

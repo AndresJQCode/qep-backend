@@ -1603,6 +1603,36 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("quotation_number_counters", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Infrastructure.Persistence.QuotationsInboxMessage", b =>
+                {
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("consumer");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<int>("Attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset?>("ClaimedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_until");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Consumer", "MessageId");
+
+                    b.ToTable("inbox_messages", "quotations");
+                });
+
             modelBuilder.Entity("Modules.Quotations.Infrastructure.Persistence.QuotationsOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")

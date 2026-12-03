@@ -43,6 +43,22 @@ public sealed class NotificationsLayerTests
             typeof(NotificationsInfrastructureExtensions).Assembly);
     }
 
+    // Spec WMS 2026-11-28 §8 (opción A, aprobada): el SDK de Firebase (FirebaseAdmin y los Google.Api* que arrastra) sólo en Infrastructure,
+    // tras IPushSender. Calco de AiLayerTests.OnlyInfrastructureMayReferenceAModelProviderSdk.
+    [Theory]
+    [InlineData("FirebaseAdmin")]
+    [InlineData("Google.Apis")]
+    [InlineData("Google.Api.Gax")]
+    public void OnlyInfrastructureMayReferenceTheFcmSdk(string forbiddenPrefix)
+    {
+        foreach (var assembly in new[] { typeof(Notification).Assembly, typeof(IEmailChannel).Assembly, typeof(NotificationEndpoints).Assembly })
+        {
+            Assert.DoesNotContain(
+                assembly.GetReferencedAssemblies().Select(name => name.Name),
+                name => name is not null && name.StartsWith(forbiddenPrefix, StringComparison.Ordinal));
+        }
+    }
+
     private static void AssertDoesNotReference(
         Assembly source,
         params Assembly[] forbiddenAssemblies)

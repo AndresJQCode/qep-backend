@@ -13,21 +13,33 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`CustomerMergeReferences` también escribe en `loans.loans`** (`customer_id`, sin subir versión; las cuotas no guardan cliente). Es
   una sentencia más antes de la de Shopify, que sigue siendo la última. Renombrar esa columna compila y rompe la fusión en
   ejecución; la amarran `CustomerMergeReferencesTests` y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
+- **`WmsCatalogReader.SearchVariantsAsync` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
+  `barcode`, `is_active`, `position`, `tenant_id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
+  Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
+  `GET /wms/variants` y `/wms/variant-profiles/list` en 500; lo amarra `VariantSearchApiTests`, que corre contra el esquema migrado.
+- **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
+  crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
+  a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
+  `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
+- **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
   `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`
   por el tenant, sólo los ajustes abiertos: `Proposed` y `Approved`, que todavía pueden contabilizarse), `wms.lots` y
   `wms.task_lines` (unida a `wms.tasks` por el tenant: líneas `line_status = 'Open'` de tareas `Planned`, `Ready`,
-  `Assigned` o `InProgress`; un estado de tarea nuevo que todavía pueda confirmar entra en esa lista),
+  `Assigned`, `InProgress`, `Blocked` o `NeedsRecovery` (T6: el picking abandonado con mercancía en la mano sigue abierto); un estado
+  de tarea nuevo que todavía pueda confirmar entra en esa lista),
   `wms.incidents` (`tenant_id`, `variant_id` y `status IN ('Open', 'InReview')`: una novedad abierta puede escribir al ledger al
-  resolverse, DA-51), y
+  resolverse, DA-51), `wms.outbound_order_lines` (unida a `wms.outbound_orders` por el tenant: `outbound_orders.status <> 'Cancelled'`
+  y `line_status <> 'Cancelled'`; una variante con una línea de pedido de salida viva no se borra, T5 DA-37), y
   corre en la conexión del `PUT` de producto para quedar dentro de su transacción. Renombrar
   `variant_id` o una de esas tablas compila, y el `GET` y el `PUT` de producto responden 500 (`42703`). Sólo
   `ProductVariantDeletionApiTests` usa un doble del puerto; el resto de las pruebas de Catalog que leen o guardan un
   producto corre el checker real contra el esquema migrado y se cae con ese 500, que no se parece a la causa. Se cambia
   junto con el checker y sus pruebas: `CatalogVariantUsageCheckerTests` (que arma réplicas mínimas de las tablas, a
   mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y sus
-  hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…` y `…AnOpenIncident…`) y las
+  hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…`, `…AnOpenIncident…` y `…ALiveOutboundLine…`, más
+  `CatalogRefusesToDeleteAVariantInANeedsRecoveryTask`) y las
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),
   que resuelven el checker real del contenedor y lo corren contra el esquema de las migraciones.
 - **`LockNextCandidateAsync` (Wms, tareas) lee `wms.incidents.verification_task_id` y `reported_by` por nombre** para no ofrecerle a
@@ -83,6 +95,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `NOT imported`) desde el corte, y el canal sale de `conversations.channel`, no de la conexión. Renombrar una de esas columnas compila y deja
   `GET …/operator/usage` en 500 (`42703`); lo amarra `PlatformUsageApiTests`, que corre contra el esquema migrado. Si agregas un tipo de mensaje
   que no deba contar como actividad del cliente, tiene que quedar fuera de `direction = 1` o llevar `imported`, o infla el reporte sin error.
+- **La migración `AddOperatorShifts` de Wms lee `tenancy.tenants.time_zone` por nombre** (spec WMS turnos §4.5, mismo precedente que
+  `AddOrderDate` de Quotations): el `business_day` de los turnos que abre al desplegar sale del horario de la bodega o, sin horario, de la
+  zona del tenant, dentro de un `DO` con guarda `to_regclass`, y lo que quede va con UTC. Ya aplicada no vuelve a correr; renombrar la
+  columna sólo rompe una base nueva que la aplique después. La amarra `TheMigrationTakesTheBusinessDayInTheTenantZoneWithoutSchedule`.
 - **`SupportThreadFeed` lee `messaging.messages` por nombre** (Soporte fase 2, plan 2026-11-15). Es SQL
   crudo en Bootstrapper sobre la conexión de `SupportDbContext`, igual que los demás lectores cruzados: renombrar `occurred_at`,
   `direction`, `imported` o `conversation_id` compila y deja el seguimiento del hilo sin vincular nada (el worker sólo loguea). Lo

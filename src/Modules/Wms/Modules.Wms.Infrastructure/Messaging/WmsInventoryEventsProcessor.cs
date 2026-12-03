@@ -13,10 +13,10 @@ namespace Modules.Wms.Infrastructure.Messaging;
 /// <see cref="IInventoryEventApplier"/>. Por mensaje abre la transacción de la unidad de trabajo del <see cref="WmsDbContext"/>: el
 /// efecto (reservas, asientos del ledger, fila de estado) y el inbox se confirman juntos, y un mensaje procesado nunca queda sin
 /// marcar ni uno marcado sin su efecto.
-/// <para>Payload malformado: procesado sin efecto y registrado, como Pipeline. Falla: se reintenta con la curva de Purchases (5 s,
-/// 30 s, 5 minutos, y luego cada 5 minutos); desde el intento <see cref="ClaimedOutboxConsumer.ParkAfterAttempts"/> se registra en
-/// Error y el documento queda <c>Parked</c>: sólo frena a ese documento (el orden por documento ya impide que pase uno posterior).
-/// Singleton: el estado es del proceso.</para>
+/// <para>Payload malformado: procesado sin efecto y registrado, como Pipeline. Falla: se reintenta con <see cref="InventoryRetryCurve"/>
+/// (5 s, 30 s, 5 min... hasta 8 h) y en el intento <see cref="InventoryRetryCurve.MaxAttempts"/> el mensaje se <b>detiene</b>: deja de
+/// reclamarse, se registra en Error y sólo frena a su documento (la puerta por documento sigue contándolo como pendiente, así que
+/// nunca pasa uno posterior en desorden). Singleton: el estado es del proceso.</para>
 /// </summary>
 internal sealed partial class WmsInventoryEventsProcessor(
     IServiceScopeFactory scopeFactory,
@@ -26,10 +26,8 @@ internal sealed partial class WmsInventoryEventsProcessor(
 {
     internal const string Consumer = "wms.inventory-events";
 
-    private static readonly IReadOnlyList<TimeSpan> RetryDelays =
-        [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
-
-    internal ClaimedOutboxConsumer Claims { get; } = new(scopeFactory, Consumer, InventoryEventPayloads.EventNames, RetryDelays);
+    internal ClaimedOutboxConsumer Claims { get; } =
+        new(scopeFactory, Consumer, InventoryEventPayloads.EventNames, InventoryRetryCurve.Delays);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -37,19 +35,19 @@ internal sealed partial class WmsInventoryEventsProcessor(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Wms could not claim outbox message {MessageId}; it is retried on the next tick.")]
     private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms failed to apply inventory event {MessageId} ({EventName}) on attempt {Attempt}; it is retried when its claim expires.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms failed to apply inventory event {MessageId} ({EventName}) on attempt {Attempt}; it is retried when its wait expires.")]
     private static partial void LogAttemptFailed(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Wms keeps failing to apply inventory event {MessageId} ({EventName}) on attempt {Attempt}; its document is parked until the message passes.")]
-    private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Wms stopped inventory event {MessageId} ({EventName}) after {Attempt} failed attempts; its document waits until someone retries or discards it.")]
+    private static partial void LogEventStopped(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Wms could not park the document of inventory event {MessageId}.")]
-    private static partial void LogParkFailed(ILogger logger, Exception exception, Guid messageId);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Wms could not record the stop of inventory event {MessageId}; its claim expires and the stop is tried again.")]
+    private static partial void LogStopFailed(ILogger logger, Exception exception, Guid messageId);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         Claims.ProcessBatchAsync(options.Value.StartAt, ProcessAsync, OnFailureAsync, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    internal async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IWmsUnitOfWork>();
         var record = message.Record;
@@ -81,47 +79,70 @@ internal sealed partial class WmsInventoryEventsProcessor(
             return;
         }
 
-        if (attempt < ClaimedOutboxConsumer.ParkAfterAttempts)
+        if (!InventoryRetryCurve.ShouldStop(attempt))
         {
             LogAttemptFailed(logger, exception, record.Id, record.EventName, attempt);
             return;
         }
 
-        LogAttemptFailedRepeatedly(logger, exception, record.Id, record.EventName, attempt);
-        metrics.RecordDocumentParked();
-        await ParkAsync(record, cancellationToken);
+        LogEventStopped(logger, exception, record.Id, record.EventName, attempt);
+        await StopAsync(exception, record, attempt, cancellationToken);
     }
 
     /// <summary>
-    /// Marca el documento <c>Parked</c> sólo si todavía no tenía estado (<c>None</c> o sin fila): sobre un estado real (por ejemplo
-    /// <c>TakenOutByPrepare</c>) la marca lo borraría y la máquina perdería dónde estaba. El orden por documento ya frena todo lo
-    /// posterior; el log de error y la métrica avisan igual.
+    /// Detiene el mensaje y deja la detención en <c>wms.inventory_event_stops</c>, en una sola transacción. Su reclamo pasa a un instante que no llega (<see cref="WmsInboxClaims.StoppedUntil"/>), así que el lote
+    /// ya no lo toma ni lo reclama otra réplica, y <c>processed_at</c> sigue nulo, así que la puerta por documento lo cuenta como
+    /// pendiente y los eventos posteriores del documento siguen esperando. Si no se puede escribir, el reclamo corto vence y el
+    /// intento siguiente (ya pasado el tope) vuelve a detenerlo.
     /// </summary>
-    private async Task ParkAsync(OutboxRow record, CancellationToken cancellationToken)
+    private async Task StopAsync(Exception exception, OutboxRow record, int attempt, CancellationToken cancellationToken)
     {
-        if (!InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out var parsed))
-        {
-            return;
-        }
-
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
-            var now = scope.ServiceProvider.GetRequiredService<BuildingBlocks.Application.IClock>().UtcNow;
-            await dbContext.Database.ExecuteSqlAsync(
-                $"""
-                INSERT INTO wms.document_stock_states (tenant_id, document_type, document_id, last_version, status, skipped_line_ids, updated_at)
-                VALUES ({parsed.TenantId}, {parsed.DocumentType}, {parsed.DocumentId}, 0, {nameof(DocumentStockStatus.Parked)}, '[]'::jsonb, {now})
-                ON CONFLICT (tenant_id, document_type, document_id) DO UPDATE
-                    SET status = {nameof(DocumentStockStatus.Parked)}, updated_at = {now}
-                    WHERE document_stock_states.status = {nameof(DocumentStockStatus.None)}
-                """,
-                cancellationToken);
+            var services = scope.ServiceProvider;
+            var dbContext = services.GetRequiredService<WmsDbContext>();
+            var unitOfWork = services.GetRequiredService<IWmsUnitOfWork>();
+            var now = services.GetRequiredService<BuildingBlocks.Application.IClock>().UtcNow;
+
+            // El reclamo largo y el registro van juntos: sin registro el documento quedaría frenado sin que nadie lo vea.
+            await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+            await WmsInboxClaims.StopAsync(dbContext, Consumer, record.Id, cancellationToken);
+            var alreadyRecorded = await dbContext.InventoryEventStops.AnyAsync(
+                stop => stop.MessageId == record.Id && stop.Status == InventoryEventStopStatus.Stopped, cancellationToken);
+            if (!alreadyRecorded && InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out var parsed))
+            {
+                var stop = InventoryEventStop.Stop(
+                    Guid.CreateVersion7(),
+                    parsed.TenantId,
+                    parsed.DocumentType,
+                    parsed.DocumentId,
+                    record.Id,
+                    record.EventName,
+                    attempt,
+                    exception.GetType().FullName ?? exception.GetType().Name,
+                    exception.Message,
+                    now);
+                dbContext.InventoryEventStops.Add(stop);
+
+                // Spec 2026-11-28 §2: un aviso por miembro con el permiso, en la misma transacción que la detención. Sin nadie con el
+                // permiso no se publica nada y la detención igual queda en la bandeja.
+                var members = await services.GetRequiredService<IWmsMemberDirectory>()
+                    .ListWithPermissionAsync(parsed.TenantId, WmsPermissions.InventoryEventsManage, cancellationToken);
+                var publisher = services.GetRequiredService<IWmsEventPublisher>();
+                foreach (var memberId in members)
+                {
+                    publisher.PublishInventoryEventStopped(memberId, stop, now);
+                }
+
+                metrics.RecordDocumentStopped();
+            }
+
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception stopFailure) when (stopFailure is not OperationCanceledException)
         {
-            LogParkFailed(logger, exception, record.Id);
+            LogStopFailed(logger, stopFailure, record.Id);
         }
     }
 }

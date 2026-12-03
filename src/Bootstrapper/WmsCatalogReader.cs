@@ -43,6 +43,49 @@ internal sealed class WmsCatalogReader(IProductRepository products, IOptionDefin
             .ToArray();
     }
 
+    // Como WholesaleCatalogReader.SearchSellableAsync, pero paginado por variante y no por producto: el selector del WMS elige variantes.
+    // Los ids (y el total) salen de SQL acotado por tenant y los snapshots de GetVariantsAsync, que se reordenan como los ids.
+    // `catalog.product_variants` y `catalog.products` se leen por nombre de columna (ver .claude/rules/sql-entre-modulos.md).
+    public async Task<WmsVariantPage> SearchVariantsAsync(
+        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct)
+    {
+        var hasSearch = !string.IsNullOrEmpty(search);
+        var exact = search ?? string.Empty;
+        // Un término con % o _ busca esos caracteres, no un comodín; ILIKE usa la barra invertida como escape.
+        var pattern = hasSearch
+            ? "%" + exact.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal) + "%"
+            : string.Empty;
+        var offset = (Math.Max(page, 1) - 1) * pageSize;
+
+        var total = (await catalog.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM catalog.product_variants v
+            JOIN catalog.products p ON p.id = v.product_id
+            WHERE p.tenant_id = {tenantId} AND v.tenant_id = {tenantId}
+              AND (NOT {activeOnly} OR (p.is_active AND v.is_active))
+              AND (NOT {hasSearch} OR p.name ILIKE {pattern} OR v.code ILIKE {pattern} OR v.barcode = {exact})
+            """).ToListAsync(ct)).Single();
+        if (total == 0)
+        {
+            return new WmsVariantPage([], 0);
+        }
+
+        var ids = await catalog.Database.SqlQuery<Guid>($"""
+            SELECT v.id AS "Value"
+            FROM catalog.product_variants v
+            JOIN catalog.products p ON p.id = v.product_id
+            WHERE p.tenant_id = {tenantId} AND v.tenant_id = {tenantId}
+              AND (NOT {activeOnly} OR (p.is_active AND v.is_active))
+              AND (NOT {hasSearch} OR p.name ILIKE {pattern} OR v.code ILIKE {pattern} OR v.barcode = {exact})
+            ORDER BY p.name, v.position, v.id
+            OFFSET {offset} LIMIT {pageSize}
+            """).ToListAsync(ct);
+
+        var byId = (await GetVariantsAsync(tenantId, ids, ct)).ToDictionary(snapshot => snapshot.VariantId);
+        return new WmsVariantPage([.. ids.Where(byId.ContainsKey).Select(id => byId[id])], total);
+    }
+
     // Los ids salen de SQL y los snapshots de GetVariantsAsync: IProductRepository.FindVariantByCodeAsync es igualdad exacta y no sirve
     // para ver que «abc» y «ABC» son dos variantes distintas con el mismo código escrito. Sirve la carga inicial por Excel, que rechaza
     // la ambigüedad en vez de elegir una.

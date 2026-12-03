@@ -19,6 +19,7 @@ namespace Modules.Automations.IntegrationTests;
 /// de la factura nunca llega a la tabla. El armado del escenario es el de <see cref="ClasicFlowEndToEndTests"/> (allí es privado), sin su
 /// parte de logs.
 /// </summary>
+// Host propio en toda la clase, fuera del pool: su ArrangeAsync deriva el host (WithWebHostBuilder) con otro almacén de medios de Mensajería.
 public sealed class RunUnitsEndToEndTests
 {
     private const string PhoneNumberId = "311";

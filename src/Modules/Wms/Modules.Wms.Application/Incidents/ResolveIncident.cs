@@ -4,11 +4,13 @@ using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Tasks;
 using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
-public sealed record ResolveIncidentCommand(Guid TenantId, Guid IncidentId, long Version, string Resolution, string? Note)
+public sealed record ResolveIncidentCommand(
+    Guid TenantId, Guid IncidentId, long Version, string Resolution, string? Note, string? LotCode = null, DateOnly? ExpiresOn = null)
     : ICommand<IncidentResolutionDto>
 {
     public static ResolveIncidentCommand From(Guid tenantId, Guid incidentId, ResolveIncidentRequest request)
@@ -16,7 +18,7 @@ public sealed record ResolveIncidentCommand(Guid TenantId, Guid IncidentId, long
         ArgumentNullException.ThrowIfNull(request);
 
         // Una resolución ausente llega null: se vuelve vacía para que la atrape el validador.
-        return new(tenantId, incidentId, request.Version, request.Resolution ?? string.Empty, request.Note);
+        return new(tenantId, incidentId, request.Version, request.Resolution ?? string.Empty, request.Note, request.LotCode, request.ExpiresOn);
     }
 }
 
@@ -32,6 +34,9 @@ public sealed class ResolveIncidentValidator : AbstractValidator<ResolveIncident
         RuleFor(command => command.Note)
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
+        RuleFor(command => command.LotCode)
+            .Must(code => code is null || code.Trim().Length <= Lot.CodeMaxLength)
+            .WithMessage($"The lot code has at most {Lot.CodeMaxLength} characters.");
     }
 }
 
@@ -55,6 +60,10 @@ public sealed class ResolveIncidentHandler(
     IWarehouseTaskRepository tasks,
     IVariantProfileRepository profiles,
     IInventoryLedger ledger,
+    ReceivingGate gate,
+    ReceivingIncidentResolver receivingResolver,
+    IOutboundOrderRepository outboundOrders,
+    OutboundOrderAdjuster adjuster,
     IValidator<ResolveIncidentCommand> validator)
     : ICommandHandler<ResolveIncidentCommand, IncidentResolutionDto>
 {
@@ -92,9 +101,26 @@ public sealed class ResolveIncidentHandler(
 
         var now = clock.UtcNow;
         Guid? batchId = null;
-        if (resolution == IncidentResolution.AcceptIntoStock)
+        if (IncidentCatalog.IsReceiving(incident.Type))
+        {
+            // Novedades de recepción (spec T3a §12 B1): con la recepción apagada no se resuelven, y su camino (ledger, documento y
+            // lotes) es otro que el del conflicto de sincronización de T2.
+            await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
+            batchId = await receivingResolver.ApplyAsync(
+                incident, resolution, member, command.Note, command.LotCode, command.ExpiresOn, key, now, cancellationToken);
+        }
+        else if (resolution == IncidentResolution.AcceptIntoStock)
         {
             batchId = await MoveIntoStockAsync(incident, member, key, now, cancellationToken);
+        }
+        else if (incident.Type == IncidentType.OrderChanged && resolution == IncidentResolution.Adjust)
+        {
+            // T7 §5.5 (D-5): rehace la foto con las líneas que la novedad vio en Quotations.
+            await adjuster.AdjustAsync(incident, member, key, now, cancellationToken);
+        }
+        else if (incident.Type == IncidentType.OrderChanged)
+        {
+            await AcceptOrderChangeAsync(incident, now, cancellationToken);
         }
 
         incident.Resolve(resolution, member, command.Note, batchId, now);
@@ -131,6 +157,27 @@ public sealed class ResolveIncidentHandler(
         return dto;
     }
 
+    // Spec T7 §5.5: Accept de un OrderChanged deja la foto como está y guarda la versión vista en el pedido de salida (trazabilidad, no criterio:
+    // el siguiente finish compara contra las líneas que la novedad guardó). El candado del documento va después del de la novedad, como toda
+    // ruta que toca el pedido de salida.
+    private async Task AcceptOrderChangeAsync(Incident incident, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (incident.SourceTaskId is not { } taskId
+            || await tasks.FindOriginAsync(incident.TenantId, taskId, cancellationToken)
+                is not { SourceType: TaskSourceType.OutboundOrder, SourceId: { } outboundOrderId }
+            || await outboundOrders.FindSourceOrderIdAsync(incident.TenantId, outboundOrderId, cancellationToken) is not { } orderId)
+        {
+            return;
+        }
+
+        await unitOfWork.LockAsync($"inventory-document:{InventoryDocumentTypes.Order}:{orderId:N}", cancellationToken);
+        var order = await outboundOrders.GetAsync(incident.TenantId, outboundOrderId, cancellationToken);
+        if (order is not null && OrderChangedSnapshot.FromJson(incident.RawPayload) is { } seen)
+        {
+            order.AcceptSourceVersion(seen.OrderVersion, now);
+        }
+    }
+
     // La acción rechazada por el lease perdido, aplicada como movimiento del supervisor: (dueño, ubicación, variante, lote, estado) →
     // (dueño, destino de la línea, ...) por lo encontrado. El destino se lee sin cargar la tarea: nadie la bloquea ni la modifica.
     private async Task<Guid> MoveIntoStockAsync(
@@ -148,6 +195,14 @@ public sealed class ResolveIncidentHandler(
             ? await IncidentDtoComposer.ReadFactsAsync(tasks, profiles, incident, id, cancellationToken)
             : AcceptIntoStockFacts.None;
 
+        // T6 §5.10 (V-11): el motivo propio, para que el supervisor sepa qué hacer antes de volver a resolver.
+        if (facts.LineTaskStillCarriesAllocation)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.IncidentResolutionNotAllowed,
+                "La tarea sigue abierta: cancela la línea o espera a que cierre, y vuelve a resolver.");
+        }
+
         if (!IncidentResolutionRules.CanAcceptIntoStock(incident, facts))
         {
             throw new WmsDomainException(
@@ -164,10 +219,10 @@ public sealed class ResolveIncidentHandler(
         var occurredAt = incident.ReportedAt >= now.AddDays(-LedgerEntryRules.MaxPastDays) ? incident.ReportedAt : now;
         var entry = new LedgerEntry(
             new StockKey(owner, incident.LocationId!.Value.Value, variant, lot, status),
-            new StockKey(owner, destination!.Value, variant, lot, status),
+            new StockKey(owner, destination!.Value, variant, lot, TaskTypePolicy.DestinationStatus(facts.LineTaskType, status)),
             incident.ActualQty!.Value,
             null,
-            MovementReason.InternalMove,
+            TaskTypePolicy.MovementReasonOf(facts.LineTaskType),
             new LedgerDocument("Incident", incident.Id, lineId),
             occurredAt);
         var posting = await ledger.PostAsync(

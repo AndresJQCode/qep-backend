@@ -103,6 +103,8 @@ builder.Services.AddQepForwardedHeaders(builder.Configuration);
 builder.Services.AddQepCors(builder.Configuration);
 // Spec 2026-10-14 (Mensajería en tiempo real): SignalR y el sink que lleva al hub lo que Infrastructure escucha por NOTIFY.
 builder.Services.AddMessagingRealtime();
+// Spec WMS 2026-11-28 §4.3: quién puede escuchar el tópico de una bodega en el hub global (Bootstrapper no referencia Wms.Api).
+builder.Services.AddWmsRealtimeAuthorizer();
 
 // Superficies públicas/sin autenticar: ventana fija por IP del cliente —la que deja
 // UseForwardedHeaders detrás del ingress, no la del nodo—, generosa para tráfico real
@@ -349,6 +351,7 @@ app.MapVersionEndpoint();
 app.MapAuthSessionEndpoints();
 app.MapAuthPreferenceEndpoints();
 app.MapRegistrationEndpoints();
+app.MapMemberWorkspaceEndpoints();
 app.MapPasswordAuthEndpoints();
 app.MapAuthorizationCatalogEndpoints();
 app.MapWebTelemetryEndpoints();

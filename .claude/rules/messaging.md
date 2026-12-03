@@ -39,6 +39,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `null` y dos conversaciones con BSUID pueden compartir número (reciclado). Un cuerpo de webhook de prueba
   sin `from_user_id` se descarta en silencio —la entrega queda procesada y no aparece nada—: es el síntoma,
   no un bug de la ingesta.
+- **En la ingesta en vivo, que la fila leída antes del candado ya no esté igual no es un borrado** (`InboundIngestion`, 2026-12-01).
+  `FindCandidateAsync` lee sin candados; entre esa lectura y la escritura otra entrega del mismo BSUID puede adoptar la fila vieja
+  o crear la del BSUID. Lanzar `CustomerVanishedException` ahí no pierde el mensaje, pero lo deja fuera hasta que vence el lease y
+  la carrera de `InboundRaceTests` falla a ratos (7 de 8). Antes de tratarlo como borrado, relee por BSUID en una sentencia
+  aparte (READ COMMITTED ve lo commiteado) y usa esa fila; `EnsureAttachedIsHeld` sigue cuidando que el cliente sea el del candado.
+  Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
+  el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
 - **El historial de coexistencia no pasa por `IngestOnceAsync`; `history_managed` decide si la regla de abiertas corre**
   (spec 2026-10-29). La apagan: el entrante en vivo (`InboundIngestion`), `Resolve` y `Reopen`, la respuesta desde QEP
   (`OutboundMessages`), toda asignación (`Conversation.Assign` —tomar, transferir—, el traspaso del bot y
@@ -67,6 +74,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   que poner `imported = true`, o infla el reporte del día en que llega. Lo amarra `CoexistenceReportTests`. El `fromHistory` del
   resumen sale de `imported` y `last_inbound_at`, no de `history_managed`: tomarla, transferirla o marcarla leída apaga esa bandera
   sin abrir la ventana, y el aviso del compositor tiene que seguir mientras responder exija plantilla.
+- **Quien recorra un hilo por `created_at` desempata con `direction DESC`, no con `id`** (spec 2026-12-02, esperas H-3). La ingesta escribe el
+  entrante y su `Reopened` con el mismo `created_at` y el mensaje **antes** que el evento, así que `(created_at, id)` pone al entrante antes de su
+  propia reapertura y la espera se cierra sola, sin error. El orden es `(created_at, direction DESC, id)`: evento, saliente, entrante
+  (`MessagingReportSource.WaitsOf`; al revés, en el `LATERAL` que mira antes de la ventana). Un tipo de evento nuevo que cierre una conversación
+  va en `WaitBoundary`, que lee `details->>'type'` por nombre: renombrar `Resolved` o `Reopened` deja las esperas sin cierre y sin error. Lo
+  amarra `MessagingReportWaitsTests`. Las esperas viven en `/reports/waits/summary` y no en `/reports/summary` porque cuestan segundos (D-8).
 - **El webhook de Meta (`/api/webhooks/whatsapp`) no se prueba con el stub de auth.** En modo stub el
   middleware de CSRF ni se registra, así que la exención por ruta sólo se ve con
   `Authentication__UseDevelopmentStub=false`. Y su limitador `webhook` no es el `Public`: es concurrencia
@@ -193,3 +206,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ChatbotMediaPolicy` lo devuelve como `null` porque `ChatbotMediaKinds` no tiene ese tipo. Su tope depende de si está animado (100 KB estático, 500 KB animado), así que la tabla
   trae el mayor y `OutboundMediaPreparer` mide el estático al leer. `IsAudio` y `IsSticker` son los únicos que rechazan `caption`: no los fundas en `!AcceptsCaption`, o un sticker
   devolvería el error «Los audios se envían sin texto».
+- **Una plantilla de WhatsApp nueva sale con variables con nombre** (`parameter_format = NAMED`, `{{nombre}}`), no con `{{1}}`
+  (owner, 2026-10-31). `POSITIONAL` sólo se conserva para leer filas ya aprobadas, que Meta no deja editar.
+- **El precio de WhatsApp cambió el 2026-10-01 y la regla de envío no** (confirmado en la documentación oficial de Meta el
+  2026-11-14; la ventana sigue siendo `LastInboundAt + Conversation.WindowLength`: la abre un mensaje del cliente y fuera de ella
+  sólo van plantillas). Desde esa fecha el mensaje libre dentro de la ventana es gratis hasta el 1.000 del mes por número y se
+  cobra desde el 1.001; la plantilla de utilidad dentro de la ventana se cobra desde el primero (pricing type `regular`, antes
+  `free_customer_service`). Sin método de pago, Meta deja de entregar mensajes de servicio al agotar el tramo gratis. Dentro de
+  la ventana el mensaje libre nunca cuesta más que la plantilla. Un costo inesperado en la cuenta de Meta es esto, no un bug:
+  confirma contra el Business Manager antes de decidir límites o avisos de costo.

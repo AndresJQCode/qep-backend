@@ -13,6 +13,16 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
             .Include(adjustment => adjustment.Lines)
             .FirstOrDefaultAsync(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id, cancellationToken);
 
+    public async Task<AdjustmentRef?> FindRefAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
+    {
+        var row = await dbContext.Set<Adjustment>()
+            .AsNoTracking()
+            .Where(adjustment => adjustment.TenantId == tenantId && adjustment.Id == id)
+            .Select(adjustment => new { adjustment.Number, adjustment.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+        return row is null ? null : new AdjustmentRef(row.Number, row.Status);
+    }
+
     public void Add(Adjustment adjustment) => dbContext.Set<Adjustment>().Add(adjustment);
 
     public async Task<AdjustmentPage> ListAsync(
@@ -39,6 +49,23 @@ internal sealed class AdjustmentRepository(WmsDbContext dbContext) : IAdjustment
             .Take(pageSize)
             .ToListAsync(cancellationToken);
         return new AdjustmentPage(items, total);
+    }
+
+    public async Task<IReadOnlyDictionary<AdjustmentStatus, int>> CountByStatusAsync(
+        Guid tenantId, Guid? warehouseId, CancellationToken cancellationToken)
+    {
+        var query = dbContext.Set<Adjustment>().AsNoTracking().Where(adjustment => adjustment.TenantId == tenantId);
+        if (warehouseId is { } warehouse)
+        {
+            var id = new WarehouseId(warehouse);
+            query = query.Where(adjustment => adjustment.WarehouseId == id);
+        }
+
+        var counts = await query
+            .GroupBy(adjustment => adjustment.Status)
+            .Select(group => new { Status = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        return counts.ToDictionary(value => value.Status, value => value.Count);
     }
 
     // S26: el lock bloqueante va antes del conteo y vive hasta que la transacción del Propose confirme: dos propuestas simultáneas

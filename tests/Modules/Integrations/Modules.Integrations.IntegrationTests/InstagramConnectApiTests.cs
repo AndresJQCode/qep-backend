@@ -51,6 +51,7 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task TheCatalogShowsInstagramWithItsOnboardingOnlyWithTheInstagramApp()
     {
+        // Host propio, fuera del pool: la prueba deriva el host (WithoutMetaInstagram), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -80,9 +81,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task ConnectCreatesAnActiveConnectionWithTheAccountFieldsItsRouteAndTheMetaCallsInOrder()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler);
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -130,9 +132,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task TheSameAccountInTwoTenantsIsAccountAlreadyConnected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler);
         var (first, firstClient) = await TenantWithMessagingAsync(factory, connectionString);
         var (second, secondClient) = await TenantWithMessagingAsync(factory, connectionString);
@@ -152,9 +155,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task MissingPermissionsArePermissionsMissingAndNothingIsSaved()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler, permissions: "instagram_business_basic");
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -171,9 +175,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task APersonalAccountIsAccountNotProfessional()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler, accountType: "PERSONAL");
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -187,9 +192,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task ARejectedCodeIsCodeExchangeFailed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         factory.InstagramHandler.Respond("^/oauth/access_token", HttpStatusCode.BadRequest, """{"error_type":"OAuthException","code":400,"error_message":"Invalid authorization code"}""");
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -203,9 +209,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task ARedirectUriFromAnotherOriginIsAValidationFailureOnThatField()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler);
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -222,9 +229,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task WithMessagingOffTheProviderIsHiddenAndConnectIsModuleNotEnabled()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler);
         var tenant = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
@@ -242,9 +250,10 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task TestRefreshesTheUsernameAndTheFieldsAreBackendOwned()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        var factory = lease.Factory;
         ScriptHappyConnect(factory.InstagramHandler);
         var (tenant, client) = await TenantWithMessagingAsync(factory, connectionString);
         using var _ = client;
@@ -273,6 +282,7 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task TheWorkerRefreshesADueTokenAndMarksARejectedOneAsNeedsAttention()
     {
+        // Host propio, fuera del pool: la prueba espera la primera vuelta del InstagramTokenRefreshWorker que corre solo, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -329,6 +339,7 @@ public sealed class InstagramConnectApiTests
     [Fact]
     public async Task TheWorkerDefersAConnectionWhoseInstagramTokenLockIsHeld()
     {
+        // Host propio, fuera del pool: la prueba espera la primera vuelta del InstagramTokenRefreshWorker que corre solo, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new QepApiFactory(connectionString);
@@ -371,6 +382,7 @@ public sealed class InstagramConnectApiTests
     {
         const string SecondIgUserId = "17841400000000002";
         const string SecondLongToken = "ig-long-token-SENTINEL-second-4d";
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebHostBuilder) y espera la primera vuelta del InstagramTokenRefreshWorker, que en el pool no corre.
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var baseFactory = new QepApiFactory(connectionString);

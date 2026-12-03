@@ -188,7 +188,7 @@ public sealed class BalanceReconciliationTests
         await using var _ = database;
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
-        var unit = Guid.CreateVersion7();
+        var unit = await SeedHandlingUnitAsync(database, s, s.BinA);
         await StockAsync(factory, s, s.BinA, 10);
         var supplier = new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, StockStatus.Available);
         var inUnit = new StockKey(s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Available, unit);

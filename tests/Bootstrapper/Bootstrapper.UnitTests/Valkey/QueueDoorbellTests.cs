@@ -177,6 +177,9 @@ public sealed class QueueDoorbellTests(ValkeyPlainServer server) : IClassFixture
         Assert.Equal(TimeSpan.FromSeconds(30), DoorbellQueues.SafetyNet(DoorbellQueues.Campaign));
         Assert.Equal(TimeSpan.FromSeconds(30), DoorbellQueues.SafetyNet(DoorbellQueues.Export));
         Assert.Equal(TimeSpan.FromSeconds(30), DoorbellQueues.SafetyNet(DoorbellQueues.Outbox));
+        // Spec WMS 2026-11-30 §5.4 y §6.3: el barrido de señal (R3) y el motor de asignación (R4) comparten la cola.
+        Assert.Equal(TimeSpan.FromSeconds(15), DoorbellQueues.SafetyNet(DoorbellQueues.WmsAssignment));
+        Assert.Contains(DoorbellQueues.WmsAssignment, DoorbellQueues.All);
     }
 
     // El bucle con el área prendida y el oyente vivo: un tick que trae lote lleno se repite sin esperar; uno que no, espera con el oyente.
@@ -395,7 +398,7 @@ public sealed class QueueDoorbellTests(ValkeyPlainServer server) : IClassFixture
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Doorbells = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Doorbells = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);

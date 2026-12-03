@@ -10,6 +10,8 @@ namespace Modules.Wms.Api;
 /// el commit es IK (header <c>Idempotency-Key</c>): un preview con problemas no es un error del request, confirmarlo sí.</summary>
 internal static class ImportEndpoints
 {
+    private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     public static void Map(RouteGroupBuilder group)
     {
         ArgumentNullException.ThrowIfNull(group);
@@ -21,6 +23,12 @@ internal static class ImportEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .DisableAntiforgery();
+
+        // Mismo permiso que el preview y el commit: bajar la plantilla es parte del mismo flujo de carga.
+        group.MapGet("/imports/initial-balances/template", GetTemplateAsync)
+            .RequireAuthorization(WmsPermissions.AdjustmentPropose)
+            .Produces(StatusCodes.Status200OK, contentType: ExcelContentType)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
 
         group.MapPost("/imports/initial-balances/commit", CommitAsync)
             .RequireIdempotencyKey()
@@ -49,6 +57,12 @@ internal static class ImportEndpoints
         var preview = await dispatcher.SendAsync(
             new PreviewInitialBalancesCommand(tenantId, warehouseId, ownerId, file.FileName, file.Length, content), cancellationToken);
         return Results.Ok(preview);
+    }
+
+    private static async Task<IResult> GetTemplateAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var template = await dispatcher.QueryAsync(new GetInitialBalanceTemplateQuery(tenantId), cancellationToken);
+        return Results.File(template.Content, ExcelContentType, template.FileName);
     }
 
     private static async Task<IResult> CommitAsync(

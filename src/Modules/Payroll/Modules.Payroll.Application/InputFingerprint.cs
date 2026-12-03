@@ -32,6 +32,20 @@ public static class InputFingerprint
             node.Remove("vacations");
         }
 
+        // The same for the occasional mark: an income without it and a month without occasional income hash as before it existed.
+        foreach (var income in node["incomes"]!.AsArray())
+        {
+            if (!income!["occasional"]!.GetValue<bool>())
+            {
+                income.AsObject().Remove("occasional");
+            }
+        }
+
+        if (node["prior"]!["occasionalIncome"]!.GetValue<decimal>() == 0m)
+        {
+            node["prior"]!.AsObject().Remove("occasionalIncome");
+        }
+
         foreach (var list in ListsWithConceptNames)
         {
             foreach (var item in node[list]!.AsArray())

@@ -165,8 +165,35 @@ internal static class WmsLedgerSeeding
             ("delta", delta),
             ("location", key.LocationId));
 
-    /// <summary>Un movimiento con unidad logística sembrado por SQL, con sus dos saldos. Mientras no exista el agregado
-    /// <c>HandlingUnit</c> el ledger rechaza unidades fuera de un reverso, así que es la única forma de tener uno.</summary>
+    /// <summary>Spec T7 §5.3: una placa sembrada por SQL en <paramref name="location"/>, de la bodega y el dueño del montaje. La FK de
+    /// <c>stock_balances.handling_unit_id</c> exige la fila antes de sembrar un saldo dentro de ella.</summary>
+    public static async Task<Guid> SeedHandlingUnitAsync(
+        PostgreSqlContainer database, LedgerSetup s, Guid location, string status = "Active")
+    {
+        var id = Guid.CreateVersion7();
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.handling_units
+                (id, tenant_id, warehouse_id, owner_id, code, kind, status, current_location_id, source_type, source_id, created_by,
+                 created_at, closed_at, version)
+            VALUES
+                (@id, @tenant, @warehouse, @owner, @code, 'Box', @status, @location, 'Test', NULL, @actor, now(),
+                 CASE WHEN @status = 'Closed' THEN now() END, 1)
+            """,
+            ("id", id),
+            ("tenant", s.TenantId),
+            ("warehouse", s.WarehouseId),
+            ("owner", s.OwnerId),
+            ("code", Modules.Wms.Domain.Inventory.HandlingUnit.CodeOf(id)),
+            ("status", status),
+            ("location", location),
+            ("actor", Guid.Parse(SubjectId)));
+        return id;
+    }
+
+    /// <summary>Un movimiento con unidad logística sembrado por SQL, con sus dos saldos. Las placas de los extremos tienen que existir
+    /// (<see cref="SeedHandlingUnitAsync"/>).</summary>
     public static async Task<Guid> SeedUnitMovementAsync(
         PostgreSqlContainer database, LedgerSetup s, StockKey from, StockKey to, decimal qty, MovementReason reason = MovementReason.Putaway)
     {

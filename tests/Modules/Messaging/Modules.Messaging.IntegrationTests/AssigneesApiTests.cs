@@ -12,9 +12,10 @@ public sealed class AssigneesApiTests
     [Fact]
     public async Task OnlyActiveMembersThatCanReplyAreListedByName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         var other = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
@@ -39,9 +40,10 @@ public sealed class AssigneesApiTests
     [Fact]
     public async Task ReadingAssigneesNeedsManage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);

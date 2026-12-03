@@ -23,6 +23,7 @@ public sealed class QuotationSettingsMigrationTests
     [Fact]
     public async Task AddQuotationSettingsSeedsEveryExistingTenantWithTodaysConstants()
     {
+        // Host propio, fuera del pool: la prueba baja y vuelve a subir migraciones (DDL), y la limpieza del pool no deshace DDL.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, _, client) = await RegisterTenantAsync(

@@ -18,6 +18,10 @@ public sealed class CustomerDocumentCountryRulesTests
     [InlineData("NIF", "ES")]
     [InlineData("NIE", "ES")]
     [InlineData("TAX_ID", "US")]
+    [InlineData("CED_FIS", "CR")]
+    [InlineData("DIMEX", "CR")]
+    [InlineData("CED_JUR", "CR")]
+    [InlineData("PASAPORTE", "CR")]
     [InlineData("CC", "CO")]
     [InlineData("PASAPORTE", "ES")]
     [InlineData(" nif ", "es")]
@@ -29,6 +33,10 @@ public sealed class CustomerDocumentCountryRulesTests
     [InlineData("CC", "ES")]
     [InlineData("NIT", "US")]
     [InlineData("TAX_ID", "CO")]
+    [InlineData("TAX_ID", "CR")]
+    [InlineData("NIT", "CR")]
+    [InlineData("CED_FIS", "CO")]
+    [InlineData("DIMEX", "US")]
     public void ATypeTheCountryDoesNotAllowFailsOnTheTypeOnly(string type, string country)
     {
         var errors = Validator.Validate(Command(type, country)).Errors;
@@ -42,6 +50,19 @@ public sealed class CustomerDocumentCountryRulesTests
     {
         var error = Assert.Single(
             Validator.Validate(Command("NIT", "CO") with { IdentificationNumber = "ACME SAS" }).Errors);
+
+        Assert.Equal("IdentificationNumber", error.PropertyName);
+        Assert.Equal(DocumentNumberFormat.NumericTypesMessage, error.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData("CED_FIS")]
+    [InlineData("DIMEX")]
+    [InlineData("CED_JUR")]
+    public void ACostaRicanDocumentWithLettersIsRejectedOnTheNumber(string type)
+    {
+        var error = Assert.Single(
+            Validator.Validate(Command(type, "CR") with { IdentificationNumber = "A12345678" }).Errors);
 
         Assert.Equal("IdentificationNumber", error.PropertyName);
         Assert.Equal(DocumentNumberFormat.NumericTypesMessage, error.ErrorMessage);

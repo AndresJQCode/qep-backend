@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
 
@@ -9,12 +10,18 @@ namespace Modules.Wms.Application;
 /// perfil, el código del lote de los lotes y los nombres de las personas de Tenancy. Las lecturas van a la base: lo que la transacción acaba
 /// de crear tiene que estar enviado (<see cref="IWmsUnitOfWork.FlushAsync"/>) antes de componer.</summary>
 public sealed class WarehouseTaskDtoComposer(
+    IExecutionContext executionContext,
     IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
     ILotRepository lots,
     IVariantProfileRepository profiles,
     IWmsMemberDirectory members,
-    IClock clock)
+    IClock clock,
+    IPutawayCandidateReader putawayCandidates,
+    IOutboundOrderRepository outboundOrders,
+    IHandlingUnitRepository handlingUnits,
+    HandlingUnitDtoComposer handlingUnitComposer,
+    PackFinishReader packFinish)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -26,11 +33,13 @@ public sealed class WarehouseTaskDtoComposer(
 
         var codes = await warehouses.FindLocationCodesAsync(
             task.TenantId, [.. task.Lines.SelectMany(LocationsOf).Distinct()], cancellationToken);
-        var variantIds = task.Lines.Select(line => line.VariantId).Distinct().ToList();
+        // T7 §5.7: la línea de un Stage no tiene variante (mueve una placa).
+        var variantIds = task.Lines.Where(line => line.VariantId is not null).Select(line => line.VariantId!.Value).Distinct().ToList();
         var variants = (await catalog.GetVariantsAsync(task.TenantId, variantIds, cancellationToken))
             .ToDictionary(variant => variant.VariantId);
-        var baseUoms = (await profiles.ListAsync(task.TenantId, variantIds, cancellationToken))
-            .ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
+        var baseUoms = profileList.ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var suggestions = await SuggestionsAsync(task, profileList, codes, cancellationToken);
         var lotIds = task.Lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var lotsById = await lots.GetManyAsync(task.TenantId, lotIds, cancellationToken);
 
@@ -44,8 +53,9 @@ public sealed class WarehouseTaskDtoComposer(
             task.TenantId,
             MembersOf(task).Concat(history.Where(value => value.MemberId is not null).Select(value => value.MemberId!.Value)),
             cancellationToken);
-        var summary = ToSummary(task, codes, names, clock.UtcNow);
+        var summary = ToSummary(task, codes, names, clock.UtcNow, AllowedActionsOf(task));
         var inProgress = task.Status == WarehouseTaskStatus.InProgress;
+        var (orderChanged, blockers) = await PackFinishOfAsync(task, cancellationToken);
 
         return new TaskDto(
             summary.Id,
@@ -75,7 +85,7 @@ public sealed class WarehouseTaskDtoComposer(
             inProgress ? task.LeaseExpiresAt : null,
             [.. task.Lines.OrderBy(line => line.Position).Select(line =>
             {
-                var variant = variants.GetValueOrDefault(line.VariantId);
+                var variant = line.VariantId is { } variantId ? variants.GetValueOrDefault(variantId) : null;
                 return new TaskLineDto(
                     line.Id,
                     line.Position,
@@ -93,9 +103,15 @@ public sealed class WarehouseTaskDtoComposer(
                     line.QuantityConfirmed,
                     line.Remaining,
                     line.Status.ToString(),
-                    baseUoms.GetValueOrDefault(line.VariantId) ?? string.Empty,
+                    (line.VariantId is { } uomVariant ? baseUoms.GetValueOrDefault(uomVariant) : null) ?? string.Empty,
                     // Sólo lo que el operario contó; lo esperado nunca viaja (DA-39). Un Count muestra planeado y faltante en cero.
-                    line.QuantityCounted);
+                    line.QuantityCounted,
+                    suggestions.GetValueOrDefault(line.Id) ?? [],
+                    line.QuantityTaken,
+                    line.InHand,
+                    task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m,
+                    line.HandlingUnitId,
+                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -105,7 +121,104 @@ public sealed class WarehouseTaskDtoComposer(
                 value.LineId,
                 value.Quantity,
                 value.Detail,
-                value.OccurredAt))]);
+                value.OccurredAt))],
+            summary.AllowedActions,
+            summary.BlockedReason,
+            task.Status == WarehouseTaskStatus.Assigned ? task.OfferExpiresAt : null,
+            summary.QuantityInHand,
+            await DeliveryKindOfAsync(task, cancellationToken),
+            await HandlingUnitsOfAsync(task, cancellationToken),
+            orderChanged,
+            task.Type == WarehouseTaskType.Pack && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+                && blockers.Count == 0,
+            blockers);
+    }
+
+    /// <summary>T7 §6.3: en un <c>Pack</c> abierto, el aviso temprano de que Quotations cambió el pedido y lo que falta para terminar (los mismos
+    /// códigos que respondería <c>finish</c>, salvo la lectura de Quotations, que es suya).</summary>
+    private async Task<(bool OrderChanged, IReadOnlyList<string> Blockers)> PackFinishOfAsync(
+        WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pack || task.SourceId is not { } outboundOrderId
+            || task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled
+            || await outboundOrders.FindUntrackedAsync(task.TenantId, outboundOrderId, cancellationToken) is not { } order)
+        {
+            return (false, []);
+        }
+
+        var state = await packFinish.ReadAsync(task, order, cancellationToken);
+        return (order.SourceChanged, state.Blockers());
+    }
+
+    /// <summary>T7 §6.3: las placas vivas (no <c>Closed</c>) del pedido de un <c>Pack</c> o un <c>Stage</c>, con su contenido. Vacío en cualquier otro
+    /// tipo.</summary>
+    private async Task<IReadOnlyList<HandlingUnitDto>> HandlingUnitsOfAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type is not (WarehouseTaskType.Pack or WarehouseTaskType.Stage) || task.SourceId is not { } outboundOrderId)
+        {
+            return [];
+        }
+
+        var live = (await handlingUnits.ListBySourceAsync(task.TenantId, HandlingUnitSources.OutboundOrder, outboundOrderId, cancellationToken))
+            .Where(unit => unit.Status != Domain.Inventory.HandlingUnitStatus.Closed)
+            .ToList();
+        var order = live.Count == 0 ? null : await outboundOrders.FindUntrackedAsync(task.TenantId, outboundOrderId, cancellationToken);
+        return await handlingUnitComposer.ComposeAsync(task.TenantId, live, order?.OrderNumber, cancellationToken);
+    }
+
+    /// <summary>T6 §6.3 y §5.9: a qué clase de ubicación se entrega un tipo de dos pasos. Un <c>Pick</c> entrega en empaque, salvo que su
+    /// pedido de salida se haya cancelado: entonces lo que tenga en la mano vuelve a un bin de almacenamiento (<c>Storage</c>). Fuera de un
+    /// <c>Pick</c>, nada. BFF: la pantalla no sabe qué pedido hay detrás de la tarea ni en qué estado está.</summary>
+    private async Task<string?> DeliveryKindOfAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        if (task.Type != WarehouseTaskType.Pick)
+        {
+            return null;
+        }
+
+        return task.SourceType == TaskSourceType.OutboundOrder
+            && task.SourceId is { } outboundOrderId
+            && await outboundOrders.FindStatusAsync(task.TenantId, outboundOrderId, cancellationToken) == Domain.Outbound.OutboundOrderStatus.Cancelled
+                ? PickDeliveryKind.Storage
+                : PickDeliveryKind.Packing;
+    }
+
+    // Las sugerencias de una línea abierta de un Putaway, con su motivo. Las ubicaciones se vuelven a leer para decir por qué se
+    // sugirieron (el motivo no se guarda: sale de la ocupación y de la clase de ahora); si una ya no es candidata (la bloquearon), se
+    // muestra con su código y el motivo por defecto en vez de esconderla: sigue siendo lo que la línea guardó.
+    private async Task<IReadOnlyDictionary<Guid, IReadOnlyList<SuggestedLocationDto>>> SuggestionsAsync(
+        WarehouseTask task,
+        IReadOnlyList<Modules.Wms.Domain.Warehousing.VariantLogisticsProfile> profileList,
+        IReadOnlyDictionary<LocationId, string> codes,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<SuggestedLocationDto>>();
+        foreach (var line in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0))
+        {
+            var storageClass = profileList.FirstOrDefault(profile => profile.VariantId == line.VariantId)?.StorageClass;
+            var found = (await putawayCandidates.FindAsync(
+                task.TenantId,
+                task.WarehouseId.Value,
+                task.OwnerId.Value,
+                line.RequireVariant(),
+                line.LotId?.Value,
+                [],
+                [.. line.SuggestedLocationIds.Select(location => location.Value)],
+                cancellationToken)).ToDictionary(candidate => candidate.Id);
+            result[line.Id] =
+            [
+                .. line.SuggestedLocationIds.Select(location =>
+                {
+                    var code = CodeOf(codes, location);
+                    return found.TryGetValue(location, out var candidate)
+                        ? new SuggestedLocationDto(
+                            location.Value, candidate.Code, candidate.Path, PutawayRanker.ReasonOf(candidate, storageClass).ToString())
+                        : new SuggestedLocationDto(location.Value, code, code, PutawayReason.Default.ToString());
+                }),
+            ];
+        }
+
+        return result;
     }
 
     public async Task<IReadOnlyList<TaskSummaryDto>> ComposeSummariesAsync(
@@ -126,15 +239,20 @@ public sealed class WarehouseTaskDtoComposer(
 
         return
         [
-            .. tasks.Select(task => ToSummary(task, codes, names, now)),
+            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task))),
         ];
     }
+
+    // G-7: lo que el estado permite, cruzado con el permiso de supervisar; sin él la pantalla no pinta botones.
+    private IReadOnlyList<string> AllowedActionsOf(WarehouseTask task) =>
+        executionContext.HasPermission(WmsPermissions.TaskManage) ? WmsActionNames.Of(task.AllowedActions()) : [];
 
     private static TaskSummaryDto ToSummary(
         WarehouseTask task,
         IReadOnlyDictionary<LocationId, string> codes,
         IReadOnlyDictionary<Guid, string> names,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlyList<string> allowedActions)
     {
         var claimer = task.Status == WarehouseTaskStatus.InProgress ? task.ClaimedByMemberId : null;
         var first = FirstLine(task);
@@ -159,7 +277,10 @@ public sealed class WarehouseTaskDtoComposer(
             task.Lines.Count(line => line.Status == TaskLineStatus.Open),
             first is null ? string.Empty : CodeOf(codes, first.FromLocationId),
             task.LastActivityAt,
-            task.Version);
+            task.Version,
+            allowedActions,
+            task.BlockedReason?.ToString(),
+            task.QuantityInHand);
     }
 
     private static WarehouseTaskLine? FirstLine(WarehouseTask task) => task.Lines.MinBy(line => line.Position);
@@ -170,6 +291,11 @@ public sealed class WarehouseTaskDtoComposer(
         if (line.ToLocationId is { } to)
         {
             yield return to;
+        }
+
+        foreach (var suggested in line.SuggestedLocationIds)
+        {
+            yield return suggested;
         }
     }
 

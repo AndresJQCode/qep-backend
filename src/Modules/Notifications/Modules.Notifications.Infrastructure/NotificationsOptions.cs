@@ -32,6 +32,33 @@ public sealed class NotificationsOptions
 
     // Task-notices spec 2026-11-22 (D-4): the escalation of the assigned-task notices.
     public TaskNoticeOptions TaskNotice { get; init; } = new();
+
+    // Spec WMS 2026-11-28 §4.6: the push to the mobile app.
+    public PushOptions Push { get; init; } = new();
+}
+
+public sealed class PushOptions
+{
+    public const string OffProvider = "off";
+
+    public const string LogProvider = "log";
+
+    public const string FcmProvider = "fcm";
+
+    // "off" (default: the deployment never depends on Firebase, and no delivery row is written), "log" (development: it logs ids and
+    // sends nothing, refused in Production) or "fcm".
+    public string Provider { get; init; } = OffProvider;
+
+    public FcmOptions Fcm { get; init; } = new();
+}
+
+public sealed class FcmOptions
+{
+    // The Firebase project that owns the service account.
+    public string ProjectId { get; init; } = string.Empty;
+
+    // The service account's JSON key, as text. A secret: user-secrets locally and the deployment's secret in production; never in the repo.
+    public string ServiceAccountJson { get; init; } = string.Empty;
 }
 
 public sealed class TaskNoticeOptions

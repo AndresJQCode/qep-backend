@@ -25,6 +25,7 @@ public sealed class QueueDoorbellInterceptorTests(DoorbellDatabase database) : I
     [InlineData("support.ticket_surveys", DoorbellQueues.SupportSurvey)]
     [InlineData("shopify.product_imports", DoorbellQueues.ShopifyProducts)]
     [InlineData("siigo.invoice_batch_items", DoorbellQueues.SiigoInvoice)]
+    [InlineData("wms.assignment_wakeups", DoorbellQueues.WmsAssignment)]
     public async Task InsertIntoEachDoorbellTableRingsItsQueue(string table, string queue)
     {
         var doorbell = new RecordingDoorbell();
@@ -153,6 +154,8 @@ public sealed class DoorbellDatabase : IAsyncLifetime
             CREATE TABLE support.ticket_surveys (id uuid PRIMARY KEY);
             CREATE TABLE shopify.product_imports (id uuid PRIMARY KEY);
             CREATE TABLE siigo.invoice_batch_items (id uuid PRIMARY KEY);
+            CREATE SCHEMA wms;
+            CREATE TABLE wms.assignment_wakeups (id uuid PRIMARY KEY);
             """,
             TestContext.Current.CancellationToken);
     }

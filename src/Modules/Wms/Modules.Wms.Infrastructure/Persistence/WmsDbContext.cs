@@ -21,6 +21,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string WarehouseCodeIndex = "IX_warehouses_tenant_code";
     public const string LocationCodeIndex = "IX_locations_warehouse_code";
     public const string LocationVirtualRoleIndex = "IX_locations_warehouse_virtual_role";
+    public const string LocationHandlingIndex = "IX_locations_handling";
     public const string LocationParentForeignKey = "FK_locations_parent";
     public const string OwnerSelfIndex = "IX_owners_tenant_self";
     public const string UomPrimaryKey = "PK_units_of_measure";
@@ -34,6 +35,9 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string StockBalanceNonNegativeCheck = "CK_stock_balances_on_hand_non_negative";
     public const string StockBalanceReservedCheck = "CK_stock_balances_reserved";
     public const string OperationReceiptPrimaryKey = "PK_operation_receipts";
+    public const string SettingsPrimaryKey = "PK_settings";
+    public const string AssignmentModePrimaryKey = "PK_task_assignment_modes";
+    public const string OutboundRulePrimaryKey = "PK_outbound_rules";
     public const string LotCodeIndex = "IX_lots_owner_variant_code";
     public const string SerialUnitIndex = "IX_serial_units_variant_serial";
     public const string ReservationOpenIndex = "IX_reservations_open_key";
@@ -45,10 +49,21 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     // Motor de tareas (spec 2026-11-26 §6.1).
     public const string TaskNumberIndex = "IX_tasks_tenant_number";
     public const string TaskMemberInProgressIndex = "IX_tasks_member_in_progress";
+    public const string TaskOpenPickIndex = "IX_tasks_open_pick";
+    public const string TaskOpenPackIndex = "IX_tasks_open_pack";
+    public const string TaskOpenStageIndex = "IX_tasks_open_stage";
+
+    // Placas (spec T7 §5.3).
+    public const string HandlingUnitCodeIndex = "IX_handling_units_tenant_code";
 
     // Novedades (spec 2026-11-26 §8.1).
     public const string IncidentNumberIndex = "IX_incidents_tenant_number";
     public const string IncidentOperationKeyIndex = "IX_incidents_operation_key";
+
+    // Recepción contra la orden de compra (spec T3a 2026-11-28 §5).
+    public const string InboundOpenSourceIndex = "IX_inbound_documents_open_source";
+    public const string ReceiptCountingIndex = "IX_receipts_counting";
+    public const string ReceiptCountOperationKeyIndex = "IX_receipt_counts_operation_key";
 
     // FKs internas del ledger hacia ubicaciones y dueños (spec §11.2, creadas por InventoryLedgerSql.CreateInternalForeignKeys) y las de
     // las tareas, que declara WarehouseTaskModel. Borrar una ubicación o un dueño con historia da 23001 (RESTRICT): WmsUnitOfWork lo
@@ -63,7 +78,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public static readonly string[] OwnerReferenceForeignKeys =
     [
         "FK_stock_movements_owner", "FK_stock_balances_owner", "FK_lots_owner", "FK_serial_units_owner", "FK_reservations_owner",
-        "FK_adjustments_owner", "FK_tasks_owner", "FK_incidents_owner",
+        "FK_adjustments_owner", "FK_tasks_owner", "FK_incidents_owner", "FK_inbound_documents_owner",
     ];
 
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
@@ -81,6 +96,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public DbSet<MemberScope> MemberScopes => Set<MemberScope>();
 
     public DbSet<DocumentStockState> DocumentStockStates => Set<DocumentStockState>();
+
+    public DbSet<InventoryEventStop> InventoryEventStops => Set<InventoryEventStop>();
 
     // Inventario básico: el inbox del consumidor de eventos de inventario (copia del de Purchases).
     internal DbSet<WmsInboxMessage> Inbox => Set<WmsInboxMessage>();
@@ -105,9 +122,16 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         ConfigureMemberScope(modelBuilder);
         ConfigureDocumentStockState(modelBuilder);
         ConfigureInbox(modelBuilder);
+        ConfigureInventoryEventStop(modelBuilder);
         InventoryLedgerModel.Configure(modelBuilder);
         WarehouseTaskModel.Configure(modelBuilder);
         IncidentModel.Configure(modelBuilder);
+        InboundModel.Configure(modelBuilder);
+        OutboundModel.Configure(modelBuilder);
+        OperatorAvailabilityModel.Configure(modelBuilder);
+        AssignmentWakeupModel.Configure(modelBuilder);
+        ShiftModel.Configure(modelBuilder);
+        HandlingUnitModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
@@ -115,7 +139,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     private static void ConfigureWarehouse(ModelBuilder modelBuilder)
     {
         var warehouse = modelBuilder.Entity<Warehouse>();
-        warehouse.ToTable("warehouses", Schema);
+        warehouse.ToTable("warehouses", Schema, table => table.HasCheckConstraint(
+            "CK_warehouses_cross_dock_max_wait_hours", "cross_dock_max_wait_hours BETWEEN 1 AND 168"));
         warehouse.HasKey(value => value.Id);
         warehouse.Property(value => value.Id)
             .HasColumnName("id")
@@ -132,6 +157,23 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         warehouse.Property(value => value.GeneralLocationId)
             .HasColumnName("general_location_id")
             .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        // Igual que la general: referencias blandas por id (G-11); nulas porque no se rellenan las bodegas anteriores.
+        warehouse.Property(value => value.ReceivingZoneId)
+            .HasColumnName("receiving_zone_id")
+            .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        warehouse.Property(value => value.ReceivingDockId)
+            .HasColumnName("receiving_dock_id")
+            .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        // T6: HANDLING por identidad, como el muelle. Nula sólo en una bodega que un pod viejo creó tras la migración (V-20).
+        warehouse.Property(value => value.HandlingLocationId)
+            .HasColumnName("handling_location_id")
+            .HasConversion(id => id!.Value.Value, value => new LocationId(value));
+        // T8 §5.8 y §8: con default en la base, así la fila que inserta un pod viejo (sin conocer las columnas) nace apagada y con 24 h.
+        warehouse.Property(value => value.CrossDockEnabled).HasColumnName("cross_dock_enabled").HasDefaultValue(false);
+        warehouse.Property(value => value.CrossDockMaxWaitHours)
+            .HasColumnName("cross_dock_max_wait_hours")
+            .HasColumnType("smallint")
+            .HasDefaultValue(Warehouse.DefaultCrossDockMaxWaitHours);
         warehouse.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         warehouse.Property(value => value.CreatedAt).HasColumnName("created_at");
         warehouse.Property(value => value.UpdatedAt).HasColumnName("updated_at");
@@ -154,7 +196,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
             table.HasCheckConstraint("CK_locations_kind", "kind IN ('Zone','Aisle','Rack','Level','Bin','Dock','Virtual')");
             table.HasCheckConstraint(
                 "CK_locations_role",
-                "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer')");
+                "role IN ('Receiving','Storage','Picking','Shipping','Quarantine','Returns','Transit','Adjustment','Supplier','Customer','Handling','Packing')");
             table.HasCheckConstraint("CK_locations_status", "status IN ('Active','Blocked','Counting')");
             // Una virtual nunca guarda existencias: lo dice el dominio y lo repite la base.
             table.HasCheckConstraint("CK_locations_virtual_storage", "NOT is_virtual OR NOT allows_storage");
@@ -210,6 +252,10 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
             .IsUnique()
             .HasFilter("is_virtual");
         location.HasIndex(value => new { value.WarehouseId, value.Role }, "IX_locations_warehouse_role");
+        // T6: una HANDLING por bodega, también ante el backfill y un Warehouse.Create concurrentes.
+        location.HasIndex(value => value.WarehouseId, LocationHandlingIndex)
+            .IsUnique()
+            .HasFilter("role = 'Handling'");
         // text_pattern_ops: el subárbol se busca con `path LIKE 'prefijo%'`, que un btree común no sirve fuera de la colación C.
         location.HasIndex(value => value.Path)
             .HasDatabaseName("IX_locations_path")
@@ -377,6 +423,41 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         state.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         // El panel del WMS y T3 buscan el documento de una orden por su estado.
         state.HasIndex(value => new { value.TenantId, value.Status }, "IX_document_stock_states_tenant_status");
+    }
+
+    // Spec 2026-11-28 §1: un evento de inventario que falló diez veces. Los nombres de columna van a mano porque el consumidor y el
+    // reintento tocan el inbox en SQL crudo junto a esta fila. Una sola detención Stopped por mensaje (índice único parcial): dos
+    // réplicas que detienen el mismo mensaje no duplican el aviso.
+    private static void ConfigureInventoryEventStop(ModelBuilder modelBuilder)
+    {
+        var stop = modelBuilder.Entity<InventoryEventStop>();
+        stop.ToTable("inventory_event_stops", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_inventory_event_stops_type", "document_type IN ('PurchaseOrder','Order','PosSale')");
+            table.HasCheckConstraint("CK_inventory_event_stops_status", "status IN ('Stopped','Retried','Discarded')");
+        });
+        stop.HasKey(value => value.Id);
+        stop.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        stop.Property(value => value.TenantId).HasColumnName("tenant_id");
+        stop.Property(value => value.DocumentType).HasColumnName("document_type").HasMaxLength(32);
+        stop.Property(value => value.DocumentId).HasColumnName("document_id");
+        stop.Property(value => value.MessageId).HasColumnName("message_id");
+        stop.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        stop.Property(value => value.Attempts).HasColumnName("attempts");
+        stop.Property(value => value.ErrorType).HasColumnName("error_type").HasMaxLength(InventoryEventStop.ErrorTypeMaxLength);
+        stop.Property(value => value.ErrorMessage).HasColumnName("error_message").HasMaxLength(InventoryEventStop.ErrorMessageMaxLength);
+        stop.Property(value => value.StoppedAt).HasColumnName("stopped_at");
+        stop.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        stop.Property(value => value.ResolvedAt).HasColumnName("resolved_at");
+        stop.Property(value => value.ResolvedByMemberId).HasColumnName("resolved_by_member_id");
+        stop.Property(value => value.ResolutionReason).HasColumnName("resolution_reason").HasMaxLength(InventoryEventStop.ReasonMaxLength);
+        // La bandeja: por tenant y estado, lo más reciente primero. La historia de un mensaje busca por message_id.
+        stop.HasIndex(value => new { value.TenantId, value.Status, value.StoppedAt }, "IX_inventory_event_stops_tenant_status_stopped")
+            .IsDescending(false, false, true);
+        stop.HasIndex(value => value.MessageId, "IX_inventory_event_stops_message");
+        stop.HasIndex(value => value.MessageId, "UX_inventory_event_stops_message_stopped")
+            .IsUnique()
+            .HasFilter("status = 'Stopped'");
     }
 
     // Copia del inbox de Purchases: una fila con processed_at nulo es un mensaje reclamado y sin terminar. Los nombres van a mano

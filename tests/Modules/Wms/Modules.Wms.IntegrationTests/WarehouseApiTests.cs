@@ -62,12 +62,13 @@ public sealed class WarehouseApiTests
         var root = document.RootElement;
         var id = root.GetProperty("id").GetGuid();
         Assert.Equal("BOG", root.GetProperty("code").GetString());
+        // La zona de recepción y su muelle. HANDLING (T6) es física pero del sistema: nadie la configuró, así que no cuenta (V-25).
         Assert.Equal(2, root.GetProperty("locationCount").GetInt32());
         Assert.Equal(1, root.GetProperty("version").GetInt64());
         Assert.Equal($"/api/v1/tenants/{TenantId}/wms/warehouses/{id}", response.Headers.Location?.ToString());
 
         var locations = await LocationsAsync(factory, id);
-        Assert.Equal(6, locations.Count);
+        Assert.Equal(7, locations.Count);
         Assert.Equal(4, locations.Count(location => location.IsVirtual));
         Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.warehouse.created", id.ToString()));
     }
@@ -295,6 +296,69 @@ public sealed class WarehouseApiTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(response));
         Assert.False((await WarehouseAsync(client, id)).GetProperty("isPrincipal").GetBoolean());
+    }
+
+    private static string CrossDockUrl(Guid warehouseId) => $"{WmsUrl()}/warehouses/{warehouseId}/cross-dock";
+
+    // Spec T8 §5.8 y §6.1: la ruta del interruptor usa la versión de la bodega; quien llama desde otro tenant recibe 403, nunca 404.
+    [Fact]
+    public async Task TheSwitchRouteIs403ForAnotherTenantAnd412OnAStaleVersion()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var id = (await CreateAsync(client, "BOG", "Bogotá")).GetProperty("id").GetGuid();
+        using var intruder = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
+        using var reader = CreateReader(factory);
+
+        var foreign = await intruder.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = 24, version = 1 }), Ct);
+        var unauthorized = await reader.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = 24, version = 1 }), Ct);
+        var stale = await client.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = 24, version = 99 }), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(foreign));
+        Assert.Equal(HttpStatusCode.Forbidden, unauthorized.StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        Assert.Equal("concurrency.conflict", await CodeOfAsync(stale));
+        Assert.False((await WarehouseAsync(client, id)).GetProperty("crossDockEnabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheSwitchRouteTurnsOnAuditsOnceAndValidatesTheHours()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var created = await CreateAsync(client, "BOG", "Bogotá");
+        var id = created.GetProperty("id").GetGuid();
+        Assert.False(created.GetProperty("crossDockEnabled").GetBoolean());
+        Assert.Equal(24, created.GetProperty("crossDockMaxWaitHours").GetInt32());
+
+        foreach (var hours in new[] { 0, 169 })
+        {
+            var invalid = await client.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = hours, version = 1 }), Ct);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
+            using var problem = JsonDocument.Parse(await BodyAsync(invalid));
+            Assert.Equal("validation.failed", problem.RootElement.GetProperty("code").GetString());
+            Assert.Contains(
+                problem.RootElement.GetProperty("errors").EnumerateObject(),
+                error => error.Name.Equals("maxWaitHours", StringComparison.OrdinalIgnoreCase));
+        }
+
+        var response = await client.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = 48, version = 1 }), Ct);
+        var again = await client.SendAsync(Write(HttpMethod.Put, CrossDockUrl(id), new { enabled = true, maxWaitHours = 48, version = 2 }), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await BodyAsync(response));
+        Assert.True(body.RootElement.GetProperty("crossDockEnabled").GetBoolean());
+        Assert.Equal((48, 2L), (body.RootElement.GetProperty("crossDockMaxWaitHours").GetInt32(), body.RootElement.GetProperty("version").GetInt64()));
+        // Repetir lo mismo no escribe ni audita.
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        var now = await WarehouseAsync(client, id);
+        Assert.Equal((48, 2L), (now.GetProperty("crossDockMaxWaitHours").GetInt32(), now.GetProperty("version").GetInt64()));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, "wms.warehouse.updated", id.ToString()));
     }
 
     [Fact]

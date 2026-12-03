@@ -13,7 +13,7 @@ public sealed class SupervisorTaskActionsTests
     private static SupervisorTaskRunner Runner(TaskWorld world) => world.SupervisorRunner();
 
     private static Task<TaskDto> CancelLineAsync(TaskWorld world, Guid taskId, Guid lineId, long version) =>
-        new CancelTaskLineHandler(Runner(world), new CancelTaskLineValidator())
+        new CancelTaskLineHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskLineValidator())
             .HandleAsync(new CancelTaskLineCommand(TaskWorld.Tenant, taskId, lineId, "sin stock", version), Ct);
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class SupervisorTaskActionsTests
         world.Permissions.Remove(WmsPermissions.TaskManage);
 
         var error = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
-            new CancelTaskHandler(Runner(world), new CancelTaskValidator())
+            new CancelTaskHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskValidator())
                 .HandleAsync(new CancelTaskCommand(TaskWorld.Tenant, Guid.NewGuid(), "", 1), Ct));
 
         Assert.Equal("authorization.denied", error.Code);
@@ -122,7 +122,7 @@ public sealed class SupervisorTaskActionsTests
         var task = world.AddTask();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
-            new CancelTaskHandler(Runner(world), new CancelTaskValidator())
+            new CancelTaskHandler(Runner(world), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskValidator())
                 .HandleAsync(
                     CancelTaskCommand.From(TaskWorld.Tenant, task.Id, new CancelTaskRequest(reason, 1)), Ct));
 
@@ -151,6 +151,19 @@ public sealed class SupervisorTaskActionsTests
             error => error.PropertyName == "Type");
     }
 
+    // Una bodega ajena o inexistente es 403 y no 404: el 404 confirmaría que el id existe en otro tenant.
+    [Fact]
+    public async Task TheBoardOfAWarehouseThatIsNotTheTenantsIs403()
+    {
+        var world = new TaskWorld();
+        var handler = new GetTaskBoardHandler(
+            world.Context(), world.Authorization, world.Warehouses(), world.Repository(), world.IncidentRepository(), world.Members(),
+            world.Clock());
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(
+            () => handler.HandleAsync(new GetTaskBoardQuery(TaskWorld.Tenant, Guid.NewGuid()), Ct));
+    }
+
     [Fact]
     public async Task TheBoardListsEveryStatusAndTypeEvenAtZero()
     {
@@ -166,9 +179,14 @@ public sealed class SupervisorTaskActionsTests
         var board = await handler.HandleAsync(new GetTaskBoardQuery(TaskWorld.Tenant, world.Warehouse.Id.Value), Ct);
 
         Assert.Equal(
-            [("Planned", 0), ("Ready", 1), ("Assigned", 0), ("InProgress", 1), ("Done", 0), ("Cancelled", 0)],
+            [
+                ("Planned", 0), ("Ready", 1), ("Assigned", 0), ("InProgress", 1), ("Done", 0), ("Cancelled", 0), ("Blocked", 0),
+                ("NeedsRecovery", 0),
+            ],
             board.ByStatus.Select(slice => (slice.Status, slice.Count)));
-        Assert.Equal([("Move", 2), ("Count", 0)], board.ByType.Select(slice => (slice.Type, slice.Open)));
+        Assert.Equal(
+            [("Move", 2), ("Count", 0), ("Putaway", 0), ("Replenish", 0), ("Pick", 0), ("Pack", 0), ("Stage", 0), ("Exchange", 0), ("CrossDock", 0)],
+            board.ByType.Select(slice => (slice.Type, slice.Open)));
         var worker = Assert.Single(board.Operators);
         Assert.Equal(("Ana Operaria", claimed.Id, claimed.Number), (worker.Name, worker.TaskId, worker.TaskNumber));
         Assert.Equal(TaskWorld.Start.AddMinutes(1), worker.Since);
@@ -272,7 +290,8 @@ public sealed class SupervisorTaskActionsTests
         world.Eligible.Add(TaskWorld.OtherMember);
         world.Names[TaskWorld.OtherMember] = "Álvaro Bodega";
         var handler = new ListTaskAssigneesHandler(
-            world.Context(), world.Authorization, world.Members(), new ListTaskAssigneesValidator());
+            world.Context(), world.Authorization, world.Warehouses(), world.Members(), new Availability.AvailabilityWorld().Repository(),
+            new ListTaskAssigneesValidator());
 
         var assignees = await handler.HandleAsync(
             new ListTaskAssigneesQuery(TaskWorld.Tenant, world.Warehouse.Id.Value, "Move"), Ct);

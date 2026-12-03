@@ -97,6 +97,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnInboundCountsItsConversationOnce()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -114,6 +115,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnOutboundWithoutInboundDoesNotCount()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -133,6 +135,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnImportedInboundDoesNotCount()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -147,6 +150,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnEventRowDoesNotCount()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -161,6 +165,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnOldConversationWithANewInboundCounts()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -178,6 +183,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnInboundBeforeThePeriodDoesNotCount()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -194,6 +200,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task ChannelsAreSeparated()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -212,6 +219,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnInstagramConversationCountsAfterItsConnectionIsDeleted()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -227,6 +235,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task ATenantAtZeroStays()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var quiet = await ArrangeAsync(factory, database.GetConnectionString());
@@ -245,6 +254,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task ConnectedMembersComeWithTheirNames()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -266,6 +276,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task ARemovedMemberStaysAsMiembroEliminado()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -282,6 +293,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnUnknownTenantInPresenceIsIgnored()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -298,6 +310,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AClientTenantIsForbidden()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         var f = await ArrangeAsync(factory, database.GetConnectionString());
@@ -311,6 +324,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task WithoutThePermissionIsForbidden()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         using var client = CreateClient(factory, Guid.CreateVersion7(), OperatorTenantId, "operator.tenants.read");
@@ -323,6 +337,7 @@ public sealed class PlatformUsageApiTests
     [Fact]
     public async Task AnUnknownPeriodIsUnprocessable()
     {
+        // Host propio, fuera del pool: la prueba arma el host con otra configuración (operatorTenantId).
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
         using var client = OperatorClient(factory);

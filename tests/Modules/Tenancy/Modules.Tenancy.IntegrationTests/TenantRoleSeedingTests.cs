@@ -1,14 +1,14 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
 namespace Modules.Tenancy.IntegrationTests;
 
@@ -30,14 +30,16 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task ASignedUpTenantIsBornWithTheFiveRoles()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var tenantId = await RegisterTenantAsync(factory);
 
         var roles = await ListRolesAsync(factory, tenantId);
 
-        var templates = factory.Services.GetServices<RoleTemplate>().ToArray();
+        // Spec 2026-11-28: las plantillas con módulo (las dos de bodega) no se siembran en el alta, sino al prender el módulo.
+        var templates = factory.Services.GetServices<RoleTemplate>().Where(template => template.RequiredModule is null).ToArray();
         Assert.Equal(5, templates.Length);
         Assert.Equal(6, roles.Length);
+        Assert.DoesNotContain(roles, role => role.Role is "warehouse_supervisor" or "warehouse_operator");
         Assert.True(Assert.Single(roles, role => role.Role == "admin").IsSystem);
         Assert.All(templates, template =>
         {
@@ -55,7 +57,7 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task ASeededRoleCanBeInvitedRightAfterSignup()
     {
-        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var factory = host.Factory();
         var tenantId = await RegisterTenantAsync(factory);
         using var client = CreateClient(factory, Guid.CreateVersion7(), tenantId);
 
@@ -70,6 +72,7 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task StartupSeedsAnExistingTenantWithoutMarker()
     {
+        // Host propio, fuera del pool: prueba el arranque, con dos hosts seguidos sobre la misma base.
         await using var database = await StartDatabaseAsync();
         Guid tenantId;
         using (var first = new QepApiFactory(database.GetConnectionString()))
@@ -82,8 +85,10 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
         using var second = new QepApiFactory(database.GetConnectionString());
 
         var roles = await ListRolesAsync(second, tenantId);
+        // InsertTenantAsync prende todos los módulos, `wms` incluido: el arranque siembra también las plantillas de bodega
+        // (spec 2026-11-28), con módulo y marca por plantilla.
         Assert.Equal(
-            ["admin", "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider"],
+            ["admin", "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_operator", "warehouse_supervisor"],
             roles.Select(role => role.Role).Order(StringComparer.Ordinal));
     }
 
@@ -91,6 +96,7 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task StartupKeepsTheEffectivePermissionsOfAnExistingMember()
     {
+        // Host propio, fuera del pool: prueba el arranque, con dos hosts seguidos sobre la misma base.
         await using var database = await StartDatabaseAsync();
         var userId = Guid.CreateVersion7();
         Guid tenantId;
@@ -116,6 +122,7 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     [Fact]
     public async Task StartupDoesNotReviveADeletedRoleNorOverwriteAnEditedOne()
     {
+        // Host propio, fuera del pool: prueba el arranque, con dos hosts seguidos sobre la misma base.
         await using var database = await StartDatabaseAsync();
         Guid tenantId;
         using (var first = new QepApiFactory(database.GetConnectionString()))
@@ -238,7 +245,7 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
         Guid tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
         if (permissions.Length > 0)
@@ -259,27 +266,4 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
         IReadOnlyCollection<string> Permissions,
         bool IsSystem,
         long Version);
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-            builder.UseSetting("Registration:PublicTenantSignupEnabled", "true");
-        }
-    }
 }

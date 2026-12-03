@@ -37,6 +37,30 @@ public sealed class ReverseMovementApiTests
         return (posted, movementId);
     }
 
+    // El ledger encola la cola de saldos al guardar la unidad de trabajo, no al postear: ningún camino que no sea de salida puede quedar
+    // sin encolar. Aquí, el ajuste y su reverso por la API.
+    [Fact]
+    public async Task APostedAdjustmentAndItsReversalEachEnqueueTheBalanceChange()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var approved = await ApprovedAsync(s.Manager, s, s.BinA, 10);
+        await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
+
+        var posted = await PostRawAsync(s.Manager, approved.Id, approved.Version);
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+
+        await ExecuteAsync(database, "DELETE FROM wms.balance_change_queue");
+        var movementId = await ScalarAsync<Guid>(database, "SELECT id FROM wms.stock_movements WHERE document_id = @id", ("id", approved.Id));
+        var reversed = await ReverseRawAsync(s.Manager, movementId, "5b1d6f0e-8c52-4c1e-9d0a-1f7a3c2e4b61");
+
+        Assert.True(reversed.StatusCode == HttpStatusCode.Created, await BodyAsync(reversed));
+        Assert.Equal(1, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.balance_change_queue"));
+    }
+
     [Fact]
     public async Task ReversingAMovementRestoresTheBalancesAndSharesTheBatch()
     {
@@ -82,7 +106,7 @@ public sealed class ReverseMovementApiTests
         await using var _ = database;
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
-        var unit = Guid.CreateVersion7();
+        var unit = await SeedHandlingUnitAsync(database, s, s.BinA);
         await PostAsync(factory, Batch(s, Entry(s, s.Supplier, StockStatus.Available, s.Receiving, StockStatus.Received, 5, MovementReason.Receipt)));
         await StockAsync(factory, s, s.BinA, 7);
         var received = new StockKey(s.OwnerId, s.Receiving, s.VariantId, null, StockStatus.Received);
@@ -131,6 +155,30 @@ public sealed class ReverseMovementApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("wms.movement.reverse_from_document", await CodeOfAsync(response));
         Assert.Equal(7m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
+    }
+
+    // Spec T3a §12 I3: lo que asienta una recepción se deshace con las novedades de la recepción, no a mano.
+    [Fact]
+    public async Task ReversingAMovementOfAnInboundDocumentIsRejected()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var posting = await PostAsync(factory, Batch(s, new LedgerEntry(
+            new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, StockStatus.Received),
+            new StockKey(s.OwnerId, s.Receiving, s.VariantId, null, StockStatus.Received),
+            4,
+            null,
+            MovementReason.Receipt,
+            new LedgerDocument(InventoryDocumentTypes.InboundDocument, Guid.CreateVersion7(), Guid.CreateVersion7()),
+            DateTimeOffset.UtcNow)));
+
+        var response = await ReverseRawAsync(s.Manager, posting.MovementIds.Single(), Guid.NewGuid().ToString());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.movement.reverse_from_document", await CodeOfAsync(response));
+        Assert.Equal(4m, await OnHandAsync(database, s.Receiving, s.VariantId, StockStatus.Received));
     }
 
     [Fact]

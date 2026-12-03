@@ -44,6 +44,8 @@ public sealed record OperatorTenantRow(
 /// <param name="LastStatusChange">El último cambio de estado del tenant en el historial, o null.</param>
 /// <param name="Providers">Sólo los que tienen fila (plan 2026-10-21).</param>
 /// <param name="LastProviderReasons">El motivo del último cambio de cada proveedor en el historial.</param>
+/// <param name="AllowMemberWorkspaceCreation">El interruptor de creación de workspaces (spec 2026-12-02).</param>
+/// <param name="LastWorkspaceCreationChange">Su último cambio en el historial, o null si la consola nunca lo tocó.</param>
 public sealed record OperatorTenantSnapshot(
     Guid TenantId,
     string Slug,
@@ -55,7 +57,9 @@ public sealed record OperatorTenantSnapshot(
     IReadOnlyDictionary<TenantModuleKey, ChangeReason> LastModuleReasons,
     TenantStatusChange? LastStatusChange,
     IReadOnlyList<TenantProviderState> Providers,
-    IReadOnlyDictionary<string, ChangeReason> LastProviderReasons);
+    IReadOnlyDictionary<string, ChangeReason> LastProviderReasons,
+    bool AllowMemberWorkspaceCreation,
+    TenantStatusChange? LastWorkspaceCreationChange);
 
 public sealed record TenantModuleState(
     TenantModuleKey Key, TenantModuleStatus Status, DateTimeOffset StatusChangedAt, string Source);

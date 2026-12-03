@@ -17,7 +17,7 @@ public sealed class BillingCitySeedTests
     [Fact]
     public async Task TheSiigoListIsSeededOnStartupWithoutColombia()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
@@ -37,7 +37,7 @@ public sealed class BillingCitySeedTests
     [Fact]
     public async Task ReseedingWithTheSameFileDoesNotReadTheTable()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await ExecuteAsync(
@@ -51,7 +51,7 @@ public sealed class BillingCitySeedTests
     [Fact]
     public async Task ADifferentStoredHashRenamesButNeverDeletes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var database = await StartEmptyDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         using var warmUpClient = factory.CreateClient();
         await ExecuteAsync(

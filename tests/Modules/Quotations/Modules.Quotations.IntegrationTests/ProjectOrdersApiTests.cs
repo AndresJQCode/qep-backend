@@ -158,8 +158,9 @@ public sealed class ProjectOrdersApiTests(SharedQuotationsHost sharedHost)
     [Fact]
     public async Task TheOrdersListFiltersByKind()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var setup = await SetUpAsync(factory);
         using var _ = setup.Client;
         var project = await ConvertProjectAsync(setup);

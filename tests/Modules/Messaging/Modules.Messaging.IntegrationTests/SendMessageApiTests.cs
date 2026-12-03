@@ -17,7 +17,7 @@ public sealed class SendMessageApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -38,7 +38,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task AHappySendAnswers201SentWithTheClientIdAndUpdatesTheSnapshot()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -78,9 +79,10 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task ABsuidConversationIsAnsweredByRecipientWithoutTo()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         var connectionId = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -99,7 +101,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task ARepeatedClientIdAnswersTheSameMessageAndMetaSeesOneCall()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -122,7 +125,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task TwoConcurrentSendsWithTheSameClientIdCallMetaOnceAndAnswerTheSameMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.RespondWith("/111/messages", _ =>
@@ -156,7 +160,8 @@ public sealed class SendMessageApiTests
     [InlineData(400, 131026, "messaging.message.rejected", "Active|-", 1)]
     public async Task AGraphErrorAnswersItsCodeRowAndConnectionState(int status, int code, string expectedCode, string expectedConnection, long expectedRows)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", (HttpStatusCode)status, FakeMetaGraphHandler.GraphError(code));
@@ -176,7 +181,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task AFailedMessageIsResentOnTheSameRowAndATimeoutIsMinusOne()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Throw = new TaskCanceledException("timed out", new TimeoutException());
@@ -201,7 +207,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task AFiveHundredIsAnUnconfirmedFailure()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Respond("/111/messages", HttpStatusCode.ServiceUnavailable, FakeMetaGraphHandler.GraphError(131016));
@@ -219,7 +226,8 @@ public sealed class SendMessageApiTests
     [InlineData("connection-paused", "messaging.connection_unavailable")]
     public async Task TheChecksBeforeMetaAnswer422WithoutCallingMetaOrSavingARow(string scenario, string expectedCode)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -242,7 +250,8 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task ValidationAnotherTenantModuleOffAndAMissingConversationHaveTheirCodes()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         ScriptSendOk(f.Factory.MetaHandler);
@@ -277,6 +286,7 @@ public sealed class SendMessageApiTests
     [Fact]
     public async Task TheTokenNeverLeaksInResponsesLogsOrFailures()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que captura sus logs (WithCapturedLogs), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

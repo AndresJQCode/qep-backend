@@ -41,7 +41,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
 
         var ttl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:{hash}");
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(900));
+        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(14), TimeSpan.FromSeconds(900) + ValkeyTestServer.ClockSkew);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
 
         var ttl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:{hash}");
         Assert.NotNull(ttl);
-        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(120));
+        Assert.InRange(ttl.Value, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(120) + ValkeyTestServer.ClockSkew);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
         Assert.Null(await harness.Cache.GetAsync(hash, Ct));
         var markerTtl = await harness.Database.KeyTimeToLiveAsync($"qep:sess:rev:{hash}");
         Assert.NotNull(markerTtl);
-        Assert.InRange(markerTtl.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20));
+        Assert.InRange(markerTtl.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20) + ValkeyTestServer.ClockSkew);
     }
 
     // Contenedor propio: detenerlo dejaría sin Valkey al resto de las pruebas de la clase.
@@ -162,12 +162,13 @@ public sealed class ValkeySessionCacheTests(ValkeyPlainServer server) : IClassFi
                 .Build();
             var provider = new ServiceCollection().AddMetrics().BuildServiceProvider();
             var factory = provider.GetRequiredService<IMeterFactory>();
-            var options = Options.Create(new ValkeyOptions { Enabled = true, Areas = { Sessions = true } });
+            var options = Options.Create(new ValkeyOptions { Enabled = true, OperationTimeoutMs = ValkeyTestServer.OperationTimeoutMs, Areas = { Sessions = true } });
             var connection = new ValkeyConnection(configuration, options, NullLogger<ValkeyConnection>.Instance);
             var fallbacks = new FallbackCounter(factory);
             var gateway = new ValkeyGateway(
                 connection, options, new ValkeyMetrics(factory, connection), NullLogger<ValkeyGateway>.Instance);
             await connection.StartAsync(Ct);
+            await ValkeyTestServer.WaitConnectedAsync(connection, Ct);
             var cache = new ValkeySessionCache(gateway, TimeProvider.System, NullLogger<ValkeySessionCache>.Instance);
             return new Harness(provider, connection, cache, fallbacks);
         }

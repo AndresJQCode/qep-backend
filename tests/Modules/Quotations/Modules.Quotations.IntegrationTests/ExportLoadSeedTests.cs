@@ -92,8 +92,9 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task TheSeedFillsItsOwnTenantWithConsistentRowsAndNoSideEffects()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var connectionString = database.GetConnectionString();
         // El host corre las migraciones al arrancar, y la factoría no arranca hasta que alguien le pide
         // Services: sin esto, platform.outbox_messages todavía no existe. El "hoy" sale del mismo IClock
@@ -199,8 +200,9 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task TheLoadLinesSellAVariantOfTheirProductAtItsPrice()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var connectionString = database.GetConnectionString();
 
         var result = await factory.Services.SeedExportLoadAsync(
@@ -258,8 +260,9 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task TheListsAndTheExportsReadTheLoad()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var result = await factory.Services.SeedExportLoadAsync(
             OwnerEmail, 200, TestContext.Current.CancellationToken);
         var ownerUserId = await ScalarAsync<Guid>(
@@ -318,8 +321,9 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task TheCountersContinueAfterTheLoad()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var connectionString = database.GetConnectionString();
         var result = await factory.Services.SeedExportLoadAsync(
             OwnerEmail, 200, TestContext.Current.CancellationToken);
@@ -381,6 +385,7 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task WithTheSwitchAtZeroTheHostSeedsNothing()
     {
+        // Host propio, fuera del pool: la prueba espera a ExportLoadSeedWorker, y los hosts del pool no corren workers.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
 
@@ -396,8 +401,9 @@ public sealed class ExportLoadSeedTests
     [Fact]
     public async Task TheCleanupScriptRemovesOnlyTheLoadTenant()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var connectionString = database.GetConnectionString();
         var (otherTenantId, _, otherClient) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = otherClient;

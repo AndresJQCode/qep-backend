@@ -36,8 +36,19 @@ public interface IDemandReservations
     /// <summary>Vuelve a abrir una reserva por cada una de las consumidas, con su misma bodega, variante, línea y cantidad.</summary>
     Task ReopenAsync(IReadOnlyList<Reservation> consumed, CancellationToken ct);
 
-    /// <summary>Encola, ordenados y en una sola sentencia, los cambios de saldo anotados por las operaciones anteriores. Se llama después
-    /// del ledger y antes de guardar: la cola es el último bloqueo de la transacción (ver el resumen de la interfaz). Sin cambios no
-    /// ejecuta nada.</summary>
+    /// <summary>T5: lo apartado por ubicación de una línea (<paramref name="covered"/>) deja de contar como demanda. Cierra la reserva de demanda
+    /// abierta de la línea y abre otra por el resto (<c>cantidad - covered</c>), si queda algo: <c>Quantity</c> es inmutable. Una línea sin
+    /// reserva de demanda (la que el inventario básico apartó por lote o serie) no hace nada. Guarda antes de volver, por el índice único
+    /// parcial de las abiertas.</summary>
+    Task ShrinkAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal covered, CancellationToken ct);
+
+    /// <summary>T5d: lo apartado por ubicación de una línea (<paramref name="released"/>) se soltó (la reposición quedó corta o se canceló) y vuelve a
+    /// contar como demanda: cierra la reserva de demanda abierta de la línea, si la hay, y abre otra por la suma. Una línea que nunca tuvo
+    /// reserva de demanda (lote o serie en el inventario básico) no hace nada. Guarda antes de volver, como <see cref="ShrinkAsync"/>.</summary>
+    Task RestoreAsync(Guid tenantId, string demandType, Guid demandId, Guid demandLineId, decimal released, CancellationToken ct);
+
+    /// <summary>Pasa a la cola de la unidad de trabajo los cambios de saldo anotados por las operaciones anteriores; ésta los encola con los
+    /// del ledger, ordenados y en una sola sentencia, al guardar (<see cref="IBalanceChangeQueue.Stage"/>): la cola es el último bloqueo
+    /// de la transacción. Se llama antes de guardar, y sin cambios no hace nada.</summary>
     Task EnqueueChangesAsync(CancellationToken ct);
 }

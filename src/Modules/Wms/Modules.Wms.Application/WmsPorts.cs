@@ -19,6 +19,11 @@ public interface IWmsUnitOfWork
     /// lo suelta el fin de la transacción. Exige la de <see cref="BeginTransactionAsync"/>.</summary>
     Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
 
+    /// <summary>El mismo candado de documento que <see cref="TryLockDocumentAsync"/> (misma clave), pero <b>bloqueante</b>: espera a quien lo tenga
+    /// en vez de devolver <c>false</c>. Para el camino que no puede responder <c>wms.document.busy</c> (el conteo tardío de un celular sin señal).
+    /// Exige la transacción de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
+    Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken);
+
     /// <summary>Lock de transacción <b>bloqueante</b> sobre una clave de negocio (no un documento): quien llega segundo espera a que el
     /// primero confirme en vez de recibir un 409. Exige la de <see cref="BeginTransactionAsync"/> y lo suelta el fin de ella.</summary>
     Task LockAsync(string key, CancellationToken cancellationToken);
@@ -67,7 +72,39 @@ public static class WmsAuditActions
         public const string Export = "wms.export";
         public const string Task = "wms.task";
         public const string Incident = "wms.incident";
+        public const string InboundDocument = "wms.inbound_document";
+        public const string Receipt = "wms.receipt";
+        public const string InventoryEventStop = "wms.inventory_event_stop";
+        public const string Settings = "wms.settings";
+        public const string OutboundOrder = "wms.outbound_order";
+        public const string OutboundRule = "wms.outbound_rule";
+        public const string ShiftSchedule = "wms.shift_schedule";
+
+        /// <summary>La productividad de una persona; el id del recurso es su membresía.</summary>
+        public const string OperatorProductivity = "wms.operator_productivity";
     }
+
+    /// <summary>Spec 2026-12-02 de productividad del supervisor §8.2: quién vio las cifras del equipo (recurso = la bodega) o de una persona.</summary>
+    public const string ProductivityViewed = "wms.productivity.viewed";
+
+    /// <summary>Spec 2026-12-01 §7.1: el reemplazo del horario de turnos de una bodega (recurso = la bodega), con lo que cambió.</summary>
+    public const string ShiftScheduleUpdated = "wms.shift_schedule.updated";
+
+    // Pedidos de salida (spec T5 §7): liberar, asignar, cancelar y cambiar una regla. Lo automático audita con actor System.
+    public const string OutboundReleased = "wms.outbound.released";
+    public const string OutboundAllocated = "wms.outbound.allocated";
+    public const string OutboundCancelled = "wms.outbound.cancelled";
+
+    // T8 §5.3: el único rastro, en el pedido, de por qué dejó de estar corto sin que nadie pulsara «Asignar».
+    public const string OutboundCrossDockPlanned = "wms.outbound.cross_dock_planned";
+
+    // T7 §5.13: el despacho y aceptar el faltante (supervisor), auditados en la misma transacción.
+    public const string OutboundDispatched = "wms.outbound.dispatched";
+    public const string OutboundShortAccepted = "wms.outbound.short_accepted";
+    public const string OutboundRuleUpdated = "wms.outbound_rule.updated";
+
+    /// <summary>Spec WMS 2026-11-28 §4.7: un cambio de los ajustes del tenant; <c>changedFields</c> lleva sólo lo que cambió.</summary>
+    public const string SettingsUpdated = "wms.settings.updated";
 
     public const string WarehouseCreated = "wms.warehouse.created";
     public const string WarehouseUpdated = "wms.warehouse.updated";
@@ -103,6 +140,15 @@ public static class WmsAuditActions
     public const string IncidentReviewed = "wms.incident.reviewed";
     public const string IncidentResolved = "wms.incident.resolved";
     public const string IncidentRejected = "wms.incident.rejected";
+
+    // Recepción contra la orden de compra (spec T3a §8): abrir, confirmar, descartar y cerrar. Contar no se audita: vive en receipt_counts.
+    public const string InboundOpened = "wms.inbound.opened";
+    public const string ReceiptConfirmed = "wms.receipt.confirmed";
+    public const string ReceiptDiscarded = "wms.receipt.discarded";
+    public const string InboundClosed = "wms.inbound.closed";
+    // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
+    public const string InventoryEventRetried = "wms.inventory_event.retried";
+    public const string InventoryEventDiscarded = "wms.inventory_event.discarded";
 }
 
 public interface IWarehouseRepository
@@ -111,6 +157,10 @@ public interface IWarehouseRepository
 
     /// <summary>Con sus ubicaciones y rastreada: el agregado necesita el árbol entero para sus reglas.</summary>
     Task<Warehouse?> GetAsync(Guid tenantId, WarehouseId id, CancellationToken ct);
+
+    /// <summary>Si la bodega existe <b>en el tenant</b>, sin cargar el árbol de ubicaciones que <see cref="GetAsync"/> trae: la consulta
+    /// liviana del autorizador del hub (spec 2026-11-28 §4.3). Una bodega de otro tenant es lo mismo que una que no existe.</summary>
+    Task<bool> ExistsAsync(Guid tenantId, WarehouseId id, CancellationToken ct);
 
     /// <summary>La bodega principal del tenant (inventario básico §5.3), con sus ubicaciones y rastreada; <c>null</c> si todavía no hay.
     /// Una sola por tenant: lo exige el índice único parcial <c>IX_warehouses_tenant_principal</c>.</summary>
@@ -186,7 +236,8 @@ public interface IIdentifierRepository
 /// <summary>
 /// El único escritor del Self y de las seis unidades de sistema (S5): <c>INSERT … ON CONFLICT DO NOTHING</c> en una transacción
 /// propia. Tenancy no avisa al prender un módulo, así que se provisiona en el primer acceso; los handlers de dueños, unidades y
-/// perfiles lo llaman tras autorizar, listados incluidos (única excepción a «un GET no escribe», P-8).
+/// perfiles lo llaman tras autorizar, listados incluidos (P-8: la primera excepción a «un GET no escribe»; la segunda y última es
+/// <see cref="TeamProductivityAudit"/>, que deja quién vio la productividad de quién).
 /// </summary>
 public interface IWmsProvisioner
 {
@@ -227,8 +278,20 @@ public sealed record WmsVariantSnapshot(
     ProductKind Kind = ProductKind.Physical,
     SalesUnit SalesUnit = SalesUnit.Unit);
 
+/// <summary>Una página de la búsqueda de variantes: los snapshots de la página y cuántas variantes coinciden en total.</summary>
+public sealed record WmsVariantPage(IReadOnlyList<WmsVariantSnapshot> Items, int TotalCount);
+
 public interface IWmsCatalogReader
 {
+    /// <summary>
+    /// Una página de variantes del tenant, paginada <b>por variante</b> y ordenada por nombre de producto, posición e id. <paramref name="search"/>
+    /// (ya recortado, <c>null</c> es todo) busca por contenido, sin distinguir mayúsculas, en el nombre del producto y en el código de la
+    /// variante, y por código de barras <b>exacto</b>. Con <paramref name="activeOnly"/> salen sólo las variantes activas de productos
+    /// activos; sin él, todas (G-2 y G-1).
+    /// </summary>
+    Task<WmsVariantPage> SearchVariantsAsync(
+        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct);
+
     Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct);
 
     /// <summary>Todas las variantes cuyo código, sin distinguir mayúsculas, está entre <paramref name="codes"/>. La igualdad exacta de
@@ -236,7 +299,8 @@ public interface IWmsCatalogReader
     Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
-public sealed record WmsCityRef(Guid CityId, string Name);
+/// <summary>La ciudad de una bodega con su departamento: el formulario necesita los dos para preseleccionar el selector de municipio.</summary>
+public sealed record WmsCityRef(Guid CityId, string Name, Guid DepartmentId, string DepartmentName);
 
 public interface IWmsGeographyReader
 {

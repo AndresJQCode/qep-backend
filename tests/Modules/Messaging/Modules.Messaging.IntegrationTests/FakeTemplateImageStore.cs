@@ -39,6 +39,14 @@ public sealed class FakeTemplateImageStore : IMessagingTemplateImageStore
     /// <summary>Si no es <c>null</c>, <see cref="ReleaseAsync"/> la lanza.</summary>
     public Exception? ReleaseFailure { get; set; }
 
+    /// <summary>Como recién creado: sin archivos y sin fallas armadas. Lo usa el pool al devolver el par.</summary>
+    public void Clear()
+    {
+        Files.Clear();
+        PublishFailure = null;
+        ReleaseFailure = null;
+    }
+
     /// <summary>Deja un archivo ya subido (por defecto <see cref="TemplateImageState.Available"/>), como si el navegador hubiera hecho el PUT.</summary>
     public Guid Seed(
         Guid tenantId, byte[] bytes, string mimeType = "image/png", TemplateImageState state = TemplateImageState.Available, long? size = null)

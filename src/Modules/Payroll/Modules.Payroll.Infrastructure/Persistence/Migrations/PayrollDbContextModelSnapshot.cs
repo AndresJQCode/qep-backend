@@ -179,6 +179,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<bool>("DefaultOccasional")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("default_occasional");
+
                     b.Property<bool?>("DefaultSalaryConstitutive")
                         .HasColumnType("boolean")
                         .HasColumnName("default_salary_constitutive");
@@ -431,6 +437,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AlreadyPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("already_paid");
+
                     b.Property<decimal?>("Amount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -455,6 +467,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
+                    b.Property<bool>("Occasional")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("occasional");
+
                     b.Property<Guid>("PeriodId")
                         .HasColumnType("uuid")
                         .HasColumnName("period_id");
@@ -475,6 +493,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.ToTable("period_inputs", "payroll", t =>
                         {
                             t.HasCheckConstraint("CK_period_inputs_kind", "kind IN ('Overtime','Income','Deduction')");
+
+                            t.HasCheckConstraint("CK_period_inputs_marks", "(kind = 'Income' OR (NOT occasional AND NOT already_paid)) AND (NOT occasional OR salary_constitutive IS FALSE)");
                         });
                 });
 

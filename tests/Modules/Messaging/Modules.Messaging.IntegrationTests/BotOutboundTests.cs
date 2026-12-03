@@ -17,7 +17,7 @@ public sealed class BotOutboundTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var tenant = await RegisterTenantAsync(factory);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
         await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
@@ -51,7 +51,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task SendsTextAsTheChatbotWithoutAssigning()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -69,7 +70,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task SendsButtonsAndStoresTheInteractiveDetails()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -120,7 +122,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ABotImageGoesByLinkWithCaption()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var media = Media(Modules.Messaging.Domain.MessageKind.Image, Catalog, "catalogo.jpg", "image/jpeg");
@@ -145,7 +148,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AMediaWithButtonIsOneInteractiveWithAMediaHeader()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var cta = new CtaUrlSend(
@@ -166,7 +170,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ABotDocumentCarriesItsFileName()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var link = new Uri("https://public.test/7d2f0c55/lista.pdf");
@@ -184,7 +189,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task RepeatingTheClientIdDoesNotResendMedia()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var clientId = Guid.CreateVersion7();
@@ -200,7 +206,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ABotAudioWithACaptionIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var audio = Media(Modules.Messaging.Domain.MessageKind.Audio, new Uri("https://public.test/7d2f0c55/saludo.mp3"), "saludo.mp3", "audio/mpeg");
@@ -223,7 +230,8 @@ public sealed class BotOutboundTests
     /// <summary>M2: lo que a un asesor se le rechaza (SendMessageValidator) tampoco sale como el bot, y no deja fila.</summary>
     private static async Task AssertRejectedWithoutARowAsync(string text)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -237,7 +245,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AControlCharacterInsideTheInteractiveIsRejectedWithoutARow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -251,7 +260,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task RepeatedClientIdReturnsTheExistingMessage()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var clientId = Guid.CreateVersion7();
@@ -268,7 +278,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task RefusesWhenAnAdvisorHoldsTheConversation()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var client = CreateClient(f.Factory, f.Tenant.OwnerUserId, f.Tenant.TenantId, ManagePermissions);
@@ -285,7 +296,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task RefusesWhenTheWindowIsClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE messaging.conversations SET last_inbound_at = now() - interval '25 hours'");
@@ -301,7 +313,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AnInvalidInteractiveIsRejectedBeforeMeta()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
@@ -314,7 +327,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AGraphRejectionBecomesRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Reset();
@@ -329,7 +343,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ATakeBetweenTwoSendsInTheSameScopeIsSeen()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         using var scope = f.Factory.Services.CreateScope();
@@ -350,7 +365,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ABlockedConversationIsNotSentAndLeavesNoRow()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var owner = await ScalarAsync<Guid>(f.ConnectionString, "SELECT id FROM tenancy.memberships LIMIT 1");
@@ -369,7 +385,8 @@ public sealed class BotOutboundTests
     [InlineData("UPDATE messaging.conversations SET status = 'Resolved', automation_status = 'None', automation_started_at = NULL, automation_chatbot_id = NULL")]
     public async Task RefusesWhenTheAutomationIsPausedOrTheConversationResolved(string sql)
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, sql);
@@ -382,7 +399,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task APausedConnectionIsConnectionUnavailablePaused()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(f.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
@@ -395,7 +413,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AnUnreadableTokenIsConnectionUnavailableWithItsReason()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         await ExecuteAsync(
@@ -410,7 +429,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ATokenRejectedByMetaIsCredentialsRejected()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Reset();
@@ -423,7 +443,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task MetaClosingTheWindowBecomesWindowClosed()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         f.Factory.MetaHandler.Reset();
@@ -435,7 +456,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task AFailedRowWithTheSameClientIdIsResent()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
         var clientId = Guid.CreateVersion7();
@@ -457,7 +479,8 @@ public sealed class BotOutboundTests
     [Fact]
     public async Task ThePostCarriesTheCallbackWithTheMessageId()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 

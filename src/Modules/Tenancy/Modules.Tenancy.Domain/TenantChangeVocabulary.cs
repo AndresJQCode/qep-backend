@@ -18,12 +18,14 @@ public enum ChangeReason
     Correction = 5,
 }
 
-/// <summary>Un solo historial para módulos, proveedores y estado del tenant (D12).</summary>
+/// <summary>Un solo historial para módulos, proveedores, estado del tenant (D12) y el interruptor de creación de workspaces
+/// (spec 2026-12-02). Un pod viejo lanza al leer un valor que no conoce: uno nuevo se escribe sólo con el rollout terminado.</summary>
 public enum TenantChangeKind
 {
     Module = 1,
     TenantStatus = 2,
     Provider = 3,
+    WorkspaceCreation = 4,
 }
 
 /// <summary>
@@ -66,6 +68,8 @@ public static class TenantChangeVocabulary
         TenantChangeKind.Module => "module",
         TenantChangeKind.TenantStatus => "tenant_status",
         TenantChangeKind.Provider => "provider",
+        // Corto a propósito: la columna kind es varchar(16).
+        TenantChangeKind.WorkspaceCreation => "workspaces",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

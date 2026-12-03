@@ -3,7 +3,10 @@ namespace Modules.Wms.Application;
 /// <summary>
 /// Una bodega para la lista y el formulario. <c>LocationCount</c> excluye las virtuales: la lista de bodegas muestra «ubicaciones
 /// configuradas» y las cuatro virtuales (SUPPLIER, CUSTOMER, ADJUSTMENT, TRANSIT) existen siempre, así que contarlas haría que una
-/// bodega recién creada dijera tener ubicaciones que nadie configuró.
+/// bodega recién creada dijera tener ubicaciones que nadie configuró. Por lo mismo tampoco cuenta HANDLING (T6, V-25): es física,
+/// pero la crea y la cuida el sistema.
+/// <para><c>CrossDockEnabled</c> y <c>CrossDockMaxWaitHours</c> (spec T8 §6.3) viajan con la bodega porque el formulario que los edita
+/// (<c>PUT …/cross-dock</c>) usa la versión de la bodega: con una lectura aparte la pantalla podría tener dos versiones distintas.</para>
 /// </summary>
 public sealed record WarehouseDto(
     Guid Id,
@@ -11,11 +14,15 @@ public sealed record WarehouseDto(
     string Name,
     Guid? CityId,
     string? CityName,
+    Guid? DepartmentId,
+    string? DepartmentName,
     bool IsActive,
     long Version,
     int LocationCount,
     bool IsPrincipal,
-    Guid? GeneralLocationId);
+    Guid? GeneralLocationId,
+    bool CrossDockEnabled = false,
+    int CrossDockMaxWaitHours = 24);
 
 public sealed record WarehousesDto(IReadOnlyList<WarehouseDto> Items);
 
@@ -27,6 +34,9 @@ public sealed record UpdateWarehouseRequest(string Name, Guid? CityId, bool IsAc
 
 /// <summary>Cuerpo de <c>PUT /warehouses/{id}/principal</c>: sólo la versión que la pantalla leyó, como el resto de la API de Wms.</summary>
 public sealed record SetPrincipalWarehouseRequest(long Version);
+
+/// <summary>Cuerpo de <c>PUT /warehouses/{id}/cross-dock</c> (spec T8 §6.1), con la versión de la bodega.</summary>
+public sealed record SetWarehouseCrossDockRequest(bool Enabled, int MaxWaitHours, long Version);
 
 /// <summary>Cuerpo de <c>POST /warehouses/{id}/locations</c>. <c>Kind</c> y <c>Role</c> viajan por nombre; el código lo normaliza el
 /// dominio (P-4).</summary>

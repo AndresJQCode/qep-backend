@@ -388,6 +388,123 @@ public sealed class TenantLogoApiTests
         Assert.Equal(fileId, settings!.Logo!.FileId);
     }
 
+    // Spec 2026-11-30: /identity/logo usa el etag de identity, que cubre el logo; regional y customers no se mueven.
+    [Fact]
+    public async Task IdentityLogoAssignAndRemoveMoveOnlyTheIdentityETag()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new TenantLogoApiFactory(database.GetConnectionString());
+        await SeedSeededTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var fileId = await UploadTenantFileAsync(client, factory, "image/png", 2048);
+        var before = await GetSettingsJsonAsync(client);
+
+        var put = await SendIdentityLogoAsync(client, HttpMethod.Put, SectionETagOf(before, "identity"), fileId);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var assigned = await put.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal(fileId, assigned.GetProperty("logo").GetProperty("fileId").GetGuid());
+        Assert.NotEqual(SectionETagOf(before, "identity"), SectionETagOf(assigned, "identity"));
+        Assert.Equal(SectionETagOf(before, "regional"), SectionETagOf(assigned, "regional"));
+        Assert.Equal(SectionETagOf(before, "customers"), SectionETagOf(assigned, "customers"));
+
+        var delete = await SendIdentityLogoAsync(client, HttpMethod.Delete, SectionETagOf(assigned, "identity"));
+
+        Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+        var removed = await delete.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal(JsonValueKind.Null, removed.GetProperty("logo").ValueKind);
+        Assert.Equal(SectionETagOf(before, "regional"), SectionETagOf(removed, "regional"));
+    }
+
+    // El caso que motiva el cambio: guardar «Región y formato» no deja viejo el etag con que se sube el logo.
+    [Fact]
+    public async Task IdentityLogoAcceptsTheIdentityETagAfterARegionalChange()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new TenantLogoApiFactory(database.GetConnectionString());
+        await SeedSeededTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var fileId = await UploadTenantFileAsync(client, factory, "image/png", 2048);
+        var loaded = await GetSettingsJsonAsync(client);
+        using (var regional = new HttpRequestMessage(HttpMethod.Put, $"{SettingsUrl}/regional")
+        {
+            Content = JsonContent.Create(new
+            {
+                country = "CO",
+                timeZone = "America/Bogota",
+                dateFormat = "yyyy-MM-dd",
+                defaultCurrency = "USD",
+                numberFormat = "1.234,56",
+            }),
+        })
+        {
+            regional.Headers.TryAddWithoutValidation("If-Match", $"\"{SectionETagOf(loaded, "regional")}\"");
+            var regionalResponse = await client.SendAsync(regional, TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, regionalResponse.StatusCode);
+        }
+
+        var response = await SendIdentityLogoAsync(client, HttpMethod.Put, SectionETagOf(loaded, "identity"), fileId);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task IdentityLogoWithAStaleETagIs412AndPublishesNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new TenantLogoApiFactory(database.GetConnectionString());
+        await SeedSeededTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var fileId = await UploadTenantFileAsync(client, factory, "image/png", 2048);
+        var stale = SectionETagOf(await GetSettingsJsonAsync(client), "identity");
+        await UpdateDisplayNameAsync(client, await GetEtagAsync(client));
+
+        var response = await SendIdentityLogoAsync(client, HttpMethod.Put, stale, fileId);
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
+        Assert.Equal("concurrency.conflict", problem?.Code);
+        Assert.Equal(0, factory.PublicObjectStorage.Count);
+    }
+
+    [Fact]
+    public async Task IdentityLogoWithoutIfMatchIs428()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new TenantLogoApiFactory(database.GetConnectionString());
+        await SeedSeededTenantAsync(factory);
+        using var client = CreateClient(factory);
+
+        var response = await SendIdentityLogoAsync(client, HttpMethod.Delete, ifMatch: null);
+
+        Assert.Equal(HttpStatusCode.PreconditionRequired, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
+        Assert.Equal("precondition.if_match_required", problem?.Code);
+    }
+
+    private static async Task<JsonElement> GetSettingsJsonAsync(HttpClient client) =>
+        await client.GetFromJsonAsync<JsonElement>(SettingsUrl, TestContext.Current.CancellationToken);
+
+    private static string SectionETagOf(JsonElement settings, string section) =>
+        settings.GetProperty("sectionETags").GetProperty(section).GetString()!;
+
+    private static async Task<HttpResponseMessage> SendIdentityLogoAsync(
+        HttpClient client, HttpMethod method, string? ifMatch, Guid? fileId = null)
+    {
+        using var request = new HttpRequestMessage(method, $"{SettingsUrl}/identity/logo");
+        if (fileId is { } id)
+        {
+            request.Content = JsonContent.Create(new SetTenantLogoRequestPayload(id));
+        }
+
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"{ifMatch}\"");
+        }
+
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
     /// <summary>
     /// Desde el 2026-09-21 <c>TenancyDatabaseInitializer</c> ya no siembra ningún tenant: cada
     /// prueba tiene que crear el suyo. El <c>ownerMembershipId</c> es nuevo y nunca se persiste

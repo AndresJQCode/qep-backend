@@ -26,7 +26,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `QepServiceCollectionExtensions`) con las
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
-  `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Un permiso nuevo
+  `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas
+  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`; spec 2026-11-28 plantillas de rol) no se siembran en
+  el alta: se siembran al prender el módulo (`ITenantModulesActivated`; si falla, sólo log `Error`) y en la reparación al arrancar,
+  con su propia marca en `authorization.role_template_seeds` por (tenant, plantilla). Una empresa que nace con `wms` ya prendido
+  recibe esos roles en el siguiente arranque. **Un permiso nuevo
   en una plantilla sólo llega a los tenants nuevos** (decisión 2 del owner): en los existentes lo marca el administrador. **Renombrar
   o partir un permiso exige una migración de datos sobre `authorization.roles`** (precedente: `RenamePermissionsToOrders`); sin ella
   los roles guardados siguen nombrando el código viejo. Toda plantilla es un subconjunto de `admin`
@@ -77,3 +81,32 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   tiene que coincidir con el diccionario `es-ES` del frontend: si cambia uno, cambian los dos. Y el idioma entra a la huella del PDF
   **sólo** cuando no es `es-419` (`QuotationPdfSectionsBuilder.Fingerprint`): hacerlo siempre cambia la huella de todos los PDF
   guardados y el siguiente export los regenera a todos.
+- **Un evento nuevo en `platform.outbox_messages` no necesita un `IIntegrationEventHandler` no-op para que el outbox no se
+  atore.** `IntegrationEventDispatcher` recorre los handlers, no encuentra coincidencia por `EventName` y devuelve 0 sin lanzar,
+  y `OutboxProcessor` marca `ProcessedAt`; `attempts` y `last_error` quedan intactos. Los workers de Notifications
+  (`InvitationDeliveryWorker`, `CustomerExportDeliveryWorker`) no pasan por el dispatcher: leen la tabla filtrando por `EventName`
+  y con anti-join contra su propio inbox, así que no compiten con el `OutboxProcessor`. Para que otro módulo dispare un correo,
+  publica el evento en el outbox (patrón `CustomersAuditPublisher`/`CustomerExportEventPublisher`) y suma un worker en
+  Notifications con su propio `Consumer` y `EventName`; nada que registrar en el dispatcher de Tenancy.
+- **Ante «entró con un email que no está» o «no le toma el rol nuevo», la causa es de datos, no del email ni de un caché.** La
+  identidad del login es el `sub` de Google: `ProviderLinkingService.LinkAndActivateAsync` consulta primero
+  `FindByProviderAsync(provider, subject)` y, si hay fila en `identity.provider_links`, retorna sin volver a mirar el email;
+  `users.email` se usa una sola vez en la vida de ese `sub`, para hacer match con la invitación (cambiarlo después no revoca ni
+  rompe nada), y `User.NormalizeEmail` sólo exige un `@` y 3-254 caracteres (`alguien@gmail` es válido). Qué `user_id` está
+  vinculado al `sub` y qué `tenant_id` manda el frontend en `X-Tenant-Id` son las preguntas. Mídelo directo con
+  `GET /api/v1/tenants/{tenantId}/authorization/me`, que devuelve los permisos efectivos y sólo exige estar autenticado: un 403
+  ahí significa que el tenant del header no es aquel donde el usuario tiene membresía activa (2026-09-01).
+- **«No me deja reusar el código del asesor» con un asesor que tuvo ventas es el comportamiento correcto, no un bug**
+  (decisión del owner, 2026-10-02, D4). `OrphanUserCleanupWorker` borra un usuario sin historia y su `IUserReferencePurger` de
+  Tenancy borra también sus membresías `Removed`/`Expired` y libera el código; con historia, la membresía `Removed` se conserva y
+  sigue bloqueando el código, porque el Excel de pedidos resuelve el código vía membresía. El purgador nunca toma el lock de
+  ciclo de vida (espera infinita) y el worker evalúa a cada usuario **una** vez por baja: una sonda sobre filas efímeras lo
+  retendría para siempre (por eso `product_price_changes.changed_by` tiene sonda y `export_jobs.requested_by` queda colgando a
+  propósito, porque se autopurga). Los reintentos del worker son backoff de 1/5/15 min sin abandono, distinto de Notifications a
+  propósito: abandonar volvería permanente una falla pasajera. Decisión del owner: el runner de exportaciones puede mandarle el
+  Excel a un miembro ya quitado o suspendido que lo pidió antes; no se corrige, no vuelvas a proponerlo.
+- **Un `kind` nuevo en `tenancy.tenant_changes` es aditivo para escribir, no para leer** (spec 2026-12-02). Un pod anterior lanza en
+  `TenantChangeVocabulary.ParseKind` y su `GET …/operator/tenants/{id}/history` da 500 para ese tenant, en el rollout y
+  después de un rollback: la consola no lo escribe hasta terminar el rollout. El valor cabe en `varchar(16)` (por eso `workspaces`).
+  El interruptor (`tenants.allow_member_workspace_creation`) se escribe sólo por `ITenantWorkspaceCreation.SetAllowedAsync`, un `UPDATE` de esa columna sin el token `Version`; pasarlo por el agregado lo haría
+  chocar en 412 con `/settings` (`WorkspaceCreationPersistenceTests`).

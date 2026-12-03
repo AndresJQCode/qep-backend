@@ -29,7 +29,7 @@ public sealed class TaskClosedNotifierTests
 
     private static Task<TaskDto> ConfirmAsync(TaskWorld world, ConfirmTaskLineCommand command) =>
         new ConfirmTaskLineHandler(
-                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), new ConfirmTaskLineValidator())
+                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
     private static (WarehouseTask Task, ConfirmTaskLineCommand Command) Claimed(TaskWorld world, decimal quantity)
@@ -83,7 +83,7 @@ public sealed class TaskClosedNotifierTests
         world.Hooks.Add(spy);
         var task = world.AddTask();
 
-        await new CancelTaskHandler(world.SupervisorRunner(), new CancelTaskValidator())
+        await new CancelTaskHandler(world.SupervisorRunner(), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskValidator())
             .HandleAsync(new CancelTaskCommand(TaskWorld.Tenant, task.Id, "sin stock", 1), Ct);
 
         var closed = Assert.Single(spy.Closed);
@@ -100,7 +100,7 @@ public sealed class TaskClosedNotifierTests
         world.Hooks.Add(spy);
         var task = world.AddTask();
 
-        await new CancelTaskLineHandler(world.SupervisorRunner(), new CancelTaskLineValidator())
+        await new CancelTaskLineHandler(world.SupervisorRunner(), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskLineValidator())
             .HandleAsync(new CancelTaskLineCommand(TaskWorld.Tenant, task.Id, task.Lines[0].Id, "sin stock", 1), Ct);
 
         var closed = Assert.Single(spy.Closed);
@@ -116,7 +116,7 @@ public sealed class TaskClosedNotifierTests
         world.Hooks.Add(spy);
         var task = world.AddTask(lines: [world.Line(5), world.Line(3)]);
 
-        await new CancelTaskLineHandler(world.SupervisorRunner(), new CancelTaskLineValidator())
+        await new CancelTaskLineHandler(world.SupervisorRunner(), world.PickReleaser(), world.PackResync(), world.ExchangeReleaser(), new CancelTaskLineValidator())
             .HandleAsync(new CancelTaskLineCommand(TaskWorld.Tenant, task.Id, task.Lines[0].Id, "sin stock", 1), Ct);
 
         Assert.Empty(spy.Closed);

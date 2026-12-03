@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Catalog.Application;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -20,7 +20,7 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListReturnsAnEmptyCatalogForANewTenant()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory, SubjectId, TenantId, CatalogPermissions.ProductRead);
 
@@ -41,7 +41,7 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListForAnotherTenantIsForbidden()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         // Tiene el permiso: el 403 tiene que venir del tenant que no coincide, no de un permiso
         // faltante, o la prueba sobreviviría a que se quite el aislamiento de tenant.
         using var client = CreateClient(
@@ -58,7 +58,7 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task ListWithoutTheReadPermissionIsForbidden()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory, SubjectId, TenantId, "tenancy.settings.read");
 
@@ -74,7 +74,7 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
     [Fact]
     public async Task TheDetailReturnsExternalSourceNull()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(
             factory, SubjectId, TenantId, CatalogPermissions.ProductRead, CatalogPermissions.ProductManage);
 
@@ -106,7 +106,7 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -115,30 +115,5 @@ public sealed class ProductApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json: con "infobip" y las claves de Infobip
-            // ausentes, NotificationsOptionsValidator falla al arrancar y todas las pruebas de
-            // este archivo mueren antes de llegar a su aserción. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

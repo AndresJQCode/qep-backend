@@ -66,6 +66,10 @@ public sealed class ConfirmTaskLineHandler(
     IWarehouseRepository warehouses,
     IInventoryLedger ledger,
     IClock clock,
+    PutawaySuggester suggester,
+    IHandlingUnitRepository units,
+    IOutboundOrderRepository outboundOrders,
+    IOutboundReservations reservations,
     IValidator<ConfirmTaskLineCommand> validator)
     : ICommandHandler<ConfirmTaskLineCommand, TaskDto>
 {
@@ -96,10 +100,19 @@ public sealed class ConfirmTaskLineHandler(
     {
         var (task, line, member) = (context.Task, context.Line, context.MemberId);
 
-        // Una línea de conteo no se confirma: el operario recibe la transición inválida y no un location_mismatch confuso.
-        if (TaskTypePolicy.ConfirmsByCount(task.Type))
+        // Una línea de conteo no se confirma, y una de dos pasos (T6, V-17) toma y entrega: el operario recibe la transición inválida y no
+        // un location_mismatch confuso.
+        // T7 §6.2 (plan V-8): un Pack se empaca con pack; su línea tiene la estación como origen y destino.
+        if (TaskTypePolicy.ConfirmsByCount(task.Type) || TaskTypePolicy.IsTwoStep(task.Type) || task.Type == WarehouseTaskType.Pack)
         {
             throw new TaskTransitionException(task.Status.ToString(), "confirm-line");
+        }
+
+        // T7 §5.7 (plan V-7): la línea de un Stage no tiene destino planeado; el carril se escoge al confirmar y no es un «override».
+        if (task.Type == WarehouseTaskType.Stage)
+        {
+            await StageAsync(command, occurredAt, context, cancellationToken);
+            return;
         }
 
         var (to, overrideReason) = await ResolveDestinationAsync(task, line, command, cancellationToken);
@@ -114,15 +127,23 @@ public sealed class ConfirmTaskLineHandler(
 
         var owner = task.OwnerId.Value;
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.VariantId, lot, line.StockStatus),
-            new StockKey(owner, to, line.VariantId, lot, line.StockStatus),
+            // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
+            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
+            new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
-            overrideReason: overrideReason);
-        await ledger.PostAsync(
+            overrideReason: overrideReason,
+            // Un reabastecimiento lleva la asignación con la mercancía: del bin de reserva al de picking en una sola llamada (spec T5 §5.5). La
+            // línea «traer» de una Exchange (T7 §5.10) también: lleva la asignación de A del bin del pick a la estación. Y un CrossDock (T8 §5.4): del
+            // muelle a la estación.
+            carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock
+                ? line.ReservationId
+                : null);
+        await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
+        var posting = await ledger.PostAsync(
             new LedgerBatch(
                 command.TenantId,
                 Guid.CreateVersion7(),
@@ -130,10 +151,103 @@ public sealed class ConfirmTaskLineHandler(
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 [entry]),
             cancellationToken);
+        ReplenishReservations.FollowTheRest(task, line, posting);
+
+        // «El resto sigue con nueva sugerencia» (spec T4 §5.3 y diseño general §7.2): tras una confirmación parcial de un almacenamiento
+        // dirigido, la ocupación cambió. Va después de la llamada al ledger, que es lo último que bloquea; leer no bloquea.
+        if (task.Type == WarehouseTaskType.Putaway && line.Status == TaskLineStatus.Open)
+        {
+            await suggester.SuggestLineAsync(task, line, new HashSet<LocationId>(), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// T7 §5.7: lleva la placa entera de la línea a un carril. El destino es una ubicación de la bodega, física, <c>Active</c> y de rol
+    /// <c>Shipping</c> (si no, 422 <c>wms.task.location_invalid</c>); la cantidad es 1 (una placa). Placa <c>FOR UPDATE</c> → <c>MoveTo</c> → una
+    /// llamada al ledger con una entrada por fila de asignación dentro de la placa, <c>(estación, placa) → (carril, placa)</c>, motivo
+    /// <c>Stage</c>, cada fila viajando con su mercancía (lo que no tuviera fila viaja sin reserva).
+    /// </summary>
+    private async Task StageAsync(
+        ConfirmTaskLineCommand command, DateTimeOffset occurredAt, OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
+        if (command.FromLocationId != line.FromLocationId.Value)
+        {
+            throw Mismatch("El origen escaneado no es el de la línea.");
+        }
+
+        var warehouse = await warehouses.GetAsync(command.TenantId, task.WarehouseId, cancellationToken)
+            ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
+        var lane = warehouse.FindLocation(new LocationId(command.ToLocationId));
+        if (lane is null || lane.IsVirtual || lane.Status != LocationStatus.Active || lane.Role != LocationRole.Shipping)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: escanea un carril de despacho activo de la bodega.");
+        }
+
+        var unitId = line.HandlingUnitId ?? throw new InvalidOperationException($"Stage line {line.Id} has no handling unit.");
+        if (!await units.LockAsync(task.TenantId, unitId, cancellationToken)
+            || await units.GetAsync(task.TenantId, unitId, cancellationToken) is not { } unit)
+        {
+            throw new InvalidOperationException($"The handling unit {unitId} of stage line {line.Id} does not exist.");
+        }
+
+        task.ConfirmLine(member, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, clock.UtcNow, occurredAt, context.MemberIsBusy);
+        var from = unit.CurrentLocationId;
+        unit.MoveTo(lane.Id.Value);
+
+        var order = task.SourceId is { } outboundOrderId
+            ? await outboundOrders.FindUntrackedAsync(task.TenantId, outboundOrderId, cancellationToken)
+            : null;
+        var rows = order is null
+            ? []
+            : (await reservations.ListOpenLocatedAsync(task.TenantId, order.OrderId, cancellationToken))
+                .Where(row => row.HandlingUnitId == unitId)
+                .ToList();
+        var contents = await units.ListContentsAsync(task.TenantId, [unitId], cancellationToken);
+        var owner = task.OwnerId.Value;
+        var document = new LedgerDocument("Task", task.Id, line.Id);
+        var reason = TaskTypePolicy.MovementReasonOf(task.Type);
+        var entries = new List<LedgerEntry>();
+        foreach (var content in contents)
+        {
+            var key = (content.VariantId, content.LotId);
+            var carried = rows.Where(row => row.VariantId == key.VariantId && row.LotId?.Value == key.LotId).ToList();
+            foreach (var row in carried)
+            {
+                entries.Add(new LedgerEntry(
+                    new StockKey(owner, from, content.VariantId, content.LotId, StockStatus.Available, unitId),
+                    new StockKey(owner, lane.Id.Value, content.VariantId, content.LotId, StockStatus.Available, unitId),
+                    row.Quantity, null, reason, document, occurredAt, carriesReservation: row.Id));
+            }
+
+            var free = content.Quantity - carried.Sum(row => row.Quantity);
+            if (free > 0m)
+            {
+                entries.Add(new LedgerEntry(
+                    new StockKey(owner, from, content.VariantId, content.LotId, StockStatus.Available, unitId),
+                    new StockKey(owner, lane.Id.Value, content.VariantId, content.LotId, StockStatus.Available, unitId),
+                    free, null, reason, document, occurredAt));
+            }
+        }
+
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        await ledger.PostAsync(
+            new LedgerBatch(
+                command.TenantId,
+                Guid.CreateVersion7(),
+                context.OperationKey,
+                new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
+                entries),
+            cancellationToken);
     }
 
     // El origen es siempre el planeado. Otro destino exige motivo, un tipo que lo admita y una ubicación física de la bodega que
-    // admita almacenamiento.
+    // admita almacenamiento. Escanear una ubicación sugerida (la planeada o una de las alternativas de un Putaway) no pide motivo.
     private async Task<(Guid To, string? OverrideReason)> ResolveDestinationAsync(
         WarehouseTask task, WarehouseTaskLine line, ConfirmTaskLineCommand command, CancellationToken cancellationToken)
     {
@@ -142,7 +256,13 @@ public sealed class ConfirmTaskLineHandler(
             throw Mismatch("El origen escaneado no es el de la línea.");
         }
 
-        if (command.ToLocationId == line.ToLocationId?.Value)
+        // T8 §5.4: la línea de un CrossDock no tiene destino planeado; la estación se escoge al confirmar y no es un «override».
+        if (task.Type == WarehouseTaskType.CrossDock)
+        {
+            return (await RequireStationAsync(task, command.ToLocationId, cancellationToken), null);
+        }
+
+        if (line.IsSuggested(new LocationId(command.ToLocationId)))
         {
             return (command.ToLocationId, null);
         }
@@ -164,6 +284,17 @@ public sealed class ConfirmTaskLineHandler(
         }
 
         return (command.ToLocationId, reason);
+    }
+
+    private async Task<Guid> RequireStationAsync(WarehouseTask task, Guid locationId, CancellationToken cancellationToken)
+    {
+        var warehouse = await warehouses.GetAsync(task.TenantId, task.WarehouseId, cancellationToken)
+            ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
+        return warehouse.FindLocation(new LocationId(locationId)) is
+            { IsVirtual: false, Status: LocationStatus.Active, Role: LocationRole.Packing }
+            ? locationId
+            : throw new WmsDomainException(
+                WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: escanea una estación de empaque activa de la bodega.");
     }
 
     private static WmsDomainException Mismatch(string message) => new(WmsErrorCodes.TaskLocationMismatch, message);

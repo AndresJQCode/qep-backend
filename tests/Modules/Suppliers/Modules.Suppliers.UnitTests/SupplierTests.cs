@@ -40,12 +40,13 @@ public sealed class SupplierTests
         int paymentTermDays = 30,
         IReadOnlyList<SupplierBankAccount>? bankAccounts = null,
         IReadOnlyList<SupplierContact>? contacts = null,
-        string? identificationType = "NIT",
+        string? identificationType = null,
         string? identificationNumber = "900.123.456-7") =>
         new(
             name,
             "Ferretería Central S.A.S.",
-            identificationType,
+            // Sin tipo explícito, uno que el país acepte: el tipo por país lo prueban los casos del final.
+            identificationType ?? AcceptedTypeFor(country),
             identificationNumber,
             country,
             string.Equals(country, "CO", StringComparison.OrdinalIgnoreCase) ? cityId ?? CityId : cityId,
@@ -58,6 +59,15 @@ public sealed class SupplierTests
             "Entrega los martes.",
             bankAccounts ?? [],
             contacts ?? []);
+
+    private static string AcceptedTypeFor(string? country) =>
+        country?.Trim().ToUpperInvariant() switch
+        {
+            null or "" or "CO" => "NIT",
+            "ES" => "NIF",
+            "CR" => "CED_JUR",
+            _ => "TAX_ID",
+        };
 
     private static Supplier Create(SupplierWriteData? data = null) =>
         Supplier.Create(TenantId, data ?? Data(), Phones, Now);
@@ -334,12 +344,19 @@ public sealed class SupplierTests
     [InlineData("NIF", IdentificationType.Nif)]
     [InlineData("NIE", IdentificationType.Nie)]
     [InlineData("TAX_ID", IdentificationType.TaxId)]
+    [InlineData("CED_FIS", IdentificationType.CedFis)]
+    [InlineData("DIMEX", IdentificationType.Dimex)]
+    [InlineData("CED_JUR", IdentificationType.CedJur)]
     public void IdentificationTypeParserAcceptsTheForeignDocumentTypes(string wire, IdentificationType expected)
     {
         Assert.Equal(expected, IdentificationTypeParser.Parse(wire.ToLowerInvariant()));
         Assert.Equal(wire, expected.ToWire());
         Assert.Contains(wire, IdentificationTypeParser.SupportedWireValues);
-        Assert.Equal(expected, Create(Data(identificationType: wire)).Identification.Type);
+        // Con un país que acepte el tipo: el tipo por país lo prueban los casos del final.
+        var country = wire switch { "NIF" or "NIE" => "ES", "TAX_ID" => "US", _ => "CR" };
+        Assert.Equal(
+            expected,
+            Create(Data(country: country, cityName: "Ciudad", identificationType: wire)).Identification.Type);
     }
 
     [Fact]
@@ -506,5 +523,89 @@ public sealed class SupplierTests
         Assert.Equal("suppliers.supplier.region_lane_invalid", code);
         Assert.Equal(MadridRegionId, supplier.RegionId);
         Assert.Equal("ES", supplier.Contact.Country);
+    }
+
+    // Spec 2026-11-28 (proveedores, tipo de documento por país): el país decide qué tipos acepta, con la misma tabla
+    // que clientes (DocumentTypesByCountry). El error marca IdentificationType, el campo que se corrige.
+    private const string DocumentTypeNotAllowed = "suppliers.supplier.document_type_not_allowed";
+
+    private static SupplierWriteData Pair(string type, string country, string number = "3101123456") =>
+        Data(
+            country: country,
+            cityName: country == "CO" ? null : "Ciudad",
+            identificationType: type,
+            identificationNumber: number);
+
+    // Un proveedor guardado antes de la regla con un par que hoy no cumple. Sólo se puede fabricar así: ningún camino
+    // de escritura lo deja crear.
+    private static Supplier LegacyColombianWithCedJur()
+    {
+        var supplier = Create();
+        typeof(Supplier).GetProperty(nameof(Supplier.Identification))!
+            .SetValue(supplier, new SupplierIdentification(IdentificationType.CedJur, "3101123456"));
+        return supplier;
+    }
+
+    [Theory]
+    [InlineData("CED_JUR", "CO")]
+    [InlineData("NIT", "CR")]
+    [InlineData("NIT", "ES")]
+    [InlineData("NIF", "US")]
+    public void CreateRejectsADocumentTypeTheCountryDoesNotAccept(string type, string country)
+    {
+        var exception = Assert.Throws<SuppliersDomainException>(() => Create(Pair(type, country)));
+
+        Assert.Equal(DocumentTypeNotAllowed, exception.Code);
+        Assert.Equal(["IdentificationType"], exception.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData("NIT", "CO")]
+    [InlineData("CED_JUR", "CR")]
+    [InlineData("NIF", "ES")]
+    [InlineData("TAX_ID", "US")]
+    [InlineData("PASAPORTE", "US")]
+    public void CreateAcceptsADocumentTypeTheCountryAccepts(string type, string country)
+    {
+        var supplier = Create(Pair(type, country));
+
+        Assert.Equal(country, supplier.Contact.Country);
+    }
+
+    [Fact]
+    public void ALinkedSupplierIsNotJudgedByCountry()
+    {
+        var supplier = Supplier.CreateLinked(TenantId, Guid.CreateVersion7(), Pair("CED_JUR", "CO"), Phones, Now);
+
+        supplier.Update(Pair("CED_JUR", "CO") with { Phone = "3009999999" }, Phones, Later);
+
+        Assert.Equal(IdentificationType.CedJur, supplier.Identification.Type);
+    }
+
+    [Fact]
+    public void AStoredPairThatNoLongerCompliesStillSavesWhenTypeAndCountryStay()
+    {
+        var supplier = LegacyColombianWithCedJur();
+
+        supplier.Update(Pair("CED_JUR", "CO") with { Phone = "3009999999" }, Phones, Later);
+
+        Assert.Equal((IdentificationType.CedJur, "CO", 2), (supplier.Identification.Type, supplier.Contact.Country, supplier.Version));
+    }
+
+    [Fact]
+    public void ChangingOnlyTheCountryOfAStoredPairIsJudged()
+    {
+        var supplier = Create(Pair("NIT", "CO", "900123456"));
+
+        Assert.Equal(DocumentTypeNotAllowed, CodeOf(() => supplier.Update(Pair("NIT", "ES", "900123456"), Phones, Later)));
+        Assert.Equal(("CO", 1), (supplier.Contact.Country, supplier.Version));
+    }
+
+    [Fact]
+    public void ChangingOnlyTheTypeOfALegacyPairIsJudged()
+    {
+        var supplier = LegacyColombianWithCedJur();
+
+        Assert.Equal(DocumentTypeNotAllowed, CodeOf(() => supplier.Update(Pair("CED_FIS", "CO"), Phones, Later)));
     }
 }

@@ -203,11 +203,13 @@ public sealed class CreateMoveTaskHandler(
 
     // Spec §6.11: las dos de la bodega y no virtuales; el destino además admite almacenamiento (el origen puede ser un muelle).
     // Bloqueada o en conteo no se mira aquí: lo rechaza el ledger al confirmar.
+    // T6 §5.2: HANDLING tampoco es origen. Lo que hay ahí es la mano de un operario en una tarea de dos pasos, y sólo esa tarea
+    // responde por ello. Como destino ya la frena AllowsStorage (V-13).
     private static WarehouseTaskLine BuildLine(Warehouse warehouse, MoveTaskLineRequest line)
     {
         var from = warehouse.FindLocation(new LocationId(line.FromLocationId));
         var to = warehouse.FindLocation(new LocationId(line.ToLocationId));
-        if (from is null || from.IsVirtual || to is null || to.IsVirtual || !to.AllowsStorage)
+        if (from is null || from.IsVirtual || from.Role == LocationRole.Handling || to is null || to.IsVirtual || !to.AllowsStorage)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid,

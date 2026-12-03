@@ -19,8 +19,9 @@ public sealed class ExternalQuotationServiceTests
     [Fact]
     public async Task ADraftIsCreatedWithTheGivenAdvisorAndAccountAndAuditedByTheIntegration()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -50,8 +51,9 @@ public sealed class ExternalQuotationServiceTests
     [Fact]
     public async Task TheSameExternalKeyReturnsTheExistingQuotation()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
@@ -77,8 +79,9 @@ public sealed class ExternalQuotationServiceTests
     [Fact]
     public async Task AnIncompleteCustomerIsRejectedWithClientIncompleteAndNothingIsWritten()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);

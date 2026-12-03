@@ -280,7 +280,8 @@ public static class MessagingErrorCodes
     /// «Agente IA» que delegan a la vez. Interno como <see cref="DelegationNotLive"/>: el motor cierra la corrida que perdió.</summary>
     public const string DelegationLiveExists = "messaging.automation.delegation_live_exists";
 
-    /// <summary>Spec 2026-10-28 D-9: el rango del reporte supera el tope de su agrupación (92 días, 53 semanas o 24 meses).</summary>
+    /// <summary>Spec 2026-10-28 D-9: el rango del reporte supera el tope de su agrupación (92 días, 53 semanas o 24 meses).
+    /// El de esperas comparte el código con un tope de 12 meses (spec 2026-12-02 esperas D-11).</summary>
     public const string ReportRangeTooLarge = "messaging.report.range_too_large";
 
     /// <summary>Spec 2026-10-21 §5: el horario no existe en el tenant (404).</summary>

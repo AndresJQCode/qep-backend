@@ -37,6 +37,9 @@ public interface ICustomerWriteCommand
     /// <summary>La region (provincia) del domicilio; solo para un pais con catalogo distinto de Colombia.</summary>
     Guid? RegionId { get; }
 
+    /// <summary>La region escrita de un pais sin catalogo de regiones (spec 2026-11-29); excluyente con <see cref="RegionId"/>.</summary>
+    string? RegionName { get; }
+
     Guid? ClassificationId { get; }
 
     /// <summary>Spec 2026-10-26: <c>"Natural"</c> o <c>"Juridica"</c>; en blanco es «sin tipo».</summary>
@@ -155,6 +158,12 @@ internal sealed class CustomerWriteRules : AbstractValidator<ICustomerWriteComma
             .WithMessage("A Colombian customer takes its region from the city, not from a region id.")
             .When(IsColombian);
         RuleFor(command => command.RegionId).NotEqual(Guid.Empty);
+        // Spec 2026-11-29: la región escrita de un país sin catálogo; mismo carril que RegionId (nunca con CO).
+        CustomerRegionRules.AddShapeRules(
+            this,
+            command => command.RegionName,
+            IsColombian,
+            "A Colombian customer takes its region from the city, not from a region name.");
 
         // El correo es opcional (CustomerContactInfo): vacio no es error, y el When() evita que un
         // correo vacio se reporte como "no es una direccion valida".

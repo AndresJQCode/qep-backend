@@ -70,7 +70,7 @@ public sealed class InstagramSendApiTests
     private static async Task<Fixture> ArrangeAsync(TestDatabase database)
     {
         var connectionString = database.GetConnectionString();
-        var factory = new QepApiFactory(connectionString);
+        var factory = FactoryFor(connectionString);
         var bucket = new FakeBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
@@ -101,6 +101,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task ATextReplyGoesToGraphInstagramWithTheIgsidAndTheAccountToken()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -129,6 +130,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task ATextOver1000CharactersIs422OnTheTextFieldBeforeAnythingChanges()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -148,6 +150,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task AnOutsideWindowErrorFromInstagramIsWindowClosedAndTheRowIsFailedWithCode10()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -165,6 +168,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task AnImageIsSentAsAnAttachmentWithASignedR2UrlWithoutUploadingToMeta()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -196,6 +200,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task AWordDocumentIsRejectedOnInstagram()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -213,6 +218,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task AVoiceNoteIsTranscodedToWavStoredAndSentAsAnAudioAttachment()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -247,6 +253,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task MarkingReadSendsMarkSeenToThePerson()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
@@ -264,6 +271,7 @@ public sealed class InstagramSendApiTests
     [Fact]
     public async Task TemplatesAndNewConversationsAreChannelUnsupportedOnInstagram()
     {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;

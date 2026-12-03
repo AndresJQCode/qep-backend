@@ -36,8 +36,9 @@ public sealed class RunUnitsPersistenceTests
     [Fact]
     public async Task AUnitRoundTrips()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var runId = Guid.CreateVersion7();
         var at = new DateTimeOffset(2026, 10, 26, 15, 0, 0, TimeSpan.Zero);
@@ -66,8 +67,9 @@ public sealed class RunUnitsPersistenceTests
     [Fact]
     public async Task TheSameInboundTwiceInOneRunIsRejected()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var runId = Guid.CreateVersion7();
         var inbound = Guid.CreateVersion7();
@@ -86,8 +88,9 @@ public sealed class RunUnitsPersistenceTests
     [Fact]
     public async Task ThePurgeDeletesByBatchOnlyWhatIsOlder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var factory = FactoryFor(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
         var runId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -114,9 +117,10 @@ public sealed class RunUnitsPersistenceTests
     [Fact]
     public async Task TheSweepPurgesRunUnitsAfterTheRetention()
     {
-        await using var database = await StartDatabaseAsync();
+        await using var lease = await RentAsync();
+        var database = lease.Database;
         var connectionString = database.GetConnectionString();
-        using var factory = new QepApiFactory(connectionString);
+        using var factory = FactoryFor(connectionString);
         var now = DateTimeOffset.UtcNow;
         var tenantId = Guid.CreateVersion7();
         var run = ConversationRun.Start(

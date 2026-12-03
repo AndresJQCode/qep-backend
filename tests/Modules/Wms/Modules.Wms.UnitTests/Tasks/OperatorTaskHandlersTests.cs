@@ -18,12 +18,17 @@ public sealed class OperatorTaskHandlersTests
         new NextTaskHandler(
                 world.Context(),
                 world.Authorization,
+                world.Warehouses(),
                 world.Caller(),
                 world.UnitOfWork(),
                 world.Repository(),
+                world.AssignmentModeRepository(),
                 world.Clock(),
                 world.Composer(),
-                new NextTaskValidator())
+                world.ClaimedNotifier(),
+                new NextTaskValidator(),
+                new Availability.AvailabilityWorld().Repository(),
+                new WmsAvailabilityOptions())
             .HandleAsync(
                 new NextTaskCommand(TaskWorld.Tenant, warehouse ?? world.Warehouse.Id.Value, device), Ct);
 
@@ -38,12 +43,13 @@ public sealed class OperatorTaskHandlersTests
                 world.Clock(),
                 world.Composer(),
                 world.IncidentRepository(),
+                world.ClaimedNotifier(),
                 new ClaimTaskValidator())
             .HandleAsync(new ClaimTaskCommand(TaskWorld.Tenant, taskId, device), Ct);
 
     private static Task<TaskDto> ConfirmAsync(TaskWorld world, ConfirmTaskLineCommand command, string? key = "key-1") =>
         new ConfirmTaskLineHandler(
-                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), new ConfirmTaskLineValidator())
+                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
     private static (WarehouseTask Task, ConfirmTaskLineCommand Command) ClaimedByCaller(
@@ -135,6 +141,28 @@ public sealed class OperatorTaskHandlersTests
         Assert.Equal(WarehouseTaskStatus.InProgress, current.Status);
         Assert.Single(world.Posted);
         Assert.Contains("save", world.Log);
+    }
+
+    // Revisión del Bloque 2 (2), V-2(b): con una NeedsRecovery a su nombre (mercancía en la mano), una acción tardía no reanuda otra tarea: es el
+    // mismo 409 que claim y next, con el id de la NeedsRecovery, y no mueve nada.
+    [Fact]
+    public async Task ALateConfirmationWhileHoldingANeedsRecoveryIs409MemberBusy()
+    {
+        var world = new TaskWorld();
+        var (old, command) = ClaimedByCaller(world, quantity: 2);
+        old.ExpireLease(TaskWorld.Start.AddMinutes(16));
+        var held = world.AddPick(world.PickLine());
+        held.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(17));
+        held.TakeLine(TaskWorld.Member, held.LeaseToken!.Value, TaskWorld.Device, held.Lines[0].Id, 1, null, TaskWorld.Start.AddMinutes(17));
+        Assert.True(held.ExpireLease(TaskWorld.Start.AddMinutes(40)));
+        world.Now = TaskWorld.Start.AddMinutes(41);
+
+        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => ConfirmAsync(world, command));
+
+        Assert.Equal(held.Id, error.TaskId);
+        Assert.Equal(WarehouseTaskStatus.Ready, old.Status);
+        Assert.Empty(world.Posted);
+        Assert.DoesNotContain("save", world.Log);
     }
 
     // DA-36: la historia de la tarea cuenta cuándo se escaneó, no cuándo llegó.
@@ -349,7 +377,7 @@ public sealed class OperatorTaskHandlersTests
         Assert.NotNull(result.Task);
         Assert.Equal(("InProgress", task.LeaseToken), (result.Task.Status, result.Task.LeaseToken));
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "candidate", "load-task", "save"], world.Log);
+            ["warehouse-tree", "begin", $"lock task-member:{TaskWorld.Member:D}", "candidate", "load-task", "save"], world.Log);
     }
 
     [Fact]
@@ -377,7 +405,7 @@ public sealed class OperatorTaskHandlersTests
         Assert.Equal((task.Id, task.LeaseToken, 2L), (result.Task!.Id, result.Task.LeaseToken, result.Task.Version));
         Assert.Equal(TaskWorld.Start.AddMinutes(35), result.Task.LeaseExpiresAt);
         Assert.Equal(
-            ["begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "save"], world.Log);
+            ["warehouse-tree", "begin", $"lock task-member:{TaskWorld.Member:D}", "lock-task", "load-task", "save"], world.Log);
     }
 
     // M2: si el barrido la venció entre la lectura y el bloqueo, «siguiente» se la vuelve a dar a quien la tenía, con el mismo token
@@ -488,9 +516,20 @@ public sealed class OperatorTaskHandlersTests
         var world = new TaskWorld();
         var (task, _) = ClaimedByCaller(world);
 
-        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => NextAsync(world, Guid.NewGuid()));
+        var error = await Assert.ThrowsAsync<TaskMemberBusyException>(() => NextAsync(world, world.OtherWarehouse.Id.Value));
 
         Assert.Equal(task.Id, error.TaskId);
+    }
+
+    // Una bodega que no es del tenant (o no existe) es 403 aunque el operario tenga una tarea en curso en otra: antes recibía
+    // TaskMemberBusy y el id de la tarea.
+    [Fact]
+    public async Task NextInAWarehouseThatIsNotTheTenantsIs403EvenWithATaskInProgress()
+    {
+        var world = new TaskWorld();
+        ClaimedByCaller(world);
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => NextAsync(world, Guid.NewGuid()));
     }
 
     [Fact]
@@ -671,7 +710,7 @@ public sealed class OperatorTaskHandlersTests
         var assigned = world.AddTask(assignTo: TaskWorld.Member);
         world.AddTask(assignTo: TaskWorld.OtherMember);
         var handler = new GetMyTasksHandler(
-            world.Context(), world.Authorization, world.Caller(), world.Repository(), world.Composer());
+            world.Context(), world.Authorization, world.Caller(), world.Warehouses(), world.Repository(), world.Composer());
 
         var mine = await handler.HandleAsync(new GetMyTasksQuery(TaskWorld.Tenant, world.Warehouse.Id.Value), Ct);
 

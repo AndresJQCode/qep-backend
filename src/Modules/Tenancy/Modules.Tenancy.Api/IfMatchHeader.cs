@@ -21,12 +21,35 @@ internal static class IfMatchHeader
         return expectedVersion;
     }
 
+    /// <summary>
+    /// El etag de una sección de <c>/settings</c> (spec 2026-11-30), opaco: <c>"abc"</c> o <c>W/"abc"</c>. 428 sin
+    /// header o vacío. Un valor que no es el vigente (también una versión numérica) lo rechaza el handler con 412.
+    /// </summary>
+    public static string RequireETag(HttpContext httpContext)
+    {
+        var etag = Normalize(httpContext.Request.Headers.IfMatch);
+        if (string.IsNullOrEmpty(etag))
+        {
+            throw new PreconditionRequiredException(
+                "precondition.if_match_required",
+                "A valid If-Match header containing the loaded section etag is required.");
+        }
+
+        return etag;
+    }
+
     private static bool TryParseVersion(string? etag, out long version)
     {
         version = 0;
+        var normalized = Normalize(etag);
+        return normalized is not null && long.TryParse(normalized, out version) && version > 0;
+    }
+
+    private static string? Normalize(string? etag)
+    {
         if (string.IsNullOrWhiteSpace(etag))
         {
-            return false;
+            return null;
         }
 
         var normalized = etag.Trim();
@@ -35,7 +58,6 @@ internal static class IfMatchHeader
             normalized = normalized[2..].Trim();
         }
 
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
+        return normalized.Trim('"');
     }
 }

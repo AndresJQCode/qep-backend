@@ -37,8 +37,9 @@ public sealed class OrdersExportLayoutPersistenceTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheLayoutRoundTripsThroughTheJsonColumnInOrder()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory);
         using var _ = client;
 
@@ -133,8 +134,9 @@ public sealed class OrdersExportLayoutPersistenceTests(SharedQuotationsHost shar
     [Fact]
     public async Task TwoFirstSavesForTheSameTenantEndInAConcurrencyConflict()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory);
         using var _ = client;
 
@@ -185,8 +187,9 @@ public sealed class OrdersExportLayoutPersistenceTests(SharedQuotationsHost shar
     [Fact]
     public async Task TheSheetNameRoundTripsThroughItsOwnColumn()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory);
         using var _ = client;
 
@@ -256,8 +259,9 @@ public sealed class OrdersExportLayoutPersistenceTests(SharedQuotationsHost shar
     [Fact]
     public async Task ThePhoneDialCodeSwitchRoundTripsThroughItsOwnColumn()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         var (tenantId, _, client) = await RegisterTenantAsync(factory);
         using var _ = client;
         var sql = "SELECT include_phone_dial_code FROM quotations.orders_export_layouts "

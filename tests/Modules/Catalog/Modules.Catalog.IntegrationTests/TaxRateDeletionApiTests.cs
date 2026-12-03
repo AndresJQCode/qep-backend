@@ -1,14 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 using Modules.Catalog.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -44,7 +44,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AnUnusedTaxRateIsDeletedAndDisappearsFromTheDatabase()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -69,7 +69,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ATaxRateInUseByAProductIsRejectedAndSurvives()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -101,7 +101,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ATaxRateFromAnotherTenantIsNotFoundAndIsNotDeleted()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var owner = CreateClient(factory, SubjectId, TenantId, All);
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, All);
@@ -118,7 +118,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AnUnknownTaxRateIsNotFound()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var response = await DeleteTaxRateAsync(client, TenantId, Guid.CreateVersion7());
@@ -130,7 +130,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ReadPermissionAloneCannotDelete()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var manager = CreateClient(factory, SubjectId, TenantId, All);
         using var reader = CreateClient(factory, SubjectId, TenantId, ReadOnly);
@@ -147,8 +147,9 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeletingWritesExactlyOneAuditEvent()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var taxRateId = await CreateTaxRateAsync(client, TenantId, "IVA que sobra", 19);
@@ -166,7 +167,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AnInactiveTaxRateThatNobodyUsesIsStillDeletable()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
@@ -200,8 +201,9 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task AForeignKeyViolationOnDeleteSaysInUseAndNotTaxRateNotFound()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
 
         var taxRateId = await CreateTaxRateAsync(client, TenantId, "IVA en carrera", 19);
@@ -233,8 +235,9 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ARestrictViolationOnDeleteSaysInUse()
     {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         var taxRateId = await CreateTaxRateAsync(client, TenantId, "IVA en carrera", 19);
 
@@ -258,7 +261,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeletingARateAssignedToACustomerIs422()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var customers = CreateClient(
@@ -283,7 +286,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ARateUsedOnlyByABillingProfileCannotBeDeletedNorDeactivated()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var customers = CreateClient(
@@ -317,7 +320,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task ARateAssignedOnlyToACompanyCannotBeDeleted()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var companies = CreateClient(
@@ -342,7 +345,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
     [Fact]
     public async Task DeletingARateAssignedOnlyToAMergedCustomerIsAllowed()
     {
-        var factory = await sharedHost.StartTestAsync(connectionString => new QepApiFactory(connectionString));
+        var factory = await sharedHost.StartTestAsync();
         var database = sharedHost.Database;
         using var client = CreateClient(factory, SubjectId, TenantId, All);
         using var customers = CreateClient(
@@ -455,7 +458,7 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
         string tenantId,
         params string[] permissions)
     {
-        var client = factory.CreateClient();
+        var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         if (permissions.Length > 0)
@@ -464,28 +467,5 @@ public sealed class TaxRateDeletionApiTests(SharedCatalogHost sharedHost) : ICla
         }
 
         return client;
-    }
-
-    private sealed class QepApiFactory(string connectionString)
-        : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            // Fijado, nunca heredado de appsettings.json. SDD-CT-17.
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-        }
     }
 }

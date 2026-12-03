@@ -75,12 +75,14 @@ internal static class IncidentEndpoints
         Guid? warehouseId,
         string? status,
         string? type,
+        Guid? inboundDocumentId,
         int? page,
         int? pageSize,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(
-            new ListIncidentsQuery(tenantId, warehouseId, status, type, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize),
+            new ListIncidentsQuery(
+                tenantId, warehouseId, status, type, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize, inboundDocumentId),
             cancellationToken));
 
     private static async Task<IResult> ReportAsync(

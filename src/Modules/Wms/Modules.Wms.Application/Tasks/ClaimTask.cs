@@ -31,6 +31,7 @@ public sealed class ClaimTaskHandler(
     IClock clock,
     WarehouseTaskDtoComposer composer,
     IIncidentRepository incidents,
+    TaskClaimedNotifier claimedNotifier,
     IValidator<ClaimTaskCommand> validator)
     : ICommandHandler<ClaimTaskCommand, TaskDto>
 {
@@ -71,20 +72,33 @@ public sealed class ClaimTaskHandler(
             return renewed;
         }
 
+        // T6 V-2 (b): con mercancía en la mano (reclamante de una NeedsRecovery) sólo se retoma esa; reclamar otra es 409 con su id.
+        if (await tasks.FindNeedsRecoveryOfMemberAsync(command.TenantId, member, cancellationToken) is { } holding && holding.Id != task.Id)
+        {
+            throw new TaskMemberBusyException(holding.Id);
+        }
+
         // M3: por id sólo se reclama lo que se le ofreció a quien llama. El trabajo nuevo del pool llega por «siguiente».
         if (!IsOfferedTo(task, member))
         {
             throw new WmsDomainException(WmsErrorCodes.TaskNotOffered, "Esta tarea no se te ha ofrecido: pide la siguiente tarea.");
         }
 
-        task.Claim(member, command.DeviceId, clock.UtcNow);
+        var now = clock.UtcNow;
+        task.Claim(member, command.DeviceId, now);
+        await claimedNotifier.NotifyAsync(new TaskClaimed(task, member, now), cancellationToken);
         var dto = await composer.ComposeAsync(task, member, withEvents: false, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
     }
 
-    /// <summary>Una tarea del pool sólo se ofrece a quien la tenía reclamada y el barrido se la devolvió. La asignada a otra persona
-    /// sigue siendo asunto de <see cref="WarehouseTask.Claim"/>, que responde con su propio error.</summary>
+    /// <summary>Una tarea del pool sólo se ofrece a quien la tenía reclamada y el barrido se la devolvió; una <c>NeedsRecovery</c> (T6 §5.3),
+    /// sólo a su reclamante. La asignada a otra persona sigue siendo asunto de <see cref="WarehouseTask.Claim"/>, que responde con su propio
+    /// error.</summary>
     private static bool IsOfferedTo(WarehouseTask task, Guid member) =>
-        task.Status != WarehouseTaskStatus.Ready || (task.ClaimedByMemberId == member && task.LeaseToken is not null);
+        task.Status switch
+        {
+            WarehouseTaskStatus.Ready or WarehouseTaskStatus.NeedsRecovery => task.ClaimedByMemberId == member && task.LeaseToken is not null,
+            _ => true,
+        };
 }

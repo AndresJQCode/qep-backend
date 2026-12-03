@@ -17,6 +17,8 @@ public sealed class ListCustomersContactsTests
         public Task<CustomerCityRef?> FindCityAsync(Guid cityId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public bool HasRegionCatalog(string country) => throw new NotSupportedException();
+
         public Task<IReadOnlyDictionary<Guid, CustomerRegionRef>> FindRegionsAsync(
             IReadOnlyCollection<Guid> regionIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyDictionary<Guid, CustomerRegionRef>>(new Dictionary<Guid, CustomerRegionRef>());

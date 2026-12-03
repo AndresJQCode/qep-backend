@@ -1,0 +1,63 @@
+using Modules.Wms.Domain.Tasks;
+using Modules.Wms.Domain.Warehousing;
+
+namespace Modules.Wms.Application;
+
+/// <summary>Las ubicaciones de una bodega que podrían recibir lo recibido (spec T4 §5.3). Sólo tablas del módulo: lee
+/// <c>wms.locations</c> unida con un agregado de <c>wms.stock_balances</c>. <paramref name="excludedLocationIds"/> son las que no se
+/// piden (el origen y los bins que el operario reportó llenos); <paramref name="onlyLocationIds"/> acota a esas ubicaciones (para
+/// explicar por qué se sugirieron las que ya están guardadas). Devuelve sólo las físicas, activas y que admiten almacenamiento; el
+/// <see cref="PutawayRanker"/> repite el filtro y es quien decide.</summary>
+public interface IPutawayCandidateReader
+{
+    Task<IReadOnlyList<PutawayCandidate>> FindAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        Guid ownerId,
+        Guid variantId,
+        Guid? lotId,
+        IReadOnlyCollection<Guid> excludedLocationIds,
+        IReadOnlyCollection<Guid>? onlyLocationIds,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>Calcula y guarda en cada línea abierta de una tarea <c>Putaway</c> las (hasta tres) ubicaciones que el servidor sugiere
+/// (spec T4 §5.3). La sugerencia se calcula al reclamar y tras una confirmación parcial, no al crear: la ocupación cambia. Sólo
+/// lee; no bloquea nada.</summary>
+public sealed class PutawaySuggester(IPutawayCandidateReader candidates, IVariantProfileRepository profiles)
+{
+    /// <summary>Todas las líneas abiertas de la tarea.</summary>
+    public async Task SuggestAsync(WarehouseTask task, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        foreach (var line in task.Lines.Where(line => line.Status == TaskLineStatus.Open))
+        {
+            await SuggestLineAsync(task, line, new HashSet<LocationId>(), cancellationToken);
+        }
+    }
+
+    /// <param name="excluded">Ubicaciones que no se sugieren aunque parezcan candidatas (los bins reportados llenos).</param>
+    public async Task SuggestLineAsync(
+        WarehouseTask task, WarehouseTaskLine line, IReadOnlySet<LocationId> excluded, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(excluded);
+
+        var profile = await profiles.FindAsync(task.TenantId, line.RequireVariant(), cancellationToken);
+        var skipped = excluded.Append(line.FromLocationId).Select(location => location.Value).Distinct().ToList();
+        var found = await candidates.FindAsync(
+            task.TenantId,
+            task.WarehouseId.Value,
+            task.OwnerId.Value,
+            line.RequireVariant(),
+            line.LotId?.Value,
+            skipped,
+            null,
+            cancellationToken);
+
+        // Lo que falta, no lo planeado: tras una confirmación parcial el resto cabe o no cabe según lo que queda por llevar.
+        var ranked = PutawayRanker.Rank(found, profile?.StorageClass, line.Remaining, line.FromLocationId, excluded);
+        task.SuggestDestinations(line.Id, [.. ranked.Select(value => value.Candidate.Id)]);
+    }
+}

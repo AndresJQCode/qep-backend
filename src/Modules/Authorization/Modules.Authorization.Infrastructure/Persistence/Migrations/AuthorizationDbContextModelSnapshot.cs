@@ -93,6 +93,27 @@ namespace Modules.Authorization.Infrastructure.Persistence.Migrations
 
                     b.ToTable("role_seeds", "authorization");
                 });
+
+            modelBuilder.Entity("Modules.Authorization.Infrastructure.Persistence.RoleTemplateSeed", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TemplateKey")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("template_key");
+
+                    b.Property<DateTimeOffset>("SeededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seeded_at");
+
+                    b.HasKey("TenantId", "TemplateKey")
+                        .HasName("PK_role_template_seeds");
+
+                    b.ToTable("role_template_seeds", "authorization");
+                });
 #pragma warning restore 612, 618
         }
     }
