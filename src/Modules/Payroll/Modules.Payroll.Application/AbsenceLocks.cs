@@ -44,8 +44,9 @@ public sealed class AbsenceLocks(IPayrollPeriodRepository periods)
     }
 
     /// <summary>
-    /// MarkOutdated on every reached quincena that is Liquidated or Reopened (tracked); Draft is read when liquidating, and Approved and
-    /// Closed were already checked by <see cref="EnsureUnlockedAsync"/>. A write of only the notes reaches nothing.
+    /// MarkOutdated on every reached quincena that is Liquidated or Reopened (tracked); Draft is read when liquidating. Approved and Closed
+    /// were checked by <see cref="EnsureUnlockedAsync"/> with an untracked read; if the tracked one finds one (approved in between) and
+    /// what it reads changed, it is rejected the same way. A write of only the notes reaches nothing.
     /// </summary>
     public async Task MarkReachedOutdatedAsync(
         Guid tenantId,
@@ -64,6 +65,13 @@ public sealed class AbsenceLocks(IPayrollPeriodRepository periods)
             if (period is { Status: PayrollPeriodStatus.Liquidated or PayrollPeriodStatus.Reopened })
             {
                 period.MarkOutdated(actor, now);
+            }
+            else if (period is { Status: PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed }
+                && !AbsenceReach.Readings(before, period.StartDate, period.EndDate)
+                    .SequenceEqual(AbsenceReach.Readings(after, period.StartDate, period.EndDate)))
+            {
+                // Approved after EnsureUnlockedAsync read it (that read is not tracked): the same rejection, never a silent skip.
+                throw new PayrollDomainException(PayrollErrorCodes.PeriodNotEditable, NotEditableDetail);
             }
         }
     }

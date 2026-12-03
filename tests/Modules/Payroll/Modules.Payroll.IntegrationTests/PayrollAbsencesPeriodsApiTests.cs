@@ -331,6 +331,26 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
     }
 
     [Fact]
+    public async Task AClosedQuincenaAlsoRejectsWhatItReads()
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-10", "2026-12-15");
+        await OkAsync(await ActionAsync(scene, "close"));
+        Assert.Equal("Closed", (await PeriodAsync(scene)).GetProperty("status").GetString());
+
+        var create = await scene.Tenant.Payroll.PostAsJsonAsync(AbsencesUrl(scene), Body("2026-12-02", "2026-12-04"), Ct);
+        var moved = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-11", "2026-12-15"));
+        var deleted = await DeleteAsync(scene, Single(await ListAsync(scene)));
+        var notes = await UpdateAsync(scene, Single(await ListAsync(scene)), Body("2026-12-10", "2026-12-15", notes: "Solo texto"));
+
+        await ProblemAsync(create, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(moved, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        await ProblemAsync(deleted, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        Assert.Equal(HttpStatusCode.OK, notes.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task OnlyTheNotesOfAnAbsenceInAnApprovedQuincenaCanChange()
     {
         var scene = await ApprovedSceneAsync();
