@@ -5,6 +5,7 @@ using BuildingBlocks.Infrastructure.Imaging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace Bootstrapper.UnitTests.Imaging;
@@ -79,7 +80,84 @@ public sealed class ImageMetadataStripperTests
         Assert.Null(ImageMetadataStripper.Strip(png, ImageInputFormats.Png));
     }
 
+    // También en WebP la lista es de permitidos (VP8, VP8L, VP8X, ALPH, ANIM, ANMF): un bloque privado o desconocido no se copia.
+    [Theory]
+    [InlineData(WebpFileFormatType.Lossy)]
+    [InlineData(WebpFileFormatType.Lossless)]
+    public void AWebpKeepsOnlyTheAllowedChunks(WebpFileFormatType format)
+    {
+        var webp = Encode(new WebpEncoder { FileFormat = format });
+        var withPrivate = AppendRiffChunk(webp, "prVt", Secret);
+
+        var stripped = ImageMetadataStripper.Strip(withPrivate, ImageInputFormats.Webp);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+        string[] allowed = ["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF"];
+        Assert.All(RiffChunkTypesOf(stripped), type => Assert.Contains(type, allowed));
+        Assert.Equal((uint)(stripped.Length - 8), BinaryPrimitives.ReadUInt32LittleEndian(stripped.AsSpan(4)));
+        using var decoded = Image.Load<Rgba32>(stripped);
+        Assert.Equal((40, 30), (decoded.Width, decoded.Height));
+    }
+
+    // El EXIF sale y su bandera del VP8X se apaga, para que el archivo no anuncie un bloque que ya no tiene.
+    [Fact]
+    public void AWebpLosesItsExifAndTheVp8xFlag()
+    {
+        using var image = new Image<Rgba32>(40, 30, new Rgba32(10, 120, 200, 255));
+        image.Metadata.ExifProfile = new SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifProfile();
+        image.Metadata.ExifProfile.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Make, "GPS-SECRET-4.6097N");
+        using var stream = new MemoryStream();
+        image.Save(stream, new WebpEncoder { FileFormat = WebpFileFormatType.Lossy });
+        var webp = stream.ToArray();
+        Assert.Contains("EXIF", RiffChunkTypesOf(webp));
+
+        var stripped = ImageMetadataStripper.Strip(webp, ImageInputFormats.Webp);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+        Assert.DoesNotContain("EXIF", RiffChunkTypesOf(stripped));
+        Assert.Equal("VP8X", RiffChunkTypesOf(stripped)[0]);
+        Assert.Equal(0, stripped[20] & 0x08);
+        Assert.Null(Image.Identify(stripped).Metadata.ExifProfile);
+    }
+
+    // Una animación (ANIM/ANMF) nunca se publica tal cual: el motor sólo decodifica el primer frame.
+    [Fact]
+    public void AnAnimatedWebpIsNotKept()
+    {
+        var webp = AppendRiffChunk(Encode(new WebpEncoder()), "ANIM", [0, 0, 0, 0, 0, 0]);
+
+        Assert.Null(ImageMetadataStripper.Strip(webp, ImageInputFormats.Webp));
+    }
+
     private static byte[] Jpeg() => Encode(new JpegEncoder());
+
+    private static byte[] AppendRiffChunk(byte[] webp, string fourCc, byte[] data)
+    {
+        var padded = data.Length + (data.Length & 1);
+        var chunk = new byte[8 + padded];
+        Encoding.ASCII.GetBytes(fourCc).CopyTo(chunk, 0);
+        BinaryPrimitives.WriteInt32LittleEndian(chunk.AsSpan(4), data.Length);
+        data.CopyTo(chunk, 8);
+        byte[] result = [.. webp, .. chunk];
+        BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(4), (uint)(result.Length - 8));
+        return result;
+    }
+
+    private static List<string> RiffChunkTypesOf(byte[] webp)
+    {
+        var types = new List<string>();
+        var position = 12;
+        while (position + 8 <= webp.Length)
+        {
+            var length = BinaryPrimitives.ReadInt32LittleEndian(webp.AsSpan(position + 4));
+            types.Add(Encoding.ASCII.GetString(webp, position, 4));
+            position += 8 + length + (length & 1);
+        }
+
+        return types;
+    }
 
     private static byte[] Encode(SixLabors.ImageSharp.Formats.ImageEncoder encoder)
     {

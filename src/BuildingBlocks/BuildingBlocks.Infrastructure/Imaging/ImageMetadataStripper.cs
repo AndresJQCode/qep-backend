@@ -197,7 +197,15 @@ internal static class ImageMetadataStripper
     private const byte VP8XExifFlag = 0x08;
     private const byte VP8XXmpFlag = 0x04;
 
-    // Los bloques ICCP, EXIF y XMP salen, y sus banderas del encabezado VP8X se apagan para que el archivo siga siendo válido.
+    // Lista de permitidos, como en PNG: sólo los bloques de imagen. ANIM y ANMF están en la lista para nombrarlos, pero una animación
+    // da null más abajo.
+    private static readonly HashSet<string> WebpAllowedChunks = new(StringComparer.Ordinal)
+    {
+        "VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF",
+    };
+
+    // Todo bloque fuera de la lista (ICCP, EXIF, XMP, uno privado o desconocido) sale, y las banderas de ICC, EXIF y XMP del
+    // encabezado VP8X se apagan para que el archivo siga siendo válido.
     private static byte[]? StripWebp(byte[] content)
     {
         if (content.Length < 20
@@ -228,7 +236,7 @@ internal static class ImageMetadataStripper
                 return null;
             }
 
-            if (fourCc is "ICCP" or "EXIF" or "XMP ")
+            if (!WebpAllowedChunks.Contains(fourCc))
             {
                 removed = true;
             }
