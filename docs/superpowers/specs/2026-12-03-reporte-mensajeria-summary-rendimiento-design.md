@@ -2,8 +2,8 @@
 
 - **Tarjeta:** <https://trello.com/c/DXMhoHyY> (`[backend]`).
 - **Rama:** `fix/reporte-mensajeria-summary-lento`, desde `develop` `c8bb2a813`.
-- **Estado:** borrador. **Pide la aprobación del owner** antes de implementar: el arreglo que sí resuelve los 24 meses
-  necesita un índice nuevo sobre `messaging.messages` (D-1, D-2).
+- **Estado:** D-1 a D-7 aprobadas por el owner; E-1 a E-3, F-1 y F-2 respondidas el 2026-12-03 (§ 9). **§ 9 manda** sobre lo que
+  digan las secciones anteriores del candado, la migración y el tiempo de espera.
 - **Fuente de las consultas:** `src/Modules/Messaging/Modules.Messaging.Infrastructure/Persistence/MessagingReportSource.cs`
   (`LoadAsync`, `SessionStarts`, `OpenedByAutomation`). El handler llama `LoadAsync` dos veces (periodo actual y anterior)
   y después `ChannelsWithDataAsync` (`GetMessagingReportSummary.cs:174-181`).
@@ -283,7 +283,8 @@ merge (regla de migraciones), aunque no borre datos.
 - **D-4. ¿JIT apagado dónde?** (a) `SET LOCAL jit = off` en las consultas de `MessagingReportSource` (código, se prueba con T-4).
   (b) `ALTER ROLE` en producción, para todo el backend. (c) Dejarlo. Recomendación: **(a)**: acotado al reporte, versionado y sin
   tocar infraestructura.
-- **D-5. ¿Tiempo de espera explícito para el reporte?** Hoy no hay. Opciones: (a) fijar un `CommandTimeout` propio para las consultas
+- **D-5. CAMBIADA por E-3 y F-2 (§ 9): el tope es de 45 s por sentencia y al vencer sale 422 en `from`, no 500.** Texto original:
+  **¿Tiempo de espera explícito para el reporte?** Hoy no hay. Opciones: (a) fijar un `CommandTimeout` propio para las consultas
   del reporte (por ejemplo 120 s, por debajo de los 240 s del ingress), que sigue saliendo como 500 `server.unexpected`; (b) además un
   código propio para «tardó demasiado», que **sí** cambia el contrato (un código de error nuevo para el frontend). Recomendación:
   **(a)**, después de T-5, y (b) sólo si el owner lo pide. (b) es decisión del owner.
@@ -302,5 +303,93 @@ merge (regla de migraciones), aunque no borre datos.
 - El periodo anterior de cada rango por separado (el handler corre los dos; sumando, el tiempo del endpoint es aproximadamente el doble
   de cada celda del periodo actual, más `ChannelsWithDataAsync`).
 - El `CommandTimeout` efectivo (C-5).
+
+## 9. Respuestas del owner y lo que se implementó (2026-12-03)
+
+Respuesta en la tarjeta a F-1 y F-2 (2026-12-03, 08:30), literal, como la transmitió la sesión que coordina:
+
+> cambiar: f-1 como es para eliminar un indice apruebo la migración con drop / f-2 lo recomendado
+
+### E-1. El candado de arranque sondea
+
+Lo que decía § 4.2 era falso: la sesión del candado **sí** retenía `backend_xmin`, la que lo tenía (Npgsql deja abierto el portal
+sin nombre del último `SELECT`) y la que lo esperaba. Un pod esperando en `pg_advisory_xact_lock` trababa el
+`CREATE INDEX CONCURRENTLY` del otro, sin deadlock detectable, y al cortarse quedaba el índice `INVALID`.
+
+`StartupLock` ahora prueba con `pg_try_advisory_xact_lock` cada 500 ms, y después de cada intento manda una sentencia de utilidad que
+cierra el portal. Cada intento va en su propia transacción: `CONCURRENTLY` anota a quien tenga una instantánea en ese momento y espera
+a que termine su **transacción**, no sólo la instantánea. La clave es la misma, así que pods viejos y nuevos siguen excluyéndose.
+
+### E-2 y F-1. La migración del índice
+
+F-1: el owner autoriza `DROP INDEX` **sólo** para `messaging."IX_messages_conversation_created"` y su copia `_invalid`. La migración
+`20261203125545_AddMessagesConversationCreatedIndex` no toca datos, columnas ni otros índices:
+
+1. si hay un inválido y otra sesión todavía construye un índice sobre la tabla, falla con `55006` sin tocar nada;
+2. suelta un `_invalid` sobrante de una corrida que murió;
+3. si el índice está `INVALID`, lo renombra a `_invalid`;
+4. `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: con uno válido no hace nada;
+5. suelta el renombrado.
+
+`Down` suelta el índice. Es aditiva: el código viejo no nota el índice.
+
+**Tiempo de espera:** 1800 s sólo para ella (`MessagingDatabaseInitializer`); las demás migraciones y la app conservan el suyo. Va por
+encima de los 180 s del `startupProbe` a propósito: si cortara el cliente, cada arranque cancelaría la construcción y empezaría de cero.
+
+**El `55006` sí reinicia el pod en bucle mientras dura la construcción, y se acaba solo:** ningún reinicio toca el índice, y cuando
+termina, el siguiente arranque lo encuentra válido. Esperar dentro de la migración no lo evita (el probe mata al pod a los 180 s) y
+apartar un índice a medio construir sería un bucle sin fin. Entre tanto atienden los pods viejos. Un autovacuum sobre `messages` da el
+mismo `55006`, pero sólo si además hay un índice inválido. El rollout puede darse por vencido (`progressDeadlineSeconds`) antes de que
+termine.
+
+**Riesgo del despliegue:** un pod con el código **anterior** que espere el candado mientras la migración crea el índice la traba (probado:
+el `CREATE` venció y quedó `indisvalid = false`). Puede pasar si un pod viejo se reinicia durante el rollout. Con el índice ya creado a
+mano no pasa: la migración no espera a ninguna instantánea
+(`TheMigrationKeepsAValidHandMadeIndexWithoutWaitingForOtherSnapshots`).
+
+### SQL manual, antes del despliegue
+
+Lo corre el owner en producción, por conexión directa y no por PgBouncer, **fuera de una transacción** y una sentencia a la vez. No
+bloquea la ingesta. Se despliega sólo después de que termine y la verificación dé `true`.
+
+```sql
+-- 1. Crear
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "IX_messages_conversation_created"
+    ON messaging.messages (conversation_id, created_at);
+
+-- 2. Verificar: indisvalid = true, y la definición es btree (conversation_id, created_at)
+SELECT i.indisvalid, pg_get_indexdef(i.indexrelid)
+FROM pg_index i
+WHERE i.indexrelid = 'messaging."IX_messages_conversation_created"'::regclass;
+
+-- Avance, desde otra sesión
+SELECT pid, phase, blocks_done, blocks_total, lockers_done, lockers_total FROM pg_stat_progress_create_index;
+```
+
+**Si da `indisvalid = false`:** primero confirma con la consulta de avance que nadie lo sigue construyendo. Si está vacía, suéltalo y
+repite el paso 1 (es un índice, no datos):
+
+```sql
+DROP INDEX CONCURRENTLY messaging."IX_messages_conversation_created";
+```
+
+Si prefieres no repetirlo a mano, la migración lo reemplaza al arrancar.
+
+### E-3 y F-2. Tope de 45 s por sentencia
+
+`SET LOCAL statement_timeout = '45s'` en la transacción de sólo lectura de `MessagingReportSource.ReadAsync`. Al vencer, el `57014` se
+traduce en Infrastructure a `ValidationException`: **422 `validation.failed` con `errors.from`** = «El reporte tardó demasiado. Elige un
+rango de fechas más corto e intenta de nuevo.», como `MessageSearch` con `q`. Aplica a todas las consultas del reporte, también a
+`/reports/waits/summary`. No hay código nuevo, pero la ruta pasa de 500 a 422 en ese caso. Si cancela el cliente, sigue saliendo
+`OperationCanceledException`. Un `pg_cancel_backend` a mano también da 422: trae el mismo `57014`.
+
+El tope es por sentencia: una petición manda varias, así que el total puede pasar de 45 s. El `CommandTimeout` de 120 s del cliente
+queda por si Postgres no contesta, y ahí sí sale 500.
+
+### Sin verificar
+
+El comportamiento por PgBouncer, el tiempo del índice en producción, y que Postgres siga construyendo cuando Kubernetes mata al pod.
 
 Risk: medio — la reescrita cambia por dentro la consulta que da los números del reporte (lo cubren T-0, T-1 y la comparación fila a fila), y el índice es una migración sobre la tabla que recibe la ingesta, con `CONCURRENTLY` sin precedente en el repo y efecto en el arranque sin verificar.
