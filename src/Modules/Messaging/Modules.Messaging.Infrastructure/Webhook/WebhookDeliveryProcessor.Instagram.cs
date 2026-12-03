@@ -162,7 +162,7 @@ internal sealed partial class WebhookDeliveryProcessor
                 var candidates = await dbContext.Database.SqlQuery<Guid>(
                     $"""
                     SELECT assigned_member_id AS "Value" FROM messaging.conversations
-                    WHERE tenant_id = {route.TenantId} AND customer_id = {customer.CustomerId} AND assigned_member_id IS NOT NULL
+                    WHERE tenant_id = {route.TenantId} AND customer_id = {customer.CustomerId} AND assigned_member_id IS NOT NULL AND status <> 'Resolved'
                     ORDER BY last_activity_at DESC
                     LIMIT 1
                     """).ToListAsync(cancellationToken);
