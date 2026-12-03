@@ -35,6 +35,27 @@ internal sealed class HandlingUnitRepository(WmsDbContext dbContext) : IHandling
             .ThenBy(unit => unit.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken)
+    {
+        if (sourceIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var ids = sourceIds.Distinct().ToArray();
+        var rows = await dbContext.Set<HandlingUnit>().AsNoTracking()
+            .Where(unit => unit.TenantId == tenantId
+                && unit.SourceType == sourceType
+                && unit.SourceId != null
+                && ids.Contains(unit.SourceId.Value)
+                && unit.Status != HandlingUnitStatus.Closed)
+            .GroupBy(unit => unit.SourceId!.Value)
+            .Select(group => new { SourceId = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.SourceId, row => row.Count);
+    }
+
     public async Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken)
     {

@@ -7370,6 +7370,37 @@ Errores: `wms.inventory_event_stop.not_found` (404) y `wms.inventory_event_stop.
 marca el mensaje procesado **sin efecto**: el inventario de ese evento no se aplica, los siguientes del documento sí, en orden, y se audita
 (`wms.inventory_event.discarded`).
 
+#### Pedidos de salida: totales y conteo de placas
+
+Spec `docs/superpowers/specs/2026-12-02-wms-totales-salida-design.md`. Sin migración ni permisos nuevos: son campos aditivos de lectura.
+
+`OutboundOrderDto` (la ficha y lo que devuelven `POST /outbound-orders`, `GET /outbound-orders/{id}`, `allocate`, `dispatch`, `accept-short` y
+`cancel`) trae, **al final y nunca nulos**, seis campos que el servidor suma para que la consola no sume en el navegador (BFF):
+
+| Campo               | Qué es                                                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `quantityTaken`     | `quantityInHand + quantityPicked`: lo que ya salió hacia empaque (incluye lo cruzado)                                                       |
+| `quantityInHand`    | lo que un operario lleva ahora (reservas abiertas del pedido en `HANDLING`)                                                                 |
+| `quantityPicked`    | «en empaque»: lo entregado en una estación. **Acumulado**, no baja al empacar ni al despachar                                               |
+| `quantityPacked`    | lo que quedó en placas **al terminar el empaque**; 0 mientras se empaca                                                                     |
+| `quantityWaived`    | lo renunciado con `accept-short`: pedido = asignado + en espera + faltante + renunciado                                                     |
+| `handlingUnitCount` | placas no `Closed` del pedido; **despachado**, con cuántas salió (placas distintas de sus reservas `Consumed`, igual al evento del despacho) |
+
+Cada total es la suma de las líneas **no canceladas** y vale 0 en un pedido cancelado (`IsVoid` en `OutboundOrderComposer`: una sola regla para
+línea, ficha y lista, salvo el `quantityWaived` de la línea, que viaja sin ella). Mezclan unidades base: comparan avance contra lo pedido, no son una cantidad física. `LineCount` sigue contando también las
+canceladas. La lista (`OutboundOrderSummaryDto`) no gana campos, pero su `handlingUnitCount` usa la misma regla de la ficha (antes era 0 mientras se
+empacaba y después de despachar) y sus `quantityPacked` y `quantityInHand` de lo cancelado pasaron a 0.
+
+- **Cancelado y vuelto a liberar:** el pedido cancelado y su reemplazo comparten `OrderId` y `OrderLineId`; sin el `IsVoid` en `InHandOf`, el
+  cancelado mostraba lo que el operario lleva para el nuevo (probado en `OutboundTotalsApiTests`). **`allocations` de la ficha del cancelado
+  tiene el mismo defecto y sigue sin arreglar** (filtra por `OrderId` y `OrderLineId`, sin mirar el estado ni el pedido de salida): muestra las
+  reservas abiertas del reemplazo.
+- **Sin N+1 en la lista:** `ComposeSummariesAsync` hace como máximo dos consultas de conteo por página (`IHandlingUnitRepository.CountLiveBySourceAsync`
+  para los no despachados y `IOutboundReservations.CountDispatchedUnitsAsync` para los `Shipped`), ambas con el tenant. La de despachados mira
+  `demand_id` (el pedido de Quotations), por eso sólo se llama con pedidos `Shipped`: un cancelado puede compartirlo con su reemplazo.
+- **Respuestas repetidas:** liberar y despachar guardan su JSON en el recibo de idempotencia; el reintento de una operación anterior al despliegue
+  llega sin los campos nuevos. Es inocuo: la consola los lee como ausentes y el siguiente `GET` los trae.
+
 ## Verificación
 
 ```powershell

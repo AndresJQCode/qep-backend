@@ -189,6 +189,28 @@ internal sealed class OutboundReservations(WmsDbContext dbContext) : IOutboundRe
             """).ToListAsync(cancellationToken);
         return rows.ToHashSet();
     }
+
+    public async Task<IReadOnlyDictionary<Guid, int>> CountDispatchedUnitsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken)
+    {
+        if (orderIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var ids = orderIds.Distinct().ToArray();
+        var rows = await dbContext.Set<Reservation>()
+            .AsNoTracking()
+            .Where(reservation => reservation.TenantId == tenantId
+                && reservation.DemandType == InventoryDocumentTypes.Order
+                && ids.Contains(reservation.DemandId)
+                && reservation.Status == ReservationStatus.Consumed
+                && reservation.HandlingUnitId != null)
+            .GroupBy(reservation => reservation.DemandId)
+            .Select(group => new { OrderId = group.Key, Count = group.Select(reservation => reservation.HandlingUnitId).Distinct().Count() })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.OrderId, row => row.Count);
+    }
 }
 
 /// <summary>Los saldos que la estrategia puede apartar (spec T5 §5.4), sin bloquear. SQL crudo: filtra en la base lo que la estrategia no debe

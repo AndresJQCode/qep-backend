@@ -98,7 +98,15 @@ public sealed record OutboundOrderLineDto(
 
 /// <summary>T7 §6.3 (BFF): <c>HandlingUnits</c> son las placas vivas del pedido (no <c>Closed</c>) con su contenido, porque la pantalla de despacho
 /// las dibuja y las verifica sin pedir cada placa; tras el despacho van vacías (se cerraron). <c>Partial</c> dice que el supervisor aceptó
-/// despachar con menos (<c>accept-short</c>) y cada línea trae lo renunciado en <c>QuantityWaived</c>.</summary>
+/// despachar con menos (<c>accept-short</c>) y cada línea trae lo renunciado en <c>QuantityWaived</c>.
+/// Totales del pedido (spec 2026-12-02, BFF): la pantalla no puede sumarlos sin cargar todas las líneas ni saber que lo cancelado no cuenta ni qué
+/// ubicación es <c>HANDLING</c>. Cada uno es la suma de las líneas no canceladas y vale 0 en un pedido cancelado. <c>QuantityTaken</c> =
+/// <c>QuantityInHand</c> + <c>QuantityPicked</c> (lo que ya salió hacia empaque; incluye lo cruzado). <c>QuantityPicked</c> es «en empaque»,
+/// acumulado: no baja al empacar ni al despachar. <c>QuantityPacked</c> es lo que quedó en placas al terminar el empaque (0 mientras se empaca).
+/// <c>QuantityWaived</c> es lo renunciado con <c>accept-short</c>: con él, pedido = asignado + en espera + faltante + renunciado. No se suman entre
+/// sí y mezclan unidades base (sirven para comparar el avance contra lo pedido, no como cantidad física). <c>HandlingUnitCount</c>: las placas no
+/// cerradas del pedido; despachado, con cuántas salió (placas distintas de sus reservas consumidas); la lista usa la misma regla. 0 es un valor
+/// real, nunca nulo.</summary>
 public sealed record OutboundOrderDto(
     Guid Id,
     Guid OrderId,
@@ -131,7 +139,13 @@ public sealed record OutboundOrderDto(
     string? TrackingNumber = null,
     bool Partial = false,
     IReadOnlyList<HandlingUnitDto>? HandlingUnits = null,
-    DateTimeOffset? CrossDockWaitingSince = null);
+    DateTimeOffset? CrossDockWaitingSince = null,
+    decimal QuantityTaken = 0,
+    decimal QuantityInHand = 0,
+    decimal QuantityPicked = 0,
+    decimal QuantityPacked = 0,
+    decimal QuantityWaived = 0,
+    int HandlingUnitCount = 0);
 
 /// <summary>422 <c>wms.outbound.order_not_releasable</c>: el pedido no está <c>Open</c> y <c>NotPrepared</c>.</summary>
 public sealed class OutboundOrderNotReleasableException(string status, string fulfillmentStatus)
