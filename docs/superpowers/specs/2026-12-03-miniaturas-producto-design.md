@@ -3,7 +3,7 @@
 Fecha: 2026-12-03 · Tarjeta: <https://trello.com/c/5522Naqx> · Frontend: <https://trello.com/c/ZGEVCLKc> · Rama:
 `feature/miniaturas-producto`, desde `develop` `f5c144811`.
 
-**Estado:** borrador, pendiente de aprobación del owner. Agrega tres campos al contrato HTTP.
+**Estado:** aprobado. Respuesta del owner (2026-12-03, comentario en la tarjeta): «aprobado», contrato y D-1 a D-7 como se recomiendan.
 
 ## 1. Pedido (literal de la tarjeta)
 
