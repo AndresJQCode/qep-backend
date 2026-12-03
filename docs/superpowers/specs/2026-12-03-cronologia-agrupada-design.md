@@ -3,7 +3,7 @@
 - **Fecha:** 2026-12-03
 - **Tarjeta:** <https://trello.com/c/xhmOloIx>
 - **Rama:** `feature/cronologia-agrupada` (desde `develop` `336cc3872`)
-- **Estado:** borrador, **pide aprobación del owner** (§ 4): cambia lo que significa una entrada del historial.
+- **Estado:** aprobado. Respuesta del owner (2026-12-03, comentario en la tarjeta): «aprobado», para D-1 a D-7 como se recomiendan.
 
 ## 1. Pedido (copia literal)
 
