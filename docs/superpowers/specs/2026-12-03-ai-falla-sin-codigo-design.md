@@ -1,6 +1,7 @@
 # Agentes de IA: toda falla con su código y visible en el historial
 
-Fecha: 2026-12-03. Estado: **propuesto; espera la aprobación del owner** (D-1 a D-7; cambia el contrato HTTP).
+Fecha: 2026-12-03. Estado: **aprobado por el owner el 2026-12-03** (D-1 a D-7, todas como se recomiendan; cambia el contrato HTTP). Respuesta
+literal, comentario en la tarjeta: «aprobado».
 Tarjeta: <https://trello.com/c/Bx8aetg7>. Verificado sobre `develop` `336cc3872`; el frontend, sobre su `develop`
 `1d345247`.
 
