@@ -31,6 +31,27 @@ public sealed class IncomeAndRecurringRuleTests
     }
 
     [Fact]
+    public void AnOccasionalIncomeHasItsOwnTotalAndItsTrace()
+    {
+        var other = EngineTestData.Income(SystemConceptKey.OtherIncome, 300_000m, false);
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1)) with { Incomes = [other, EngineTestData.Occasional(200_000.60m)] };
+
+        var outcome = IncomeRule.Compute(input);
+
+        Assert.Equal(0m, outcome.SalaryIncome);
+        Assert.Equal(300_000m, outcome.NonSalaryIncome);
+        Assert.Equal(200_001m, outcome.OccasionalIncome);
+        var (plain, occasional) = (outcome.Lines[0], outcome.Lines[1]);
+        Assert.False(occasional.SalaryConstitutive);
+        Assert.Contains(occasional.Trace.Inputs, item => item.Name == "Pago ocasional" && Equals(item.Value, true));
+        Assert.Equal(
+            "Ocasional o por mera liberalidad (CST art. 128): no suma al IBC ni al total del 40 %. Depende de los hechos: si es habitual, la UGPP puede sumarlo",
+            occasional.Trace.Note);
+        Assert.Equal(["Valor capturado", "Constitutivo de salario"], plain.Trace.Inputs.Select(item => item.Name));
+        Assert.Null(plain.Trace.Note);
+    }
+
+    [Fact]
     public void AProportionalRecurringFollowsTheDays()
     {
         var recurringId = Guid.NewGuid();
