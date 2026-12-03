@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
 using static Modules.Tenancy.IntegrationTests.MemberWorkspaceApiHarness;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
@@ -165,6 +166,28 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
             HttpStatusCode.Forbidden, "authorization.denied");
     }
 
+    // Un origen inactivo: con la caché tibia lo corta la relectura; fría, falta el claim de tenant. El mismo 403 en los dos.
+    [Fact]
+    public async Task AnInactiveOriginTenantIsForbiddenWithAWarmOrAColdPermissionCache()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        Assert.Equal(HttpStatusCode.OK, (await AuthorizationAsync(owner.Client, owner.TenantId)).StatusCode);
+        var body = new { displayName = "Mi Tienda", slug = NewSlug() };
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+            $"UPDATE tenancy.tenants SET status = 'Suspended' WHERE id = {owner.TenantId}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, (await AuthorizationAsync(owner.Client, owner.TenantId)).StatusCode);
+        await AssertProblemAsync(
+            await PostAsync(owner.Client, owner.TenantId, body), HttpStatusCode.Forbidden, "authorization.denied");
+
+        await scope.ServiceProvider.GetRequiredService<ITenantAccessVersion>().BumpAsync(owner.TenantId, Ct);
+        await AssertProblemAsync(
+            await PostAsync(owner.Client, owner.TenantId, body), HttpStatusCode.Forbidden, "authorization.denied");
+    }
+
     [Fact]
     public async Task ItNeedsTheCsrfHeaderAndASession()
     {
@@ -257,9 +280,41 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         Assert.Equal(1, await dbContext.Tenants.CountAsync(tenant => tenant.Slug == body.slug, Ct));
         Assert.Equal(1, await dbContext.Memberships.CountAsync(membership => membership.UserId == loserId, Ct));
-        Assert.Equal(0, await dbContext.Database.SqlQuery<int>(
-            $"SELECT count(*)::int AS \"Value\" FROM audit.entries WHERE actor_id = {loserId} AND action = 'tenancy.workspace.created'")
-            .SingleAsync(Ct));
+        // Sólo la fila del registro de su tenant de origen: ni la de «registered» ni la de «created» del que perdió.
+        Assert.Equal(
+            ["tenancy.tenant.registered"],
+            await dbContext.Database.SqlQuery<string>($"""
+                SELECT action AS "Value" FROM audit.entries
+                WHERE actor_id = {loserId} AND action IN ('tenancy.tenant.registered', 'tenancy.workspace.created')
+                """).ToListAsync(Ct));
+    }
+
+    // D-6: el candado por persona hace exacto el tope. Con 4 de 5, dos pedidos distintos a la vez: entra uno.
+    [Fact]
+    public async Task TwoDifferentRequestsAtOnceDoNotPassTheDailyLimit()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        // El del registro y estos tres son los cuatro.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(
+                HttpStatusCode.Created,
+                (await PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() })).StatusCode);
+        }
+
+        var responses = await Task.WhenAll(
+            PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() }),
+            PostAsync(owner.Client, owner.TenantId, new { displayName = "Mi Tienda", slug = NewSlug() }));
+
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        await AssertProblemAsync(
+            Assert.Single(responses, response => response.StatusCode != HttpStatusCode.Created),
+            HttpStatusCode.TooManyRequests, "tenancy.workspace_creation.limit_reached");
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Equal(5, await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Memberships
+            .CountAsync(membership => membership.UserId == owner.UserId, Ct));
     }
 
     // D-6: el tenant del registro es el primero de los cinco.
@@ -331,7 +386,7 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
 
         var history = await operatorClient.GetFromJsonAsync<JsonElement>(OperatorUrl($"{owner.TenantId}/history"), Ct);
         Assert.Equal(
-            ["workspace_creation|nonpayment|active->inactive", "workspace_creation|contract|inactive->active"],
+            ["workspaces|nonpayment|active->inactive", "workspaces|contract|inactive->active"],
             history.GetProperty("items").EnumerateArray().Select(batch =>
             {
                 var change = Assert.Single(batch.GetProperty("changes").EnumerateArray());
