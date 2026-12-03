@@ -40,7 +40,11 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         new PngConfigurationModule(),
         new WebpConfigurationModule());
 
-    private static readonly DecoderOptions DetectOptions = new() { Configuration = Restricted };
+    // Sólo se decodifica y se codifica el primer frame (MaxFrames = 1 en todas las DecoderOptions): el tope de píxeles mide un frame,
+    // y un WebP o PNG animado con muchos frames lo multiplicaría al decodificarlos todos.
+    private const int MaxFrames = 1;
+
+    private static readonly DecoderOptions DetectOptions = new() { Configuration = Restricted, MaxFrames = MaxFrames };
 
     private readonly SemaphoreSlim _gate;
 
@@ -97,7 +101,12 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             return ImageOptimizationResult.NotAnImage;
         }
 
-        var readOptions = new DecoderOptions { Configuration = Restricted, SkipMetadata = input is ImageInputFormats.Png };
+        var readOptions = new DecoderOptions
+        {
+            Configuration = Restricted,
+            MaxFrames = MaxFrames,
+            SkipMetadata = input is ImageInputFormats.Png,
+        };
         var info = Image.Identify(readOptions, content);
         if ((long)info.Width * info.Height > MaximumSourcePixels)
         {
@@ -111,6 +120,7 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             ? new DecoderOptions
             {
                 Configuration = Restricted,
+                MaxFrames = MaxFrames,
                 SkipMetadata = readOptions.SkipMetadata,
                 // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa del lado máximo.
                 TargetSize = new Size(profile.MaxLongSide, profile.MaxLongSide),

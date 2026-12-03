@@ -114,6 +114,12 @@ internal static class ImageMetadataStripper
 
             var type = System.Text.Encoding.ASCII.GetString(content, position + 4, 4);
             var size = 12 + length;
+            // Un PNG animado (APNG) nunca se publica tal cual: el motor sólo decodifica el primer frame.
+            if (type == "acTL")
+            {
+                return null;
+            }
+
             if (PngMetadataChunks.Contains(type))
             {
                 removed = true;
@@ -158,6 +164,12 @@ internal static class ImageMetadataStripper
             var length = BinaryPrimitives.ReadInt32LittleEndian(content.AsSpan(position + 4));
             var size = 8L + length + (length & 1);
             if (length < 0 || position + size > content.Length)
+            {
+                return null;
+            }
+
+            // Una animación nunca se publica tal cual: el motor sólo decodifica el primer frame.
+            if (fourCc is "ANIM" or "ANMF")
             {
                 return null;
             }

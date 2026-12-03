@@ -214,6 +214,34 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal(webp, image.Content);
     }
 
+    // El tope de píxeles mira ancho por alto de un frame: un WebP o PNG animado decodificaría todos sus frames. Sólo se decodifica y
+    // se codifica el primero, y una animación nunca se publica tal cual por el camino «nunca empeora». El PNG animado no se arma acá:
+    // ImageSharp 3.1.12 no lee de vuelta el APNG que escribe (InvalidImageContentException en Identify); su lado de «nunca empeora» lo
+    // cubre ImageMetadataStripperTests.
+    [Theory]
+    [InlineData("webp", 1700)]
+    [InlineData("webp", 300)]
+    public async Task OnlyTheFirstFrameOfAnAnimationIsDecoded(string format, int width)
+    {
+        using var animation = Noisy(width, 100);
+        for (var frame = 1; frame < 4; frame++)
+        {
+            using var next = new Image<Rgba32>(width, 100, new Rgba32((byte)(frame * 60), 20, 200, 255));
+            animation.Frames.AddFrame(next.Frames.RootFrame);
+        }
+
+        using var stream = new MemoryStream();
+        animation.Save(stream, format == "webp" ? new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = 10 } : new PngEncoder());
+        var source = stream.ToArray();
+        // Sin esto la prueba pasaría en falso si el codificador no hubiera escrito la animación.
+        Assert.Equal(4, Image.Identify(source).FrameMetadataCollection.Count);
+
+        var image = await OptimizeAsync(source, ImageProfiles.CatalogPhoto);
+
+        using var decoded = Image.Load(image.Content);
+        Assert.Equal(1, decoded.Frames.Count);
+    }
+
     [Fact]
     public async Task ABeyondFortyMegapixelImageIsTooLarge()
     {
