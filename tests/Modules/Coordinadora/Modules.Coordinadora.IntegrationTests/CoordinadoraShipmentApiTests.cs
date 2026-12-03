@@ -1,0 +1,178 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Coordinadora.Application;
+using Modules.Coordinadora.Domain;
+using static Modules.Coordinadora.IntegrationTests.CoordinadoraApiHarness;
+
+namespace Modules.Coordinadora.IntegrationTests;
+
+/// <summary>Spec 2026-11-21 §5.3 a §5.5: generar la guía de un pedido contra el doble de Coordinadora. Una guía nunca se reenvía.</summary>
+public sealed class CoordinadoraShipmentApiTests
+{
+    [Fact]
+    public async Task TheGuideIsSentAfterThePendingRowIsCommittedAndASecondPostDoesNotCallAgain()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        string? statusSeenByCoordinadora = null;
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, async _ =>
+        {
+            // Lo que otra conexión ve mientras Coordinadora contesta: la fila tiene que estar commiteada antes de la llamada.
+            statusSeenByCoordinadora = (await world.ShipmentRowsAsync()).Single().Status;
+            return FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber);
+        });
+
+        var first = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var second = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        Assert.Equal("Pending", statusSeenByCoordinadora);
+        Assert.Equal("Created", first.GetProperty("status").GetString());
+        Assert.Equal(FakeCoordinadoraApi.GuideNumber, first.GetProperty("guideNumber").GetString());
+        Assert.True(first.GetProperty("hasLabel").GetBoolean());
+        Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+        Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+
+        // El rótulo guardado al crear se entrega sin volver a llamar.
+        var label = await world.Client.GetAsync($"{world.ShipmentRoute}/label", ct);
+        Assert.Equal(HttpStatusCode.OK, label.StatusCode);
+        Assert.Equal(FakeCoordinadoraApi.LabelPdf, await label.Content.ReadAsByteArrayAsync(ct));
+        Assert.Single(world.Coordinadora.Calls);
+    }
+
+    [Fact]
+    public async Task A5xxLeavesTheGuideUnknownWithoutResendingAndResolveExistsCreatesIt()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.Text(HttpStatusCode.ServiceUnavailable, "upstream down")));
+
+        var unknown = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var again = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        Assert.Equal("Unknown", unknown.GetProperty("status").GetString());
+        Assert.Equal("Unknown", again.GetProperty("status").GetString());
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+
+        var resolved = await ReadAsync(await world.Client.PostAsJsonAsync(
+            $"{world.ShipmentRoute}/resolve", new { outcome = "exists", guideNumber = "98765432109" }, ct));
+        Assert.Equal("Created", resolved.GetProperty("status").GetString());
+        Assert.Equal("98765432109", resolved.GetProperty("guideNumber").GetString());
+        Assert.Equal([("Created", (string?)"98765432109")], await world.ShipmentRowsAsync());
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+    }
+
+    [Fact]
+    public async Task ATimeoutLeavesTheGuideUnknownAndResolveMissingFreesTheOrder()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        // Lo que lanza HttpClient cuando vence su Timeout: TaskCanceledException sin que el token de quien llama esté cancelado.
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => throw new TaskCanceledException("timeout"));
+
+        var unknown = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        Assert.Equal("Unknown", unknown.GetProperty("status").GetString());
+
+        var missing = await ReadAsync(await world.Client.PostAsJsonAsync($"{world.ShipmentRoute}/resolve", new { outcome = "missing" }, ct));
+        Assert.Equal("Failed", missing.GetProperty("status").GetString());
+
+        // Liberado: el siguiente POST arma una fila nueva y sí llama.
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber)));
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        Assert.Equal("Created", created.GetProperty("status").GetString());
+        Assert.Equal(2, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+        Assert.Equal([("Failed", (string?)null), ("Created", FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+    }
+
+    [Fact]
+    public async Task TwoSimultaneousPostsLeaveASingleGuide()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, async _ =>
+        {
+            // Coordinadora tarda: la segunda petición llega mientras la primera espera la respuesta.
+            await release.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+            return FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber);
+        });
+
+        var first = world.Client.PostAsync(world.ShipmentRoute, null, ct);
+        var second = world.Client.PostAsync(world.ShipmentRoute, null, ct);
+        var settled = await Task.WhenAny(first, second);
+        var early = await ReadAsync(await settled);
+        release.SetResult();
+        var late = await ReadAsync(await (settled == first ? second : first));
+
+        // La que esperó el candado vio la fila Pending en camino y la devolvió tal cual, sin llamar.
+        Assert.Equal("Pending", early.GetProperty("status").GetString());
+        Assert.Equal("Created", late.GetProperty("status").GetString());
+        Assert.Equal(early.GetProperty("id").GetGuid(), late.GetProperty("id").GetGuid());
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+        Assert.Single(await world.ShipmentRowsAsync());
+    }
+
+    [Fact]
+    public async Task TheLiveIndexRejectsASecondLiveGuideAsAlreadyExists()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        // Saltando el candado del handler: otra fila viva del mismo pedido la frena IX_shipments_tenant_order_live, traducido por nombre.
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var row = CoordinadoraShipment.PendingFor(
+            Guid.CreateVersion7(), world.TenantId, world.ConnectionId, world.OrderId, "{}", 1m, 1, world.Tenant.OwnerUserId, DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<ICoordinadoraShipmentRepository>().Add(row);
+        var conflict = await Assert.ThrowsAsync<BuildingBlocks.Application.ResourceConflictException>(
+            () => scope.ServiceProvider.GetRequiredService<ICoordinadoraUnitOfWork>().SaveChangesAsync(ct));
+
+        Assert.Equal(CoordinadoraErrorCodes.ShipmentAlreadyExists, conflict.Code);
+        Assert.Single(await world.ShipmentRowsAsync());
+    }
+
+    [Fact]
+    public async Task AnOrderThatIsNotReadyAnswers422WithEveryMissingCodeAndNoCall()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await world.Client.PostAsync(world.ShipmentRoute, null, ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.ShipmentNotReady, await CodeOfAsync(response));
+        var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        var codes = body.GetProperty("details").GetProperty("missing").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
+        // La conexión existe; lo que falta es configurarla (nadie abrió la pantalla, así que no hay fila de settings): connection_missing
+        // mandaría a conectar una cuenta que ya está conectada.
+        Assert.Equal(["sender_incomplete", "package_defaults_missing"], codes);
+        Assert.Empty(world.Coordinadora.Calls);
+        Assert.Empty(await world.ShipmentRowsAsync());
+    }
+
+    [Fact]
+    public async Task AnotherTenantsRouteIs403AndAForeignOrderInTheOwnRouteIs404()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var other = await RegisterTenantAsync(world.Factory);
+        await EnableCoordinadoraAsync(world.ConnectionString, other.TenantId);
+        await LinkCoordinadoraConnectionAsync(world.Factory, other.TenantId);
+        using var outsider = CreateClient(world.Factory, other.OwnerUserId, other.TenantId, ManagerPermissions);
+
+        // Ruta del tenant del pedido con el contexto del otro: el handler frena por tenant (403, nunca 404).
+        var foreignRoute = await outsider.PostAsync(world.ShipmentRoute, null, ct);
+        Assert.Equal(HttpStatusCode.Forbidden, foreignRoute.StatusCode);
+        Assert.Equal(CoordinadoraTestCodes.Denied, await CodeOfAsync(foreignRoute));
+
+        // Ruta propia con el pedido del otro tenant: el mismo 404 que un pedido que no existe (no confirma que exista en otro tenant).
+        var foreignOrder = await outsider.PostAsync($"/api/v1/tenants/{other.TenantId}/orders/{world.OrderId}/coordinadora-shipment", null, ct);
+        Assert.Equal(HttpStatusCode.NotFound, foreignOrder.StatusCode);
+        Assert.Equal("order.order.not_found", await CodeOfAsync(foreignOrder));
+
+        Assert.Empty(world.Coordinadora.Calls);
+        Assert.Empty(await world.ShipmentRowsAsync());
+    }
+}

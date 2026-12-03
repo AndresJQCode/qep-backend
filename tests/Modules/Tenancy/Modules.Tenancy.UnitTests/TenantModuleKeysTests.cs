@@ -10,7 +10,7 @@ public sealed class TenantModuleKeysTests
     public void AllKeepsTheContractOrder()
     {
         Assert.Equal(
-            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "wms", "projects"],
+            ["catalog", "customers", "companies", "quotations", "orders", "reporting", "pos", "messaging", "pipeline", "shopify", "automations", "suppliers", "billing", "developer", "loans", "store", "ai", "copilot", "support", "purchases", "wholesale", "siigo", "hr", "payroll", "scheduling", "wms", "projects", "coordinadora"],
             TenantModuleKeys.All.Select(key => key.Value));
     }
 
@@ -164,12 +164,24 @@ public sealed class TenantModuleKeysTests
         Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Siigo));
     }
 
-    // Spec 2026-11-20 (RRHH fase 1): la empresa empleadora es una empresa de Companies; se prende por tenant.
+    // Spec 2026-11-20 (RRHH fase 1): la empresa empleadora es una empresa de Companies; se prende por tenant. Ya no es la última:
+    // coordinadora va después.
     [Fact]
     public void HrIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Hr, TenantModuleKey.Parse("hr"));
         Assert.DoesNotContain(TenantModuleKeys.Hr, TenantModuleKeys.DefaultForNewTenants);
+    }
+
+    // Spec 2026-11-21 (integración Coordinadora): la guía se genera para un pedido, así que depende de orders; se prende por tenant.
+    [Fact]
+    public void CoordinadoraIsTheLastKnownKeyOutsideTheDefaults()
+    {
+        Assert.Same(TenantModuleKeys.Coordinadora, TenantModuleKey.Parse("coordinadora"));
+        Assert.Equal("coordinadora", TenantModuleKeys.All[^1].Value);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
+        Assert.DoesNotContain(TenantModuleKeys.Coordinadora, TenantModuleKeys.DefaultForNewTenants);
+        Assert.Equal([TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Coordinadora));
     }
 
     [Fact]
@@ -181,7 +193,7 @@ public sealed class TenantModuleKeysTests
     public void PayrollIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Payroll, TenantModuleKey.Parse("payroll"));
-        Assert.Equal(27, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Payroll, TenantModuleKeys.DefaultForNewTenants);
     }
 
@@ -194,7 +206,7 @@ public sealed class TenantModuleKeysTests
     public void SchedulingIsAKnownKeyOutsideTheDefaults()
     {
         Assert.Same(TenantModuleKeys.Scheduling, TenantModuleKey.Parse("scheduling"));
-        Assert.Equal(27, TenantModuleKeys.All.Count);
+        Assert.Equal(28, TenantModuleKeys.All.Count);
         Assert.DoesNotContain(TenantModuleKeys.Scheduling, TenantModuleKeys.DefaultForNewTenants);
     }
 
@@ -211,11 +223,11 @@ public sealed class TenantModuleKeysTests
         Assert.DoesNotContain(TenantModuleKeys.Wms, TenantModuleKeys.DefaultForNewTenants);
     }
 
-    // Spec 2026-11-26 (cotizaciones de proyecto): una cotización de proyecto se convierte en pedido; se prende por tenant.
+    // Spec 2026-11-26 (cotizaciones de proyecto): una cotización de proyecto se convierte en pedido; se prende por tenant. Ya no
+    // es la última: coordinadora va después.
     [Fact]
-    public void ProjectsIsLastDependsOnQuotationsAndOrdersAndIsOffForNewTenants()
+    public void ProjectsDependsOnQuotationsAndOrdersAndIsOffForNewTenants()
     {
-        Assert.Equal("projects", TenantModuleKeys.All[^1].Value);
         Assert.Equal([TenantModuleKeys.Quotations, TenantModuleKeys.Orders], TenantModuleKeys.DependenciesOf(TenantModuleKeys.Projects));
         Assert.DoesNotContain(TenantModuleKeys.Projects, TenantModuleKeys.DefaultForNewTenants);
     }
