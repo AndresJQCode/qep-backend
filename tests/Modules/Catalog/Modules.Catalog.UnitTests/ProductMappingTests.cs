@@ -182,6 +182,77 @@ public sealed class ProductMappingTests
                 .ToSellableDto("Camiseta", names, "https://cdn.qep.test/main.png", lookups).ImageUrl);
     }
 
+    // Spec 2026-12-03 miniaturas-producto: la miniatura de la variante es la de su foto propia o, sin ella, la de la principal.
+    [Fact]
+    public void SellableVariantThumbnailIsItsOwnOrTheMainOne()
+    {
+        var fileId = Guid.CreateVersion7();
+        var lookups = ProductReadLookups.Empty(TenantId) with
+        {
+            Images = new Dictionary<Guid, ProductImageRef>
+            {
+                [fileId] = new(fileId, TenantId, "image/png", true, "https://cdn.qep.test/own.png", "https://cdn.qep.test/own-thumb.webp")
+            }
+        };
+        var names = new Dictionary<Guid, string>();
+
+        Assert.Equal(
+            "https://cdn.qep.test/own-thumb.webp",
+            Sellable(galleryFileId: fileId)
+                .ToSellableDto("Camiseta", names, "https://cdn.qep.test/main.png", lookups, "https://cdn.qep.test/main-thumb.webp")
+                .ThumbnailUrl);
+        Assert.Equal(
+            "https://cdn.qep.test/main-thumb.webp",
+            Sellable()
+                .ToSellableDto("Camiseta", names, "https://cdn.qep.test/main.png", lookups, "https://cdn.qep.test/main-thumb.webp")
+                .ThumbnailUrl);
+    }
+
+    // D-4: una foto propia sin miniatura no cae a la miniatura de la principal (mostraría otra foto).
+    [Fact]
+    public void AnOwnPhotoWithoutThumbnailGivesNull()
+    {
+        var fileId = Guid.CreateVersion7();
+        var lookups = ProductReadLookups.Empty(TenantId) with
+        {
+            Images = new Dictionary<Guid, ProductImageRef>
+            {
+                [fileId] = new(fileId, TenantId, "image/png", true, "https://cdn.qep.test/own.png", ThumbnailPublicUrl: null)
+            }
+        };
+
+        var dto = Sellable(galleryFileId: fileId)
+            .ToSellableDto(
+                "Camiseta", new Dictionary<Guid, string>(), "https://cdn.qep.test/main.png", lookups,
+                "https://cdn.qep.test/main-thumb.webp");
+
+        Assert.Equal("https://cdn.qep.test/own.png", dto.ImageUrl);
+        Assert.Null(dto.ThumbnailUrl);
+    }
+
+    // La miniatura sigue la misma regla de tenant y disponibilidad que la imagen.
+    [Fact]
+    public void ThumbnailUrlOfHidesAFileThatIsNotAvailableOrIsFromAnotherTenant()
+    {
+        var available = Guid.CreateVersion7();
+        var quarantined = Guid.CreateVersion7();
+        var foreign = Guid.CreateVersion7();
+        var lookups = ProductReadLookups.Empty(TenantId) with
+        {
+            Images = new Dictionary<Guid, ProductImageRef>
+            {
+                [available] = new(available, TenantId, "image/png", true, "https://cdn.qep.test/ok.png", "https://cdn.qep.test/ok-t.webp"),
+                [quarantined] = new(quarantined, TenantId, "image/png", false, "https://cdn.qep.test/bad.png", "https://cdn.qep.test/bad-t.webp"),
+                [foreign] = new(foreign, Guid.CreateVersion7(), "image/png", true, "https://cdn.qep.test/other.png", "https://cdn.qep.test/other-t.webp"),
+            }
+        };
+
+        Assert.Equal("https://cdn.qep.test/ok-t.webp", lookups.ThumbnailUrlOf(available));
+        Assert.Null(lookups.ThumbnailUrlOf(quarantined));
+        Assert.Null(lookups.ThumbnailUrlOf(foreign));
+        Assert.Null(lookups.ThumbnailUrlOf(null));
+    }
+
     // Un archivo en cuarentena o pendiente tiene PublicUrl si alguna vez se publicó, pero no se
     // muestra: misma regla que CatalogVariantReads.ImageUrlOf, que usan las líneas y el POS. Uno de
     // otro tenant tampoco. El disponible y del tenant sí.

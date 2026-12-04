@@ -3,6 +3,41 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-03 — Mergeado a `develop`, sin push: **plantilla de carga inicial de WMS con «Instrucciones» y «Ubicaciones»** («Saldos» primera,
+  vacía y con nota por columna; ubicaciones activas que almacenan); sin contrato nuevo (rama `feature/wms-plantilla-carga-inicial`, tarjeta `2Kd3mU2M`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **integración con Coordinadora** (guías, cotización, rastreo; módulo apagado por defecto), con 12
+  pruebas de integración nuevas; migraciones aditivas (rama `feature/integracion-coordinadora`, tarjeta `PvgVP208`).
+- 2026-12-03 — Decisión del owner: **la regla de migraciones aplica al `Up`**; el `Down` puede traer `DROP` y `DELETE` porque sólo corre
+  en un rollback manual (`CLAUDE.md` § Reglas duras, rama `docs/regla-migraciones-down`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **`thumbnailUrl` en el POS y en el catálogo del mayorista** (miniatura de 320 px o `null`);
+  sin migración (rama `feature/miniaturas-pos-mayorista`, tarjeta `MnTgetXo`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **vacaciones compensadas y pago de cesantías e intereses** (motor `2026.12.4`, 36 columnas en
+  «Resumen»); migración aditiva `AddVacationKind` (rama `feature/payroll-vacaciones-cesantias`, tarjeta `2xFukRWp`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **el preview de una ausencia recibe `absenceId` al editar** (no cuenta dos veces la guardada;
+  404 si no es del empleado); sin migración (rama `feature/payroll-ausencias-preview-edicion`, tarjeta `U2sV6AKF`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **ausencias R3** (tope por día de la base, no borrar empleados con ausencias, primera carga de
+  una clave legal sin 409); sin migración (rama `feature/payroll-ausencias-r3`, tarjeta `M64rX2hG`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **miniatura de producto en listados y líneas** (`thumbnailUrl`, `productThumbnailUrl`); sin
+  migración (rama `feature/miniaturas-producto`, tarjeta `5522Naqx`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **el agente de IA dice por qué no retomó una conversación** y queda en el historial; campo nuevo
+  `agentDeleted`, sin migración (rama `fix/ai-falla-sin-codigo`, tarjeta `Bx8aetg7`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **cronología de cotización y pedido agrupada por guardado**; `details` en varias líneas, sin migración
+  (rama `feature/cronologia-agrupada`, tarjeta `xhmOloIx`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R2** (el motor paga incapacidad común, accidente y licencia remunerada); motor
+  `2026.12.3`, dos migraciones aditivas, porcentajes por consola tras el rollout (rama `feature/payroll-ausencias-r2`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, días de vacaciones sobre lo que cubre el contrato** (antes daba días trabajados negativos o de más);
+  motor `2026.12.2`, reliquidar los Liquidados afectados (rama `fix/payroll-dias-vacaciones-contrato`, tarjeta `b7aafozN`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **un JPEG dañado ya no lanza `NullReferenceException`** en el compresor de mensajería ni en
+  Storage; se trata como imagen inválida (rama `fix/messaging-jpeg-danado`, tarjeta `mcHLyuuh`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R1** (registro, días, prórrogas y freno de liquidación); migración aditiva.
+  No se despliega sin el primer tipo de R2 (rama `feature/payroll-ausencias`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **reporte de mensajería `summary` más rápido**, con índice nuevo y candado de arranque que
+  sondea; la migración no toca datos (rama `fix/reporte-mensajeria-summary-lento`, tarjeta `DXMhoHyY`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, frecuencia de los conceptos recurrentes y nota por empleado y quincena**; migración
+  aditiva (rama `feature/payroll-frecuencia-nota`, tarjeta `YwKCLis0`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **textos automáticos de Soporte (apertura con PIN y aviso de encuesta) ya no cuentan como
+  respuesta humana** en los dos reportes de mensajería; marca en `messages.details` y migración de datos que marca lo ya guardado (rama
+  `feature/reportes-textos-automaticos-soporte`, tarjeta `as2US1vM`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **pruebas de Valkey intermitentes**: tope de 100 ms con carga y reloj de Docker que salta
   ~18,8 s; sólo pruebas (rama `fix/tests-valkey-intermitentes`, tarjeta `ceR0u6VL`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **WMS, productividad de los operarios para el supervisor**, con permiso nuevo y consultas

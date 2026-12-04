@@ -985,9 +985,9 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases` y `wholesale`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling` y `coordinadora`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
-`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders` y `ai` exige `messaging`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
+`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging` y `coordinadora` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
 Integrations filtra su catálogo de proveedores por los módulos activos del tenant.
 
@@ -2266,7 +2266,7 @@ Todas las rutas cuelgan de `/api/v1/tenants/{tenantId}/catalog`, con `catalog.pr
 | `POST /options`                    | Crea una opción activa con sus valores                                                                                                                                                                                                                                                                                                          |
 | `PUT /options/{optionId}`          | Reemplaza nombre, estado y la lista de valores en orden; un valor guardado que no viene se borra si ninguna variante lo usa (si alguna lo usa, `409 catalog.option.in_use`)                                                                                                                                                                     |
 | `DELETE /options/{optionId}`       | Borra una opción sin uso; en uso responde `409 catalog.option.in_use` y no cambia nada (se desactiva por el `PUT`)                                                                                                                                                                                                                              |
-| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras |
+| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras. Cada ítem y cada variante traen `thumbnailUrl` (miniatura de 320 px de la misma foto que `imageUrl`; `null` si no la tiene, y una foto propia sin miniatura no cae a la de la principal) |
 | `GET /products/{productId}`        | El detalle: `options[]`, **todas** las `variants[]` en orden (con nombre visible, `canDelete` e `imageUrl` ya resueltos), `gallery[]` y `version`                                                                                                                                                                                               |
 | `POST /products`                   | Crea producto, opciones, variantes y galería de una vez                                                                                                                                                                                                                                                                                         |
 | `PUT /products/{productId}`        | Reemplaza el recurso entero con `expectedVersion` (`412 concurrency.conflict` si cambió). Las variantes se emparejan por `id`; una guardada que no viene responde `422 catalog.variant.missing_in_request`: **omitir no borra**. Borrar es mandar su id en `deletedVariantIds`, y se borra si ninguna línea la usa o se desactiva si alguna sí  |
@@ -2372,7 +2372,9 @@ variante por defecto), y siguen otra regla (owner, 2026-09-26):
 La regla vive en `QuotationItemProductLabel` (cotización y PDF) y en su espejo del pedido,
 `OrderItemProductLabel` (respuesta de pedido y `Cod. Producto` del Excel de pedidos). La forma
 de la respuesta no cambió: `items[].productCode` y `items[].productName` siguen ahí; lo que cambia
-es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy.
+es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy. Cada línea de cotización y de pedido trae además
+`items[].productThumbnailUrl`: la miniatura (320 px, WebP) de la misma foto que `productImageUrl`, o `null` si ese archivo no la
+tiene, si no hay foto o si la variante ya no existe. El backend no rellena el `null` con la original: el cliente decide.
 
 ### Transportadoras, envío y contraentrega
 
@@ -3272,7 +3274,10 @@ pedidos sin cuenta: no se corre después de emitir uno.
 
 **El candado de arranque.** Las 26 inicializaciones (migraciones de cada módulo y siembras) y `RunQepSeedAsync` corren
 dentro de `RunUnderStartupLockAsync` (`src/Api/Program.cs`, `src/Bootstrapper/Startup/StartupLock.cs`): una
-transacción sobre una conexión propia, directa a Postgres y sin pool, que toma `pg_advisory_xact_lock(20261113, 1)`.
+transacción sobre una conexión propia, directa a Postgres y sin pool, que toma el advisory lock `(20261113, 1)`
+sondeando cada 500 ms con `pg_try_advisory_xact_lock`, una transacción por intento. No espera dentro de Postgres: una sesión detenida en
+`pg_advisory_xact_lock` retiene su instantánea y traba sin remedio el `CREATE INDEX CONCURRENTLY` del pod que migra
+(spec 2026-12-03, E-1).
 Así dos pods nunca migran ni siembran a la vez; el segundo espera al primero, y cuando le toca, las migraciones ya
 están aplicadas y no hace nada. El candado es un semáforo, no una unidad de trabajo: las migraciones siguen en sus
 propias conexiones del pool. La conexión se resuelve como la del listener de Mensajería —`QepDatabaseListener` si está,
@@ -3538,6 +3543,12 @@ WebP (calidad 80, máximo 320×320, sin metadatos EXIF). La variante se guarda
 bajo `variants/thumbnail.webp`, se registra en `storage.file_variants` y se
 obtiene con `POST /files/{fileId}/download-url?variant=thumbnail`. Las imágenes
 de más de 40 megapíxeles se rechazan para limitar el costo de decodificación.
+
+La URL pública de la miniatura de un archivo publicado la calcula Storage (`FilePublicUrls.VariantUrlOf`), no quien la
+consume: `…/tenants/<tenant>/media/<archivo>/variants/thumbnail.webp`, o `null` si el archivo no está publicado, no hay
+bucket público o no tiene esa variante (una publicación anterior a las miniaturas). Catalog la expone como `thumbnailUrl` en
+`GET /products` (producto y `variants[]`) y Quotations como `productThumbnailUrl` en las líneas; siempre es del mismo archivo
+que `imageUrl`, y si trae valor, `imageUrl` también.
 
 El bucket privado debe permitir el preflight CORS del navegador. Se incluye
 [`ops/r2-cors.example.json`](ops/r2-cors.example.json); antes de aplicarlo,
@@ -5342,6 +5353,19 @@ se reintenta, o agotado, termina en traspaso: el cliente nunca se queda sin resp
 `ai_model` en el muestreador de colas y el meter `Qep.Ai` (`qep.ai.model.calls`, `qep.ai.model.errors`, etiquetados por
 `provider`).
 
+**Toda falla lleva su código y queda en el historial** (spec `2026-12-03-ai-falla-sin-codigo-design.md`). Una conversación
+`Active` a nombre de un agente sin sesión viva (una persona se la devolvió) que el agente no puede retomar se traspasa con
+un código en el evento `AutomationPaused` del hilo (`handoff.code`, con `kind: AgentFailed`): `agent_deleted` (el agente se
+borró; se resuelve la conversación para que la tome el agente que hoy ocupa la conexión), `agent_paused` y
+`agent_not_published` (sin versión publicada legible; se publica de nuevo). Sin cuenta del proveedor sigue siendo
+`ProviderFailed` con `ai.provider.not_configured`. Además deja una sesión `Failed` en `ai.sessions` (`end_reason` = el `kind`,
+`failure_code` = el código, sin turnos, trabajo ni consumo; `agent_version_id` = `Guid.Empty` si no hay versión), que aparece
+en `GET /sessions` y en `GET /conversations/{id}/agent-activity` con el campo nuevo `agentDeleted: boolean` (siempre
+presente; con `true`, `agentName` es «Agente eliminado»). Sin versión, `versionNumber`, `provider` y `model` valen `0`, `""` y
+`""`, nunca nulos. Esas sesiones no suman en `agents[].today.handled` ni `handedOff` (`Failed` con `next_seq = 1`). El
+`reason` de un bloque de chatbot sigue siendo `agent_unavailable`. El traspaso se confirma antes que la fila de Ai: un corte en
+el medio pierde la fila del historial, nunca el traspaso. No hay migración.
+
 **Configuración.** Todo en `appsettings.json`, nada secreto:
 
 - `Ai:DefaultProvider` y `Ai:Providers:{provider}:Models[]` (`Id`, `Label`, `Description`, `IsDefault`, `Available`,
@@ -6074,6 +6098,82 @@ apagado ninguna puede salir mal sin que se vea):
 | V-6 | Si una factura electrónica exige `fiscal_responsibilities` y `vat_responsible` en el cliente, y el formato de `person_type`                                                           | Mirar el rechazo con un cliente persona jurídica                 |
 | V-7 | Código y texto de `invalid_total_payments` con y sin retenciones; base mínima (UVT) y redondeo de cada retención; ReteIVA y autorretención; borrado de una factura sin emitir por API | Con la primera factura real sin emitir (`stamp.send = false`)    |
 | V-8 | Cuándo exige Siigo la bodega en un ítem y si un servicio la rechaza                                                                                                                   | Facturar un producto con control de inventario y un servicio     |
+
+### Integración con Coordinadora
+
+Un pedido de QEP se cotiza, se despacha y se sigue con Coordinadora desde el pedido (spec
+`2026-11-21-integracion-coordinadora-design.md`): QEP arma la guía con el remitente de la conexión, el destinatario del pedido y el
+paquete por defecto, la genera en Coordinadora y guarda el número de guía; desde ahí se imprime el rótulo, se consulta el estado y se
+anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la consola de operador, como
+`siigo`), esquema `coordinadora` (`settings` y `shipments`), y del lado de Integrations el proveedor `coordinadora`, el primero de la
+categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
+
+**Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
+Coordinadora](#nombres-de-ciudad-de-coordinadora)): el AGS (`ws.coordinadora.com/ags/1.5/server.php`) por JSON-RPC 2.0 para
+`Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`) por SOAP 1.2 para `Guias_generarGuia`,
+`Guias_imprimirRotulos`, `Guias_rastreoSimple` y `Guias_anularGuia`. Las credenciales viajan dentro de `p`: `nit`, `apikey` y `clave`
+en el AGS; `id_cliente`, `usuario` y `clave` (SHA-256 de la contraseña) en guías. El portal REST nuevo de Coordinadora no se pudo leer
+al diseñar; cinco detalles del contrato legacy quedan por verificar con la primera guía real (spec §9, V-1 a V-5) y cada uno vive en
+un solo lugar del cliente. Las URL y el `xmlns` de guías salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`,
+`GuidesNamespace`; vacías valen las de producción, y el sandbox se usa cambiándolas en el ambiente).
+
+**Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
+(cifradas, como las demás). El probador sólo comprueba que el AGS responde (`Cotizador.departamentos`, sin credenciales): ninguna lectura
+barata las verifica, así que se confirman con la primera cotización y la primera guía. La configuración vive bajo
+`/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
+`If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
+`productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`. El `GET` trae
+`readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
+
+**La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
+fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 404):
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| `GET` | `/` | La guía que cuenta del pedido (la viva o la última), o 404 `coordinadora.shipment.not_found` |
+| `GET` | `/preview` | La petición armada (sin credenciales) o los faltantes, y el paquete y el valor declarado que se usarían |
+| `POST` | `/quote` | `Cotizador.cotizar` con los mismos datos; devuelve el `result` crudo y el flete total si se pudo leer. Cuerpo opcional con `package` y `declaredValue` |
+| `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
+| `GET` | `/label` | El PDF del rótulo: el guardado al crear o `Guias_imprimirRotulos` en vivo |
+| `POST` | `/track` | `Guias_rastreoSimple`; guarda `trackingStatus`, `trackingDetail` y `trackedAt` |
+| `POST` | `/cancel` | `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre |
+| `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
+
+- Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
+  teléfono o sin ciudad, ciudad que Coordinadora no atiende, remitente o paquete sin configurar, sin conexión) responde
+  `422 coordinadora.shipment.not_ready` con `details.missing` y nada sale a Coordinadora.
+- Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
+  `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
+  `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
+  timeout o un 5xx deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora.
+- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega va
+  sólo con el pedido contraentrega **y** `collectOnDelivery` prendido.
+- El pedido no cambia por tener guía: `Order` no guarda el número y el Excel de pedidos sigue igual (spec §9, P-2).
+
+**Seguridad.** Las tres claves no salen a logs, auditoría, `request_json` ni respuestas; `request_json`, `error_detail` (lo que dijo
+Coordinadora, recortado a 200) y `label_pdf` llevan datos del destinatario y sólo los devuelven `…/preview` y `…/label` a quien tiene
+el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones.
+
+**Despliegue.**
+
+1. Sin configuración nueva obligatoria: `Coordinadora:AgsUrl` y `Coordinadora:GuidesUrl` valen las de producción si no se definen.
+   Para el sandbox de Coordinadora se cambian las dos en el ambiente.
+2. Migraciones, todas aditivas y sin corte: `AddCoordinadoraProvider` (Integrations), `InitialCoordinadora` (Coordinadora) y
+   `AddCoordinadoraModuleKey` (Tenancy). Sus `Down` no se corren en producción: el de Integrations borra la conexión con sus secretos
+   y `coordinadora.shipments` es el registro de un servicio que Coordinadora facturó.
+3. Prende el módulo al tenant desde la consola de operador, crea la conexión, configura el remitente y el paquete, y cotiza antes de
+   generar la primera guía: la cotización confirma las credenciales del AGS y la primera guía las de guías.
+
+**Lo que se mira en la primera guía real** (spec §9):
+
+| | Qué | Dónde se corrige |
+| --- | --- | --- |
+| V-1 | El `xmlns` del cuerpo SOAP de guías y que el servidor acepte SOAP 1.2 | `Coordinadora:GuidesNamespace`, `CoordinadoraSoap` |
+| V-2 | El campo del PDF en `Guias_generarGuia` e `imprimirRotulos` | `CoordinadoraSoap.Reply.Pdf` |
+| V-3 | El tipo de `recaudos` | `CoordinadoraGuideBuilder` |
+| V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
+| V-5 | Los campos de `Guias_rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 

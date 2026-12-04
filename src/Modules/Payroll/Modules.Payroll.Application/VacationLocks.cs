@@ -111,8 +111,8 @@ public sealed class VacationLocks(IPayrollPeriodRepository periods, IPayrollResu
     }
 
     private static bool SameData(Vacation a, Vacation b) =>
-        (a.Origin, a.StartDate, a.EndDate, a.BusinessDays, a.ReturnDate, a.PreviousMonthIbc)
-        == (b.Origin, b.StartDate, b.EndDate, b.BusinessDays, b.ReturnDate, b.PreviousMonthIbc)
+        (a.Kind, a.Origin, a.StartDate, a.EndDate, a.BusinessDays, a.ReturnDate, a.PreviousMonthIbc, a.CompensatedDays)
+        == (b.Kind, b.Origin, b.StartDate, b.EndDate, b.BusinessDays, b.ReturnDate, b.PreviousMonthIbc, b.CompensatedDays)
         && a.ExternalMonths.SequenceEqual(b.ExternalMonths);
 
     private static SortedSet<DateOnly> ReachedStarts(IEnumerable<Vacation> vacations) =>

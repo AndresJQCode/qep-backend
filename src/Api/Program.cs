@@ -28,6 +28,8 @@ using Modules.Catalog.Api;
 using Modules.Catalog.Infrastructure;
 using Modules.Companies.Api;
 using Modules.Companies.Infrastructure;
+using Modules.Coordinadora.Api;
+using Modules.Coordinadora.Infrastructure;
 using Modules.Customers.Api;
 using Modules.Customers.Infrastructure;
 using Modules.Geography.Api;
@@ -409,6 +411,8 @@ app.MapShopifyProductEndpoints();
 app.MapShopifyOrderEditEndpoints();
 // Spec 2026-11-18: Siigo (configuración por conexión y factura electrónica de un pedido).
 app.MapSiigoEndpoints();
+// Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
+app.MapCoordinadoraEndpoints();
 app.MapMessagingEndpoints();
 // Spec 2026-10-30 §5.2: la API externa, autenticada con X-Api-Key. Después de Messaging, de cuyos handlers depende.
 app.MapExternalApi();
@@ -454,9 +458,10 @@ app.MapPublicSupportEndpoints(
 app.MapWmsEndpoints();
 
 // Spec 2026-10-29 (réplicas múltiples), D-2: con más de un pod, dos arranques a la vez migrarían y sembrarían a la vez.
-// Todo el bloque —las migraciones y la semilla— corre bajo pg_advisory_xact_lock(StartupLock.Namespace, StartupLock.Key),
-// tomado en una conexión directa (la regla del listener: QepDatabaseListener o QepDatabase) y sin pool. Es de transacción
-// y no de sesión: no hay unlock que olvidar, y si el pod muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
+// Todo el bloque —las migraciones y la semilla— corre bajo el advisory lock (StartupLock.Namespace, StartupLock.Key),
+// que se toma sondeando (pg_try_advisory_xact_lock, spec 2026-12-03) en una conexión directa (la regla del listener:
+// QepDatabaseListener o QepDatabase) y sin pool. Es de transacción y no de sesión: no hay unlock que olvidar, y si el pod
+// muere a mitad del bloque Postgres lo suelta al cerrar la conexión.
 // Cada migración y la semilla siguen en sus propias conexiones: el candado es un semáforo, no una unidad de trabajo.
 await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) =>
 {
@@ -532,6 +537,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Siigo (spec 2026-11-18): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas: conexión, pedido, cliente,
     // producto y empresa son referencias blandas.
     await services.InitializeSiigoDatabaseAsync(
+        cancellationToken);
+
+    // Coordinadora (spec 2026-11-21): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas: conexión, pedido y ciudad son
+    // referencias blandas.
+    await services.InitializeCoordinadoraDatabaseAsync(
         cancellationToken);
 
     // Automations (spec 2026-10-21 §4.1): después de Messaging e Integrations, cuyas conexiones y conversaciones referencia sin FK, y de

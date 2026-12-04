@@ -269,6 +269,58 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
         Assert.Equal($"{PublicBaseUrl}/public/{main}.png", item.ImageUrl);
     }
 
+    // Spec 2026-12-03 miniaturas-producto: la miniatura sale de la variante `thumbnail` del archivo publicado, con la misma
+    // regla que la imagen. La principal la tiene; la foto propia de la variante azul no (publicación anterior a las
+    // miniaturas): su miniatura es null y no cae a la de la principal, que mostraría otra foto (D-4).
+    [Fact]
+    public async Task ListWithVariantsReturnsTheThumbnailOfEachPhoto()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var database = sharedHost.Database;
+        using var client = CreateClient(factory, SubjectId, TenantId, All);
+
+        var main = await UploadImageAsync(client, TenantId, database, "principal.png");
+        var blue = await UploadImageAsync(client, TenantId, database, "azul.png");
+        await PublishUnderItsOwnFolderAsync(database, main);
+        await PublishUnderItsOwnFolderAsync(database, blue);
+        await AddThumbnailAsync(database, main);
+        var color = await CreateOptionAsync(client, TenantId, "Color", "Azul", "Rojo");
+        await ReadProductAsync(await PostProductAsync(client, TenantId, new
+        {
+            name = "Camiseta",
+            optionIds = new[] { color.Id },
+            gallery = new[] { main, blue },
+            variants = new object[]
+            {
+                new
+                {
+                    code = "CAM-AZ",
+                    optionValueIds = new[] { ValueOf(color, "Azul") },
+                    pricing = ProductBodies.UsdPricing(),
+                    galleryFileId = blue
+                },
+                VariantBody("CAM-RO", 10m, ValueOf(color, "Rojo")),
+            }
+        }));
+
+        var item = Assert.Single((await ListAsync(client, TenantId, "?includeVariants=true")).Items);
+
+        var mainThumbnail = $"{PublicBaseUrl}/public/{main}/variants/thumbnail.webp";
+        Assert.Equal($"{PublicBaseUrl}/public/{main}/original.png", item.ImageUrl);
+        Assert.Equal(mainThumbnail, item.ThumbnailUrl);
+        Assert.Equal($"{PublicBaseUrl}/public/{blue}/original.png", item.Variants![0].ImageUrl);
+        Assert.Null(item.Variants[0].ThumbnailUrl);
+        Assert.Equal($"{PublicBaseUrl}/public/{main}/original.png", item.Variants[1].ImageUrl);
+        Assert.Equal(mainThumbnail, item.Variants[1].ThumbnailUrl);
+
+        // El null viaja explícito, como imageUrl: el cliente distingue «sin miniatura» de «campo que no existe».
+        using var raw = JsonDocument.Parse(await client.GetStringAsync(
+            $"/api/v1/tenants/{TenantId}/catalog/products?includeVariants=true", TestContext.Current.CancellationToken));
+        var variants = raw.RootElement.GetProperty("items")[0].GetProperty("variants");
+        Assert.Equal(JsonValueKind.Null, variants[0].GetProperty("thumbnailUrl").ValueKind);
+        Assert.Equal(JsonValueKind.String, variants[1].GetProperty("thumbnailUrl").ValueKind);
+    }
+
     // El selector busca con el mismo `search` del listado: un producto que coincide por el código
     // de una de sus variantes llega con todas sus variantes vendibles, no sólo con la que coincidió.
     [Fact]
@@ -393,6 +445,36 @@ public sealed class ProductSellableVariantsApiTests(SharedCatalogHost sharedHost
             connection);
         command.Parameters.AddWithValue("id", fileId);
         command.Parameters.AddWithValue("key", $"public/{fileId}.png");
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    // Como PublishAsync, pero con una carpeta por archivo, que es como las claves reales (`tenants/<t>/media/<id>/original.<ext>`)
+    // hacen única la URL de la variante.
+    private static async Task PublishUnderItsOwnFolderAsync(TestDatabase database, Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "UPDATE storage.file_resources SET public_storage_key = @key, published_at = now() WHERE id = @id",
+            connection);
+        command.Parameters.AddWithValue("id", fileId);
+        command.Parameters.AddWithValue("key", $"public/{fileId}/original.png");
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    private static async Task AddThumbnailAsync(TestDatabase database, Guid fileId)
+    {
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO storage.file_variants (file_resource_id, name, storage_key, mime_type, width, height, size_bytes)
+            VALUES (@id, @name, @key, 'image/webp', 320, 200, 4096)
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", fileId);
+        command.Parameters.AddWithValue("name", FilePublicUrls.ThumbnailVariant);
+        command.Parameters.AddWithValue("key", $"files/{fileId}/variants/thumbnail.webp");
         Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
     }
 

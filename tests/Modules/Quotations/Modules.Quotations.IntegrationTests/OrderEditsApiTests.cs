@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -27,6 +28,44 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
     // desde el listado tiene el pedido, no la cotización.
     private static string OrderByIdUrl(Guid tenantId, Guid orderId) =>
         $"/api/v1/tenants/{tenantId}/orders/{orderId}";
+
+    // Spec 2026-12-03 (cronología agrupada): un guardado con dos altas y un cambio de cantidad es UNA entrada
+    // `ItemsChanged` con sus tres líneas; en `quotations.order_history` siguen las tres filas.
+    [Fact]
+    public async Task OneSaveWithTwoAdditionsAndAQuantityChangeIsOneItemsChangedEntry()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var (_, order, productId) = await CreatePendingOrderAsync(client, factory, tenantId);
+        var firstAddedId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
+        var secondAddedId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
+
+        var response = await PutEditsAsync(
+            client, tenantId, order.Id, order.Version,
+            new SaveOrderEditsRequest(
+                [
+                    new OrderEditItemRequest(productId, 7m),
+                    new OrderEditItemRequest(firstAddedId, 1m),
+                    new OrderEditItemRequest(secondAddedId, 2m),
+                ],
+                null, "Nota del pedido", null, false));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var detail = await response.Content.ReadFromJsonAsync<OrderDetailResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(detail);
+        var entry = Assert.Single(detail.History, item => item.EventType == "ItemsChanged");
+        Assert.Equal(3, entry.Details!.Split('\n').Length);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var orderId = new OrderId(order.Id);
+        var rows = await dbContext.OrderHistoryEntries
+            .AsNoTracking()
+            .CountAsync(row => row.OrderId == orderId && row.EventType == OrderHistoryEventType.ItemsChanged,
+                TestContext.Current.CancellationToken);
+        Assert.Equal(3, rows);
+    }
 
     // Spec 2026-10-15 §4.5: editar el pedido pendiente edita el pedido; la cotización de origen
     // queda congelada como el documento que el cliente vio.

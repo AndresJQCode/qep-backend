@@ -102,12 +102,19 @@ public sealed class UpdateEmployeeInputsHandler(
 
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        period.ReplaceInputs(command.EmployeeId, drafts, actor, now);
+        var noteBefore = period.NoteOf(command.EmployeeId);
+        period.ReplaceInputs(command.EmployeeId, drafts, actor, now, request.Notes);
 
-        // Sólo nombres de campo, nunca valores (audit.entries).
+        // Sólo nombres de campo, nunca valores (audit.entries): «notes» sólo si cambió y jamás su texto, que puede traer datos de salud.
+        var changed = new List<string>(4) { "overtime", "incomes", "deductions" };
+        if (period.NoteOf(command.EmployeeId) != noteBefore)
+        {
+            changed.Add("notes");
+        }
+
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.InputsUpdated,
-            PayrollAuditActions.Resources.Period, period.Id.ToString(), ["overtime", "incomes", "deductions"], now);
+            PayrollAuditActions.Resources.Period, period.Id.ToString(), changed, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeEmployeeAsync(

@@ -165,7 +165,7 @@ public sealed class LegalParameterImportApiTests
         var disposition = response.Content.Headers.ContentDisposition;
         Assert.Equal("parametros-legales-2027.xlsx", disposition?.FileNameStar ?? disposition?.FileName?.Trim('"'));
         using var workbook = new XLWorkbook(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
-        Assert.Equal(30, workbook.Worksheet(LegalParameterImportColumns.ParametersSheet).RowsUsed().Count() - 1);
+        Assert.Equal(32, workbook.Worksheet(LegalParameterImportColumns.ParametersSheet).RowsUsed().Count() - 1);
         Assert.Equal(6, workbook.Worksheet(LegalParameterImportColumns.BracketsSheet).RowsUsed().Count() - 1);
     }
 

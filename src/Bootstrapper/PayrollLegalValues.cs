@@ -11,8 +11,7 @@ namespace Bootstrapper;
 internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrollLegalValues
 {
     // Mid-year keys (or keys with their own start date) keep resolving to the row in force from any earlier year.
-    private static bool IsYearly(LegalParameterKey key) =>
-        key is not (LegalParameterKey.SundaySurchargeRate or LegalParameterKey.WeeklyHours or LegalParameterKey.ConnectivityAllowanceSince);
+    private static bool IsYearly(LegalParameterKey key) => LegalParameterLabels.Of(key).Yearly;
 
     public async Task<LegalValueSet> ResolveAsync(DateOnly asOf, CancellationToken cancellationToken)
     {
@@ -34,6 +33,12 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
 
             return new LegalValue(key.ToString(), entry.Value, entry.EffectiveFrom);
         }
+
+        // Los porcentajes de incapacidad sólo los lee quien tiene una (spec 2026-12-03): que falten no frena a las demás empresas.
+        LegalValue? GetOptional(LegalParameterKey key) =>
+            LegalParameters.ResolveEntry(values, key, asOf) is { } entry
+                ? new LegalValue(key.ToString(), entry.Value, entry.EffectiveFrom)
+                : null;
 
         var solidarity = LegalParameters.ResolveBrackets(brackets, LegalBracketKey.SolidarityFund, asOf);
 
@@ -81,7 +86,9 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
             connectivitySince,
             solidarity
                 .Select(bracket => new SolidarityBracket(bracket.LowerBound, bracket.UpperBound, bracket.Rate, bracket.EffectiveFrom))
-                .ToArray());
+                .ToArray(),
+            GetOptional(LegalParameterKey.GeneralIllnessFirst90DaysRate),
+            GetOptional(LegalParameterKey.GeneralIllnessAfter90DaysRate));
 
         if (missing.Count > 0)
         {

@@ -108,7 +108,7 @@ public sealed class LegalParameterOperatorApiTests
     }
 
     [Fact]
-    public async Task GetReturnsThirtyKeysWithNameGroupAndUnit()
+    public async Task GetReturnsThirtyTwoKeysWithNameGroupAndUnit()
     {
         await using var world = await OpenAsync(NovemberThirtieth);
 
@@ -117,7 +117,7 @@ public sealed class LegalParameterOperatorApiTests
         Assert.Equal("2026-11-30", root.GetProperty("today").GetString());
         Assert.Equal(2026, root.GetProperty("currentYear").GetInt32());
         Assert.Equal(2027, root.GetProperty("nextYear").GetInt32());
-        Assert.Equal(30, root.GetProperty("parameters").GetArrayLength());
+        Assert.Equal(32, root.GetProperty("parameters").GetArrayLength());
         var smmlv = Parameter(root, "Smmlv");
         Assert.Equal("Salario mínimo mensual legal vigente", smmlv.GetProperty("name").GetString());
         Assert.Equal("SalaryAndCaps", smmlv.GetProperty("group").GetString());
@@ -195,6 +195,45 @@ public sealed class LegalParameterOperatorApiTests
         Assert.Equal("Manual", item.GetProperty("source").GetString());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("batchId").ValueKind);
         Assert.Equal(Guid.Parse(SubjectId), item.GetProperty("changedBy").GetProperty("subjectId").GetGuid());
+    }
+
+    // R-1 (spec 2026-12-03, ausencias): la migración no siembra los dos porcentajes de incapacidad; así los carga el operador.
+    [Fact]
+    public async Task TheGeneralIllnessRatesAreLoadedFromTheConsole()
+    {
+        await using var world = await OpenAsync(NovemberThirtieth);
+        var before = await JsonAsync(await world.Client.GetAsync(Base() + "/", Ct));
+        Assert.Equal(0, Parameter(before, "GeneralIllnessFirst90DaysRate").GetProperty("rows").GetArrayLength());
+        Assert.Equal(0, Parameter(before, "GeneralIllnessAfter90DaysRate").GetProperty("rows").GetArrayLength());
+
+        await JsonAsync(await world.Client.PutAsJsonAsync(
+            $"{Base()}/GeneralIllnessFirst90DaysRate/2025-01-01", new { value = 0.6667m }, Ct));
+        await JsonAsync(await world.Client.PutAsJsonAsync(
+            $"{Base()}/GeneralIllnessAfter90DaysRate/2025-01-01", new { value = 0.5m }, Ct));
+
+        var after = await JsonAsync(await world.Client.GetAsync(Base() + "/", Ct));
+        foreach (var (key, value) in new[] { ("GeneralIllnessFirst90DaysRate", 0.6667m), ("GeneralIllnessAfter90DaysRate", 0.5m) })
+        {
+            var row = Assert.Single(Parameter(after, key).GetProperty("rows").EnumerateArray());
+            Assert.Equal(("2025-01-01", value), (row.GetProperty("effectiveFrom").GetString(), row.GetProperty("value").GetDecimal()));
+        }
+    }
+
+    // A-1 (owner, 2026-12-03, spec 2026-12-03 «R3»): una clave sin filas no la leyó ninguna nómina, así que su primera vigencia entra
+    // aunque alcance una quincena calculada. Desde que tiene una fila, la regla de «en uso» (spec 2026-11-22) vuelve a regir.
+    [Fact]
+    public async Task TheFirstGeneralIllnessRateReachesBackOverACalculatedPeriodButTheNextOneDoesNot()
+    {
+        await using var world = await OpenAsync(NovemberThirtieth);
+        world.Usage.Stamps.Add(new CalculatedPeriodStamp(new DateOnly(2026, 11, 16), Guid.NewGuid()));
+
+        var retroactive = await world.Client.PutAsJsonAsync(
+            $"{Base()}/GeneralIllnessFirst90DaysRate/2025-01-01", new { value = 0.6667m }, Ct);
+        var second = await world.Client.PutAsJsonAsync(
+            $"{Base()}/GeneralIllnessFirst90DaysRate/2026-11-01", new { value = 0.7m }, Ct);
+
+        Assert.True(retroactive.StatusCode == HttpStatusCode.OK, await retroactive.Content.ReadAsStringAsync(Ct));
+        await ProblemAsync(second, HttpStatusCode.Conflict, "hr.legal_parameter.in_use");
     }
 
     [Fact]

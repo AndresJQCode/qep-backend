@@ -1,12 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 
@@ -292,6 +294,28 @@ internal static class PayrollApiSeeds
 
     public static Task<JsonElement> HireAsync(PayrollTenant tenant, SeededSetup setup, string documentNumber = "1020304050") =>
         HireAsync(tenant, HireBody(setup, documentNumber: documentNumber));
+
+    /// <summary>
+    /// Los dos porcentajes de incapacidad que el operador carga por la consola: ninguna migración los siembra (R-1 del spec
+    /// 2026-12-03). La tabla es global a la base de la clase; repetirlo no hace nada.
+    /// </summary>
+    public static async Task SeedIllnessRatesAsync(PayrollApiFixture fixture)
+    {
+        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO hr.legal_parameters (key, effective_from, value)
+            VALUES ('GeneralIllnessFirst90DaysRate', '2025-01-01', 0.6667), ('GeneralIllnessAfter90DaysRate', '2025-01-01', 0.5)
+            ON CONFLICT DO NOTHING
+            """,
+            connection);
+        await command.ExecuteNonQueryAsync(Ct);
+
+        // The pod's cache (area off, 60 s) does not see rows written by hand.
+        await fixture.Factory.Services.GetRequiredService<ILegalParameterCacheVersion>().BumpAsync(Ct);
+    }
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();
 }

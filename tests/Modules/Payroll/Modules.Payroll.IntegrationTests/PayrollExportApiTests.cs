@@ -79,7 +79,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
     }
 
     private static int ColumnOf(IXLWorksheet sheet, string title) =>
-        Enumerable.Range(1, 31).First(column => sheet.Cell(TitleRow, column).GetString() == title);
+        Enumerable.Range(1, 36).First(column => sheet.Cell(TitleRow, column).GetString() == title);
 
     // Every cell from the titles down, joined: the «Generado» stamp lives above them and is not part of the comparison.
     private static string DumpOf(XLWorkbook workbook)
@@ -88,7 +88,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         var text = new StringBuilder();
         for (var row = TitleRow; row <= sheet.LastRowUsed()!.RowNumber(); row++)
         {
-            for (var column = 1; column <= 31; column++)
+            for (var column = 1; column <= 36; column++)
             {
                 text.Append(sheet.Cell(row, column).GetString()).Append('|');
             }
@@ -131,7 +131,7 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         Assert.Matches(@"^2026-11-10 \d{2}:\d{2}$", sheet.Cell(5, 2).GetString());
 
         Assert.Equal("Tipo de documento", sheet.Cell(TitleRow, 1).GetString());
-        Assert.Equal("Costo empresa", sheet.Cell(TitleRow, 31).GetString());
+        Assert.Equal("Costo empresa", sheet.Cell(TitleRow, 36).GetString());
         var employeeRow = TitleRow + 1;
         Assert.Equal("1020304050", sheet.Cell(employeeRow, 2).GetString());
         Assert.Equal("Ana Pérez", sheet.Cell(employeeRow, 3).GetString());
@@ -177,6 +177,42 @@ public sealed class PayrollExportApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(
             (double)detail.GetProperty("period").GetProperty("totals").GetProperty("vacationPay").GetDecimal(),
             sheet.Cell(employeeRow + 1, ColumnOf(sheet, "Vacaciones disfrutadas")).GetDouble());
+        scene.Tenant.Dispose();
+    }
+
+    // D-16: two totals, never the type nor the notes; and the earned columns still add up to «Total devengado».
+    [Fact]
+    public async Task TheExportShowsAbsenceDaysAndPayWithoutTypeOrNotes()
+    {
+        await SeedIllnessRatesAsync(_fixture);
+        var scene = await NewSceneAsync(_fixture);
+        var created = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/absences",
+            new { type = "GeneralIllness", startDate = "2026-11-03", endDate = "2026-11-05", notes = "Texto reservado" },
+            Ct);
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await BodyAsync(created));
+        var detail = await LiquidateAsync(scene);
+
+        using var workbook = await WorkbookOfAsync(await ExportAsync(scene));
+
+        var sheet = workbook.Worksheet("Resumen");
+        var employeeRow = TitleRow + 1;
+        double Cell(int row, string title) => sheet.Cell(row, ColumnOf(sheet, title)).GetDouble();
+        // Three days at the floor: 1,750,905 × 3 ÷ 30 = 175,090.5.
+        Assert.Equal((12d, 3d, 175_091d), (Cell(employeeRow, "Días"), Cell(employeeRow, "Días de ausencia"), Cell(employeeRow, "Ausencias")));
+        Assert.Equal(
+            (double)detail.GetProperty("period").GetProperty("totals").GetProperty("absencePay").GetDecimal(),
+            Cell(employeeRow + 1, "Ausencias"));
+        string[] earned =
+        [
+            "Salario", "Vacaciones disfrutadas", "Ausencias", "Auxilio", "Horas extras y recargos", "Otros ingresos salariales",
+            "Ingresos no salariales", "Vacaciones compensadas", "Pago de cesantías", "Pago de intereses a las cesantías",
+        ];
+        Assert.Equal(Cell(employeeRow, "Total devengado"), earned.Sum(title => Cell(employeeRow, title)));
+        var dump = DumpOf(workbook);
+        Assert.DoesNotContain("Texto reservado", dump, StringComparison.Ordinal);
+        Assert.DoesNotContain("GeneralIllness", dump, StringComparison.Ordinal);
+        Assert.DoesNotContain("ncapacidad", dump, StringComparison.Ordinal);
         scene.Tenant.Dispose();
     }
 

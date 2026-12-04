@@ -27,6 +27,9 @@ public static class PayrollResultMapper
         ];
 
         var uses = values.Select(Use).ToList();
+
+        // A photo taken before the general illness rates existed does not bring them.
+        uses.AddRange(new[] { legal.GeneralIllnessFirst90DaysRate, legal.GeneralIllnessAfter90DaysRate }.OfType<LegalValue>().Select(Use));
         if (legal.ConnectivityAllowanceSince is { } since)
         {
             const string key = "ConnectivityAllowanceSince";

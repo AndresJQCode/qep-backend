@@ -24,7 +24,8 @@ public sealed class VacationRules(
 
     /// <summary>
     /// Order: company exists and is active, employee in the company, contract in force on start covers end, first period, then
-    /// (Qep only) start is a business day and the employee is liquidable in the paying quincena. With Qep the start is a business
+    /// (Qep only) start is a business day (not for a compensated one, which is a payment date) and the employee is liquidable in the
+    /// paying quincena. With Qep the start is a business
     /// day, so the range has at least one: <c>no_business_days</c> cannot happen and is not checked.
     /// </summary>
     public async Task<VacationFacts> CheckAsync(
@@ -34,7 +35,8 @@ public sealed class VacationRules(
         VacationOrigin origin,
         DateOnly start,
         DateOnly end,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        VacationKind kind = VacationKind.Enjoyed)
     {
         var company = await companies.RequireAsync(tenantId, companyId, cancellationToken);
         PayrollCompanies.EnsureActive(company, "An inactive company cannot change its vacations.");
@@ -70,7 +72,8 @@ public sealed class VacationRules(
         var holidaysInRange = await holidays.HolidaysAsync(start, (end.DayNumber > DateOnly.MaxValue.DayNumber - ReturnLookAheadDays ? DateOnly.MaxValue : end.AddDays(ReturnLookAheadDays)), cancellationToken);
         if (origin == VacationOrigin.Qep)
         {
-            if (!VacationBusinessDays.IsBusinessDay(start, inRange.RestDays, holidaysInRange))
+            // A compensated vacation is paid on any day of the contract: it is not a rest that starts.
+            if (kind == VacationKind.Enjoyed && !VacationBusinessDays.IsBusinessDay(start, inRange.RestDays, holidaysInRange))
             {
                 throw new PayrollDomainException(
                     PayrollErrorCodes.VacationStartsOnRestDay, "The vacation starts on a rest day or a holiday of the employee.");
@@ -84,7 +87,7 @@ public sealed class VacationRules(
             contract,
             VacationBusinessDays.Count(start, end, inRange.RestDays, holidaysInRange),
             VacationBusinessDays.ReturnDate(end, inRange.RestDays, holidaysInRange),
-            VacationCalendar.PayrollDays(start, end),
+            VacationCalendar.PayrollDays(start, end, new AbsenceContract(contract.StartDate, contract.EndedOn)),
             VacationCalendar.Months(start, end));
     }
 

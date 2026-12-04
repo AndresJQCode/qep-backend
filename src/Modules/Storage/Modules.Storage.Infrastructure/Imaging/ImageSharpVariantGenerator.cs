@@ -52,7 +52,7 @@ internal sealed class ImageSharpVariantGenerator : IImageVariantGenerator
             return
             [
                 new GeneratedFileVariant(
-                    "thumbnail",
+                    FilePublicUrls.ThumbnailVariant,
                     bytes,
                     "image/webp",
                     "webp",
@@ -61,7 +61,11 @@ internal sealed class ImageSharpVariantGenerator : IImageVariantGenerator
             ];
         }
         catch (Exception exception) when (
-            exception is UnknownImageFormatException or InvalidImageContentException)
+            exception is UnknownImageFormatException or InvalidImageContentException
+                // Fallas de datos del decodificador de JPEG de ImageSharp 3.1.12 con bytes dañados que llevan la firma FF D8 FF
+                // (la semilla 232 lo reproduce). Son contenido roto, no un fallo del servidor: el mismo filtro que
+                // ImageSharpMessagingImageCompressor. El resto (cancelación, IO, memoria) sigue saliendo.
+                or NullReferenceException or IndexOutOfRangeException)
         {
             throw InvalidImage();
         }

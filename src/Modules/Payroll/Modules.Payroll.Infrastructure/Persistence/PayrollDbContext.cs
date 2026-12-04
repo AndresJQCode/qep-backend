@@ -29,6 +29,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     private static readonly ValueConverter<RecurringConceptId, Guid> RecurringIdConverter =
         new(id => id.Value, value => new RecurringConceptId(value));
 
+    private static readonly ValueConverter<AbsenceId, Guid> AbsenceIdConverter =
+        new(id => id.Value, value => new AbsenceId(value));
+
     private static readonly ValueConverter<VacationId, Guid> VacationIdConverter =
         new(id => id.Value, value => new VacationId(value));
 
@@ -52,9 +55,13 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<PeriodEvent> PeriodEvents => Set<PeriodEvent>();
 
+    public DbSet<PeriodNote> PeriodNotes => Set<PeriodNote>();
+
     public DbSet<RecurringConcept> RecurringConcepts => Set<RecurringConcept>();
 
     public DbSet<Vacation> Vacations => Set<Vacation>();
+
+    public DbSet<Absence> Absences => Set<Absence>();
 
     internal DbSet<EmployeeResultRow> EmployeeResults => Set<EmployeeResultRow>();
 
@@ -70,9 +77,11 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigurePeriod(modelBuilder);
         ConfigurePeriodInput(modelBuilder);
         ConfigurePeriodEvent(modelBuilder);
+        ConfigurePeriodNote(modelBuilder);
         ConfigureEmployeeResult(modelBuilder);
         ConfigureRecurringConcept(modelBuilder);
         ConfigureVacation(modelBuilder);
+        ConfigureAbsence(modelBuilder);
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.
@@ -173,6 +182,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         period.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         period.HasMany(value => value.Inputs).WithOne().HasForeignKey(input => input.PeriodId).OnDelete(DeleteBehavior.Cascade);
         period.HasMany(value => value.Events).WithOne().HasForeignKey(evt => evt.PeriodId).OnDelete(DeleteBehavior.Cascade);
+        period.HasMany(value => value.Notes).WithOne().HasForeignKey(note => note.PeriodId).OnDelete(DeleteBehavior.Cascade);
+        period.Navigation(value => value.Notes).UsePropertyAccessMode(PropertyAccessMode.Field);
         period.Navigation(value => value.Inputs).UsePropertyAccessMode(PropertyAccessMode.Field);
         period.Navigation(value => value.Events).UsePropertyAccessMode(PropertyAccessMode.Field);
         // Una quincena por empresa: abrir dos veces la misma es la carrera de ensure-current (R-13).
@@ -205,6 +216,18 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         input.Property(value => value.AlreadyPaid).HasColumnName("already_paid").HasDefaultValue(false);
         input.Property(value => value.Position).HasColumnName("position");
         input.HasIndex(value => new { value.PeriodId, value.EmployeeId }).HasDatabaseName("IX_period_inputs_period_employee");
+    }
+
+    // La nota por empleado y quincena (spec 2026-12-03): una fila por (período, empleado), dentro del agregado. El tenant sale del
+    // período, como en period_inputs. Texto libre que puede traer datos de salud: no se copia a ninguna otra tabla.
+    private static void ConfigurePeriodNote(ModelBuilder modelBuilder)
+    {
+        var note = modelBuilder.Entity<PeriodNote>();
+        note.ToTable("period_notes", Schema);
+        note.HasKey(value => new { value.PeriodId, value.EmployeeId });
+        note.Property(value => value.PeriodId).HasColumnName("period_id").HasConversion(PeriodIdConverter);
+        note.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        note.Property(value => value.Text).HasColumnName("text").HasMaxLength(500).IsRequired();
     }
 
     private static void ConfigurePeriodEvent(ModelBuilder modelBuilder)
@@ -253,8 +276,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         result.Property(value => value.SummaryJson).HasColumnName("summary").HasColumnType("jsonb");
         result.Property(value => value.MonthJson).HasColumnName("month").HasColumnType("jsonb");
         result.Property(value => value.RecurringAppliedJson).HasColumnName("recurring_applied").HasColumnType("jsonb");
-        // Additive (expand/contract): a row written before vacations existed reads 0 days and no photo.
+        // Additive (expand/contract): a row written before vacations or absences existed reads 0 days and no photo.
         result.Property(value => value.VacationDays).HasColumnName("vacation_days").HasDefaultValue(0);
+        result.Property(value => value.AbsenceDays).HasColumnName("absence_days").HasDefaultValue(0);
         result.Property(value => value.VacationPhotosJson).HasColumnName("vacation_photos").HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
         result.HasOne<PayrollPeriod>().WithMany().HasForeignKey(value => value.PeriodId).OnDelete(DeleteBehavior.Cascade);
         result.HasIndex(value => new { value.PeriodId, value.EmployeeId })
@@ -266,7 +290,10 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     {
         var recurring = modelBuilder.Entity<RecurringConcept>();
         recurring.ToTable("recurring_concepts", Schema, table =>
-            table.HasCheckConstraint("CK_recurring_concepts_mode", In<RecurringMode>("mode")));
+        {
+            table.HasCheckConstraint("CK_recurring_concepts_mode", In<RecurringMode>("mode"));
+            table.HasCheckConstraint("CK_recurring_concepts_frequency", In<RecurringFrequency>("frequency"));
+        });
         recurring.HasKey(value => value.Id);
         recurring.Property(value => value.Id).HasColumnName("id").HasConversion(RecurringIdConverter).ValueGeneratedNever();
         recurring.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -277,6 +304,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         recurring.Property(value => value.Amount).HasColumnName("amount").HasPrecision(18, 2);
         recurring.Property(value => value.SalaryConstitutive).HasColumnName("salary_constitutive");
         recurring.Property(value => value.Cap).HasColumnName("cap").HasPrecision(18, 2);
+        // Additive (expand/contract): a pod from the previous version does not name this column and inserts its default.
+        recurring.Property(value => value.Frequency).HasColumnName("frequency").HasConversion<string>().HasMaxLength(32)
+            .HasDefaultValue(RecurringFrequency.EveryHalf);
         recurring.Property(value => value.Active).HasColumnName("active");
         recurring.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         recurring.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -289,7 +319,15 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     {
         var vacation = modelBuilder.Entity<Vacation>();
         vacation.ToTable("vacations", Schema, table =>
-            table.HasCheckConstraint("CK_vacations_origin", In<VacationOrigin>("origin")));
+        {
+            table.HasCheckConstraint("CK_vacations_origin", In<VacationOrigin>("origin"));
+            table.HasCheckConstraint("CK_vacations_kind", In<VacationKind>("kind"));
+            // A compensated vacation is a payment (spec 2026-12-03): one day, QEP, with its days; an enjoyed one has no days.
+            table.HasCheckConstraint(
+                "CK_vacations_compensated",
+                "(kind = 'Compensated' AND compensated_days IS NOT NULL AND start_date = end_date AND origin = 'Qep')"
+                + " OR (kind = 'Enjoyed' AND compensated_days IS NULL)");
+        });
         vacation.HasKey(value => value.Id);
         vacation.Property(value => value.Id).HasColumnName("id").HasConversion(VacationIdConverter).ValueGeneratedNever();
         vacation.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -304,12 +342,50 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         vacation.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
         vacation.Property(value => value.ExternalMonths).HasColumnName("external_months").HasColumnType("jsonb")
             .HasConversion(ExternalMonthsConverter, ExternalMonthsComparer).HasDefaultValueSql("'[]'::jsonb");
+        // Additive (expand/contract): a pod from the previous version does not name these columns and inserts an enjoyed vacation.
+        vacation.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16)
+            .HasDefaultValue(VacationKind.Enjoyed);
+        vacation.Property(value => value.CompensatedDays).HasColumnName("compensated_days").HasPrecision(5, 2);
         vacation.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         vacation.Property(value => value.CreatedAt).HasColumnName("created_at");
         vacation.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         vacation.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId, value.StartDate })
             .HasDatabaseName("IX_vacations_tenant_company_employee_start");
-        // The EXCLUDE constraint EX_vacations_no_overlap (no two vacations of an employee share a day) is added by hand in the
-        // migration: EF does not model it.
+        // The EXCLUDE constraint EX_vacations_no_overlap (no two enjoyed vacations of an employee share a day) is added by hand in
+        // the migrations: EF does not model it. Since AddVacationKind it only looks at kind = 'Enjoyed'.
+    }
+
+    private static void ConfigureAbsence(ModelBuilder modelBuilder)
+    {
+        var absence = modelBuilder.Entity<Absence>();
+        absence.ToTable("absences", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_absences_type", In<AbsenceType>("type"));
+            table.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+        });
+        absence.HasKey(value => value.Id);
+        absence.Property(value => value.Id).HasColumnName("id").HasConversion(AbsenceIdConverter).ValueGeneratedNever();
+        absence.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // Real FK to companies.companies, added by hand in the migration (R-19).
+        absence.Property(value => value.CompanyId).HasColumnName("company_id");
+        absence.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        absence.Property(value => value.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(32);
+        absence.Property(value => value.StartDate).HasColumnName("start_date");
+        absence.Property(value => value.EndDate).HasColumnName("end_date");
+        absence.Property(value => value.ExtensionOf).HasColumnName("extension_of").HasConversion(AbsenceIdConverter);
+        absence.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
+        absence.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(500);
+        absence.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        absence.Property(value => value.CreatedAt).HasColumnName("created_at");
+        absence.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        absence.Ignore(value => value.Days);
+        absence.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId, value.StartDate })
+            .HasDatabaseName("IX_absences_tenant_company_employee_start");
+        // One extension per absence: two cannot extend the same one.
+        absence.HasIndex(value => value.ExtensionOf).IsUnique().HasFilter("extension_of IS NOT NULL")
+            .HasDatabaseName("UX_absences_extension_of");
+        // A link with an extension cannot be deleted: RESTRICT. EX_absences_no_overlap (EXCLUDE) is added by hand in the migration.
+        absence.HasOne<Absence>().WithMany().HasForeignKey(value => value.ExtensionOf).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_absences_absences_extension_of");
     }
 }

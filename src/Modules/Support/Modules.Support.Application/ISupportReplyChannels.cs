@@ -18,9 +18,25 @@ public sealed record SupportConnectionOption(Guid Id, string Name);
 
 /// <summary>Una respuesta en el hilo. <c>ClientId</c> es el id de la fila de respuesta de Soporte: un reintento con el mismo no manda dos
 /// veces. Con <c>UploadId</c> sale el adjunto que el asesor subió por la sesión de subida de Mensajería, con <c>FileName</c> (el nombre que
-/// vio al elegirlo) y <c>Text</c> como pie (plan E19).</summary>
+/// vio al elegirlo) y <c>Text</c> como pie (plan E19). <c>Purpose</c> (tarjeta as2US1vM) dice si el texto lo escribió el asesor o lo manda
+/// Soporte solo; con un miembro de autor en los dos casos, es lo único que deja al reporte de Mensajería no contarlo como respuesta.</summary>
 public sealed record SupportChannelThreadSend(
-    Guid TenantId, Guid ConversationId, Guid ClientId, Guid AuthorMemberId, string Text, Guid? UploadId, string? FileName = null);
+    Guid TenantId, Guid ConversationId, Guid ClientId, Guid AuthorMemberId, string Text, Guid? UploadId, string? FileName = null,
+    SupportThreadSendPurpose Purpose = SupportThreadSendPurpose.Reply);
+
+/// <summary>Tarjeta as2US1vM (spec 2026-12-03 § 4.1): para qué sale un texto por el hilo. Sólo <see cref="Reply"/> es una persona
+/// respondiendo; los otros dos los manda Soporte con el creador o el responsable del ticket de autor.</summary>
+public enum SupportThreadSendPurpose
+{
+    /// <summary>La respuesta del asesor (<c>SendTicketReply</c>).</summary>
+    Reply,
+
+    /// <summary>El texto de apertura con el PIN (<c>SupportOpeningSender</c>), aunque el asesor haya creado el ticket (D-4).</summary>
+    Opening,
+
+    /// <summary>El mensaje que pide el comentario después de tocar la encuesta (<c>SupportSurveyAnswers</c>).</summary>
+    SurveyCommentPrompt,
+}
 
 /// <summary>Una respuesta por la plantilla «Aviso de respuesta»: a <c>ConversationId</c> o, sin conversación, a <c>WaId</c> (sólo
 /// dígitos) por la conexión <c>ConnectionId</c>.</summary>

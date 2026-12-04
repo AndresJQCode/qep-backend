@@ -52,6 +52,8 @@ public sealed class SupportOpeningSenderTests
         Assert.Equal(ConversationId, send.ConversationId);
         Assert.Equal(Creator, send.AuthorMemberId);
         Assert.Null(send.UploadId);
+        // Tarjeta as2US1vM: el texto de apertura es automático aunque lleve al creador de autor; el reporte no lo cuenta como respuesta.
+        Assert.Equal(SupportThreadSendPurpose.Opening, send.Purpose);
         Assert.Contains(ticket.DisplayNumber, send.Text, StringComparison.Ordinal);
         Assert.Contains(Pin, send.Text, StringComparison.Ordinal);
         Assert.Empty(_email.Sent);

@@ -61,7 +61,8 @@ public sealed record WholesaleSampleVariant(Guid VariantId, string Code, string 
 /// tasa de IVA vigente y <paramref name="CategoryPath"/> = la categoría del producto y sus ancestros, para decidir la
 /// visibilidad «con descendientes» sin otra lectura del árbol. Spec 2026-11-19: ProductId, ProductName e ImageUrl (la foto de la
 /// variante, si no la principal del producto, si no null; sólo si el archivo es del tenant y está disponible) para que el
-/// distribuidor dibuje tarjetas por producto.
+/// distribuidor dibuje tarjetas por producto. Spec 2026-12-03 miniaturas-pos-mayorista: ThumbnailUrl es la miniatura del **mismo** archivo
+/// que ImageUrl, con la misma regla de tenant (el del mayorista) y disponibilidad; null si no la tiene, sin caer a la de otra foto.
 /// </summary>
 public sealed record WholesaleSellableVariant(
     Guid VariantId,
@@ -72,7 +73,8 @@ public sealed record WholesaleSellableVariant(
     IReadOnlyList<Guid> CategoryPath,
     Guid ProductId = default,
     string ProductName = "",
-    string? ImageUrl = null);
+    string? ImageUrl = null,
+    string? ThumbnailUrl = null);
 
 /// <summary>El catálogo del mayorista visto desde Mayorista; adaptador en Bootstrapper sobre Catalog. Todo acotado al tenant.</summary>
 public interface IWholesaleCatalogReader

@@ -12,12 +12,15 @@ public sealed class PeriodComposer(
     IPayrollHrDirectory hr,
     IPayrollLegalValues legalValues,
     IPayrollResultStore results,
+    IPayrollPeriodRepository periods,
     PayrollCompanies companies,
     ConceptCatalog catalog,
     RecurringConceptComposer recurring,
     PeriodApprovals approvals,
     IVacationRepository vacations,
-    VacationComposer vacationComposer)
+    IAbsenceRepository absences,
+    VacationComposer vacationComposer,
+    AbsenceComposer absenceComposer)
 {
     private sealed record View(
         IReadOnlyList<PayrollEmployeeRowDto> Rows,
@@ -39,7 +42,9 @@ public sealed class PeriodComposer(
             .Select(ToDto)
             .ToList();
 
-        return new PayrollPeriodDetailDto(header, view.Rows, view.Excluded, view.Blocked, history, await VacationsOfAsync(period, view, cancellationToken));
+        return new PayrollPeriodDetailDto(
+            header, view.Rows, view.Excluded, view.Blocked, history, await VacationsOfAsync(period, view, cancellationToken),
+            await AbsencesOfAsync(period, view, cancellationToken));
     }
 
     /// <summary>
@@ -66,11 +71,12 @@ public sealed class PeriodComposer(
                 header,
                 new PayrollEmployeeRowDto(
                     excluded.EmployeeId, excluded.DocumentType, excluded.DocumentNumber, excluded.FullName,
-                    null, null, null, false, false, false, null, null),
+                    null, null, null, false, false, false, null, null, null),
                 EmployeeInputsDto.Empty,
                 [],
                 null,
-                await vacationComposer.TouchingAsync(period, employeeId, cancellationToken));
+                await vacationComposer.TouchingAsync(period, employeeId, null, cancellationToken),
+                await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
         }
 
         var concepts = await catalog.LoadAsync(period.TenantId, period.CompanyId, cancellationToken);
@@ -94,10 +100,16 @@ public sealed class PeriodComposer(
         return new PayrollEmployeeDetailDto(
             header,
             row,
-            new EmployeeInputsDto(Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction)),
+            new EmployeeInputsDto(
+                Lines(ConceptKind.Overtime), Lines(ConceptKind.Income), Lines(ConceptKind.Deduction), period.NoteOf(employeeId)),
             await recurring.ListAsync(period.TenantId, period.CompanyId, employeeId, cancellationToken),
             saved is null ? null : PayrollResultMapper.ToDto(saved, PayrollResultMapper.ParseLegal(period.LegalValuesJson)),
-            await vacationComposer.TouchingAsync(period, employeeId, cancellationToken));
+            await vacationComposer.TouchingAsync(
+                period,
+                employeeId,
+                period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed ? saved : null,
+                cancellationToken),
+            await absenceComposer.TouchingAsync(period, employeeId, cancellationToken));
     }
 
     /// <summary>Sólo el encabezado: los de la lista y el de cada respuesta de capturas.</summary>
@@ -132,6 +144,14 @@ public sealed class PeriodComposer(
         var vacationsByEmployee = (await vacations.ListOverlappingAsync(
                 period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
             .ToLookup(item => item.EmployeeId);
+        var absencesByEmployee = (await absences.ListOfEmployeesOverlappingAsync(
+                period.TenantId, period.CompanyId, new DateOnly(period.StartDate.Year, period.StartDate.Month, 1), period.EndDate, cancellationToken))
+            .ToLookup(item => item.EmployeeId);
+
+        // Only an absence asks for the first half: without any it is not read.
+        var firstHalf = absencesByEmployee.Count == 0
+            ? null
+            : await FirstHalfResults.LoadAsync(periods, results, period, cancellationToken);
 
         var rows = new List<PayrollEmployeeRowDto>(employees.Count);
         var excluded = new List<ExcludedEmployeeDto>();
@@ -139,8 +159,14 @@ public sealed class PeriodComposer(
         foreach (var employee in employees)
         {
             var fullName = FullNameOf(employee.FirstName, employee.LastName);
-            var eligibility = PayrollEligibility.WithVacations(
-                PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, smmlv), vacationsByEmployee[employee.EmployeeId]);
+            var eligibility = PayrollEligibility.WithAbsences(
+                PayrollEligibility.WithVacations(
+                    PayrollEligibility.Evaluate(employee, period.StartDate, period.EndDate, smmlv), vacationsByEmployee[employee.EmployeeId]),
+                absencesByEmployee[employee.EmployeeId],
+                vacationsByEmployee[employee.EmployeeId],
+                period.StartDate,
+                period.EndDate,
+                firstHalf?.IsMissing(employee.EmployeeId) ?? false);
             if (eligibility.Status == EligibilityStatus.Excluded)
             {
                 excluded.Add(new ExcludedEmployeeDto(
@@ -169,7 +195,8 @@ public sealed class PeriodComposer(
                 saved?.Liquidation.FinalSettlementPending ?? pending,
                 saved?.Liquidation.NegativeNet ?? false,
                 saved is null ? null : PayrollTotalsDto.From(saved.Liquidation.Summary),
-                saved?.Liquidation.VacationDays));
+                saved?.Liquidation.VacationDays,
+                saved?.Liquidation.AbsenceDays));
         }
 
         return new View(
@@ -180,7 +207,9 @@ public sealed class PeriodComposer(
     }
 
     // The vacations that touch the quincena, for the dialog of liquidating: the days are the payroll days in THIS quincena. The names come from
-    // the rows (the snapshot in an Approved or Closed period) and the excluded: Hr is not asked again.
+    // the rows (the snapshot in an Approved or Closed period) and the excluded. In an Approved or Closed period the days are the ones the
+    // saved result has (VacationComposer.SnapshotDays); a vacation it cannot tell (an excluded employee, or one of several without a photo
+    // here) gets the live count over today's contract in Hr, only to show, as AbsenceComposer.PeriodAsync does. Nothing saved changes.
     private async Task<IReadOnlyList<PeriodVacationDto>> VacationsOfAsync(PayrollPeriod period, View view, CancellationToken cancellationToken)
     {
         var names = view.Excluded.ToDictionary(entry => entry.EmployeeId, entry => entry.FullName);
@@ -189,18 +218,53 @@ public sealed class PeriodComposer(
             names[row.EmployeeId] = row.FullName;
         }
 
-        return (await vacations.ListOverlappingAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken))
-            .Where(vacation => names.ContainsKey(vacation.EmployeeId))
+        // The days of vacation of the quincena: a compensated one has none (it is a payment, shown among the lines of its result).
+        var overlapping = (await vacations.ListOverlappingAsync(period.TenantId, period.CompanyId, period.StartDate, period.EndDate, cancellationToken))
+            .Where(vacation => names.ContainsKey(vacation.EmployeeId) && vacation.Kind == VacationKind.Enjoyed)
+            .ToList();
+
+        var frozen = period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed;
+        var results = frozen ? view.Results.ToDictionary(result => result.EmployeeId) : [];
+        var byEmployee = overlapping.ToLookup(vacation => vacation.EmployeeId);
+        var saved = overlapping
+            .Where(vacation => results.TryGetValue(vacation.EmployeeId, out _))
+            .Select(vacation => (vacation.Id, Days: VacationComposer.SnapshotDays(
+                results[vacation.EmployeeId], byEmployee[vacation.EmployeeId].ToList(), vacation, period.StartDate)))
+            .Where(item => item.Days is not null)
+            .ToDictionary(item => item.Id, item => item.Days!.Value);
+
+        // The days the result cannot tell are counted over what the vacation's contract covers, like the worked days; the contract in
+        // force on its first day is in Hr's list over the range of those vacations.
+        var live = overlapping.Where(vacation => !saved.ContainsKey(vacation.Id)).ToList();
+        IReadOnlyList<HrEmployeeSource> employees = live.Count > 0
+            ? await vacationComposer.ContractsAsync(period.TenantId, period.CompanyId, live, cancellationToken)
+            : [];
+        return overlapping
             .Select(vacation => new PeriodVacationDto(
                 vacation.EmployeeId,
                 names[vacation.EmployeeId],
                 vacation.StartDate,
                 vacation.EndDate,
-                VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate).Single(days => days.Start == period.StartDate).Days))
+                saved.TryGetValue(vacation.Id, out var days)
+                    ? days
+                    : VacationCalendar.PayrollDays(vacation.StartDate, vacation.EndDate, VacationComposer.ContractOf(employees, vacation))
+                        .Single(item => item.Start == period.StartDate).Days))
             .OrderBy(item => item.FullName, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(item => item.StartDate)
             .ThenBy(item => item.EmployeeId)
             .ToList();
+    }
+
+    // The absences that touch the quincena, without notes. Same names as the vacations.
+    private async Task<IReadOnlyList<PeriodAbsenceDto>> AbsencesOfAsync(PayrollPeriod period, View view, CancellationToken cancellationToken)
+    {
+        var names = view.Excluded.ToDictionary(entry => entry.EmployeeId, entry => entry.FullName);
+        foreach (var row in view.Rows)
+        {
+            names[row.EmployeeId] = row.FullName;
+        }
+
+        return await absenceComposer.PeriodAsync(period, names, cancellationToken);
     }
 
     private async Task<PayrollPeriodDto> HeaderAsync(
@@ -263,7 +327,8 @@ public sealed class PeriodComposer(
         result.Liquidation.FinalSettlementPending,
         result.Liquidation.NegativeNet,
         PayrollTotalsDto.From(result.Liquidation.Summary),
-        result.Liquidation.VacationDays);
+        result.Liquidation.VacationDays,
+        result.Liquidation.AbsenceDays);
 
     private static List<PayrollEmployeeRowDto> SortedRows(List<PayrollEmployeeRowDto> rows) => rows
         .OrderBy(row => row.FullName, StringComparer.CurrentCultureIgnoreCase)

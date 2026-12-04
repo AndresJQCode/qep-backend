@@ -48,6 +48,8 @@ internal sealed class EmployeeResultRow
 
     public int VacationDays { get; set; }
 
+    public int AbsenceDays { get; set; }
+
     /// <summary>What the paying quincena froze for the following ones; <c>[]</c> when the result has no vacation to photograph.</summary>
     public string VacationPhotosJson { get; set; } = "[]";
 
@@ -77,6 +79,7 @@ internal sealed class EmployeeResultRow
         MonthJson = JsonSerializer.Serialize(liquidation.Month, PayrollJson.Options);
         RecurringAppliedJson = JsonSerializer.Serialize(result.RecurringApplied, PayrollJson.Options);
         VacationDays = liquidation.VacationDays;
+        AbsenceDays = liquidation.AbsenceDays;
         VacationPhotosJson = JsonSerializer.Serialize(liquidation.VacationPhotos, PayrollJson.Options);
     }
 
@@ -97,7 +100,8 @@ internal sealed class EmployeeResultRow
             JsonSerializer.Deserialize<MonthAccumulators>(MonthJson, PayrollJson.Options)!,
             EngineVersion,
             VacationDays,
-            JsonSerializer.Deserialize<List<VacationPhoto>>(VacationPhotosJson, PayrollJson.Options)!),
+            JsonSerializer.Deserialize<List<VacationPhoto>>(VacationPhotosJson, PayrollJson.Options)!,
+            AbsenceDays),
         Fingerprint,
         ParseApplied(RecurringAppliedJson));
 

@@ -52,6 +52,34 @@ public sealed class ProductAndPreviewHandlersTests
         Assert.Null(cream.UnitPrice);
     }
 
+    // Spec 2026-12-03 miniaturas-pos-mayorista (R3): la miniatura del adaptador llega tal cual, en la tarjeta, en su variante y en el
+    // escáner; sin miniatura viaja null (no se reemplaza por el original en el backend).
+    [Fact]
+    public async Task SearchAndByCodeCarryTheThumbnailAsTheLookupResolvedIt()
+    {
+        var bed = new PosTestBed();
+        bed.Products.Add(
+            "SH-400", "Shampoo 400 ml", 11_900m, 19, imageUrl: "https://cdn.example.co/s.png", thumbnailUrl: "https://cdn.example.co/s-t.webp");
+        bed.Products.Add("CR-77", "Crema", 5_000m, 19, imageUrl: "https://cdn.example.co/c.png");
+
+        var page = await Search(bed, Seller).HandleAsync(
+            new SearchPosProductsQuery(TenantId, null, 1, 40), TestContext.Current.CancellationToken);
+        var scanned = await ByCode(bed, Seller).HandleAsync(
+            new FindPosProductByCodeQuery(TenantId, "SH-400"), TestContext.Current.CancellationToken);
+        var scannedWithout = await ByCode(bed, Seller).HandleAsync(
+            new FindPosProductByCodeQuery(TenantId, "CR-77"), TestContext.Current.CancellationToken);
+
+        var shampoo = page.Items.Single(item => item.Name == "Shampoo 400 ml");
+        var cream = page.Items.Single(item => item.Name == "Crema");
+        Assert.Equal(("https://cdn.example.co/s.png", "https://cdn.example.co/s-t.webp"), (shampoo.ImageUrl, shampoo.ThumbnailUrl));
+        Assert.Equal("https://cdn.example.co/s-t.webp", Assert.Single(shampoo.Variants).ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/s-t.webp", scanned.ThumbnailUrl);
+        Assert.Null(cream.ThumbnailUrl);
+        Assert.Null(Assert.Single(cream.Variants).ThumbnailUrl);
+        Assert.Null(scannedWithout.ThumbnailUrl);
+        Assert.Equal("https://cdn.example.co/c.png", scannedWithout.ImageUrl);
+    }
+
     [Fact]
     public async Task ByCodeIsExactAndReturnsAnInactiveProductMarked()
     {

@@ -56,6 +56,7 @@ internal sealed class PosProductLookup(
             product.Name,
             product.OptionIds.Count > 0,
             CatalogVariantReads.ImageUrlOf(product.ImageFileId, found, tenantId),
+            CatalogVariantReads.ThumbnailUrlOf(product.ImageFileId, found, tenantId),
             byProduct[product.Id.Value].ToArray())).ToList(), total);
     }
 
@@ -131,20 +132,25 @@ internal sealed class PosProductLookup(
         var book = await pricing.BookAsync(
             tenantId, list, selected.Select(pair => PricedVariant.Of(pair.Variant)).ToList(), cancellationToken);
 
-        var refs = selected.Select(pair => new PosProductRef(
-            pair.Variant.Id.Value,
-            pair.Product.Id.Value,
-            pair.Variant.Code,
-            pair.Variant.Barcode,
-            CatalogVariantReads.DisplayNameOf(pair.Product, pair.Variant, valueNames),
-            CatalogVariantReads.IsSellable(pair.Product, pair.Variant),
-            book.PricesOf(pair.Variant),
-            // Sin tasa, o con una inexistente, cotiza con 0 % (QuotationProductPricingResolver).
-            pair.Product.TaxRateId is { } id && percentages.TryGetValue(id, out var percentage) ? percentage : 0,
-            // Mismas reglas que QuotationProductLookup: del tenant y disponible (preflight F-16);
-            // un archivo en cuarentena o pendiente no debe llegar a la pantalla.
-            CatalogVariantReads.ImageUrlOf(
-                CatalogVariantReads.ImageFileIdOf(pair.Product, pair.Variant), found, tenantId))).ToList();
+        var refs = selected.Select(pair =>
+        {
+            var fileId = CatalogVariantReads.ImageFileIdOf(pair.Product, pair.Variant);
+            return new PosProductRef(
+                pair.Variant.Id.Value,
+                pair.Product.Id.Value,
+                pair.Variant.Code,
+                pair.Variant.Barcode,
+                CatalogVariantReads.DisplayNameOf(pair.Product, pair.Variant, valueNames),
+                CatalogVariantReads.IsSellable(pair.Product, pair.Variant),
+                book.PricesOf(pair.Variant),
+                // Sin tasa, o con una inexistente, cotiza con 0 % (QuotationProductPricingResolver).
+                pair.Product.TaxRateId is { } id && percentages.TryGetValue(id, out var percentage) ? percentage : 0,
+                // Mismas reglas que QuotationProductLookup: del tenant y disponible (preflight F-16);
+                // un archivo en cuarentena o pendiente no debe llegar a la pantalla.
+                CatalogVariantReads.ImageUrlOf(fileId, found, tenantId),
+                // La miniatura es del mismo archivo y con la misma regla; sin ella, null (spec 2026-12-03 miniaturas-pos-mayorista).
+                CatalogVariantReads.ThumbnailUrlOf(fileId, found, tenantId));
+        }).ToList();
         return (refs, found);
     }
 }

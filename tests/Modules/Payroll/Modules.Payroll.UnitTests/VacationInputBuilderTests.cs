@@ -398,7 +398,7 @@ public sealed class VacationInputBuilderTests
         Assert.Empty(plan.Inputs);
     }
 
-    private sealed class FakePeriods : IPayrollPeriodRepository
+    internal sealed class FakePeriods : IPayrollPeriodRepository
     {
         private readonly Dictionary<DateOnly, PayrollPeriod> _byStart = [];
 
@@ -406,8 +406,13 @@ public sealed class VacationInputBuilderTests
 
         void IPayrollPeriodRepository.Add(PayrollPeriod period) => Add(period);
 
-        public Task<PayrollPeriod?> FindByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken) =>
-            Task.FromResult(_byStart.GetValueOrDefault(start));
+        public int FindsByStart { get; private set; }
+
+        public Task<PayrollPeriod?> FindByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken)
+        {
+            FindsByStart++;
+            return Task.FromResult(_byStart.GetValueOrDefault(start));
+        }
 
         public Task<PayrollPeriod?> FindAsync(Guid tenantId, PayrollPeriodId id, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -425,7 +430,7 @@ public sealed class VacationInputBuilderTests
             throw new NotSupportedException();
     }
 
-    private sealed class FakeResults : IPayrollResultStore
+    internal sealed class FakeResults : IPayrollResultStore
     {
         private readonly Dictionary<PayrollPeriodId, List<EmployeeResult>> _byPeriod = [];
 

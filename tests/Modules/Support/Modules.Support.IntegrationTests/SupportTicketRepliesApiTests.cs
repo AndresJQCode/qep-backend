@@ -148,6 +148,8 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
         var send = Assert.Single(_channels.ThreadSends);
         Assert.Equal(reply.GetProperty("id").GetGuid(), send.ClientId);
         Assert.Equal(scenario.CallerMemberId, send.AuthorMemberId);
+        // Tarjeta as2US1vM: la respuesta del asesor sigue siendo respuesta humana.
+        Assert.Equal(SupportThreadSendPurpose.Reply, send.Purpose);
         Assert.Equal(
             "Pinned",
             await TextAsync(Factory, "SELECT state FROM support.ticket_messages WHERE message_id = @id", ("id", message)));

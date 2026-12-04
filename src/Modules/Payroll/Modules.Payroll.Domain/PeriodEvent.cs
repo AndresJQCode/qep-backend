@@ -56,6 +56,9 @@ public sealed class PeriodEvent
     /// <summary>Obligatorio al reabrir.</summary>
     public string? Reason { get; private set; }
 
-    /// <summary>Sólo al liquidar: la confirmación de que no hay ausencias (R-27).</summary>
+    /// <summary>
+    /// Sólo al liquidar y sólo si el cliente la mandó en <c>true</c>: la confirmación de que no hay ausencias (R-27). Desde que la nómina
+    /// las liquida dejó de exigirse (D-8): nulo en lo demás, nunca <c>false</c>.
+    /// </summary>
     public bool? AbsencesConfirmed { get; private set; }
 }

@@ -9,8 +9,12 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
 {
     private const string ConceptNameIndex = "IX_concepts_tenant_company_kind_normalized_name";
     private const string CompanySettingsIndex = "IX_company_settings_tenant_company";
+    private const string PeriodNoteKey = "PK_period_notes";
     private const string PeriodStartIndex = "IX_periods_tenant_company_start";
     private const string VacationOverlapConstraint = "EX_vacations_no_overlap";
+    private const string AbsenceOverlapConstraint = "EX_absences_no_overlap";
+    private const string AbsenceExtensionIndex = "UX_absences_extension_of";
+    private const string AbsenceExtensionForeignKey = "FK_absences_absences_extension_of";
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -42,6 +46,15 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
                 "The company payroll settings were saved by someone else.",
                 exception);
         }
+        // Dos primeras notas del mismo empleado a la vez: el INSERT de la segunda choca con la clave antes de que el UPDATE del período
+        // levante el token de versión. Es el mismo 412: cargó «sin nota» y ya no es cierto.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, PeriodNoteKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The period note was saved by someone else.",
+                exception);
+        }
         // Dos ensure-current a la vez abren la misma quincena. Es un código interno: no sale por HTTP, lo atrapa EnsureCurrentPeriods.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, PeriodStartIndex))
         {
@@ -53,6 +66,20 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
         {
             throw new ResourceConflictException(
                 PayrollErrorCodes.VacationOverlap, "Se cruzan con otras vacaciones de este empleado.", exception);
+        }
+        // Same for two absences that overlap at once.
+        catch (DbUpdateException exception) when (UniqueViolation.IsExclusion(exception, AbsenceOverlapConstraint))
+        {
+            throw new ResourceConflictException(
+                PayrollErrorCodes.AbsenceOverlap, "The employee already has an absence that overlaps those dates.", exception);
+        }
+        // Two absences that extend the same one at once, or one that is deleted while another extends it: the chain no longer holds.
+        catch (DbUpdateException exception) when (
+            UniqueViolation.Is(exception, AbsenceExtensionIndex)
+            || UniqueViolation.IsRestrictedForeignKey(exception, AbsenceExtensionForeignKey))
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.AbsenceExtensionInvalid, "The chain of extensions of this absence changed while it was being saved.");
         }
     }
 }

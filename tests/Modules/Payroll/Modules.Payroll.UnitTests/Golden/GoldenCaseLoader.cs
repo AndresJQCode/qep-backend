@@ -4,10 +4,10 @@ using Modules.Payroll.Domain.Engine;
 
 namespace Modules.Payroll.UnitTests.Golden;
 
-/// <summary>Lee los casos de oro versionados bajo <c>Golden/synthetic</c> y <c>Golden/siigo</c> y sus archivos legales de <c>Golden/legal</c>.</summary>
+/// <summary>Lee los casos de oro versionados bajo <c>Golden/synthetic</c>, <c>Golden/siigo</c> y <c>Golden/absences</c> y sus archivos legales de <c>Golden/legal</c>.</summary>
 internal static class GoldenCaseLoader
 {
-    private static readonly string[] CaseFolders = ["synthetic", "siigo"];
+    private static readonly string[] CaseFolders = ["synthetic", "siigo", "absences"];
 
     private static readonly JsonSerializerOptions Options = new()
     {

@@ -93,6 +93,34 @@ public sealed class SupplierCatalogTests
             page.Items.Select(item => (item.ProductId, item.ProductName, item.ImageUrl)));
     }
 
+    // Spec 2026-12-03 miniaturas-pos-mayorista (R3): la miniatura del puerto llega al ítem, también con la lista oculta; sin ella, null.
+    [Fact]
+    public async Task CatalogItemsCarryTheThumbnailEvenWithAHiddenPriceList()
+    {
+        _suppliers.Add(PurchaseOrderTestData.SupplierId, "Mayorista Central", linkedTenantId: Wholesaler);
+        var withThumbnail = _wholesale.Add("CAM-M", 14000m, 15m, 11900m, 19m);
+        var without = _wholesale.Add("CAM-L", 14000m, 15m, 11900m, 19m);
+        _wholesale.Items[withThumbnail.VariantId] = withThumbnail with
+        {
+            ImageUrl = "https://cdn.example.co/m.png",
+            ThumbnailUrl = "https://cdn.example.co/m-t.webp",
+        };
+        _wholesale.Items[without.VariantId] = without with { ImageUrl = "https://cdn.example.co/l.png", ThumbnailUrl = null };
+
+        var visible = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+        _wholesale.ShowPrices = false;
+        var hidden = await Handler().HandleAsync(
+            new ListSupplierCatalogQuery(TenantId, PurchaseOrderTestData.SupplierId, null, 1, 50), Ct);
+
+        foreach (var page in new[] { visible, hidden })
+        {
+            Assert.Equal(
+                [(string?)"https://cdn.example.co/m-t.webp", null],
+                page.Items.Select(item => item.ThumbnailUrl));
+        }
+    }
+
     [Fact]
     public async Task ThePageSizeIsCappedAt200()
     {

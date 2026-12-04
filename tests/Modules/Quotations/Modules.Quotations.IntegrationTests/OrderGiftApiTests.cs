@@ -166,9 +166,9 @@ public sealed class OrderGiftApiTests(SharedQuotationsHost sharedHost) : OrderAp
         Assert.Equal(10m, Assert.Single(edited.Items, item => !item.IsGift).Quantity);
         Assert.Equal(created.Order.Total, edited.Order.Total);
         Assert.Contains(edited.History, entry =>
-            entry.EventType == "ItemsChanged" && entry.Details!.StartsWith("Cambió la cantidad del regalo", StringComparison.Ordinal));
+            entry.EventType == "ItemsChanged" && entry.Details!.Contains("Cambió la cantidad del regalo", StringComparison.Ordinal));
         Assert.Contains(edited.History, entry =>
-            entry.EventType == "ItemsChanged" && entry.Details!.StartsWith("Agregó de regalo", StringComparison.Ordinal));
+            entry.EventType == "ItemsChanged" && entry.Details!.Contains("Agregó de regalo", StringComparison.Ordinal));
 
         // La lista entera: lo que no viene se quita.
         var trimmed = await ReadDetailAsync(

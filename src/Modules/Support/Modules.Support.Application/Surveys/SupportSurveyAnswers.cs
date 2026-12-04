@@ -151,7 +151,8 @@ public sealed class SupportSurveyAnswers(
 
         var result = await channels.SendThreadAsync(
             new SupportChannelThreadSend(
-                ticket.TenantId, conversationId, SupportSurveyPrompt.ClientIdFor(survey.Id), signer, SupportSurveyPrompt.Text, UploadId: null),
+                ticket.TenantId, conversationId, SupportSurveyPrompt.ClientIdFor(survey.Id), signer, SupportSurveyPrompt.Text, UploadId: null,
+                Purpose: SupportThreadSendPurpose.SurveyCommentPrompt),
             cancellationToken);
         return result switch
         {
