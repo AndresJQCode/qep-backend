@@ -193,18 +193,27 @@ public sealed class WarehouseTaskDtoComposer(
         CancellationToken cancellationToken)
     {
         var result = new Dictionary<Guid, IReadOnlyList<SuggestedLocationDto>>();
-        foreach (var line in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0))
+        var lines = task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0).ToList();
+        if (lines.Count == 0)
+        {
+            return result;
+        }
+
+        // Una sola consulta para todas las líneas (antes, una por línea): las claves (variante, lote) y la unión de sus ubicaciones.
+        var candidatesByKey = await putawayCandidates.FindForLinesAsync(
+            task.TenantId,
+            task.WarehouseId.Value,
+            task.OwnerId.Value,
+            [.. lines.Select(line => new PutawayLineKey(line.RequireVariant(), line.LotId?.Value)).Distinct()],
+            [.. lines.SelectMany(line => line.SuggestedLocationIds).Select(location => location.Value).Distinct()],
+            cancellationToken);
+        foreach (var line in lines)
         {
             var storageClass = profileList.FirstOrDefault(profile => profile.VariantId == line.VariantId)?.StorageClass;
-            var found = (await putawayCandidates.FindAsync(
-                task.TenantId,
-                task.WarehouseId.Value,
-                task.OwnerId.Value,
-                line.RequireVariant(),
-                line.LotId?.Value,
-                [],
-                [.. line.SuggestedLocationIds.Select(location => location.Value)],
-                cancellationToken)).ToDictionary(candidate => candidate.Id);
+            var wanted = line.SuggestedLocationIds.ToHashSet();
+            var found = candidatesByKey[new PutawayLineKey(line.RequireVariant(), line.LotId?.Value)]
+                .Where(candidate => wanted.Contains(candidate.Id))
+                .ToDictionary(candidate => candidate.Id);
             result[line.Id] =
             [
                 .. line.SuggestedLocationIds.Select(location =>

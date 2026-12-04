@@ -170,7 +170,7 @@ public sealed class SupervisorTaskActionsTests
         var world = new TaskWorld();
         var claimed = world.AddTask();
         claimed.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(1));
-        claimed.Heartbeat(TaskWorld.Member, claimed.LeaseToken!.Value, TaskWorld.Start.AddMinutes(9));
+        claimed.RenewClaim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(9));
         world.AddTask();
         var handler = new GetTaskBoardHandler(
             world.Context(), world.Authorization, world.Warehouses(), world.Repository(), world.IncidentRepository(), world.Members(),
@@ -194,15 +194,15 @@ public sealed class SupervisorTaskActionsTests
         Assert.Empty(board.StaleAssignments);
     }
 
-    // B4 (owner, 2026-11-27): sin tope automático; el tablero marca «sin avance» y el supervisor decide. El latido renueva
-    // LastActivityAt, así que no cuenta como avance.
+    // B4 (owner, 2026-11-27): sin tope automático; el tablero marca «sin avance» y el supervisor decide. La renovación del mismo
+    // celular renueva LastActivityAt, así que no cuenta como avance.
     [Fact]
     public async Task TheBoardMarksATaskWithoutProgressEvenWhileTheHeartbeatKeepsTheLease()
     {
         var world = new TaskWorld();
         var claimed = world.AddTask();
         claimed.Claim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(1));
-        claimed.Heartbeat(TaskWorld.Member, claimed.LeaseToken!.Value, TaskWorld.Start.AddMinutes(25));
+        claimed.RenewClaim(TaskWorld.Member, TaskWorld.Device, TaskWorld.Start.AddMinutes(25));
         world.Now = TaskWorld.Start.AddMinutes(30);
 
         var worker = Assert.Single((await BoardAsync(world)).Operators);

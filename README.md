@@ -7398,7 +7398,6 @@ sin `events` y se auditan.
 | `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
 | `POST /tasks/next` | `{ warehouseId, deviceId }` | `warehouseId` ajeno o inexistente → 403 (antes que `TaskMemberBusy`). 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
-| `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
@@ -7410,12 +7409,13 @@ la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tip
 `short` sobre un `Count`, y `count` sobre un `Move`, responden 422 `wms.task.invalid_transition`.
 
 **Lease.** `claimedBy*`, `leaseExpiresAt` y `leaseToken` sólo viajan con la tarea `InProgress`, y `leaseToken` sólo a quien la tiene. El
-lease de `Move` dura 15 minutos; el latido y cada confirmación lo renuevan. Al vencer, el barrido devuelve la tarea y conserva quién la
+lease de `Move` dura 15 minutos; la conexión al hub (spec 2026-12-01) y cada confirmación lo renuevan. `POST /tasks/{id}/heartbeat` se
+retiró en R2 (2026-12-03): responde 404 de ruta. Al vencer, el barrido devuelve la tarea y conserva quién la
 reclamó y su token: una **confirmación tardía** con ese token la reanuda si nadie más la tomó (si quien confirma ya tiene otra en curso,
-se aplica sin reanudar). Latir y soltar exigen el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
+se aplica sin reanudar). Soltar exige el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
 **Dos celulares:** si la persona reclama (o pide `next`) con otro `deviceId` una tarea que ya tiene en curso, la tarea se mueve a ese
 celular con un `leaseToken` nuevo (sube la versión y queda un evento `Claimed`); el primer celular recibe 409 `wms.task.lease_lost` con
-`resumable: false` en `confirm`, `short`, `count`, `heartbeat` y `unclaim`.
+`resumable: false` en `confirm`, `short`, `count` y `unclaim`.
 `next` no vuelve a ofrecer durante 15 minutos lo que la persona soltó con `Skipped`, salvo que se lo asignen. Los eventos de una
 confirmación llevan la hora del escaneo (`occurredAt`).
 

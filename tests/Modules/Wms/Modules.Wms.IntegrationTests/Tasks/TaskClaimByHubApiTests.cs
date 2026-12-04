@@ -196,7 +196,8 @@ public sealed class TaskClaimByHubApiTests
         await hub.StartAsync(Ct);
 
         // Conectarse no la reanuda: sigue el camino de hoy, 409 resumable y claim con el mismo token.
-        var response = await ActionRawAsync(floor.Client, floor.Task.Id, "heartbeat", new { leaseToken = floor.Task.LeaseToken });
+        var response = await ActionRawAsync(
+            floor.Client, floor.Task.Id, "unclaim", new { leaseToken = floor.Task.LeaseToken, reason = "ShiftEnd" });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.True(await ResumableOfAsync(response));
         Assert.Equal("Ready", await StatusOfAsync(database, floor.Task.Id));

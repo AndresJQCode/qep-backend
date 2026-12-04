@@ -19,12 +19,27 @@ public interface IPutawayCandidateReader
         IReadOnlyCollection<Guid> excludedLocationIds,
         IReadOnlyCollection<Guid>? onlyLocationIds,
         CancellationToken cancellationToken);
+
+    /// <summary>Lo mismo que <see cref="FindAsync"/> para varias claves (variante, lote) en una sola consulta, acotado a
+    /// <paramref name="onlyLocationIds"/>: lo usa el compositor para explicar las sugerencias de todas las líneas de una tarea sin una
+    /// consulta por línea. Cada clave pedida aparece en el resultado, con su lista (vacía si ninguna ubicación aplica).</summary>
+    Task<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<PutawayCandidate>>> FindForLinesAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        Guid ownerId,
+        IReadOnlyCollection<PutawayLineKey> keys,
+        IReadOnlyCollection<Guid> onlyLocationIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>La clave de una línea para las candidatas: lo que cambia «la misma variante y el mismo lote» entre líneas.</summary>
+public sealed record PutawayLineKey(Guid VariantId, Guid? LotId);
 
 /// <summary>Calcula y guarda en cada línea abierta de una tarea <c>Putaway</c> las (hasta tres) ubicaciones que el servidor sugiere
 /// (spec T4 §5.3). La sugerencia se calcula al reclamar y tras una confirmación parcial, no al crear: la ocupación cambia. Sólo
 /// lee; no bloquea nada.</summary>
-public sealed class PutawaySuggester(IPutawayCandidateReader candidates, IVariantProfileRepository profiles)
+public sealed class PutawaySuggester(
+    IPutawayCandidateReader candidates, IVariantProfileRepository profiles, IIncidentRepository incidents)
 {
     /// <summary>Todas las líneas abiertas de la tarea.</summary>
     public async Task SuggestAsync(WarehouseTask task, CancellationToken cancellationToken)
@@ -36,13 +51,21 @@ public sealed class PutawaySuggester(IPutawayCandidateReader candidates, IVarian
         }
     }
 
-    /// <param name="excluded">Ubicaciones que no se sugieren aunque parezcan candidatas (los bins reportados llenos).</param>
+    /// <param name="requestedExclusions">Ubicaciones que no se sugieren además de las que ya hay guardadas como llenas para la línea
+    /// (la novedad que se está reportando en esta misma transacción todavía no está guardada, por eso el llamador la pasa).</param>
     public async Task SuggestLineAsync(
-        WarehouseTask task, WarehouseTaskLine line, IReadOnlySet<LocationId> excluded, CancellationToken cancellationToken)
+        WarehouseTask task, WarehouseTaskLine line, IReadOnlySet<LocationId> requestedExclusions, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(line);
-        ArgumentNullException.ThrowIfNull(excluded);
+        ArgumentNullException.ThrowIfNull(requestedExclusions);
+
+        // Todo camino que recalcula (reclamar de nuevo, confirmación parcial, ubicación llena) descarta los bins ya reportados llenos
+        // para la línea: sin esto, volver a reclamar o confirmar una parte volvía a sugerir un bin que el operario ya dijo que no cabe.
+        var excluded = (await incidents.ListFullLocationsOfLineAsync(task.TenantId, line.Id, cancellationToken))
+            .Select(id => new LocationId(id))
+            .Concat(requestedExclusions)
+            .ToHashSet();
 
         var profile = await profiles.FindAsync(task.TenantId, line.RequireVariant(), cancellationToken);
         var skipped = excluded.Append(line.FromLocationId).Select(location => location.Value).Distinct().ToList();
