@@ -57,15 +57,9 @@ public sealed class DiscardReceiptHandler(
         var now = clock.UtcNow;
         receipt.Discard(now);
 
-        // T3b §5.1: las placas que la recepción armó se cierran con ella. Nada tocó el ledger mientras contaba, así que no tienen saldo.
-        foreach (var listed in await units.ListBySourceAsync(command.TenantId, HandlingUnitSources.Receipt, receipt.Id, cancellationToken))
-        {
-            if (listed.Status == Modules.Wms.Domain.Inventory.HandlingUnitStatus.Building
-                && await units.GetAsync(command.TenantId, listed.Id, cancellationToken) is { } unit)
-            {
-                unit.SealAfterReceipt(hasStock: false, now);
-            }
-        }
+        // T3b §5.1: las placas que la recepción armó se sellan con ella. Una vacía se cierra; una que ya recibió saldo (un conteo tardío aceptado
+        // con la recepción todavía contando) queda Active: una placa Closed con stock es la anti-meta del spec.
+        await ReceiptHandlingUnitSeal.SealAsync(units, command.TenantId, receipt.Id, now, cancellationToken);
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

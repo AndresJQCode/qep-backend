@@ -14,7 +14,8 @@ namespace Modules.Wms.Application;
 /// orden del plan: documento → <c>inventory-document</c> → numeración → lotes → saldos. Una sola llamada al ledger por transacción.
 /// <para>T3b §5.5: una novedad nacida dentro de una placa se mueve con la clave de esa placa; aceptarla la deja en la placa (sin <c>Putaway</c>,
 /// D-4) y devolverla o darla de baja la saca suelta a la ubicación virtual (si la placa queda vacía, el ledger la cierra). Un conteo
-/// (<c>LateCount</c>, <c>LotMissing</c>) entra en su placa sólo si sigue <c>Active</c>; si ya se cerró, entra suelto.</para>
+/// (<c>LateCount</c>, <c>LotMissing</c>) entra en su placa mientras siga viva (<c>Building</c> o <c>Active</c>); si ya se cerró, entra
+/// suelto.</para>
 /// </summary>
 public sealed class ReceivingIncidentResolver(
     IWmsUnitOfWork unitOfWork,
@@ -288,9 +289,11 @@ public sealed class ReceivingIncidentResolver(
     }
 
     // T3b §5.2 y §6.6: la placa del conteo guardado en la novedad. Tiene que ser de la recepción de la novedad
-    // (wms.receipt.handling_unit_invalid) y lo dañado no entra en placa (wms.receipt.handling_unit_damaged). Entra en ella sólo si sigue
-    // Active; una que ya se cerró (vacía) no se reabre y lo contado entra suelto. Building no ocurre acá: la novedad se acepta con la recepción
-    // ya confirmada o descartada, que sella sus placas. El ledger vuelve a bloquear la placa y rechaza una que se cerrara entre medio.
+    // (wms.receipt.handling_unit_invalid) y lo dañado no entra en placa (wms.receipt.handling_unit_damaged). Entra en ella mientras siga viva;
+    // una que ya se cerró (vacía) no se reabre y lo contado entra suelto. Building sí ocurre: un conteo es tardío también si la orden dejó de
+    // estar confirmada o el documento abierto con la recepción contando, y aceptarlo no exige la recepción confirmada. Entonces la placa queda
+    // Building con saldo, y confirmar o descartar la sellan Active leyendo ese saldo. El ledger vuelve a bloquear la placa y rechaza una que se
+    // cerrara entre medio.
     private async Task<Guid?> LiveHandlingUnitAsync(Incident incident, ReceivingCountPayload payload, CancellationToken cancellationToken)
     {
         if (payload.HandlingUnitId is not { } unitId)
@@ -310,7 +313,7 @@ public sealed class ReceivingIncidentResolver(
             throw new WmsDomainException(WmsErrorCodes.ReceiptHandlingUnitInvalid, "Esa caja o palet no es de esta recepción.");
         }
 
-        return unit.Status == HandlingUnitStatus.Active ? unit.Id : null;
+        return unit.Status is HandlingUnitStatus.Building or HandlingUnitStatus.Active ? unit.Id : null;
     }
 
     private async Task EnsureOrderReceivableAsync(InboundDocument document, CancellationToken cancellationToken)

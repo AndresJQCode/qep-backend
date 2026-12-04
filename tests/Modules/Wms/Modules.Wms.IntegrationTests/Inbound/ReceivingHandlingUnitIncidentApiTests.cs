@@ -117,6 +117,60 @@ public sealed class ReceivingHandlingUnitIncidentApiTests
             s.F.Database, "SELECT handling_unit_id FROM wms.incidents WHERE id = @i", ("i", intoBox.LateCountIncidentId.Value)));
     }
 
+    /// <summary>Revisión de T3b: un conteo es tardío también si la orden deja de estar confirmada con la recepción aún contando. Se cuentan 5
+    /// en P1, la orden se des-confirma, llegan 3 más en P1 (LateCount) y la orden vuelve a confirmarse: aceptar la novedad las deja en P1, que
+    /// sigue armándose.</summary>
+    private static async Task<(HandlingUnitDto Pallet, HttpClient Other)> LateCountAcceptedIntoABuildingPalletAsync(Setup s)
+    {
+        var pallet = await s.F.OpenUnitAsync(s.Receipt.Id);
+        await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 5, handlingUnitId: pallet.Id));
+        s.F.Orders.SetStatus(s.Document.SourceId, WmsPurchaseOrderStatus.Sent);
+        var late = await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 3, handlingUnitId: pallet.Id));
+        Assert.NotNull(late.LateCountIncidentId);
+        s.F.Orders.SetStatus(s.Document.SourceId, WmsPurchaseOrderStatus.Confirmed);
+        var (other, _) = await s.F.SecondMemberAsync();
+
+        var accepted = await ResolveRawAsync(s.F, late.LateCountIncidentId!.Value, "AcceptIntoStock", client: other);
+
+        Assert.True(accepted.IsSuccessStatusCode, await BodyAsync(accepted));
+        Assert.Equal((3m, "Building"), (await s.F.OnHandInUnitAsync(pallet.Id, "Received"), await s.F.UnitStatusAsync(pallet.Id)));
+        Assert.Equal(0m, await LooseAtDockAsync(s.F, s.Variant, "Received"));
+        Assert.Equal(0L, await ScalarAsync<long>(
+            s.F.Database, "SELECT count(*) FROM wms.tasks WHERE type = 'Putaway' AND source_id = @i", ("i", late.LateCountIncidentId.Value)));
+        return (pallet, other);
+    }
+
+    [Fact]
+    public async Task ALateCountAcceptedWhileThePalletIsBuildingEntersItAndConfirmingLeavesItActive()
+    {
+        var s = await ArrangeAsync("HUI-BLD-1", expected: 20);
+        await using var _ = s.F;
+        var (pallet, other) = await LateCountAcceptedIntoABuildingPalletAsync(s);
+        using var __ = other;
+
+        var confirmation = await s.F.ConfirmAsync(s.Receipt.Id, s.Receipt.Version);
+
+        Assert.Equal((8m, "Active"), (await s.F.OnHandInUnitAsync(pallet.Id, "Received"), await s.F.UnitStatusAsync(pallet.Id)));
+        Assert.Equal("Active", Assert.Single(confirmation.HandlingUnits).Status);
+        Assert.Equal(0m, await LooseAtDockAsync(s.F, s.Variant, "Received"));
+    }
+
+    [Fact]
+    public async Task DiscardingTheReceiptKeepsAPalletWithStockActive()
+    {
+        var s = await ArrangeAsync("HUI-BLD-2", expected: 20);
+        await using var _ = s.F;
+        var (pallet, other) = await LateCountAcceptedIntoABuildingPalletAsync(s);
+        using var __ = other;
+        var empty = await s.F.OpenUnitAsync(s.Receipt.Id, "Box");
+
+        var discarded = await s.F.DiscardRawAsync(s.Receipt.Id, s.Receipt.Version);
+
+        Assert.True(discarded.IsSuccessStatusCode, await BodyAsync(discarded));
+        Assert.Equal(("Active", "Closed"), (await s.F.UnitStatusAsync(pallet.Id), await s.F.UnitStatusAsync(empty.Id)));
+        Assert.Equal(3m, await s.F.OnHandInUnitAsync(pallet.Id, "Received"));
+    }
+
     private sealed class FakeHandlingUnitLabels : IHandlingUnitLabelRenderer
     {
         public IReadOnlyList<HandlingUnitLabel>? Received { get; private set; }

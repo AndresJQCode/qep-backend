@@ -16,7 +16,11 @@ public sealed record ReceiptVersionRequest(long Version) : IVersionedRequest;
 /// son las novedades que abrió la confirmación (de más, no esperado, dañado y lote faltante). <c>HandlingUnits</c> (T3b §6.3) son las placas
 /// de la recepción, ya <c>Active</c> (con saldo) o <c>Closed</c> (vacías), para que la app sepa qué etiquetas siguen vigentes.</summary>
 public sealed record ReceiptConfirmationDto(
-    Guid ReceiptId, long Version, Guid? BatchId, IReadOnlyList<Guid> IncidentIds, IReadOnlyList<ReceiptHandlingUnitDto> HandlingUnits);
+    Guid ReceiptId, long Version, Guid? BatchId, IReadOnlyList<Guid> IncidentIds, IReadOnlyList<ReceiptHandlingUnitDto> HandlingUnits)
+{
+    /// <summary>Un recibo idempotente guardado antes de T3b no trae <c>handlingUnits</c>: se lee como lista vacía, no nula.</summary>
+    public IReadOnlyList<ReceiptHandlingUnitDto> HandlingUnits { get; init; } = HandlingUnits ?? [];
+}
 
 public sealed record ConfirmReceiptCommand(Guid TenantId, Guid ReceiptId, long Version) : ICommand<ReceiptConfirmationDto>;
 
@@ -110,7 +114,7 @@ public sealed class ConfirmReceiptHandler(
             new PutawaySource(Modules.Wms.Domain.Tasks.TaskSourceType.Receipt, receipt.Id),
             cancellationToken);
         receipt.Confirm(member, now);
-        var handlingUnits = await SealHandlingUnitsAsync(command.TenantId, receipt.Id, now, cancellationToken);
+        var handlingUnits = await ReceiptHandlingUnitSeal.SealAsync(units, command.TenantId, receipt.Id, now, cancellationToken);
 
         var changed = new Dictionary<string, string?>
         {
@@ -132,33 +136,5 @@ public sealed class ConfirmReceiptHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         metrics.RecordConfirmDuration(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return dto;
-    }
-
-    // T3b §5.6: después del ledger, cada placa que se armaba queda Active si el ledger le dejó saldo o Closed si quedó vacía. El saldo se
-    // lee en esta transacción (ve lo que el ledger acaba de escribir). Las que tienen saldo ya las bloqueó el ledger; una vacía no estuvo en
-    // el lote y su fila se escribe al guardar: el candado del documento serializa a quien pueda tocarla (confirmar, descartar, contar).
-    private async Task<IReadOnlyList<ReceiptHandlingUnitDto>> SealHandlingUnitsAsync(
-        Guid tenantId, Guid receiptId, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        var listed = await ReceiptComposer.ListHandlingUnitsAsync(units, tenantId, receiptId, cancellationToken);
-        var building = listed.Where(unit => unit.Status == HandlingUnitStatus.Building).Select(unit => unit.Id).ToList();
-        if (building.Count == 0)
-        {
-            return [.. listed.Select(ReceiptComposer.ToDto)];
-        }
-
-        var withStock = (await units.ListContentsAsync(tenantId, building, cancellationToken))
-            .Select(content => content.HandlingUnitId)
-            .ToHashSet();
-        var sealedUnits = new Dictionary<Guid, HandlingUnit>();
-        foreach (var unitId in building)
-        {
-            var unit = await units.GetAsync(tenantId, unitId, cancellationToken)
-                ?? throw new InvalidOperationException($"The receipt handling unit {unitId} vanished inside the confirmation.");
-            unit.SealAfterReceipt(withStock.Contains(unitId), now);
-            sealedUnits[unitId] = unit;
-        }
-
-        return [.. listed.Select(unit => ReceiptComposer.ToDto(sealedUnits.GetValueOrDefault(unit.Id) ?? unit))];
     }
 }
