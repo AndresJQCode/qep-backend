@@ -147,17 +147,23 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 AND r.status = 'Open' AND r.handling_unit_id IS NULL
               JOIN wms.locations p ON p.id = r.location_id AND p.role = 'Packing' AND NOT p.is_virtual
               GROUP BY w.id, r.variant_id, r.lot_id
+            ), result AS (
+              SELECT w.id, w.order_number, w.status, w.since,
+                     coalesce((
+                       SELECT sum(least(c.quantity, s.quantity)) FROM crossed c
+                       JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+                       WHERE c.id = w.id), 0) AS quantity
+              FROM waiting w
             )
-            SELECT w.id AS "OutboundOrderId", w.order_number AS "OrderNumber", w.status AS "Status", w.since AS "Since",
-                   coalesce((
-                     SELECT sum(least(c.quantity, s.quantity)) FROM crossed c
-                     JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
-                     WHERE c.id = w.id), 0) AS "Quantity"
-            FROM waiting w
-            ORDER BY w.since, w.order_number
+            SELECT id AS "OutboundOrderId", order_number AS "OrderNumber", status AS "Status", since AS "Since", quantity AS "Quantity"
+            FROM result
+            WHERE quantity > 0
+            ORDER BY since, order_number
             """).ToListAsync(cancellationToken);
     }
 
+    // El mismo cálculo que ListCrossDockWaitingAsync, por pedido y sin umbral (cada bodega tiene el suyo): sin nada cruzado suelto en una estación,
+    // el pedido no espera (riesgo T8 #6), así que la ficha y el tablero coinciden.
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
         Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken)
     {
@@ -166,19 +172,43 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             return new Dictionary<Guid, DateTimeOffset>();
         }
 
-        var ids = outboundOrderIds.Select(id => (Guid?)id).ToArray();
-        var rows = await OfTenant(tenantId)
-            .Where(task => task.Type == WarehouseTaskType.CrossDock
-                && task.Status == WarehouseTaskStatus.Done
-                && task.SourceType == TaskSourceType.OutboundOrder
-                && ids.Contains(task.SourceId)
-                && task.CompletedAt != null
-                && task.Lines.Any(line => line.QuantityConfirmed > 0m))
-            .GroupBy(task => task.SourceId!.Value)
-            .Select(group => new { OutboundOrderId = group.Key, At = group.Min(task => task.CompletedAt!.Value) })
-            .ToListAsync(cancellationToken);
+        var ids = outboundOrderIds.ToArray();
+        var rows = await dbContext.Database.SqlQuery<CrossDockedAtRow>(
+            $"""
+            WITH waiting AS (
+              SELECT o.tenant_id, o.id, o.order_id, min(t.completed_at) AS since
+              FROM wms.tasks t
+              JOIN wms.outbound_orders o ON o.tenant_id = t.tenant_id AND o.id = t.source_id
+              WHERE t.tenant_id = {tenantId} AND t.source_id = ANY({ids}) AND t.completed_at IS NOT NULL
+                AND t.type = 'CrossDock' AND t.status = 'Done' AND t.source_type = 'OutboundOrder'
+                AND EXISTS (SELECT 1 FROM wms.task_lines l WHERE l.task_id = t.id AND l.quantity_confirmed > 0)
+              GROUP BY o.tenant_id, o.id, o.order_id
+            ), crossed AS (
+              SELECT w.id, l.variant_id, l.lot_id, sum(l.quantity_confirmed) AS quantity
+              FROM waiting w
+              JOIN wms.tasks t ON t.tenant_id = w.tenant_id AND t.source_type = 'OutboundOrder' AND t.source_id = w.id
+                AND t.type = 'CrossDock' AND t.status = 'Done'
+              JOIN wms.task_lines l ON l.task_id = t.id
+              GROUP BY w.id, l.variant_id, l.lot_id
+            ), loose AS (
+              SELECT w.id, r.variant_id, r.lot_id, sum(r.quantity) AS quantity
+              FROM waiting w
+              JOIN wms.reservations r ON r.tenant_id = w.tenant_id AND r.demand_type = 'Order' AND r.demand_id = w.order_id
+                AND r.status = 'Open' AND r.handling_unit_id IS NULL
+              JOIN wms.locations p ON p.id = r.location_id AND p.role = 'Packing' AND NOT p.is_virtual
+              GROUP BY w.id, r.variant_id, r.lot_id
+            )
+            SELECT w.id AS "OutboundOrderId", w.since AS "At"
+            FROM waiting w
+            WHERE EXISTS (
+              SELECT 1 FROM crossed c
+              JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+              WHERE c.id = w.id AND least(c.quantity, s.quantity) > 0)
+            """).ToListAsync(cancellationToken);
         return rows.ToDictionary(row => row.OutboundOrderId, row => row.At);
     }
+
+    private sealed record CrossDockedAtRow(Guid OutboundOrderId, DateTimeOffset At);
 
     public async Task<IReadOnlyCollection<Guid>> ListOpenLineReservationsAsync(
         Guid tenantId, Guid outboundOrderId, WarehouseTaskType type, CancellationToken cancellationToken) =>

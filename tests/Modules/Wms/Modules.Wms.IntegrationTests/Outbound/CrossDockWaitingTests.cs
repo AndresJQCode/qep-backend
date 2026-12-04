@@ -89,4 +89,26 @@ public sealed class CrossDockWaitingTests
         Assert.Empty(await BoardAsync(f));
         Assert.Equal(JsonValueKind.Null, (await JsonAsync(f, $"outbound-orders/{order.Id}")).GetProperty("crossDockWaitingSince").ValueKind);
     }
+
+    // Riesgo T8 #6: el empaque declaró faltante lo cruzado y lo soltó de la estación. El pedido sigue sin empacar, pero ya no hay nada cruzado
+    // esperando: ni el tablero lo lista con cantidad 0 ni la ficha dice que espera.
+    [Fact]
+    public async Task CrossDockedStockThatNoLongerWaitsInTheStationIsNotListed()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, task, client) = await ClaimedAsync(f, 5m);
+        using var _c = client;
+        await OkAsync(await ConfirmRawAsync(client, task, 5m, f.Outbound.Packing));
+        var (_, packer) = await OutboundPackingApiTests.SeedPackerAsync(f.Outbound);
+        using var _k = packer;
+        var pack = await NextAsync(packer, f.Outbound.WarehouseId);
+        Assert.Equal("Pack", pack.Type);
+        await OkAsync(await ShortRawAsync(packer, pack, 0, 0m, "PackShort"));
+        Assert.Equal("Short", (await f.Outbound.GetAsync(order.Id)).Status);
+
+        await ExecuteAsync(f.Outbound.Database, "UPDATE wms.tasks SET completed_at = now() - interval '25 hours' WHERE type = 'CrossDock'");
+
+        Assert.Empty(await BoardAsync(f));
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(f, $"outbound-orders/{order.Id}")).GetProperty("crossDockWaitingSince").ValueKind);
+    }
 }

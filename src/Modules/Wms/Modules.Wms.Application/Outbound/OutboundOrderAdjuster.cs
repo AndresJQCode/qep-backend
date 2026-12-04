@@ -80,6 +80,7 @@ public sealed class OutboundOrderAdjuster(
             }
         }
 
+        await ReleaseWhatClosingLeavesAsync(order, crossDocks, before, releases, returning, docked, cancellationToken);
         if (docked.Count > 0)
         {
             // Lo que salió del muelle deja de venir en camino.
@@ -163,6 +164,52 @@ public sealed class OutboundOrderAdjuster(
         }
 
         return found;
+    }
+
+    // Riesgo T8 #6: el CrossDock que Adjust deja cerrado suelta acá lo que su cierre soltaría (las filas que siguen abiertas en el muelle: las de una
+    // línea declarada corta o cancelada antes), con la misma regla que OutboundCrossDockClosedHook (Putaway sólo si la línea se canceló). Así viaja en
+    // la única llamada al ledger de Adjust, y el gancho, que corre al final, ya no encuentra nada abierto en el muelle ni vuelve a postear.
+    private async Task ReleaseWhatClosingLeavesAsync(
+        OutboundOrder order,
+        IReadOnlyList<WarehouseTask> crossDocks,
+        Dictionary<Guid, WarehouseTaskStatus> before,
+        Dictionary<StockKey, decimal> releases,
+        List<ReturnStock> returning,
+        List<DockRelease> docked,
+        CancellationToken cancellationToken)
+    {
+        var lines = crossDocks
+            .Where(task => before[task.Id] is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+                && task.Status is WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
+            .SelectMany(task => task.Lines)
+            .Where(line => line.ReservationId is not null)
+            .ToList();
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        var held = await reservations.GetManyAsync(order.TenantId, [.. lines.Select(line => line.ReservationId!.Value)], cancellationToken);
+        foreach (var line in lines)
+        {
+            if (!held.TryGetValue(line.ReservationId!.Value, out var row)
+                || row.Status != ReservationStatus.Open
+                || row.LocationId != line.FromLocationId.Value
+                || order.Lines.FirstOrDefault(candidate => candidate.OrderLineId == row.DemandLineId) is not { } orderLine)
+            {
+                continue;
+            }
+
+            row.Close();
+            var key = new StockKey(row.OwnerId, line.FromLocationId.Value, row.VariantId, row.LotId?.Value, StockStatus.Available);
+            releases[key] = releases.GetValueOrDefault(key) + row.Quantity;
+            if (line.CancelReason is not null)
+            {
+                returning.Add(new ReturnStock(line.FromLocationId.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+            }
+
+            docked.Add(new DockRelease(row.Id, orderLine.Id, row.Quantity, row.Quantity));
+        }
     }
 
     /// <summary>Una fila que se soltó en el muelle: la línea del pedido, cuánto y qué parte de eso el pedido todavía necesita.</summary>
