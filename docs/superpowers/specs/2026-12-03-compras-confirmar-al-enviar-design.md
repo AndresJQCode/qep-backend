@@ -1,6 +1,6 @@
 # Compras: confirmar automáticamente al enviar (proveedor externo)
 
-Fecha: 2026-12-03. Estado: pendiente de aprobación del owner (cambia contrato: ruta, permiso y flujo de `Send`).
+Fecha: 2026-12-03. Estado: aprobado por el owner el 2026-12-03 («APROBADO», copiado a la tarjeta).
 
 ## Pedido del owner (copia literal, resumida de la conversación)
 
@@ -96,7 +96,8 @@ En `TransitionPurchaseOrderHandler`, caso `Send` de una orden **no vinculada**, 
 
 Una orden vinculada ignora el ajuste: sigue por `SendToWholesaler` y queda `Sent`.
 
-Lectura del ajuste: puerto `IPurchasesSettingsReader` en Compras (sin SQL entre módulos: la tabla es de Compras).
+Lectura del ajuste: `IPurchasesSettingsRepository.FindAsync` en Compras (sin SQL entre módulos: la tabla es de Compras).
+Con el ajuste encendido, enviar sube la versión de la orden en 2 (`Send` y `Confirm` tocan la versión); la respuesta trae la nueva.
 
 ### Frontend (tarjeta `[frontend]`)
 

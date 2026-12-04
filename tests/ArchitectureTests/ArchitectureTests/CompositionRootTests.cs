@@ -450,7 +450,8 @@ public sealed class CompositionRootTests
         // + el de despachar (wms.shipment.dispatch, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
         // + el de la productividad de los operarios (wms.productivity.read, spec 2026-12-02 de productividad del supervisor §8.1 y §10, autorizado por el owner).
         // + los dos de Coordinadora (coordinadora.settings.manage, coordinadora.shipment.manage, spec 2026-11-21).
-        Assert.Equal(140, PermissionConstants().Length);
+        // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
+        Assert.Equal(141, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
