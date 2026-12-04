@@ -288,10 +288,76 @@ public sealed class CrossDockWithdrawalTests
             ("d", f.Outbound.Setup.Receiving)));
     }
 
-    /// <summary>Sostiene desde afuera la fila del <c>Count</c> que verifica la línea corta, como el contador que la está cerrando.</summary>
-    private static async Task<(NpgsqlConnection Holder, NpgsqlTransaction Hold)> HoldTheDockCountAsync(CrossDockFixture f)
+    // Revisión de R-b: la cancelación bloqueaba los Count pendientes tarea por tarea, así que con dos CrossDock tomaba el Count de la primera tarea
+    // (id mayor) y esperaba el de la segunda (id menor): un deadlock con el cierre de otro CrossDock que tuviera esos dos Count en orden. Ahora bloquea
+    // todas las tareas y después todos los Count en orden ascendente: mientras espera el menor no tiene el mayor.
+    [Fact]
+    public async Task CancellingAnOrderWithTwoCrossDocksLocksTheirPendingCountsInAscendingOrder()
     {
-        var countId = await ScalarAsync<Guid>(
+        await using var f = await CrossDockFixture.CreateAsync();
+        var o = f.Outbound;
+        var other = await CreateVariantAsync(o.Factory, "V-OTRA", null, [12]);
+        var source = await o.ReservedOrderAsync([o.Line(2m), o.Line(3m), o.Line(2m, other), o.Line(3m, other)]);
+        var released = await o.ReleaseAsync(source.Id);
+        var order = await o.AllocateAsync(released.Id, released.Version);
+        Assert.Equal("Short", order.Status);
+        await f.ReceiveAsync(5m);
+        var (_, otherReceipt) = await f.CountedReceiptAsync(5m, variant: other);
+        await f.Receiving.ConfirmAsync(otherReceipt.Id, otherReceipt.Version);
+        var (_, first) = await SeedOperatorAsync(o.Factory);
+        using var _1 = first;
+        var (_, second) = await SeedMemberAsync(o.Factory, SecondOperatorSubject, WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform);
+        using var _2 = second;
+        var claimed = new[] { (Client: first, Task: await NextCrossDockAsync(f, first)), (Client: second, Task: await NextCrossDockAsync(f, second)) }
+            .OrderBy(pair => pair.Task.Id)
+            .ToArray();
+        Assert.All(claimed, pair => Assert.Equal(2, pair.Task.Lines.Count));
+        // La tarea que la cancelación recorre segunda (id mayor) se declara corta primero: su Count queda con el id menor.
+        Assert.Equal("InProgress", (await OkAsync(await CrossDockTaskTests.ShortRawAsync(claimed[1].Client, claimed[1].Task, 0m))).Status);
+        Assert.Equal("InProgress", (await OkAsync(await CrossDockTaskTests.ShortRawAsync(claimed[0].Client, claimed[0].Task, 0m))).Status);
+        var countOf = async (Guid taskId) => await ScalarAsync<Guid>(
+            o.Database, "SELECT verification_task_id FROM wms.incidents WHERE type = 'ShortMove' AND source_task_id = @t", ("t", taskId));
+        var (low, high) = (await countOf(claimed[1].Task.Id), await countOf(claimed[0].Task.Id));
+        Assert.True(low.CompareTo(high) < 0);
+        var version = (await o.GetAsync(order.Id)).Version;
+        var (holder, hold) = await HoldTheDockCountAsync(f, low);
+        await using var _h = holder;
+        await using var _t = hold;
+
+        var cancelling = Task.Run(() => o.CancelRawAsync(order.Id, version), Ct);
+        await WaitForARowLockWaiterAsync(f, holder, cancelling, "The cancellation did not wait for the lower pending Count.");
+        var highHeld = await IsRowLockedAsync(f, high);
+        await hold.RollbackAsync(Ct);
+        var cancelled = await cancelling;
+
+        Assert.False(highHeld, "The cancellation held the higher Count while waiting for the lower one.");
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal(0m, await o.TotalReservedAsync());
+    }
+
+    // Si otra transacción tiene la fila de esa tarea: FOR UPDATE NOWAIT falla con 55P03.
+    private static async Task<bool> IsRowLockedAsync(CrossDockFixture f, Guid taskId)
+    {
+        await using var probe = new NpgsqlConnection(f.Outbound.Database.GetConnectionString());
+        await probe.OpenAsync(Ct);
+        await using var transaction = await probe.BeginTransactionAsync(Ct);
+        await using var take = new NpgsqlCommand("SELECT id FROM wms.tasks WHERE id = @id FOR UPDATE NOWAIT", probe, transaction);
+        take.Parameters.AddWithValue("id", taskId);
+        try
+        {
+            await take.ExecuteScalarAsync(Ct);
+            return false;
+        }
+        catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Sostiene desde afuera la fila del <c>Count</c> que verifica la línea corta, como el contador que la está cerrando.</summary>
+    private static async Task<(NpgsqlConnection Holder, NpgsqlTransaction Hold)> HoldTheDockCountAsync(CrossDockFixture f, Guid? count = null)
+    {
+        var countId = count ?? await ScalarAsync<Guid>(
             f.Outbound.Database, "SELECT verification_task_id FROM wms.incidents WHERE type = 'ShortMove' AND status = 'Open'");
         var holder = new NpgsqlConnection(f.Outbound.Database.GetConnectionString());
         await holder.OpenAsync(Ct);

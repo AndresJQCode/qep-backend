@@ -419,6 +419,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `CrossDockShortReturns` las novedades que el conteo resolvió con esa `CountVariance` como madre, con lo que el ajuste mueve en la clave `Available`
   sumado al saldo libre (todavía no lo tiene). Numera después de la frescura y **antes** de bloquear los saldos; si el `CrossDock` sigue abierto al
   contabilizar, nadie lo devuelve (su cierre no cuenta una novedad con madre).
+  **Pendiente (revisión de R-a):** si ese ajuste se rechaza (`count_stale` o el supervisor), `RelinkVerification` re-enlaza al conteo nuevo las novedades ya resueltas y lo cruzado no se devuelve.
 - **Riesgo T8 R-c, aceptado por el owner (2026-12-04):** un faltante en un `CrossDock` de varias variantes mientras se termina un conteo con diferencia puede dar un deadlock que PostgreSQL aborta y el cliente reintenta; no deja datos malos.
 - **Lo que un `CrossDock` abierto ya dejó en la estación no cuenta como entregado hasta que cierra** (T8 §5.4). Por eso `OutboundPackPlanner` no hace
   nada mientras haya uno a medias (su cierre vuelve a sincronizar) y `Adjust` saca de empaque a lo sumo `quantity_picked`: soltar más lanza y es
