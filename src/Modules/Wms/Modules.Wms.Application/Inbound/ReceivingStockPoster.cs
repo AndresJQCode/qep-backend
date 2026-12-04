@@ -22,6 +22,8 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// <para>Con el cross-docking de la bodega encendido (spec T8 §5.2), lo <c>Received</c> que un pedido de salida corto espera no se almacena: entra
 /// <c>Available</c> y apartado en el mismo lote, con su <c>CrossDock</c> (<see cref="CrossDockReceiving"/>). Los candados de esos pedidos van entre
 /// <c>inventory-document:PurchaseOrder</c> e <c>incident-seq</c>. Si el cruce falla, falla todo (D-10).</para>
+/// <para>T3b §5.6: lo contado dentro de una placa entra al muelle <b>en esa placa</b> (<c>SUPPLIER(estado, suelto) → muelle(estado,
+/// placa)</c>); el ledger bloquea las placas del lote antes que los saldos. Lo de una placa no genera <c>Putaway</c> ni se cruza (D-4).</para>
 /// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
 /// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
 /// lo serializa con confirmar y cerrar es el candado del documento.</para>
@@ -223,7 +225,8 @@ public sealed class ReceivingStockPoster(
             status,
             allocation.LineRemainingBefore,
             allocation.Quantity,
-            InboundSourceLineId: allocation.SourceLineId);
+            InboundSourceLineId: allocation.SourceLineId,
+            HandlingUnitId: allocation.HandlingUnitId);
 
         switch (allocation.Kind)
         {
@@ -260,7 +263,8 @@ public sealed class ReceivingStockPoster(
                     true,
                     allocation.PhotoFileIds,
                     now,
-                    allocation.CountedBy);
+                    allocation.CountedBy,
+                    allocation.HandlingUnitId);
                 return await incidents.ReportAsync(
                     document,
                     receiptId,
@@ -323,7 +327,7 @@ public sealed class ReceivingStockPoster(
 
             entries.Add(new LedgerEntry(
                 new StockKey(document.OwnerId, supplier.Id.Value, allocation.VariantId, lot, status),
-                new StockKey(document.OwnerId, dock.Value, allocation.VariantId, lot, status),
+                new StockKey(document.OwnerId, dock.Value, allocation.VariantId, lot, status, allocation.HandlingUnitId),
                 quantity,
                 null,
                 MovementReason.Receipt,

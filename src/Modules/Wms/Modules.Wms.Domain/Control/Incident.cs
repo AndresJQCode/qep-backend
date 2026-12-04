@@ -99,6 +99,9 @@ public sealed class Incident
     /// <summary>La línea de la orden a la que <c>AcceptIntoStock</c> suma lo recibido.</summary>
     public Guid? InboundSourceLineId { get; private set; }
 
+    /// <summary>T3b §5.5: la placa donde está lo que la novedad de recepción mueve al resolverse (nula = suelto en el muelle).</summary>
+    public Guid? HandlingUnitId { get; private set; }
+
     public long Version { get; private set; }
 
     public IReadOnlyList<IncidentEvidence> Evidence => _evidence;
@@ -164,6 +167,7 @@ public sealed class Incident
             InboundDocumentId = subject.InboundDocumentId,
             ReceiptId = subject.ReceiptId,
             InboundSourceLineId = subject.InboundSourceLineId,
+            HandlingUnitId = subject.HandlingUnitId,
             RawCode = trimmedCode,
             RawPayload = string.IsNullOrWhiteSpace(rawPayload) ? null : rawPayload,
             Note = trimmedNote,

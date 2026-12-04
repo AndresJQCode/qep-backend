@@ -17,7 +17,8 @@ public enum ReceiptAllocationKind
 public sealed record InboundLineState(Guid SourceLineId, Guid? VariantId, decimal Remaining);
 
 /// <summary>Una parte del conteo con su destino. <c>LineRemainingBefore</c> es lo que le faltaba a la línea justo antes de esta parte
-/// (nulo si no hay línea): la novedad lo guarda como «esperado».</summary>
+/// (nulo si no hay línea): la novedad lo guarda como «esperado». <c>HandlingUnitId</c> (T3b §5.2) es la placa de la clave: lo que en ella
+/// entra, sobra o no venía queda en la misma placa.</summary>
 public sealed record ReceiptAllocation(
     ReceiptAllocationKind Kind,
     Guid VariantId,
@@ -29,7 +30,8 @@ public sealed record ReceiptAllocation(
     decimal? LineRemainingBefore,
     Guid? CountId,
     Guid CountedBy,
-    IReadOnlyList<Guid> PhotoFileIds);
+    IReadOnlyList<Guid> PhotoFileIds,
+    Guid? HandlingUnitId = null);
 
 /// <summary>
 /// El reparto de spec T3a §6.3, puro y determinista: el mismo conteo da siempre la misma salida, en cualquier orden de entrada. Lo
@@ -155,7 +157,19 @@ public static class ReceiptAllocator
         Guid? countId,
         Guid countedBy,
         IReadOnlyList<Guid> photos) =>
-        new(kind, key.VariantId, key.SourceLineId, key.LotCode, key.ExpiresOn, key.Condition, quantity, lineRemainingBefore, countId, countedBy, photos);
+        new(
+            kind,
+            key.VariantId,
+            key.SourceLineId,
+            key.LotCode,
+            key.ExpiresOn,
+            key.Condition,
+            quantity,
+            lineRemainingBefore,
+            countId,
+            countedBy,
+            photos,
+            key.HandlingUnitId);
 
     // Una clave cuenta contra una línea sólo si nombra una línea del documento y esa línea es de su misma variante.
     private static InboundLineState? OwningLine(ReceiptCountKey key, IReadOnlyList<InboundLineState> lines, Dictionary<Guid, int> positions) =>
@@ -204,7 +218,25 @@ public static class ReceiptAllocator
         }
 
         var byCondition = x.Condition.CompareTo(y.Condition);
-        return byCondition != 0 ? byCondition : x.LotUnknown.CompareTo(y.LotUnknown);
+        if (byCondition != 0)
+        {
+            return byCondition;
+        }
+
+        var byLotUnknown = x.LotUnknown.CompareTo(y.LotUnknown);
+        if (byLotUnknown != 0)
+        {
+            return byLotUnknown;
+        }
+
+        // T3b: lo suelto llena la línea antes que lo de una placa; entre placas, por id (UUID v7: la que se abrió antes).
+        return (x.HandlingUnitId, y.HandlingUnitId) switch
+        {
+            (null, null) => 0,
+            (null, _) => -1,
+            (_, null) => 1,
+            var (a, b) => a!.Value.CompareTo(b!.Value),
+        };
     }
 
     private static int PositionOf(ReceiptCountKey key, Dictionary<Guid, int> positions) =>

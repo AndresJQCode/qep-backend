@@ -201,6 +201,13 @@ public static class WmsErrorCodes
     public const string ReceiptCountNegative = "wms.receipt.count_negative";
     public const string ReceiptNotCounting = "wms.receipt.not_counting";
 
+    /// <summary>422 (T3b §5.2): el conteo o la etiqueta nombran una placa que no es de esa recepción, no está armándose o no existe en el
+    /// tenant.</summary>
+    public const string ReceiptHandlingUnitInvalid = "wms.receipt.handling_unit_invalid";
+
+    /// <summary>422 (T3b D-3): lo dañado se aparta, no entra en una placa.</summary>
+    public const string ReceiptHandlingUnitDamaged = "wms.receipt.handling_unit_damaged";
+
     /// <summary>422: apagar la recepción con documentos de entrada abiertos (spec T4 §5.7); el problema trae <c>openDocumentCount</c>.</summary>
     public const string SettingsReceivingHasOpenDocuments = "wms.settings.receiving_has_open_documents";
 

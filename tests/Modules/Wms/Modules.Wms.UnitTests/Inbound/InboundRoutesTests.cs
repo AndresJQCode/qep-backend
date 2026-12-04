@@ -51,6 +51,10 @@ public sealed class InboundRoutesTests
             ("POST", "/receipts/{id:guid}/confirm", manage),
             ("POST", "/receipts/{id:guid}/counts", perform),
             ("POST", "/receipts/{id:guid}/discard", manage),
+            // T3b §7: abrir una placa es del operario que recibe.
+            ("POST", "/receipts/{id:guid}/handling-units", perform),
+            // T3b D-8: reimprimir las etiquetas de las placas de la recepción.
+            ("POST", "/receipts/{id:guid}/handling-units/labels", perform),
         ];
         Assert.Equal(expected, routes);
     }

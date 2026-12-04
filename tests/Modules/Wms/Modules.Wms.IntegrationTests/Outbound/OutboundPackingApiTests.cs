@@ -608,7 +608,7 @@ public sealed class OutboundPackingApiTests
         Assert.True(printed.IsSuccessStatusCode, await BodyAsync(printed));
         Assert.Equal("application/pdf", printed.Content.Headers.ContentType!.MediaType);
         var label = Assert.Single(renderer.Received!);
-        Assert.Equal((HandlingUnitCodeOf(box), order.Number), (label.Code, label.OrderNumber));
+        Assert.Equal((HandlingUnitCodeOf(box), order.Number, "Caja"), (label.Code, label.OrderNumber, label.Kind));
         Assert.Equal(
             "wms.handling_unit.invalid",
             await CodeOfAsync(await packer.PostAsJsonAsync(url, new { handlingUnitIds = new[] { Guid.NewGuid() } }, TestContext.Current.CancellationToken)));

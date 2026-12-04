@@ -78,6 +78,9 @@ public static class WmsAuditActions
         public const string Incident = "wms.incident";
         public const string InboundDocument = "wms.inbound_document";
         public const string Receipt = "wms.receipt";
+
+        /// <summary>T3b §6.1: la placa; el id del recurso es el de la placa.</summary>
+        public const string HandlingUnit = "wms.handling_unit";
         public const string InventoryEventStop = "wms.inventory_event_stop";
         public const string Settings = "wms.settings";
         public const string OutboundOrder = "wms.outbound_order";
@@ -150,6 +153,9 @@ public static class WmsAuditActions
     public const string ReceiptConfirmed = "wms.receipt.confirmed";
     public const string ReceiptDiscarded = "wms.receipt.discarded";
     public const string InboundClosed = "wms.inbound.closed";
+
+    /// <summary>T3b §6.1: el operario abrió una caja o un palet en la recepción.</summary>
+    public const string HandlingUnitOpened = "wms.handling_unit.opened";
     // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
     public const string InventoryEventRetried = "wms.inventory_event.retried";
     public const string InventoryEventDiscarded = "wms.inventory_event.discarded";
