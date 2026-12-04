@@ -46,14 +46,35 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
 
     private static readonly DecoderOptions DetectOptions = new() { Configuration = Restricted, MaxFrames = MaxFrames };
 
+    // Tope de tiempo de una optimización, contado desde que tiene cupo. Una foto de 40 MP (el tope) se decodifica reducida y se
+    // recodifica en uno a tres segundos en un pod; 30 s dejan diez veces de margen para un pod cargado y aun así devuelven el cupo
+    // antes de que la subida se dé por perdida. Configurable con Imaging:OptimizationTimeout (QepServiceCollectionExtensions).
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
     private readonly SemaphoreSlim _gate;
+    private readonly TimeSpan _timeout;
 
     public ImageSharpImageOptimizer()
-        : this(new SemaphoreSlim(DefaultMaxConcurrency, DefaultMaxConcurrency))
+        : this(DefaultTimeout)
     {
     }
 
-    internal ImageSharpImageOptimizer(SemaphoreSlim gate) => _gate = gate;
+    public ImageSharpImageOptimizer(TimeSpan timeout)
+        : this(new SemaphoreSlim(DefaultMaxConcurrency, DefaultMaxConcurrency), timeout)
+    {
+    }
+
+    internal ImageSharpImageOptimizer(SemaphoreSlim gate)
+        : this(gate, DefaultTimeout)
+    {
+    }
+
+    internal ImageSharpImageOptimizer(SemaphoreSlim gate, TimeSpan timeout)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
+        _gate = gate;
+        _timeout = timeout;
+    }
 
     public async Task<ImageOptimizationResult> OptimizeAsync(
         byte[] content,
@@ -74,12 +95,20 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         }
 
         await _gate.WaitAsync(cancellationToken);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(_timeout);
         try
         {
-            return await OptimizeCoreAsync(content, profile, cancellationToken);
+            return await OptimizeCoreAsync(content, profile, deadline.Token);
         }
         catch (Exception exception) when (IsCorruptContent(exception))
         {
+            return ImageOptimizationResult.NotAnImage;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            // Venció el tope de tiempo, no la petición: una imagen que no se procesa a tiempo es, para quien sube, una imagen inválida
+            // (cuarentena, no un 500). Si fue la petición la que se canceló, la cancelación sigue saliendo.
             return ImageOptimizationResult.NotAnImage;
         }
         finally
@@ -129,7 +158,10 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             : readOptions;
 
         cancellationToken.ThrowIfCancellationRequested();
-        using var image = Image.Load<Rgba32>(decodeOptions, content);
+        // La carga asíncrona recibe el token: el decodificador lo revisa mientras decodifica, así un tope vencido corta el decode lento.
+        await using var source = new MemoryStream(content, writable: false);
+        using var image = await Image.LoadAsync<Rgba32>(decodeOptions, source, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         image.Mutate(context =>
         {
             context.AutoOrient();
@@ -156,6 +188,7 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         image.Metadata.XmpProfile = null;
         image.Metadata.IptcProfile = null;
 
+        cancellationToken.ThrowIfCancellationRequested();
         var transparent = profile.Format is ImageOutputFormat.JpegOrPngWhenTransparent && HasTransparency(image);
         var (encoder, mimeType, extension, output) = EncoderFor(profile, transparent);
 

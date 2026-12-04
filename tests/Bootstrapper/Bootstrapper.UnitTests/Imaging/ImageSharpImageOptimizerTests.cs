@@ -344,6 +344,28 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal(1, gate.CurrentCount);
     }
 
+    // Revisión final: un decode lento no se queda con el cupo. Al vencer el tope de tiempo la imagen cuenta como inválida (el archivo
+    // va a cuarentena, no un 500) y el cupo vuelve. 12 MP tardan mucho más que 1 ms en decodificarse y recodificarse.
+    [Fact]
+    public async Task ASlowOptimizationTimesOutAsAnInvalidImageAndGivesTheSlotBack()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        var optimizer = new ImageSharpImageOptimizer(gate, TimeSpan.FromMilliseconds(1));
+        using var large = Solid(4000, 3000);
+        var png = Png(large);
+
+        var result = await optimizer.OptimizeAsync(png, ImageProfiles.CatalogPhoto, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ImageOptimizationStatus.NotAnImage, result.Status);
+        Assert.Equal(1, gate.CurrentCount);
+    }
+
+    [Fact]
+    public void ATimeoutThatIsNotPositiveIsRejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ImageSharpImageOptimizer(TimeSpan.Zero));
+    }
+
     private async Task<OptimizedImage> OptimizeAsync(byte[] content, ImageProfile profile)
     {
         var result = await _optimizer.OptimizeAsync(content, profile, TestContext.Current.CancellationToken);
