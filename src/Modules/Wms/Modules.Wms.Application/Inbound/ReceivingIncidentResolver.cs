@@ -168,6 +168,28 @@ public sealed class ReceivingIncidentResolver(
             cancellationToken);
     }
 
+    /// <summary>
+    /// T4b §5.2: rechazar una novedad de recepción con placa (<c>LotMissing</c>, <c>LateCount</c>; no movieron nada) también puede dejar la
+    /// placa lista, igual que resolverla: sin esto quedaba en el muelle sin <c>Putaway</c> y sin aviso. Toma el candado del documento, como
+    /// resolver, antes de <c>task-seq</c>; el delta es vacío porque el rechazo no asienta nada.
+    /// </summary>
+    public async Task ReevaluateHandlingUnitAfterRejectAsync(Incident incident, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(incident);
+        if (incident.HandlingUnitId is null
+            || incident.LocationId is null
+            || !IncidentCatalog.IsReceiving(incident.Type)
+            || incident.InboundDocumentId is not { } documentId)
+        {
+            return;
+        }
+
+        await unitOfWork.LockDocumentAsync(documentId, cancellationToken);
+        var document = await documents.GetAsync(incident.TenantId, documentId, cancellationToken)
+            ?? throw WmsNotFound.InboundDocument(documentId);
+        await CreateHandlingUnitPutawayAsync(document, incident, [], now, cancellationToken);
+    }
+
     private static decimal Quantity(Incident incident) =>
         incident.ActualQty ?? throw new InvalidOperationException("A receiving incident that moves stock has a quantity.");
 

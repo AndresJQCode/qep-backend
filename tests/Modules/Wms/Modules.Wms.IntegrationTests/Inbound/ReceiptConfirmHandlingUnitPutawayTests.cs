@@ -178,6 +178,30 @@ public sealed class ReceiptConfirmHandlingUnitPutawayTests
         Assert.Equal(5m, await s.F.OnHandInUnitAsync(pallet.Id, "Received"));
     }
 
+    /// <summary>§5.2: rechazar la última novedad de recepción abierta de una placa la reevalúa como resolverla; sin eso quedaba lista y sin tarea.</summary>
+    [Fact]
+    public async Task RejectingTheLastIncidentGeneratesTheTask()
+    {
+        var s = await ArrangeAsync("HUP-REJ-1");
+        await using var _ = s.F;
+        await s.F.SetTrackingAsync(s.Variant, "Lot");
+        var pallet = await s.F.OpenUnitAsync(s.Receipt.Id);
+        await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 2, lot: "L-1", handlingUnitId: pallet.Id));
+        await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 3, lotUnknown: true, handlingUnitId: pallet.Id));
+        await s.F.ConfirmAsync(s.Receipt.Id, s.Receipt.Version);
+        Assert.Empty(await PlacaPutawaysAsync(s.F));
+        var missing = await IncidentOfAsync(s.F, s.Receipt.Id, "LotMissing");
+        var incident = (await s.F.Manager.GetFromJsonAsync<IncidentDto>($"{s.F.Url}/incidents/{missing}", Ct))!;
+
+        var response = await s.F.Manager.PostAsJsonAsync(
+            $"{s.F.Url}/incidents/{missing}/reject", new { version = incident.Version, note = "No era de esta orden." }, Ct);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        var task = Assert.Single(await PlacaPutawaysAsync(s.F));
+        Assert.Equal((pallet.Id, "Incident", (Guid?)missing), (task.HandlingUnitId, task.SourceType, task.SourceId));
+        Assert.Equal(2m, await s.F.OnHandInUnitAsync(pallet.Id, "Received"));
+    }
+
     [Fact]
     public async Task RepeatingTheConfirmKeyDoesNotGenerateAgain()
     {
