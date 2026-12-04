@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **Nómina, `inputsTotal`**: cada fila del período trae el neto de novedades (ingresos menos deducciones, también
+  antes de liquidar; horas extra y recurrentes fuera, pendiente del owner) (rama `feature/payroll-inputs-total`, tarjeta `B3BOggCG`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, R-a y R-b**: lo cruzado que sobrevive al ajuste del conteo del muelle vuelve con `Putaway`, y
   `Adjust` y la cancelación esperan el `Count` pendiente (rama `fix/wms-t8-ra-rb`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgo 3**: el conteo ciego del muelle ve `Available` y `Received` juntos (un `Count` por bin) y
