@@ -1060,6 +1060,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ConfirmPurchaseOrderCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ConfirmPurchaseOrderHandler>();
+        // Spec 2026-12-03: los ajustes de Compras por tenant. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.GetPurchasesSettingsQuery, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.GetPurchasesSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.UpdatePurchasesSettingsCommand, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.UpdatePurchasesSettingsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ResendPurchaseOrderEmailCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ResendPurchaseOrderEmailHandler>();
