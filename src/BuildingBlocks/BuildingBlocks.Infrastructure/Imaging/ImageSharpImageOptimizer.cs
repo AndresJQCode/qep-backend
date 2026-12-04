@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using BuildingBlocks.Application.Imaging;
 using SixLabors.ImageSharp;
@@ -198,7 +199,7 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
 
         // Nunca empeora: si no hubo que reducir ni girar y lo que entró ya está en el formato de salida, se queda con lo que entró
         // (sin metadatos) cuando lo recodificado pesa más. Un JPEG ya optimizado no se recodifica para quedar peor o más pesado.
-        if (!reduce && !reoriented && input == output && IsKeepable(info, input)
+        if (!reduce && !reoriented && input == output && IsKeepable(info, input, content)
             && ImageMetadataStripper.Strip(content, input) is { } stripped
             && stripped.Length <= encoded.Length)
         {
@@ -244,10 +245,49 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             ? orientation.Value
             : (ushort)0;
 
-    // Un JPEG en CMYK o YCCK se recodifica siempre: lo que se publica o va a Meta tiene que ser RGB.
-    private static bool IsKeepable(ImageInfo info, ImageInputFormats input) =>
+    // Un JPEG en CMYK o YCCK se recodifica siempre: lo que se publica o va a Meta tiene que ser RGB. Tampoco se conserva uno que no
+    // sea baseline o progresivo con Huffman (HasKeepableJpegCoding).
+    private static bool IsKeepable(ImageInfo info, ImageInputFormats input, byte[] content) =>
         input is not ImageInputFormats.Jpeg
-        || info.Metadata.GetJpegMetadata().ColorType is not (JpegEncodingColor.Cmyk or JpegEncodingColor.Ycck);
+        || (info.Metadata.GetJpegMetadata().ColorType is not (JpegEncodingColor.Cmyk or JpegEncodingColor.Ycck)
+            && HasKeepableJpegCoding(content));
+
+    // Sólo SOF0 (baseline), SOF1 (secuencial extendido) y SOF2 (progresivo), todos con Huffman: los que lee cualquier visor y Meta.
+    // Un aritmético (SOF9–SOF11), sin pérdida (SOF3) o jerárquico se recodifica. Recorre los segmentos hasta el primer SOF; si la
+    // estructura no es la esperada, falso (se recodifica).
+    internal static bool HasKeepableJpegCoding(byte[] content)
+    {
+        if (content.Length < 4 || content[0] != 0xFF || content[1] != 0xD8)
+        {
+            return false;
+        }
+
+        var position = 2;
+        while (position + 3 < content.Length && content[position] == 0xFF)
+        {
+            var marker = content[position + 1];
+            if (marker == 0xFF)
+            {
+                position++;
+                continue;
+            }
+
+            // SOFn: C0–CF salvo DHT (C4), JPG (C8) y DAC (CC).
+            if (marker is >= 0xC0 and <= 0xCF and not (0xC4 or 0xC8 or 0xCC))
+            {
+                return marker is 0xC0 or 0xC1 or 0xC2;
+            }
+
+            if (marker == 0xDA)
+            {
+                return false;
+            }
+
+            position += 2 + BinaryPrimitives.ReadUInt16BigEndian(content.AsSpan(position + 2));
+        }
+
+        return false;
+    }
 
     private static bool HasTransparency(Image<Rgba32> image)
     {

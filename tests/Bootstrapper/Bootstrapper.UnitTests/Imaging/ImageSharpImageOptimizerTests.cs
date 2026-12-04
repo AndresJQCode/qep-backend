@@ -219,6 +219,27 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal("image/jpeg", image.MimeType);
     }
 
+    // Revisión final: «nunca empeora» sólo conserva un JPEG baseline o progresivo con Huffman (SOF0, SOF1, SOF2). Uno aritmético
+    // (SOF9–SOF11), sin pérdida o jerárquico se recodifica: no todos los visores ni Meta lo leen. ImageSharp no codifica aritmético,
+    // así que se cambia el byte del SOF de un JPEG suyo: el recorrido sólo mira el marcador.
+    [Theory]
+    [InlineData(0xC0, true)]
+    [InlineData(0xC1, true)]
+    [InlineData(0xC2, true)]
+    [InlineData(0xC3, false)]
+    [InlineData(0xC9, false)]
+    [InlineData(0xCA, false)]
+    [InlineData(0xCB, false)]
+    public void OnlyAHuffmanBaselineOrProgressiveJpegIsKeepable(byte sof, bool keepable)
+    {
+        var jpeg = Encode(Noisy(60, 40), new JpegEncoder { Quality = 40 });
+        var at = jpeg.AsSpan().IndexOf([(byte)0xFF, (byte)0xC0]);
+        Assert.True(at > 0, "el JPEG de ImageSharp no trae SOF0");
+        jpeg[at + 1] = sof;
+
+        Assert.Equal(keepable, ImageSharpImageOptimizer.HasKeepableJpegCoding(jpeg));
+    }
+
     [Fact]
     public async Task AnAlreadyOptimizedWebpIsKept()
     {
