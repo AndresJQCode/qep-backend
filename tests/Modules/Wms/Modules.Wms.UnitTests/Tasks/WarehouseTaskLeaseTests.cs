@@ -277,33 +277,6 @@ public sealed class WarehouseTaskLeaseTests
     public void RenewingFromAnInvalidDeviceIdIsRefused() =>
         Assert.Throws<ArgumentException>(() => Claimed().Task.RenewClaim(Member, " ", Expired));
 
-    [Fact]
-    public void AHeartbeatExtendsTheLeaseWithoutVersionOrEvent()
-    {
-        var (task, token) = Claimed();
-        var events = task.Events.Count;
-
-        task.Heartbeat(Member, token, Now.AddMinutes(10));
-
-        Assert.Equal(Now.AddMinutes(25), task.LeaseExpiresAt);
-        Assert.Equal(Now.AddMinutes(10), task.LastActivityAt);
-        Assert.Equal(2, task.Version);
-        Assert.Equal(events, task.Events.Count);
-    }
-
-    [Fact]
-    public void AHeartbeatNeedsTheCurrentLease()
-    {
-        var (task, token) = Claimed();
-
-        Assert.Throws<InvalidOperationException>(() => task.Heartbeat(Other, token, Now));
-        task.ExpireLease(Expired);
-        // Reanudable no alcanza: sólo una confirmación reanuda.
-        Assert.Throws<InvalidOperationException>(() => task.Heartbeat(Member, token, Expired));
-
-        Assert.Equal(WarehouseTaskStatus.Ready, task.Status);
-        Assert.Null(task.LeaseExpiresAt);
-    }
 
     [Theory]
     [InlineData(false)]

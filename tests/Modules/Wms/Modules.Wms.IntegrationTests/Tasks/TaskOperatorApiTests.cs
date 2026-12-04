@@ -331,97 +331,6 @@ public sealed class TaskOperatorApiTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    // Fija el comportamiento de hoy: CheckLease es Valid mientras la tarea esté InProgress, aunque el lease ya haya vencido.
-    [Fact]
-    public async Task AHeartbeatAfterTheLeaseExpiredWithoutASweepRenewsIt()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        await ExecuteAsync(database, ExpireLeaseSql, ("id", first.Id));
-
-        var response = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var lease = await ReadAsync<TaskLeaseDto>(response);
-        Assert.True(lease.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(10));
-    }
-
-    /// <summary>Guarda los mensajes de log del host para comprobar qué se registró.</summary>
-    private sealed class MessageLogProvider : Microsoft.Extensions.Logging.ILoggerProvider
-    {
-        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
-
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new MessageLogger(Messages);
-
-        public void Dispose()
-        {
-        }
-
-        private sealed class MessageLogger(System.Collections.Concurrent.ConcurrentQueue<string> messages)
-            : Microsoft.Extensions.Logging.ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
-
-            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
-
-            public void Log<TState>(
-                Microsoft.Extensions.Logging.LogLevel logLevel,
-                Microsoft.Extensions.Logging.EventId eventId,
-                TState state,
-                Exception? exception,
-                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
-        }
-    }
-
-    // R2 mide el uso real del latido: sólo cuenta el que salió bien, no un 409 de lease inválido.
-    [Fact]
-    public async Task OnlyASuccessfulHeartbeatLogsTheLegacyUsage()
-    {
-        var logs = new MessageLogProvider();
-        var (database, factory) = await OpenAsync(
-            configureServices: services => services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs));
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-
-        var rejected = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = Guid.NewGuid() });
-        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
-        Assert.DoesNotContain(logs.Messages, m => m.Contains("legacy task heartbeat", StringComparison.Ordinal));
-
-        var accepted = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
-        Assert.Single(logs.Messages, m => m.Contains("legacy task heartbeat", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task AHeartbeatAfterTheSweepIs409Resumable()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        await ExecuteAsync(database, ExpireLeaseSql, ("id", first.Id));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
-        await sweeper.RunOnceAsync(DateTimeOffset.UtcNow, Ct);
-
-        var response = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("wms.task.lease_lost", await CodeOfAsync(response));
-        Assert.True(await ResumableOfAsync(response));
-        var resumed = await ActionAsync(floor.Client, first.Id, "claim", new { deviceId = "zebra-01" });
-        Assert.Equal(first.LeaseToken, resumed.LeaseToken);
-    }
-
     // Soltar tras el barrido no se reanuda: sólo una confirmación trae un hecho físico. Responde 409 y la app puede retomar con claim.
     [Fact]
     public async Task AnUnclaimAfterTheSweepIs409Resumable()
@@ -443,6 +352,9 @@ public sealed class TaskOperatorApiTests
         Assert.Equal("wms.task.lease_lost", await CodeOfAsync(response));
         Assert.True(await ResumableOfAsync(response));
         Assert.Equal("Ready", (await GetAsync(floor.Setup.Manager, first.Id)).Status);
+        // Sigue reanudable: la misma persona la retoma con claim y conserva el token.
+        var resumed = await ActionAsync(floor.Client, first.Id, "claim", new { deviceId = "zebra-01" });
+        Assert.Equal(first.LeaseToken, resumed.LeaseToken);
     }
 
     [Fact]
@@ -581,24 +493,6 @@ public sealed class TaskOperatorApiTests
     }
 
     [Fact]
-    public async Task HeartbeatExtendsTheLeaseWithoutChangingTheVersion()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-
-        var response = await ActionRawAsync(floor.Client, task.Id, "heartbeat", new { leaseToken = task.LeaseToken });
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var lease = await ReadAsync<TaskLeaseDto>(response);
-        Assert.True(lease.LeaseExpiresAt >= task.LeaseExpiresAt);
-        Assert.Equal(task.Version, (await GetAsync(floor.Setup.Manager, task.Id)).Version);
-    }
-
-    [Fact]
     public async Task ClaimingATaskTakenBySomeoneElseIs422()
     {
         var (database, factory) = await OpenAsync();
@@ -639,7 +533,7 @@ public sealed class TaskOperatorApiTests
     }
 
     // Dos celulares, opción A (owner, 2026-11-27): «siguiente» desde otro celular mueve la tarea con un token nuevo; el primero recibe 409
-    // lease_lost no reanudable en confirmar y en latir.
+    // lease_lost no reanudable en confirmar y en soltar (el latido HTTP se retiró en R2).
     [Fact]
     public async Task NextFromAnotherDeviceMovesTheTaskAndTheFirstDeviceGets409NotResumable()
     {
@@ -658,10 +552,12 @@ public sealed class TaskOperatorApiTests
         Assert.Equal(HttpStatusCode.Conflict, confirm.StatusCode);
         Assert.Equal("wms.task.lease_lost", await CodeOfAsync(confirm));
         Assert.False(await ResumableOfAsync(confirm));
-        var beat = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-        Assert.Equal(HttpStatusCode.Conflict, beat.StatusCode);
-        Assert.False(await ResumableOfAsync(beat));
-        var current = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = second.LeaseToken });
+        var release = await ActionRawAsync(
+            floor.Client, first.Id, "unclaim", new { leaseToken = first.LeaseToken, reason = "ShiftEnd" });
+        Assert.Equal(HttpStatusCode.Conflict, release.StatusCode);
+        Assert.False(await ResumableOfAsync(release));
+        var current = await ActionRawAsync(
+            floor.Client, first.Id, "unclaim", new { leaseToken = second.LeaseToken, reason = "ShiftEnd" });
         Assert.Equal(HttpStatusCode.OK, current.StatusCode);
     }
 
