@@ -107,6 +107,16 @@ public sealed class R2ObjectStorageTests
         await opened.Content.DisposeAsync();
     }
 
+    // El ETag de R2 para un PutObject de una sola parte es el MD5 del cuerpo en hexadecimal: es lo que StatAsync va a leer.
+    [Fact]
+    public void TheChecksumOfAContentIsTheSinglePartETag()
+    {
+        using var client = new CapturingS3Client();
+        var storage = new R2ObjectStorage(client, Options.Create(new StorageOptions { R2 = new R2Options { Bucket = "b" } }));
+
+        Assert.Equal("900150983cd24fb0d6963f7d28e17f72", storage.ChecksumOf("abc"u8.ToArray()));
+    }
+
     [Fact]
     public async Task DownloadUrlHonoursTheRequestedExpiryAndFileName()
     {
