@@ -110,6 +110,28 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Tarjeta B3BOggCG: la columna «Novedades» muestra el neto capturado, también antes de liquidar; nulo sin novedades.
+    [Fact]
+    public async Task ThePeriodRowsCarryTheInputsTotalBeforeLiquidating()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var withoutInputs = EmployeeIdOf(await HireAsync(scene.Tenant, scene.Setup, "1003"));
+        var body = InputsBody(
+            overtime: [new { conceptId = ExtraDay, hours = 4.5m }],
+            incomes: [new { conceptId = Commissions, amount = 500_000m, salaryConstitutive = true }],
+            deductions: [new { conceptId = OtherDeduction, amount = 20_000m }]);
+        await OkAsync(await PutInputsAsync(scene, body, $"\"{await VersionOfAsync(scene)}\""));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{scene.PeriodId}", Ct));
+
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("period").GetProperty("totals").ValueKind);
+        var rows = detail.GetProperty("employees").EnumerateArray().ToDictionary(row => row.GetProperty("employeeId").GetGuid());
+        Assert.Equal(480_000m, rows[scene.EmployeeId].GetProperty("inputsTotal").GetDecimal());
+        Assert.False(rows[withoutInputs].GetProperty("hasInputs").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, rows[withoutInputs].GetProperty("inputsTotal").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task TheAnswerCarriesTheNewVersion()
     {

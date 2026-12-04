@@ -122,6 +122,14 @@ public sealed record PayrollPeriodDto(
 /// <param name="HasInputs">Tiene horas, ingresos o deducciones capturados en la quincena.</param>
 /// <param name="FinalSettlementPending">El contrato termina dentro de la quincena.</param>
 /// <param name="Summary">Nulo si no está liquidado (o entró a la quincena después de liquidar).</param>
+/// <param name="InputsTotal">
+/// Lo capturado como novedad en la quincena, ingresos menos deducciones, en la moneda del tenant y sin lo que deriva el motor
+/// (auxilio de transporte, salud, pensión). Sale de las capturas, así que existe también antes de liquidar; nulo sin novedades,
+/// igual que <paramref name="HasInputs"/> en falso. Lo calcula el backend (BFF): la columna «Novedades» de la lista no tiene las
+/// capturas de cada empleado para sumarlas, y pedir el detalle de cada uno sería una llamada por fila. Las horas extra y los
+/// recurrentes no suman: su valor depende del motor, y valorarlos es una decisión pendiente del owner
+/// (docs/superpowers/specs/2026-12-04-payroll-inputs-total-design.md); con sólo horas capturadas el total es 0.
+/// </param>
 public sealed record PayrollEmployeeRowDto(
     Guid EmployeeId,
     string DocumentType,
@@ -135,7 +143,8 @@ public sealed record PayrollEmployeeRowDto(
     bool NegativeNet,
     PayrollTotalsDto? Summary,
     int? VacationDays,
-    int? AbsenceDays);
+    int? AbsenceDays,
+    decimal? InputsTotal);
 
 public sealed record ExcludedEmployeeDto(Guid EmployeeId, string DocumentType, string DocumentNumber, string FullName, string Reason);
 
