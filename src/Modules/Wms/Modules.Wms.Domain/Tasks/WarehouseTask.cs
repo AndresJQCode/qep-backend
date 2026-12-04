@@ -187,6 +187,13 @@ public sealed class WarehouseTask
                 "Cada línea de un almacenamiento dirigido es lo recibido en el muelle (estado Received) y no trae destino.");
         }
 
+        // Spec T4b §5.1: una placa, una tarea. La línea de placa no se mezcla con otras.
+        if (lines.Count > 1 && lines.Any(line => line.IsHandlingUnitLine))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "El almacenamiento de una placa va solo: una placa, una tarea.");
+        }
+
         var author = createdBy ?? Guid.Empty;
         var task = NewTask(
             WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, note, lines, null, author, sourceType,

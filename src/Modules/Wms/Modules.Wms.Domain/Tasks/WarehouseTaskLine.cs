@@ -182,6 +182,34 @@ public sealed class WarehouseTaskLine
         };
     }
 
+    /// <summary>La línea de un almacenamiento dirigido de placa (spec T4b §5.1): la placa entera que la recepción dejó en el muelle, sin variante
+    /// ni lote ni destino (lo sugiere el servidor al reclamar), <c>Received</c>, planeado 1 (una placa). Confirmarla lleva todo su contenido al
+    /// bin en un solo lote del ledger.</summary>
+    public static WarehouseTaskLine CreateHandlingUnitPutaway(Guid handlingUnitId, LocationId dock)
+    {
+        if (handlingUnitId == Guid.Empty)
+        {
+            throw new ArgumentException("A handling unit putaway line moves a handling unit.", nameof(handlingUnitId));
+        }
+
+        return new WarehouseTaskLine
+        {
+            Id = Guid.CreateVersion7(),
+            VariantId = null,
+            HandlingUnitId = handlingUnitId,
+            LotId = null,
+            StockStatus = StockStatus.Received,
+            FromLocationId = dock,
+            ToLocationId = null,
+            QuantityPlanned = 1,
+            Status = TaskLineStatus.Open,
+        };
+    }
+
+    /// <summary>Spec T4b §5.1: la línea mueve una placa entera (la de un <c>Stage</c> o la de un <c>Putaway</c> de placa), no una variante. La de un
+    /// <c>Putaway</c> de devolución (T7 §5.11) lleva variante <b>y</b> placa de origen: no es de placa.</summary>
+    public bool IsHandlingUnitLine => VariantId is null && HandlingUnitId is not null;
+
     /// <summary>La variante de una línea que mueve una variante (todas salvo la de un <c>Stage</c>). Leerla en una línea de placa es un defecto del
     /// llamador.</summary>
     public Guid RequireVariant() =>
