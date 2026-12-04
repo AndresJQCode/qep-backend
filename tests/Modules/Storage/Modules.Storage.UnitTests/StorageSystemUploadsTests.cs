@@ -273,6 +273,36 @@ public sealed class StorageSystemUploadsTests
         Assert.Equal((FileOwnerType.Product, original), (call.OwnerType, call.Content));
     }
 
+    // Revisión de seguridad del bloque 2: si lo que quedó en staging después de subir lo procesado no es lo que el servidor escribió
+    // (un cliente con la URL firmada la reescribió en el medio), no se promueve: se promovería algo que no pasó por el optimizador ni
+    // por el antivirus. Mismo helper para el producto y el chatbot (y el comprobante).
+    [Theory]
+    [InlineData(FileOwnerType.Product)]
+    [InlineData(FileOwnerType.ChatbotMedia)]
+    public async Task AStagingKeyRewrittenAfterTheProcessedUploadIsNotPromoted(FileOwnerType ownerType)
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var session = ownerType is FileOwnerType.ChatbotMedia
+            ? await fixture.OpenChatbotMediaAsync("foto.jpg", "image/jpeg", original)
+            : await fixture.Uploads.OpenAsync(
+                TenantId, FileOwnerType.Product, TenantId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var stagingKey = Assert.Single(fixture.Repository.Items).StorageKey;
+        fixture.Storage.Put(stagingKey, original);
+        fixture.Storage.OverwriteAfterUpload = Bytes(4096, fill: 0x66);
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, ownerType, TenantId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Rejected, result.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal(FileResourceStatus.Quarantined, resource.Status);
+        Assert.Equal(stagingKey, resource.StorageKey);
+        Assert.DoesNotContain(fixture.Storage.Keys, key => key.StartsWith("files/", StringComparison.Ordinal));
+        var audit = Assert.Single(fixture.Audit.Entries);
+        Assert.Equal(("storage.file.rejected", true), (audit.Action, audit.System));
+    }
+
     // Una imagen que el motor no puede leer (o de más de 40 MP) queda en cuarentena con el código de hoy, como un comprobante.
     [Theory]
     [InlineData("storage.image.invalid")]
@@ -655,9 +685,15 @@ public sealed class StorageSystemUploadsTests
 
         public Task UploadAsync(string key, byte[] content, string contentType, CancellationToken cancellationToken)
         {
-            _objects[key] = content;
+            // Un cliente con la URL firmada de staging que reescribe la clave justo después de que el servidor sube lo procesado.
+            _objects[key] = OverwriteAfterUpload ?? content;
             return Task.CompletedTask;
         }
+
+        /// <summary>Si no es null, lo que queda en la clave después de cada <c>UploadAsync</c> en vez de lo subido.</summary>
+        public byte[]? OverwriteAfterUpload { get; set; }
+
+        public string ChecksumOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
         public Task UploadAsync(
             string key, Stream content, long contentLength, string contentType, CancellationToken cancellationToken) =>

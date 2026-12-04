@@ -49,6 +49,12 @@ public interface IObjectStorage
     Task UploadAsync(
         string key, byte[] content, string contentType, CancellationToken cancellationToken);
 
+    // El checksum que StatAsync informa para un objeto subido con UploadAsync(byte[]) con este contenido (con R2, el ETag de una
+    // subida de una sola parte). Sirve para comprobar que lo que quedó en una clave es lo que el servidor escribió y no lo que un
+    // cliente reescribió en el medio. Sin implementación por defecto a propósito: cada almacenamiento tiene que dar el mismo
+    // algoritmo que su StatAsync.
+    string ChecksumOf(byte[] content);
+
     // Spec 2026-10-09 §6.6: subida y lectura por stream para lo que no cabe en memoria (un documento de
     // WhatsApp llega a 100 MB). El largo viene de quien llama: con R2 la subida en chunks firmados falla,
     // así que hay que conocerlo antes de subir.

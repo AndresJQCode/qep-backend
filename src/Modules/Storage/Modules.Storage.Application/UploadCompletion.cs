@@ -72,7 +72,7 @@ internal sealed class UploadCompletion(
                 // Spec 2026-12-03, R1: la imagen de un dueño con perfil se optimiza antes de la miniatura, que sale de lo optimizado.
                 var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
                 promotedChecksum = await ReplaceInStagingAsync(
-                    resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+                    resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
                 content = processed.Content;
             }
 
@@ -160,7 +160,7 @@ internal sealed class UploadCompletion(
         }
 
         var checksum = await ReplaceInStagingAsync(
-            resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+            resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
         return (processed.Content, checksum);
     }
 
@@ -178,7 +178,7 @@ internal sealed class UploadCompletion(
         {
             var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
             await ReplaceInStagingAsync(
-                resource, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+                resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
         }
 
         resource.MarkClean(now);
@@ -204,10 +204,13 @@ internal sealed class UploadCompletion(
     }
 
     // La imagen procesada reemplaza a la original en la misma clave de staging (D7), sea comprobante, chatbot o dueño con perfil. El
-    // checksum es el que calcula el almacenamiento sobre lo que quedó guardado, igual que al completar cualquier subida: se vuelve a
-    // leer en vez de calcularlo acá.
+    // checksum es el que informa el almacenamiento sobre lo que quedó guardado, y tiene que ser el de lo que el servidor subió: la URL
+    // firmada de staging sigue viva, y si un cliente reescribió la clave en el medio se promovería (PromoteAsync casa contra este
+    // checksum) un contenido que no pasó por el optimizador ni por el antivirus. Entonces no se promueve: cuarentena, como un
+    // contenido que no es lo que dice.
     private async Task<string> ReplaceInStagingAsync(
         FileResource resource,
+        Guid? actorId,
         byte[] content,
         string mimeType,
         string extension,
@@ -219,6 +222,17 @@ internal sealed class UploadCompletion(
             ?? throw new PreconditionRequiredException(
                 "storage.object.missing",
                 "The object has not been uploaded to storage yet.");
+        if (!string.Equals(replaced.Checksum, objectStorage.ChecksumOf(content), StringComparison.OrdinalIgnoreCase)
+            || replaced.SizeBytes != content.LongLength)
+        {
+            resource.Quarantine(now);
+            Audit(resource, actorId, "storage.file.rejected", "content_type_mismatch", now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            throw new StorageDomainException(
+                "storage.file.content_mismatch",
+                "The file content does not match its declared type.");
+        }
+
         resource.ReplaceContentWithProcessedImage(mimeType, extension, replaced.Checksum, replaced.SizeBytes, now);
         return replaced.Checksum;
     }

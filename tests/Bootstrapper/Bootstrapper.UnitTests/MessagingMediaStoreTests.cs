@@ -39,6 +39,8 @@ public sealed class MessagingMediaStoreTests
 
         public List<(string Key, long From, long To)> Ranges { get; } = [];
 
+        public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) => Task.FromResult(Stored.GetValueOrDefault(key));
 
         public Task<StoredObjectStream?> OpenReadRangeAsync(string key, long first, long last, CancellationToken cancellationToken)

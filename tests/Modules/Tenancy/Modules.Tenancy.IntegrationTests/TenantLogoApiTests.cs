@@ -775,6 +775,8 @@ public sealed class TenantLogoApiTests
             string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
             Task.FromResult(new Uri($"https://r2.test/{key}"));
 
+        public string ChecksumOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
+
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken)
         {
             if (!_objects.TryGetValue(key, out var content))
