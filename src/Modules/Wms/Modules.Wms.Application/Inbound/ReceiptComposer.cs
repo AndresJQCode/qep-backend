@@ -22,6 +22,7 @@ public sealed class ReceiptComposer(
         var handlingUnits = await ListHandlingUnitsAsync(units, receipt.TenantId, receipt.Id, cancellationToken);
         var codes = handlingUnits.ToDictionary(unit => unit.Id, unit => unit.Code);
         var positions = document.Lines.ToDictionary(line => line.SourceLineId, line => line.Position);
+        var serials = ReceiptSerials.Net(counts.Select(count => count.ToCounted()));
         var keys = counts
             .GroupBy(count => count.Key)
             .Select(group => new ReceiptKeyDto(
@@ -34,7 +35,8 @@ public sealed class ReceiptComposer(
                 group.Sum(count => count.Delta),
                 group.Where(count => count.CountedBy == member).Sum(count => count.Delta),
                 group.Key.HandlingUnitId,
-                group.Key.HandlingUnitId is { } unitId ? codes.GetValueOrDefault(unitId) : null))
+                group.Key.HandlingUnitId is { } unitId ? codes.GetValueOrDefault(unitId) : null,
+                serials.GetValueOrDefault(group.Key) ?? []))
             .OrderBy(key => key.SourceLineId is { } id && positions.TryGetValue(id, out var position) ? position : int.MaxValue)
             .ThenBy(key => key.VariantId)
             .ThenBy(key => key.LotCode, StringComparer.Ordinal)

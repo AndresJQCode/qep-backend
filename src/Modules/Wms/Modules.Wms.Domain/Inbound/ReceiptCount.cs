@@ -35,7 +35,8 @@ public sealed record CountedQuantity(
     Guid CountedBy,
     ReceiptCountKey Key,
     decimal Delta,
-    IReadOnlyList<Guid> PhotoFileIds);
+    IReadOnlyList<Guid> PhotoFileIds,
+    string? Serial = null);
 
 /// <summary>
 /// Un delta contado (spec T3a §5.3). Sólo se inserta: no hay camino de actualización. <c>CountedAt</c> es la hora del celular, tal
@@ -134,5 +135,5 @@ public sealed class ReceiptCount
         };
     }
 
-    public CountedQuantity ToCounted() => new(Id, CountedBy, Key, Delta, PhotoFileIds);
+    public CountedQuantity ToCounted() => new(Id, CountedBy, Key, Delta, PhotoFileIds, Serial);
 }
