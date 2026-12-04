@@ -191,8 +191,9 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyDictionary<Guid, TaskLineFacts>> FindLineFactsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> lineIds, CancellationToken cancellationToken);
 
-    /// <summary>El id del <c>Count</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) que verifica esa clave; <c>null</c> si no hay
-    /// (DA-44). Sin bloqueo: quien lo va a enlazar lo bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
+    /// <summary>El id del <c>Count</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) que verifica esa clave con alguno de esos estados; <c>null</c>
+    /// si no hay (DA-44). En el muelle se le pasan <c>Available</c> y <c>Received</c> juntos (riesgo T8 #3, <c>BlindCount</c>): un solo conteo
+    /// por bin. Sin bloqueo: quien lo va a enlazar lo bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
     Task<Guid?> FindOpenCountAsync(
         Guid tenantId,
         Guid warehouseId,
@@ -200,7 +201,7 @@ public interface IWarehouseTaskRepository
         Guid locationId,
         Guid variantId,
         Guid? lotId,
-        StockStatus stockStatus,
+        IReadOnlyCollection<StockStatus> stockStatuses,
         CancellationToken cancellationToken);
 
     /// <summary>Sin rastreo.</summary>

@@ -571,8 +571,9 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .ToListAsync(cancellationToken);
     }
 
-    // Sólo cuenta el Count con una línea abierta sobre exactamente esa clave. Lote nulo es «sin lote» (IS NOT DISTINCT FROM; el cast
-    // a uuid tipa el parámetro nulo). Sin FOR UPDATE: quien enlaza bloquea la fila después y vuelve a mirar su estado.
+    // Sólo cuenta el Count con una línea abierta sobre exactamente esa clave, con alguno de los estados (el muelle pasa Available y Received). Lote
+    // nulo es «sin lote» (IS NOT DISTINCT FROM; el cast a uuid tipa el parámetro nulo). Sin FOR UPDATE: quien enlaza bloquea la fila después y
+    // vuelve a mirar su estado.
     public async Task<Guid?> FindOpenCountAsync(
         Guid tenantId,
         Guid warehouseId,
@@ -580,10 +581,11 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         Guid locationId,
         Guid variantId,
         Guid? lotId,
-        StockStatus stockStatus,
+        IReadOnlyCollection<StockStatus> stockStatuses,
         CancellationToken cancellationToken)
     {
-        var status = stockStatus.ToString();
+        ArgumentNullException.ThrowIfNull(stockStatuses);
+        var statuses = stockStatuses.Select(value => value.ToString()).ToArray();
         var found = await dbContext.Database
             .SqlQuery<Guid>(
                 $"""
@@ -592,7 +594,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 WHERE t.tenant_id = {tenantId} AND t.warehouse_id = {warehouseId} AND t.owner_id = {ownerId}
                   AND t.type = 'Count' AND t.status NOT IN ('Done','Cancelled')
                   AND l.line_status = 'Open' AND l.from_location_id = {locationId} AND l.variant_id = {variantId}
-                  AND l.lot_id IS NOT DISTINCT FROM {lotId}::uuid AND l.stock_status = {status}
+                  AND l.lot_id IS NOT DISTINCT FROM {lotId}::uuid AND l.stock_status = ANY({statuses})
                 ORDER BY t.created_at, t.id
                 LIMIT 1
                 """)

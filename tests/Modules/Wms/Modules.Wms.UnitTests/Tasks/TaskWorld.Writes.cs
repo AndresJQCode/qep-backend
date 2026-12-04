@@ -141,7 +141,7 @@ internal sealed partial class TaskWorld
     public List<Incident> Incidents { get; } = [];
 
     public TaskIncidentRecorder IncidentRecorder() =>
-        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
+        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay(), Warehouses());
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
 
@@ -586,7 +586,7 @@ internal sealed partial class TaskWorld
             Guid locationId,
             Guid variantId,
             Guid? lotId,
-            Modules.Wms.Domain.Inventory.StockStatus stockStatus,
+            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockStatus> stockStatuses,
             CancellationToken cancellationToken) =>
             Task.FromResult(world.Tasks
                 .Where(task => task.TenantId == tenantId
@@ -598,7 +598,7 @@ internal sealed partial class TaskWorld
                         && line.FromLocationId.Value == locationId
                         && line.VariantId == variantId
                         && line.LotId?.Value == lotId
-                        && line.StockStatus == stockStatus))
+                        && stockStatuses.Contains(line.StockStatus)))
                 .Select(task => (Guid?)task.Id)
                 .FirstOrDefault());
 

@@ -29,7 +29,8 @@ public sealed partial class OutboundCancellation(
     TaskClosedNotifier closed,
     OutboundReturns returns,
     IClock clock,
-    ILogger<OutboundCancellation> logger) : IOutboundCancellation
+    ILogger<OutboundCancellation> logger,
+    IIncidentRepository incidents) : IOutboundCancellation
 {
     private const string CancelledReason = "Pedido de salida cancelado";
 
@@ -99,7 +100,9 @@ public sealed partial class OutboundCancellation(
                 await tasks.LockDependentsAsync(order.TenantId, taskId, cancellationToken);
             }
 
-            missing.UnionWith(CrossDockShorts.MissingRows([task]));
+            // Riesgo T8 #3 (revisión M1): lo que el Count encontró sin diferencia sí está y vuelve con las demás filas.
+            missing.UnionWith(CrossDockShorts.MissingRows(
+                [task], await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, [task], cancellationToken)));
             var before = task.Status;
             // T6 §5.9 (D-8): un Pick con mercancía en la mano no se cancela: deja de tomar y sigue abierto para entregarla a almacenamiento
             // (DeliveryKind Storage); las filas que tiene en la mano se sueltan abajo con las demás.

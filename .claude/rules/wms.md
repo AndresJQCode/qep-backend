@@ -398,6 +398,23 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`OutboundCrossDockClosedHook` distingue una línea cancelada por `CancelReason`, no por su estado** (T8 §5.5): cancelar una con algo movido la
   deja `Short` (DA-35) y su mercancía sigue en el muelle (`Putaway`); la que el operario declaró corta no estaba (la ve el `Count`). Lo cubierto es
   confirmado + lo que sigue en el muelle, no lo planeado: `Adjust` ya descontó lo suyo y lo planeado lo restaría dos veces.
+- **El `Count` del muelle de recepción cuenta el bin entero** (riesgo T8 #3, opción A del owner, 2026-12-04; `BlindCount`): en el muelle
+  (`Warehouse.IsReceiving`) lo `Available` (lo cruzado) y lo `Received` (el sobrante) de la misma variante y lote se cuentan juntos, porque el conteo
+  es ciego. Lo esperado es la suma; el faltante sale primero de la clave que verifica el conteo y luego de la otra; el sobrante va a `Received`. El
+  ajuste `CountVariance` lleva una línea por estado y `CountVarianceFreshness` mira la clave del **sujeto de la novedad** (no la primera línea) con
+  la misma suma (`BlindCountOnHand`). Fuera del muelle nada cambia: sólo su clave y el sobrante a la clave verificada (un `Received +2` en un bin de
+  almacenamiento nunca se pickea). En el muelle hay **un solo `Count` abierto por bin**: el `count-key` usa `BlindCount.CountKeyStatus` y
+  `FindOpenCountAsync` recibe los dos estados; si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
+  durante el despliegue arma su `count-key` con el estado y su frescura mira la primera línea: enciende el cambio con todos los pods en el build.
+- **Lo que una línea corta de un `CrossDock` declaró y su `Count` encontró sin diferencia vuelve con un `Putaway` de devolución** (riesgo T8 #3, M1):
+  si la tarea ya cerró lo crea `CountVerificationHook` (tope: `on_hand − reserved`, `FindUnreservedAsync`); si sigue abierta, lo crea quien suelta
+  la fila (el cierre, `Adjust`, la cancelación del pedido) con `CrossDockShorts.FoundByCountAsync` (novedad resuelta por el sistema, sin
+  `CountVariance` madre). El cierre bloquea antes la fila del `Count` pendiente de sus líneas cortas (`PendingCountsAsync`, tarea → `Count`, antes de
+  `task-seq`): así, o el conteo ve la tarea cerrada, o el cierre ve la novedad resuelta, y nunca los dos. **Excepción de candados:** el gancho del
+  conteo lee la bodega, el `CrossDock` de origen y su pedido (`tasks.GetAsync`, `outboundOrders.GetAsync`) **sin** `inventory-document:Order`: ya
+  tiene la fila del `Count`, y pedir ese candado después invertiría el orden. Lo que decide son campos que no cambian (tipo, origen, pedido, muelle)
+  más el estado de la tarea, que protege el bloqueo del cierre. `Adjust` y la cancelación no bloquean el `Count` pendiente: si cierran el `CrossDock`
+  mientras alguien termina ese conteo sin diferencia, ninguno de los dos devuelve (queda `Available` en el muelle).
 - **Lo que un `CrossDock` abierto ya dejó en la estación no cuenta como entregado hasta que cierra** (T8 §5.4). Por eso `OutboundPackPlanner` no hace
   nada mientras haya uno a medias (su cierre vuelve a sincronizar) y `Adjust` saca de empaque a lo sumo `quantity_picked`: soltar más lanza y es
   un 500. Un camino nuevo que suelte filas de una estación tiene que respetar ese tope.
