@@ -145,14 +145,15 @@ public static class ProductivityCalculator
         DateTimeOffset now,
         IReadOnlyList<ProductivityTask> tasks,
         IReadOnlyList<ProductivityShift> shifts,
-        IReadOnlyList<ProductivityAvailabilityChange> availability)
+        IReadOnlyList<ProductivityAvailabilityChange> availability,
+        int graceMinutes)
     {
         ArgumentNullException.ThrowIfNull(zone);
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(shifts);
         ArgumentNullException.ThrowIfNull(availability);
 
-        var (credited, _) = Credit(from, to, zone, now, tasks, shifts, availability);
+        var (credited, _) = Credit(from, to, zone, now, tasks, shifts, availability, graceMinutes);
         var mine = credited.Where(item => item.MemberId == memberId).ToList();
         var people = credited.Select(item => item.MemberId).Distinct().Count();
         var others = credited.Where(item => item.MemberId != memberId).Select(item => item.MemberId).Distinct().Count();
@@ -184,7 +185,8 @@ public static class ProductivityCalculator
         DateTimeOffset now,
         IReadOnlyList<ProductivityTask> tasks,
         IReadOnlyList<ProductivityShift> shifts,
-        IReadOnlyList<ProductivityAvailabilityChange> availability)
+        IReadOnlyList<ProductivityAvailabilityChange> availability,
+        int graceMinutes)
     {
         var shiftsOf = shifts
             .GroupBy(shift => shift.MemberId)
@@ -205,7 +207,7 @@ public static class ProductivityCalculator
                 continue;
             }
 
-            var day = BusinessDay(task.CompletedAt, shiftsOf.GetValueOrDefault(member) ?? [], zone, now);
+            var day = BusinessDay(task.CompletedAt, shiftsOf.GetValueOrDefault(member) ?? [], zone, now, graceMinutes);
             if (day < from || day > to)
             {
                 continue;
@@ -229,9 +231,16 @@ public static class ProductivityCalculator
             : null;
     }
 
-    private static DateOnly BusinessDay(DateTimeOffset completedAt, List<ProductivityShift> shifts, TimeZoneInfo zone, DateTimeOffset now)
+    // Tarjeta YH7rd6K2 (opción A, decisión del owner 2026-12-03): la tarea es del business_day del turno en el que se cerró. Si no cayó dentro de
+    // ningún turno pero el turno abrió a lo sumo `graceMinutes` después (la ventana de inicio anticipado de D-3: el turno de las 00:00 que
+    // el operario abre a las 23:50), cuenta como de ese turno; sin turno, la fecha local del cierre. La ventana toma el turno que abrió primero
+    // después del cierre.
+    private static DateOnly BusinessDay(
+        DateTimeOffset completedAt, List<ProductivityShift> shifts, TimeZoneInfo zone, DateTimeOffset now, int graceMinutes)
     {
-        var shift = shifts.Find(value => value.StartedAt <= completedAt && completedAt <= (value.EndedAt ?? now));
+        var shift = shifts.Find(value => value.StartedAt <= completedAt && completedAt <= (value.EndedAt ?? now))
+            ?? shifts.OrderBy(value => value.StartedAt)
+                .FirstOrDefault(value => value.StartedAt > completedAt && value.StartedAt <= completedAt.AddMinutes(graceMinutes));
         return shift?.BusinessDay ?? ProductivityPeriods.LocalDate(completedAt, zone);
     }
 

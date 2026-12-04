@@ -3229,8 +3229,8 @@ revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se p
 escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
 marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
 asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
-`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage` y
-`wms.productivity.read`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage`,
+`wms.productivity.read` y `wms.receipt.manage`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
 `wms.count.perform`, `wms.pick.perform`, `wms.pack.perform` y `wms.shipment.dispatch`, sin
 `wms.stock.read` a propósito (un conteo es a ciegas). Un permiso nuevo en una plantilla no llega a los
 roles ya sembrados: se agrega desde la consola de roles.
@@ -7505,6 +7505,12 @@ sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Receive
   manual de Compras** de toda la empresa (422 `purchases.order.receive_by_wms`). El `Putaway` ya generado se ejecuta con la recepción apagada.
 - **Roles.** La plantilla `warehouse_operator` suma `wms.receipt.perform` (el operario cuenta en el muelle); las plantillas no pisan roles
   existentes: a los tenants que ya prendieron `wms` se les agrega a mano en la consola de roles.
+- **Permisos de la recepción (spec 2026-12-04).** `wms.receipt.manage` (supervisor y `admin`) abre el documento (`POST /inbound-documents`), inicia
+  la recepción (`POST /inbound-documents/{id}/receipts`), la confirma (`POST /receipts/{id}/confirm`) y la descarta (`POST /receipts/{id}/discard`).
+  `wms.receipt.perform` (operario) queda para listar las órdenes por recibir (`GET /inbound/receivable-orders`) y contar
+  (`POST /receipts/{id}/counts`); cerrar el documento (`POST /inbound-documents/{id}/close`) sigue con `wms.discrepancy.resolve` y leer con
+  `wms.document.read`. Sin el permiso es 403. No hay migración: al desplegar se agrega `wms.receipt.manage` a mano, desde la consola de roles,
+  a los roles de supervisor de los tenants que ya tienen `wms`.
 - **Despliegue.** La migración `AddPutawayTasks` es sólo de expansión (`CK` más amplios, una columna nula). Antes de revertir el código hay que
   cerrar o cancelar las `Putaway` abiertas. Hasta T5, las ventas descuentan de la ubicación general: con el putaway repartiendo en otros bins, la
   general queda en negativo y esos bins en positivo (el total por variante y bodega sigue cuadrando).

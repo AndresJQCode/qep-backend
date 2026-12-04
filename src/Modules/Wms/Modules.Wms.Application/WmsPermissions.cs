@@ -45,6 +45,10 @@ public static class WmsPermissions
     /// <summary>Recibir mercancía.</summary>
     public const string ReceiptPerform = "wms.receipt.perform";
 
+    /// <summary>Abrir el documento de entrada, iniciar, confirmar y descartar una recepción (spec 2026-12-04, aprobado por el owner): es
+    /// del supervisor. El operario sólo cuenta, con <see cref="ReceiptPerform"/>.</summary>
+    public const string ReceiptManage = "wms.receipt.manage";
+
     /// <summary>Ubicar mercancía recibida.</summary>
     public const string PutawayPerform = "wms.putaway.perform";
 

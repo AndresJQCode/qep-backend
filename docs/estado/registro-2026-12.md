@@ -5,6 +5,10 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 4 y 6** del cross-docking: sin `Putaway` de lo que un faltante no encontró, alerta de espera
   sin cantidades en cero y un solo posteo al cerrar con `Adjust`; el 3 queda para el owner (rama `fix/wms-t8-riesgos-3-4-6`, tarjeta `8XyGb4Hj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS, productividad por día del turno**: una tarea cerrada antes de un turno de medianoche (o abierto
+  temprano) cuenta en el día del turno, en el supervisor y en «Mi día»; sin contrato nuevo (rama `fix/wms-productividad-dia-turno`, tarjeta `YH7rd6K2`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS, permiso `wms.receipt.manage`**: abrir, iniciar, confirmar y descartar una recepción son del supervisor
+  y el operario sólo cuenta; sin migración, el permiso se agrega a mano al desplegar (rama `feature/wms-recepcion-permiso-supervisor`, tarjeta `v9mJTewy`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T6**: `hold` y `unassign` sobre una `NeedsRecovery` responden `stock_in_hand` como dice el spec,
   y no `invalid_transition` (decisión del owner: opción B; rama `fix/wms-t6-needsrecovery-stock-in-hand`, tarjeta `42X2q2Dx`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 1, 2, 5 y 7** del cross-docking: tope del ledger, 500 de `PackShort`, muelle como estación

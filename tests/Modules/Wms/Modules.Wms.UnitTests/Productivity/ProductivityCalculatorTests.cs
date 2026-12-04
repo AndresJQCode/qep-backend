@@ -44,11 +44,58 @@ public sealed class ProductivityCalculatorTests
         IReadOnlyList<ProductivityAvailabilityChange>? availability = null,
         DateOnly? from = null,
         DateOnly? to = null,
-        Guid? member = null) =>
+        Guid? member = null,
+        int graceMinutes = 30) =>
         ProductivityCalculator.Compute(
-            member ?? Me, from ?? Tuesday, to ?? from ?? Tuesday, Bogota, At(23, 59, 2), tasks, shifts ?? [], availability ?? []);
+            member ?? Me, from ?? Tuesday, to ?? from ?? Tuesday, Bogota, At(23, 59, 2), tasks, shifts ?? [], availability ?? [], graceMinutes);
 
     private static long OnlyDuration(ProductivityComputation result) => Assert.Single(result.Completed).DurationSeconds;
+
+    [Fact]
+    public void ATaskClosedInTheEarlyStartWindowOfAMidnightShiftCountsOnTheShiftDay()
+    {
+        // Tarjeta YH7rd6K2 (opción A, owner 2026-12-03): el turno del miércoles abrió a las 00:00; la tarea se cerró el martes 23:45, 15 min antes
+        // (tolerancia 30). Es del miércoles.
+        var task = Worked(Me, At(23, 40), At(23, 45));
+        var wednesdayShift = new ProductivityShift(Me, Wednesday, At(0, 0, 2), At(8, 0, 2));
+
+        Assert.Equal(1, Run([task], [wednesdayShift], from: Wednesday).Mine.TasksCompleted);
+        Assert.Equal(0, Run([task], [wednesdayShift], from: Tuesday).Mine.TasksCompleted);
+    }
+
+    [Fact]
+    public void ATaskClosedBeforeAShiftOpenedEarlyCountsOnTheShiftDay()
+    {
+        // Turno programado 00:15 abierto a las 23:45 (30 min antes); la tarea se cerró a las 23:20, 25 min antes de la apertura real.
+        var task = Worked(Me, At(23, 15), At(23, 20));
+        var shift = new ProductivityShift(Me, Wednesday, At(23, 45), At(8, 0, 2));
+
+        Assert.Equal(1, Run([task], [shift], from: Wednesday).Mine.TasksCompleted);
+        Assert.Equal(0, Run([task], [shift], from: Tuesday).Mine.TasksCompleted);
+    }
+
+    [Fact]
+    public void ATaskClosedBeforeTheEarlyStartWindowKeepsItsCalendarDay()
+    {
+        var task = Worked(Me, At(23, 20), At(23, 25));
+        var wednesdayShift = new ProductivityShift(Me, Wednesday, At(0, 0, 2), At(8, 0, 2));
+
+        Assert.Equal(1, Run([task], [wednesdayShift], from: Tuesday).Mine.TasksCompleted);
+        Assert.Equal(0, Run([task], [wednesdayShift], from: Wednesday).Mine.TasksCompleted);
+        // Con tolerancia 0 no hay ventana: ni 15 min antes.
+        Assert.Equal(1, Run([Worked(Me, At(23, 40), At(23, 45))], [wednesdayShift], from: Tuesday, graceMinutes: 0).Mine.TasksCompleted);
+    }
+
+    [Fact]
+    public void ATaskInsideAShiftKeepsThatShiftEvenIfAnotherOneStartsSoon()
+    {
+        var task = Worked(Me, At(23, 40), At(23, 45));
+        var night = new ProductivityShift(Me, Tuesday, At(22, 0), At(6, 0, 2));
+        var midnight = new ProductivityShift(Me, Wednesday, At(0, 0, 2), At(8, 0, 2));
+
+        Assert.Equal(1, Run([task], [night, midnight], from: Tuesday).Mine.TasksCompleted);
+        Assert.Equal(0, Run([task], [night, midnight], from: Wednesday).Mine.TasksCompleted);
+    }
 
     [Fact]
     public void ATaskClosedByItsOperatorCounts()
