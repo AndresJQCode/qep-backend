@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4, menores 1 a 3**: el recálculo de putaway excluye los bins reportados llenos, apagar la
+  recepción y abrir un documento se serializan con un candado de tenant, y las sugerencias se leen en una consulta; sin contrato nuevo (rama `fix/wms-t4-menores`, tarjeta `y60Pa2Mj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS R1, menores 1 y 5**: el log del latido sólo cuenta los exitosos (lo mide R2) y un observador
   de conexión que falla ya no filtra sus cambios al otro; sin contrato nuevo (rama `fix/wms-reclamo-menores`, tarjeta `mY3zIw5J`).
 - 2026-12-03 — Mergeado a `develop`, sin push: **Compras confirma al enviar** (ajuste por tenant `purchases.settings`, permiso `purchases.settings.manage`; sólo proveedores externos, apagado por defecto)

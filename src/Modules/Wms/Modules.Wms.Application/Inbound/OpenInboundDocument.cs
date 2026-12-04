@@ -74,6 +74,10 @@ public sealed class OpenInboundDocumentHandler(
         await provisioner.EnsureAsync(command.TenantId, cancellationToken);
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync($"inbound-source:{command.SourceType}:{command.SourceId:N}", cancellationToken);
+        // Candado de tenant compartido con «apagar la recepción»: y se vuelve a mirar la compuerta ya con él, porque la de arriba pudo
+        // leerse justo antes de que un PUT la apagara. Sin esto quedaba un documento Open con la recepción apagada.
+        await unitOfWork.LockAsync(ReceivingGate.ToggleLockKey(command.TenantId), cancellationToken);
+        await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
 
         var existing = await documents.FindOpenBySourceAsync(command.TenantId, command.SourceType, command.SourceId, cancellationToken);
         if (existing is not null)
