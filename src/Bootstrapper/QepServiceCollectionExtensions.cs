@@ -1637,6 +1637,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.OpenReceiptHandlingUnitCommand, Modules.Wms.Application.HandlingUnitDto>,
             Modules.Wms.Application.OpenReceiptHandlingUnitHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RenderReceiptHandlingUnitLabelsCommand, Modules.Wms.Application.HandlingUnitLabelsPdf>,
+            Modules.Wms.Application.RenderReceiptHandlingUnitLabelsHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
         // Pedidos de salida (spec T5 §7) y sus reglas por fuente (/outbound-rules, T5c).

@@ -109,6 +109,15 @@ internal static class InboundEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        // T3b D-8: las etiquetas de las placas de la recepción, con el permiso de quien recibe. Reimprimir no cambia nada: sin IK.
+        group.MapPost("/receipts/{id:guid}/handling-units/labels", HandlingUnitLabelsAsync)
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<HandlingUnitLabelsRequest>("application/json")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // close es SK (inbound:{id}:close:{version}) y lo hace quien resuelve novedades: cerrar con faltantes es decisión del supervisor.
         group.MapPost("/inbound-documents/{id:guid}/close", CloseAsync)
             .UseServerIdempotencyKey("inbound", "close")
@@ -181,6 +190,13 @@ internal static class InboundEndpoints
     {
         var unit = await dispatcher.SendAsync(OpenReceiptHandlingUnitCommand.From(tenantId, id, request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/wms/handling-units/{unit.Id}", unit);
+    }
+
+    private static async Task<IResult> HandlingUnitLabelsAsync(
+        Guid tenantId, Guid id, HandlingUnitLabelsRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var pdf = await dispatcher.SendAsync(RenderReceiptHandlingUnitLabelsCommand.From(tenantId, id, request), cancellationToken);
+        return Results.File(pdf.Content, "application/pdf", pdf.FileName);
     }
 
     private static async Task<IResult> CloseAsync(
