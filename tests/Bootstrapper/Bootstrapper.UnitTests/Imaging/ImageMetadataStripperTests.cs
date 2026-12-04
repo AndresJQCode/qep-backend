@@ -46,6 +46,89 @@ public sealed class ImageMetadataStripperTests
         Assert.Null(stripped);
     }
 
+    // Revisión final: APP0 pasaba entero, y un JFIF puede traer una miniatura (aquí 2×3 píxeles RGB con el secreto). Se recorta: queda
+    // la cabecera JFIF sin miniatura.
+    [Fact]
+    public void AJfifThumbnailIsCroppedFromApp0()
+    {
+        var jpeg = Jpeg();
+        byte[] jfif = [.. "JFIF\0"u8, 1, 2, 0, 0, 1, 0, 1, 2, 3, .. Secret];
+        byte[] app0 = [0xFF, 0xE0, 0x00, (byte)(2 + jfif.Length), .. jfif];
+
+        var stripped = ImageMetadataStripper.Strip([.. jpeg[..2], .. app0, .. jpeg[2..]], ImageInputFormats.Jpeg);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+        byte[] croppedJfif = [0xFF, 0xE0, 0x00, 16, .. "JFIF\0"u8, 1, 2, 0, 0, 1, 0, 1, 0, 0];
+        Assert.Equal(croppedJfif, stripped[2..20]);
+        using var decoded = Image.Load<Rgba32>(stripped);
+        Assert.Equal((40, 30), (decoded.Width, decoded.Height));
+    }
+
+    // Un APP0 que no es JFIF (una extensión JFXX, que lleva su propia miniatura) no pasa.
+    [Fact]
+    public void AnApp0ThatIsNotJfifIsRemoved()
+    {
+        var jpeg = Jpeg();
+        byte[] jfxx = [.. "JFXX\0"u8, 0x13, .. Secret];
+        byte[] app0 = [0xFF, 0xE0, 0x00, (byte)(2 + jfxx.Length), .. jfxx];
+
+        var stripped = ImageMetadataStripper.Strip([.. jpeg[..2], .. app0, .. jpeg[2..]], ImageInputFormats.Jpeg);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+        Assert.Equal(-1, stripped.AsSpan().IndexOf("JFXX"u8));
+    }
+
+    // APP14 sólo pasa si es el Adobe de 12 bytes (dice cómo leer los colores). Uno de Adobe con datos de más no se sabe limpiar:
+    // se recodifica; uno que no es de Adobe se quita.
+    [Fact]
+    public void AnAdobeApp14WithExtraBytesIsNotKept()
+    {
+        var jpeg = Jpeg();
+        byte[] adobe = [.. "Adobe"u8, 0, 100, 0, 0, 0, 0, 1, .. Secret];
+        byte[] app14 = [0xFF, 0xEE, 0x00, (byte)(2 + adobe.Length), .. adobe];
+
+        Assert.Null(ImageMetadataStripper.Strip([.. jpeg[..2], .. app14, .. jpeg[2..]], ImageInputFormats.Jpeg));
+    }
+
+    [Fact]
+    public void AnApp14ThatIsNotAdobeIsRemoved()
+    {
+        var jpeg = Jpeg();
+        byte[] app14 = [0xFF, 0xEE, 0x00, (byte)(2 + Secret.Length), .. Secret];
+
+        var stripped = ImageMetadataStripper.Strip([.. jpeg[..2], .. app14, .. jpeg[2..]], ImageInputFormats.Jpeg);
+
+        Assert.NotNull(stripped);
+        Assert.Equal(-1, stripped.AsSpan().IndexOf(Secret));
+    }
+
+    [Fact]
+    public void AnAdobeApp14OfTwelveBytesIsKept()
+    {
+        var jpeg = Jpeg();
+        byte[] app14 = [0xFF, 0xEE, 0x00, 14, .. "Adobe"u8, 0, 100, 0, 0, 0, 0, 1];
+        byte[] withAdobe = [.. jpeg[..2], .. app14, .. jpeg[2..]];
+
+        Assert.Equal(withAdobe, ImageMetadataStripper.Strip(withAdobe, ImageInputFormats.Jpeg));
+    }
+
+    // Los marcadores F0 a FD (JPG0–JPG13, reservados) no tienen un significado que el quitador conozca: no pasan, ni antes ni después
+    // del primer scan.
+    [Theory]
+    [InlineData(0xF0)]
+    [InlineData(0xF7)]
+    [InlineData(0xFD)]
+    public void AJpegWithAnUnknownMarkerIsNotKept(byte marker)
+    {
+        var jpeg = Jpeg();
+        byte[] segment = [0xFF, marker, 0x00, (byte)(2 + Secret.Length), .. Secret];
+
+        Assert.Null(ImageMetadataStripper.Strip([.. jpeg[..2], .. segment, .. jpeg[2..]], ImageInputFormats.Jpeg));
+        Assert.Null(ImageMetadataStripper.Strip([.. jpeg[..^2], .. segment, 0xFF, 0xD9], ImageInputFormats.Jpeg));
+    }
+
     [Fact]
     public void AJpegWithoutMetadataIsKeptAsIs()
     {

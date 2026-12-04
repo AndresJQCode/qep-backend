@@ -18,8 +18,15 @@ internal static class ImageMetadataStripper
         _ => null,
     };
 
-    // APP1–APP15 (EXIF, XMP, ICC, IPTC…) y COM salen. APP0 (JFIF) y APP14 (Adobe, que dice cómo leer los colores) se quedan.
-    // Desde SOS en adelante es la imagen comprimida y se copia entera.
+    // «JFIF\0», versión (2), unidades (1), densidad (4) y dimensiones de la miniatura (2): la cabecera sin miniatura.
+    private const int JfifHeaderLength = 14;
+
+    // «Adobe», versión (2), flags0 (2), flags1 (2) y transformación de color (1).
+    private const int AdobeApp14Length = 12;
+
+    // APP1–APP13, APP15 (EXIF, XMP, ICC, IPTC…) y COM salen. APP0 se queda sólo como cabecera JFIF sin miniatura y APP14 sólo como
+    // el bloque de Adobe de 12 bytes (dice cómo leer los colores). F0–FD no pasan. Desde SOS en adelante es la imagen comprimida y
+    // se copia entera, si no trae metadatos.
     private static byte[]? StripJpeg(byte[] content)
     {
         if (content.Length < 4 || content[0] != 0xFF || content[1] != 0xD8)
@@ -82,7 +89,55 @@ internal static class ImageMetadataStripper
                 return null;
             }
 
-            if (marker is (>= 0xE1 and <= 0xEF and not 0xEE) or 0xFE)
+            var data = content.AsSpan(position + 4, length - 2);
+            if (marker is >= 0xF0 and <= 0xFD)
+            {
+                // JPG0–JPG13, reservados: sin un significado que el quitador conozca, no pasan.
+                return null;
+            }
+
+            if (marker == 0xE0)
+            {
+                // APP0 sólo como cabecera JFIF. Si trae miniatura, se recorta (dimensiones en cero y sin sus píxeles); cualquier otro
+                // APP0 (una extensión JFXX, con su propia miniatura) se quita.
+                if (data.Length >= JfifHeaderLength && data.StartsWith("JFIF\0"u8))
+                {
+                    if (data.Length == JfifHeaderLength && data[12] == 0 && data[13] == 0)
+                    {
+                        output.Write(content, position, end - position);
+                    }
+                    else
+                    {
+                        output.Write([0xFF, 0xE0, 0x00, JfifHeaderLength + 2]);
+                        output.Write(data[..12]);
+                        output.Write([0, 0]);
+                        removed = true;
+                    }
+                }
+                else
+                {
+                    removed = true;
+                }
+            }
+            else if (marker == 0xEE)
+            {
+                // APP14 sólo como el bloque de Adobe de 12 bytes, que dice cómo leer los colores. Uno de Adobe con otro largo no se
+                // sabe limpiar sin cambiar los colores (recodifica); uno que no es de Adobe se quita.
+                if (data.StartsWith("Adobe"u8))
+                {
+                    if (data.Length != AdobeApp14Length)
+                    {
+                        return null;
+                    }
+
+                    output.Write(content, position, end - position);
+                }
+                else
+                {
+                    removed = true;
+                }
+            }
+            else if (marker is (>= 0xE1 and <= 0xEF) or 0xFE)
             {
                 removed = true;
             }
@@ -109,7 +164,7 @@ internal static class ImageMetadataStripper
                 return position + 2 == content.Length;
             }
 
-            if (marker is (>= 0xE0 and <= 0xEF) or 0xFE || position + 4 > content.Length)
+            if (marker is (>= 0xE0 and <= 0xEF) or (>= 0xF0 and <= 0xFD) or 0xFE || position + 4 > content.Length)
             {
                 return false;
             }
