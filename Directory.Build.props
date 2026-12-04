@@ -12,17 +12,21 @@
   </PropertyGroup>
 
   <!-- Avisos de SixLabors.ImageSharp 3.1.12 (corregidos sólo en 3.2.0 y 4.x). Se silencian porque
-       ninguno es alcanzable desde Storage ni desde Bootstrapper (el compresor de imágenes del
-       asesor, ImageSharpMessagingImageCompressor, decodifica con una Configuration propia que
-       sólo registra JPEG y PNG: sin TIFF, sin ICC Convert, sin ecualización):
+       ninguno es alcanzable desde el único proyecto que referencia ImageSharp,
+       BuildingBlocks.Infrastructure (ImageSharpImageOptimizer, spec 2026-12-03 R0), que decodifica
+       con una sola Configuration que sólo registra JPEG, PNG y WebP: sin TIFF, sin ICC Convert,
+       sin ecualización:
        - GHSA-j3p4-wp97-rph4: TIFF con float + ecualización de histograma. No ecualizamos nunca.
        - GHSA-j9gm-c75j-xc9q y GHSA-jjfr-hcj7-qf5w: codificadores TIFF CCITT T4/T6. Sólo
-         codificamos WebP.
+         codificamos WebP, JPEG y PNG.
        - GHSA-gwg2-r3hj-4w44: perfiles ICC con ColorProfileHandling.Convert. Usamos el valor por
          defecto y además descartamos el perfil ICC.
        - GHSA-wmxv-xphr-5c9g: bucle infinito al decodificar BigTIFF. Es el único alcanzable por
-         contenido subido, y lo cierra ImageSharpConfiguration: el decodificador de TIFF no está
-         registrado, así que un TIFF falla como storage.image.invalid.
+         contenido subido, y lo cierra la Configuration de ImageSharpImageOptimizer: el
+         decodificador de TIFF no está registrado, así que un TIFF falla como storage.image.invalid.
+       GHSA-44ch-5xxf-8g8f (High, decodificador de PNG) todavía no lo reporta NuGet y no está
+       suprimido: lo mitiga ImageSharpImageOptimizer leyendo los PNG con SkipMetadata (el owner
+       asumió el riesgo de quedarse en 3.1.12 el 2026-12-03, spec fotos-producto-optimizadas P4).
        - GHSA-v76p-62qx-wwq2 (2026-10-27): escritura fuera de límites al decodificar un TIFF por
          tiles con compresión fax. Mismo cierre que el anterior: ninguna Configuration registra el
          decodificador de TIFF.

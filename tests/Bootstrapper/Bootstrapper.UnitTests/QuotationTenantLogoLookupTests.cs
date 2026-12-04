@@ -233,6 +233,8 @@ public sealed class QuotationTenantLogoLookupTests
             string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

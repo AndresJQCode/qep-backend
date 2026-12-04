@@ -198,12 +198,12 @@ public sealed class FileResource
         DateTimeOffset occurredAt)
     {
         // Spec 2026-11-18: una imagen de chatbot por encima de 5 MB (el tope de Meta por link) también se reemplaza por su versión
-        // comprimida.
-        if (OwnerType is not (FileOwnerType.PaymentProof or FileOwnerType.ChatbotMedia))
+        // comprimida. Spec 2026-12-03, R1: y la de todo dueño con perfil de imagen (ProcessedImageOwners).
+        if (!ProcessedImageOwners.Includes(OwnerType))
         {
             throw new StorageDomainException(
                 "storage.file.invalid_state",
-                "Only a payment proof or a chatbot media file can be replaced by its processed image.");
+                "Only a file whose owner has an image profile can be replaced by its processed image.");
         }
 
         RequireStatus(FileResourceStatus.PendingScan);

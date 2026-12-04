@@ -13,5 +13,8 @@
     <ProjectReference Include="..\..\..\..\src\Modules\Storage\Modules.Storage.Application\Modules.Storage.Application.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Storage\Modules.Storage.Domain\Modules.Storage.Domain.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Storage\Modules.Storage.Infrastructure\Modules.Storage.Infrastructure.csproj" />
+    <!-- La miniatura y el comprobante se prueban contra el motor real (spec 2026-12-03, R0), que también trae ImageSharp para armar
+         las imágenes de prueba: Storage ya no lo referencia. -->
+    <ProjectReference Include="..\..\..\..\src\BuildingBlocks\BuildingBlocks.Infrastructure\BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

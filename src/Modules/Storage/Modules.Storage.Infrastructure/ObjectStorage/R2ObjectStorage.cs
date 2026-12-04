@@ -75,6 +75,13 @@ internal sealed class R2ObjectStorage(IAmazonS3 client, IOptions<StorageOptions>
         }
     }
 
+    // El ETag de un PutObject de una sola parte es el MD5 del cuerpo en hexadecimal (UploadAsync(byte[]) nunca sube por partes). No
+    // es un uso criptográfico: sólo compara contra lo que StatAsync lee del mismo almacenamiento.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security", "CA5351:Do Not Use Broken Cryptographic Algorithms", Justification = "R2's single-part ETag is MD5.")]
+    public string ChecksumOf(byte[] content) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(content));
+
     public Task DeleteAsync(string key, CancellationToken cancellationToken) =>
         client.DeleteObjectAsync(Bucket, key, cancellationToken);
 

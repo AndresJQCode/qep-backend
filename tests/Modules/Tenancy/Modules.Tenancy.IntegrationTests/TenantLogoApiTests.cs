@@ -572,14 +572,15 @@ public sealed class TenantLogoApiTests
         _ => ".png",
     };
 
-    /// <summary>`CompleteUploadHandler` decodifica cualquier `image/*` con ImageSharp para armar la
-    /// miniatura (`ImageSharpVariantGenerator.cs`): un PNG/WEBP de mentiritas —sólo el número
-    /// mágico— llega quarantined con `storage.image.invalid`, no `Available`. Se genera una imagen
-    /// real, con ruido pseudoaleatorio de semilla fija (determinista, mismo criterio que
-    /// `ImageSharpPaymentProofImageProcessorTests.PngAsync`) para que ni PNG ni WEBP la compriman
-    /// por debajo de `minimumSizeBytes` — lo que ejercita el caso de "demasiado grande". El PDF no
-    /// pasa por ImageSharp (`ImageSharpVariantGenerator.Supports` es sólo para `image/*`), así que
-    /// le alcanza con el número mágico y relleno.</summary>
+    /// <summary>`CompleteUploadHandler` pasa la imagen de un `Tenant` por el motor compartido (perfil
+    /// «logo» de la spec 2026-12-03: WebP sin pérdida, hasta 1024 px, `UploadedImageProcessor`) y
+    /// después arma la miniatura (`ThumbnailVariantGenerator`): un PNG/WEBP de mentiritas —sólo el
+    /// número mágico— llega quarantined con `storage.image.invalid`, no `Available`. Se genera una
+    /// imagen real, con ruido pseudoaleatorio de semilla fija (determinista), de menos de 1024 px de
+    /// lado para que no se reduzca, y el ruido hace que ni PNG ni WebP sin pérdida la compriman por
+    /// debajo de `minimumSizeBytes` — lo que ejercita el caso de "demasiado grande". El PDF no pasa
+    /// por el motor (sólo procesa JPEG, PNG y WebP), así que le alcanza con el número mágico y
+    /// relleno.</summary>
     private static async Task<byte[]> BuildSignedContentAsync(string mimeType, int minimumSizeBytes)
     {
         if (mimeType == "application/pdf")
@@ -774,6 +775,8 @@ public sealed class TenantLogoApiTests
         public Task<Uri> CreatePresignedDownloadUrlAsync(
             string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
             Task.FromResult(new Uri($"https://r2.test/{key}"));
+
+        public string ChecksumOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken)
         {
