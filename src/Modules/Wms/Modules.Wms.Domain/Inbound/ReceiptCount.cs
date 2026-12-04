@@ -69,6 +69,9 @@ public sealed class ReceiptCount
 
     public decimal Delta { get; private set; }
 
+    /// <summary>T3b §5.2: la placa de esta recepción dentro de la cual se contó; <c>null</c> es suelto.</summary>
+    public Guid? HandlingUnitId { get; private set; }
+
     public string? RawCode { get; private set; }
 
     public IReadOnlyList<Guid> PhotoFileIds => _photoFileIds;

@@ -51,6 +51,8 @@ public sealed class HandlingUnitReads(
     WmsAuthorization authorization,
     IHandlingUnitRepository units,
     IOutboundOrderRepository outboundOrders,
+    IReceiptRepository receipts,
+    IInboundDocumentRepository documents,
     HandlingUnitDtoComposer composer)
     : IQueryHandler<GetHandlingUnitQuery, HandlingUnitDto>, IQueryHandler<FindHandlingUnitByCodeQuery, HandlingUnitDto>
 {
@@ -80,10 +82,30 @@ public sealed class HandlingUnitReads(
         var order = unit.SourceType == HandlingUnitSources.OutboundOrder && unit.SourceId is { } outboundOrderId
             ? await outboundOrders.FindUntrackedAsync(tenantId, outboundOrderId, cancellationToken)
             : null;
-        return (await composer.ComposeAsync(tenantId, [unit], order?.OrderNumber, cancellationToken))[0];
+        var receipt = await HandlingUnitReceiptOrigins.FindAsync(receipts, documents, tenantId, unit, cancellationToken);
+        return (await composer.ComposeAsync(tenantId, [unit], order?.OrderNumber, cancellationToken, receipt?.Origin))[0];
     }
 
     private static ResourceNotFoundException NotFound() => new(WmsErrorCodes.HandlingUnitNotFound, "No encontramos esa placa.");
+}
+
+/// <summary>T3b §7: de qué recepción, documento y orden de compra viene una placa de recepción, con el proveedor que imprime su etiqueta.</summary>
+internal static class HandlingUnitReceiptOrigins
+{
+    public static async Task<(HandlingUnitReceiptOrigin Origin, string SupplierName)?> FindAsync(
+        IReceiptRepository receipts, IInboundDocumentRepository documents, Guid tenantId, HandlingUnit unit, CancellationToken cancellationToken)
+    {
+        if (unit.SourceType != HandlingUnitSources.Receipt || unit.SourceId is not { } receiptId)
+        {
+            return null;
+        }
+
+        var documentId = await receipts.FindDocumentIdAsync(tenantId, receiptId, cancellationToken);
+        var document = documentId is { } id ? await documents.GetAsync(tenantId, id, cancellationToken) : null;
+        return document is null
+            ? null
+            : (new HandlingUnitReceiptOrigin(receiptId, document.Id, document.SourceNumber), document.SupplierName);
+    }
 }
 
 /// <summary>

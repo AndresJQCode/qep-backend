@@ -8,7 +8,8 @@ namespace Modules.Wms.Application;
 public sealed record DiscardReceiptCommand(Guid TenantId, Guid ReceiptId, long Version) : ICommand<ReceiptDto>;
 
 /// <summary>
-/// Descarta la recepción en conteo (spec T3a §6.7): los conteos quedan para la historia y nada más cambia. Mismo orden de bloqueos que
+/// Descarta la recepción en conteo (spec T3a §6.7): los conteos quedan para la historia y sus placas <c>Building</c> se cierran (T3b §6.5).
+/// Mismo orden de bloqueos que
 /// <c>confirm</c> (documento, luego la fila de la recepción). Una recepción ya descartada o confirmada responde
 /// <c>wms.receipt.not_counting</c>; la versión vieja, 412. No es una ruta idempotente: repetirla es una acción nueva y falla por versión.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed class DiscardReceiptHandler(
     IClock clock,
     IReceiptRepository receipts,
     IInboundDocumentRepository documents,
+    IHandlingUnitRepository units,
     ReceiptComposer composer)
     : ICommandHandler<DiscardReceiptCommand, ReceiptDto>
 {
@@ -54,6 +56,16 @@ public sealed class DiscardReceiptHandler(
 
         var now = clock.UtcNow;
         receipt.Discard(now);
+
+        // T3b §5.1: las placas que la recepción armó se cierran con ella. Nada tocó el ledger mientras contaba, así que no tienen saldo.
+        foreach (var listed in await units.ListBySourceAsync(command.TenantId, HandlingUnitSources.Receipt, receipt.Id, cancellationToken))
+        {
+            if (listed.Status == Modules.Wms.Domain.Inventory.HandlingUnitStatus.Building
+                && await units.GetAsync(command.TenantId, listed.Id, cancellationToken) is { } unit)
+            {
+                unit.SealAfterReceipt(hasStock: false, now);
+            }
+        }
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

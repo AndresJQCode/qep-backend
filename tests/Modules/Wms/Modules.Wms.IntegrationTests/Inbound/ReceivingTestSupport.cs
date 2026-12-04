@@ -291,6 +291,27 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<ReceiptConfirmationDto>(TestContext.Current.CancellationToken))!;
     }
 
+    /// <summary>T3b §6.1: abre una placa (<c>Box</c> o <c>Pallet</c>) en la recepción. Ruta IK.</summary>
+    public Task<HttpResponseMessage> OpenUnitRawAsync(Guid receiptId, string kind = "Pallet", string? key = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}/receipts/{receiptId}/handling-units")
+        {
+            Content = JsonContent.Create(new { kind }),
+        };
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return (client ?? Manager).SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    public async Task<HandlingUnitDto> OpenUnitAsync(Guid receiptId, string kind = "Pallet", HttpClient? client = null)
+    {
+        var response = await OpenUnitRawAsync(receiptId, kind, client: client);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<HandlingUnitDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    public Task<string> UnitStatusAsync(Guid unitId) =>
+        ScalarAsync<string>(_database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", unitId));
+
     public Task<HttpResponseMessage> DiscardRawAsync(Guid receiptId, long version, HttpClient? client = null) =>
         (client ?? Manager).PostAsJsonAsync($"{Url}/receipts/{receiptId}/discard", new { version }, TestContext.Current.CancellationToken);
 

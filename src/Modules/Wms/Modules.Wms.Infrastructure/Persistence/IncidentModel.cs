@@ -94,6 +94,8 @@ internal static class IncidentModel
         incident.Property(value => value.InboundDocumentId).HasColumnName("inbound_document_id");
         incident.Property(value => value.ReceiptId).HasColumnName("receipt_id");
         incident.Property(value => value.InboundSourceLineId).HasColumnName("inbound_source_line_id");
+        // T3b §5.5: la placa de lo que la novedad de recepción mueve; con FK, como el saldo (la placa sí es del WMS).
+        incident.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
         incident.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
 
         incident.HasIndex(value => new { value.TenantId, value.Number }).IsUnique().HasDatabaseName(WmsDbContext.IncidentNumberIndex);
@@ -135,6 +137,11 @@ internal static class IncidentModel
             .WithMany()
             .HasForeignKey(value => value.LocationId)
             .HasConstraintName("FK_incidents_location")
+            .OnDelete(DeleteBehavior.Restrict);
+        incident.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_incidents_handling_unit")
             .OnDelete(DeleteBehavior.Restrict);
         incident.HasOne<Lot>()
             .WithMany()

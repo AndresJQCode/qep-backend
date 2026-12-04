@@ -96,6 +96,19 @@ internal static class InboundEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // T3b §6.1: el operario que recibe abre una caja o un palet en el muelle. IK; 201 con la placa.
+        group.MapPost("/receipts/{id:guid}/handling-units", OpenHandlingUnitAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .Accepts<OpenReceiptHandlingUnitRequest>("application/json")
+            .Produces<HandlingUnitDto>(StatusCodes.Status201Created)
+            .Produces<HandlingUnitDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         // close es SK (inbound:{id}:close:{version}) y lo hace quien resuelve novedades: cerrar con faltantes es decisión del supervisor.
         group.MapPost("/inbound-documents/{id:guid}/close", CloseAsync)
             .UseServerIdempotencyKey("inbound", "close")
@@ -162,6 +175,13 @@ internal static class InboundEndpoints
     private static async Task<IResult> DiscardAsync(
         Guid tenantId, Guid id, ReceiptVersionRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new DiscardReceiptCommand(tenantId, id, request.Version), cancellationToken));
+
+    private static async Task<IResult> OpenHandlingUnitAsync(
+        Guid tenantId, Guid id, OpenReceiptHandlingUnitRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var unit = await dispatcher.SendAsync(OpenReceiptHandlingUnitCommand.From(tenantId, id, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/handling-units/{unit.Id}", unit);
+    }
 
     private static async Task<IResult> CloseAsync(
         Guid tenantId, Guid id, CloseInboundDocumentRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

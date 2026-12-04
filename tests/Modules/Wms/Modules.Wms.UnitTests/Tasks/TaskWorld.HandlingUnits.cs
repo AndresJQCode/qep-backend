@@ -54,5 +54,9 @@ internal sealed partial class TaskWorld
         public Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HandlingUnitContent>>([]);
+
+        public Task<IReadOnlyList<HandlingUnitStatusContent>> ListContentsByStatusAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<HandlingUnitStatusContent>>([]);
     }
 }

@@ -1632,6 +1632,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DiscardReceiptCommand, Modules.Wms.Application.ReceiptDto>,
             Modules.Wms.Application.DiscardReceiptHandler>();
+        // Spec T3b §6.1: abrir una caja o un palet en la recepción. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenReceiptHandlingUnitCommand, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.OpenReceiptHandlingUnitHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
