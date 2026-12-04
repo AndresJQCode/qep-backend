@@ -12,6 +12,10 @@ namespace Modules.Wms.Application;
 /// </summary>
 public sealed class ReceivingGate(IWmsSettingsRepository settings, ITenantModules modules)
 {
+    /// <summary>La clave del candado de tenant que comparten apagar la recepción (<c>PUT /settings/receiving</c>) y abrir un documento de
+    /// entrada: serializa «cuento los documentos abiertos» con «creo uno». Va con <c>IWmsUnitOfWork.LockAsync</c>.</summary>
+    public static string ToggleLockKey(Guid tenantId) => $"receiving-toggle:{tenantId:N}";
+
     public async Task<bool> IsEnabledAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var row = await settings.FindAsync(tenantId, cancellationToken);

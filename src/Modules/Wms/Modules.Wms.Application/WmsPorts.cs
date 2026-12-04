@@ -30,6 +30,10 @@ public interface IWmsUnitOfWork
 
     /// <summary>Guarda. Con una transacción abierta, además la confirma.</summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Suelta lo que el contexto tiene rastreado sin guardar. Para quien comparte el scope con otros (los observadores del hub) y
+    /// falló: sin esto, su cambio rastreado lo guardaría el siguiente <see cref="SaveChangesAsync"/> del scope.</summary>
+    void DiscardPendingChanges();
 }
 
 public enum WmsActorType

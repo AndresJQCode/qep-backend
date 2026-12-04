@@ -342,6 +342,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`storage-r2`](.claude/rules/storage-r2.md) | Storage y Cloudflare R2: AWSSDK v4, CORS del bucket privado, `AccessDenied` por la IP del token, URLs prefirmadas (`AbsoluteUri`, escapado en HTML) |
 | [`tenancy-y-servicios`](.claude/rules/tenancy-y-servicios.md) | Tenancy, Identidad, contratos de servicio y API externa: registro de tenant, roles asignables, módulo billing, claves de API |
 | [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): registro legal de facturas, DIAN apagado por defecto, retenciones, `error_detail`, bloqueo de marca manual y anulación |
+| [`coordinadora`](.claude/rules/coordinadora.md) | Coordinadora (guías de un pedido): contrato legacy sin verificar (V-1 a V-5), sin reenvío de guías, una cuenta por tenant, probador sin credenciales, recaudo apagado |
 | [`wms`](.claude/rules/wms.md) | WMS (bodegas, ledger y saldos): ledger inmutable, clave de `stock_balances`, particiones, ventana de `occurredAt`, idempotencia |
 | [`rrhh`](.claude/rules/rrhh.md) | RRHH (empleados, contratos y sus PDF): tablas con `document_file_id` en `IHrDocumentUsage`, `HrDocument` sólo `Deleted` por la purga, caminos que sueltan un PDF |
 

@@ -122,6 +122,13 @@ internal sealed partial class WmsUnitOfWork(
             $"SELECT pg_advisory_xact_lock({WmsLockNamespace}, hashtext({key}))", cancellationToken);
     }
 
+    public void DiscardPendingChanges()
+    {
+        dbContext.ChangeTracker.Clear();
+        _taskNotices.Clear();
+        balanceChanges.ClearStaged();
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF

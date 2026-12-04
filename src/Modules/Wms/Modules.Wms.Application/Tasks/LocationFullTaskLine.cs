@@ -61,7 +61,6 @@ public sealed class LocationFullTaskLineValidator : AbstractValidator<LocationFu
 public sealed class LocationFullTaskLineHandler(
     OperatorLineRunner runner,
     IWarehouseRepository warehouses,
-    IIncidentRepository incidents,
     TaskIncidentRecorder recorder,
     PutawaySuggester suggester,
     IValidator<LocationFullTaskLineCommand> validator)
@@ -135,11 +134,7 @@ public sealed class LocationFullTaskLineHandler(
             context.Now,
             cancellationToken);
 
-        // Todos los bins que se reportaron llenos para esta línea, no sólo éste: la novedad de arriba todavía no está guardada.
-        var excluded = (await incidents.ListFullLocationsOfLineAsync(command.TenantId, line.Id, cancellationToken))
-            .Append(bin.Id.Value)
-            .Select(id => new LocationId(id))
-            .ToHashSet();
-        await suggester.SuggestLineAsync(task, line, excluded, cancellationToken);
+        // El suggester ya descarta los bins guardados como llenos para la línea; falta éste, porque la novedad de arriba todavía no está guardada.
+        await suggester.SuggestLineAsync(task, line, new HashSet<LocationId> { bin.Id }, cancellationToken);
     }
 }

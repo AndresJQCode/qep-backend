@@ -334,6 +334,56 @@ public sealed class TaskOperatorApiTests
         Assert.True(lease.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(10));
     }
 
+    /// <summary>Guarda los mensajes de log del host para comprobar qué se registró.</summary>
+    private sealed class MessageLogProvider : Microsoft.Extensions.Logging.ILoggerProvider
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Messages { get; } = new();
+
+        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new MessageLogger(Messages);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class MessageLogger(System.Collections.Concurrent.ConcurrentQueue<string> messages)
+            : Microsoft.Extensions.Logging.ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+            public void Log<TState>(
+                Microsoft.Extensions.Logging.LogLevel logLevel,
+                Microsoft.Extensions.Logging.EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
+        }
+    }
+
+    // R2 mide el uso real del latido: sólo cuenta el que salió bien, no un 409 de lease inválido.
+    [Fact]
+    public async Task OnlyASuccessfulHeartbeatLogsTheLegacyUsage()
+    {
+        var logs = new MessageLogProvider();
+        var (database, factory) = await OpenAsync(
+            configureServices: services => services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs));
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ArrangeFloorAsync(database, factory);
+        using var _c = floor.Client;
+        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
+
+        var rejected = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+        Assert.DoesNotContain(logs.Messages, m => m.Contains("legacy task heartbeat", StringComparison.Ordinal));
+
+        var accepted = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        Assert.Single(logs.Messages, m => m.Contains("legacy task heartbeat", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AHeartbeatAfterTheSweepIs409Resumable()
     {

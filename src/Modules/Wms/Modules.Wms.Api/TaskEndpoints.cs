@@ -238,9 +238,11 @@ internal static partial class TaskEndpoints
         ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
+        var lease = await dispatcher.SendAsync(new HeartbeatTaskCommand(tenantId, id, request.LeaseToken), cancellationToken);
+        // Después del envío: un latido rechazado (403/404/409) no cuenta como uso, o R2 («7 días sin llamadas») no se cumpliría nunca.
         var logger = loggers.CreateLogger(LogCategory);
         LogLegacyHeartbeat(logger, tenantId, id);
-        return Results.Ok(await dispatcher.SendAsync(new HeartbeatTaskCommand(tenantId, id, request.LeaseToken), cancellationToken));
+        return Results.Ok(lease);
     }
 
     private static async Task<IResult> UnclaimAsync(
