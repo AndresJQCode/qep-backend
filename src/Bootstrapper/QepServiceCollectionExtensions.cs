@@ -3687,6 +3687,7 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.TransferManage,
                 WmsPermissions.TransferDispatch,
                 WmsPermissions.ReceiptPerform,
+                WmsPermissions.ReceiptManage,
                 WmsPermissions.PutawayPerform,
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.CountPerform,
@@ -3878,7 +3879,10 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.OutboundManage,
                 // Spec 2026-12-02 de productividad del supervisor D-1 (aprobado por el owner). Sólo llega a tenants nuevos: en los que ya tienen el
                 // rol lo agrega alguien desde la consola.
-                WmsPermissions.ProductivityRead
+                WmsPermissions.ProductivityRead,
+                // Spec 2026-12-04 (aprobado por el owner): abrir, iniciar, confirmar y descartar una recepción es del supervisor; el
+                // operario sólo cuenta. Sólo llega a tenants nuevos: en los que ya tienen el rol se agrega a mano en la consola de roles.
+                WmsPermissions.ReceiptManage
             ],
             ModuleKeys.Wms));
         // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
@@ -5282,6 +5286,16 @@ public static class QepServiceCollectionExtensions
             Shape = new("wms.receipt", "Recepción de mercancía", "perform"),
         });
         services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ReceiptManage,
+            "Gestionar recepciones",
+            "Permite abrir, iniciar, confirmar y descartar una recepción de mercancía. Contar es del permiso de recibir mercancía.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.receipt", "Recepción de mercancía", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
             WmsPermissions.PutawayPerform,
             "Ubicar mercancía recibida",
             "Permite llevar la mercancía recibida a su ubicación de almacenamiento.",
@@ -6011,6 +6025,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.ReceiptPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.ReceiptPerform))
+            .AddPolicy(
+                WmsPermissions.ReceiptManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ReceiptManage))
             .AddPolicy(
                 WmsPermissions.PutawayPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PutawayPerform))

@@ -45,7 +45,7 @@ public sealed class ConfirmReceiptHandler(
     public async Task<ReceiptConfirmationDto> HandleAsync(ConfirmReceiptCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptPerform, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptManage, ct: cancellationToken);
         await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
         var key = scope.Key ?? throw new InvalidOperationException("Confirming a receipt must run behind the server idempotency key.");
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
@@ -71,7 +71,7 @@ public sealed class ConfirmReceiptHandler(
         var document = await documents.GetAsync(command.TenantId, documentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(documentId);
         await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.ReceiptPerform, document.OwnerId, document.WarehouseId, cancellationToken);
+            executionContext, command.TenantId, WmsPermissions.ReceiptManage, document.OwnerId, document.WarehouseId, cancellationToken);
         WmsVersions.Ensure(receipt.Version, command.Version);
         receipt.EnsureCounting();
 
