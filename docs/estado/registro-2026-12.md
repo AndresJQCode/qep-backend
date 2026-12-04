@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 1, 2, 5 y 7** del cross-docking: tope del ledger, 500 de `PackShort`, muelle como estación
+  y precisión de la asignación; quedan 3, 4 y 6 (rama `fix/wms-t8-riesgos`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS R1, menores 2 a 4** quedan como riesgo aceptado (decisión del owner) y `.claude/rules/wms.md`
   anota el `DiscardPendingChanges` de los observadores del hub (rama `docs/wms-r1-riesgos-aceptados`, tarjeta `mY3zIw5J`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS R2**: se retira `POST /tasks/{id}/heartbeat` (404), su comando y `WarehouseTask.Heartbeat`; el
