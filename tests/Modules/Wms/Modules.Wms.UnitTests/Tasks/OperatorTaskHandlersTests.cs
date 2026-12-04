@@ -49,7 +49,7 @@ public sealed class OperatorTaskHandlersTests
 
     private static Task<TaskDto> ConfirmAsync(TaskWorld world, ConfirmTaskLineCommand command, string? key = "key-1") =>
         new ConfirmTaskLineHandler(
-                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, world.HandlingUnitMover(), new ConfirmTaskLineValidator())
+                world.LineRunner(key), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, world.HandlingUnitMover(), world.Serials(), new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
     private static (WarehouseTask Task, ConfirmTaskLineCommand Command) ClaimedByCaller(

@@ -93,6 +93,64 @@ internal sealed class SerialUnitRepository(WmsDbContext dbContext) : ISerialUnit
         ];
     }
 
+    public async Task<IReadOnlyList<SerialUnit>> ListInHandlingUnitsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken ct)
+    {
+        var ids = handlingUnitIds.Distinct().Select(id => (Guid?)id).ToArray();
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        var saved = await dbContext.Set<SerialUnit>()
+            .Where(unit => unit.TenantId == tenantId && ids.Contains(unit.HandlingUnitId))
+            .ToListAsync(ct);
+
+        // Las rastreadas valen con su estado en memoria: una que esta transacción metió o sacó de la placa todavía no está guardada.
+        var tracked = dbContext.ChangeTracker.Entries<SerialUnit>().Select(entry => entry.Entity).Where(unit => unit.TenantId == tenantId);
+        return [.. saved.Concat(tracked).DistinctBy(unit => unit.Id).Where(unit => ids.Contains(unit.HandlingUnitId))];
+    }
+
+    public async Task<IReadOnlyList<ShippedSerial>> ListShippedAsync(Guid tenantId, Guid outboundOrderId, CancellationToken ct)
+    {
+        // Por IX_stock_movements_tenant_document; el despacho que se está respondiendo todavía no guardó sus movimientos (Local).
+        var saved = await dbContext.Set<StockMovement>()
+            .AsNoTracking()
+            .Where(movement => movement.TenantId == tenantId
+                && movement.DocumentType == InventoryDocumentTypes.OutboundOrder
+                && movement.DocumentId == outboundOrderId
+                && movement.Reason == MovementReason.Ship
+                && movement.SerialUnitId != null)
+            .Select(movement => new { SerialUnitId = movement.SerialUnitId!.Value, movement.DocumentLineId })
+            .ToListAsync(ct);
+        var pending = dbContext.ChangeTracker.Entries<StockMovement>()
+            .Where(entry => entry.State == EntityState.Added)
+            .Select(entry => entry.Entity)
+            .Where(movement => movement.TenantId == tenantId
+                && movement.DocumentType == InventoryDocumentTypes.OutboundOrder
+                && movement.DocumentId == outboundOrderId
+                && movement.Reason == MovementReason.Ship
+                && movement.SerialUnitId != null)
+            .Select(movement => new { SerialUnitId = movement.SerialUnitId!.Value, movement.DocumentLineId });
+        var shipped = saved.Concat(pending).Distinct().ToList();
+        if (shipped.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = shipped.Select(movement => movement.SerialUnitId).Distinct().ToArray();
+        var texts = await dbContext.Set<SerialUnit>()
+            .Where(unit => unit.TenantId == tenantId && ids.Contains(unit.Id))
+            .ToDictionaryAsync(unit => unit.Id, unit => unit.Serial, ct);
+        return
+        [
+            .. shipped
+                .Where(movement => texts.ContainsKey(movement.SerialUnitId))
+                .Select(movement => new ShippedSerial(texts[movement.SerialUnitId], movement.DocumentLineId))
+                .OrderBy(serial => serial.Serial, StringComparer.Ordinal),
+        ];
+    }
+
     public async Task<IReadOnlySet<Guid>> ReentryLocationsAsync(Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken ct)
     {
         if (locationIds.Count == 0)

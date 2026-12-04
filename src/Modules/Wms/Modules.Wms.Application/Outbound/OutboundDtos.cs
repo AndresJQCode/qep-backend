@@ -94,7 +94,13 @@ public sealed record OutboundOrderLineDto(
     decimal QuantityInHand = 0,
     decimal QuantityPicked = 0,
     decimal QuantityPacked = 0,
-    decimal QuantityWaived = 0);
+    decimal QuantityWaived = 0,
+    IReadOnlyList<string>? ShippedSerials = null)
+{
+    /// <summary>Spec serie §7: las series que salieron con el despacho de esta línea, en orden de texto (vacía si la variante no es por serie
+    /// o el pedido no se despachó). La consola las muestra (garantías) sin leer los movimientos del pedido. Siempre presente, nunca nula.</summary>
+    public IReadOnlyList<string> ShippedSerials { get; init; } = ShippedSerials ?? [];
+}
 
 /// <summary>T7 §6.3 (BFF): <c>HandlingUnits</c> son las placas vivas del pedido (no <c>Closed</c>) con su contenido, porque la pantalla de despacho
 /// las dibuja y las verifica sin pedir cada placa; tras el despacho van vacías (se cerraron). <c>Partial</c> dice que el supervisor aceptó

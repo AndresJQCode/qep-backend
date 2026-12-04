@@ -19,8 +19,19 @@ public interface ISerialUnitRepository
     /// de la tarea que las tomó. Ve las series rastreadas en esta transacción con su ubicación de ahora.</summary>
     Task<IReadOnlyList<SerialInHand>> ListInHandAsync(Guid tenantId, Guid taskId, CancellationToken ct);
 
+    /// <summary>Spec serie §7: las series que están dentro de esas placas, con su estado de ahora (también las que esta transacción movió y
+    /// todavía no guardó).</summary>
+    Task<IReadOnlyList<SerialUnit>> ListInHandlingUnitsAsync(Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken ct);
+
+    /// <summary>Spec serie §7: las series que salieron con el despacho de ese pedido de salida (movimientos <c>Ship</c> con documento
+    /// <c>("OutboundOrder", outboundOrderId)</c>), con la línea del pedido de salida que las llevó.</summary>
+    Task<IReadOnlyList<ShippedSerial>> ListShippedAsync(Guid tenantId, Guid outboundOrderId, CancellationToken ct);
+
     void Add(SerialUnit unit);
 }
+
+/// <summary>Una serie despachada: su texto y la línea del pedido de salida (<c>outbound_order_lines.id</c>) que la llevó.</summary>
+public sealed record ShippedSerial(string Serial, Guid? LineId);
 
 /// <summary>Una serie en la mano de un <c>Pick</c>: su id, su texto, su variante y la línea que la tomó.</summary>
 public sealed record SerialInHand(Guid Id, string Serial, Guid VariantId, Guid? LineId);

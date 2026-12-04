@@ -11,13 +11,26 @@ namespace Modules.Wms.Application;
 public sealed record OpenHandlingUnitRequest(Guid LeaseToken, Guid LocationId, DateTimeOffset? OccurredAt, string? DeviceId) : IIdempotentRequest;
 
 /// <summary>Spec T7 §6.1: mete <c>Quantity</c> de la línea en la placa <c>Building</c> <c>HandlingUnitId</c>. La app puede mandar una unidad por
-/// escaneo o la cantidad junta: el servidor no distingue. <c>LotId</c> es el escaneado; si la línea fija lote tiene que ser ése. Ruta IK.</summary>
+/// escaneo o la cantidad junta: el servidor no distingue. <c>LotId</c> es el escaneado; si la línea fija lote tiene que ser ése. Ruta IK.
+/// Spec serie §6.5: <c>Serials</c>, obligatoria en una variante por serie, una por unidad, sueltas en la estación (D-5).</summary>
 public sealed record PackTaskLineRequest(
-    Guid LeaseToken, Guid HandlingUnitId, Guid? LotId, decimal Quantity, DateTimeOffset? OccurredAt, string? DeviceId) : IIdempotentRequest;
+    Guid LeaseToken,
+    Guid HandlingUnitId,
+    Guid? LotId,
+    decimal Quantity,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
-/// <summary>Spec T7 §6.1: saca <c>Quantity</c> de lo que la línea metió en la placa <c>Building</c> (el error de dedo). Ruta IK.</summary>
+/// <summary>Spec T7 §6.1: saca <c>Quantity</c> de lo que la línea metió en la placa <c>Building</c> (el error de dedo). Ruta IK. Spec serie §6.5:
+/// <c>Serials</c>, obligatoria en una variante por serie, cada una dentro de esa placa.</summary>
 public sealed record UnpackTaskLineRequest(
-    Guid LeaseToken, Guid HandlingUnitId, decimal Quantity, DateTimeOffset? OccurredAt, string? DeviceId) : IIdempotentRequest;
+    Guid LeaseToken,
+    Guid HandlingUnitId,
+    decimal Quantity,
+    DateTimeOffset? OccurredAt,
+    string? DeviceId,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
 /// <summary>Spec T7 §6.1: «Cerrar caja». Con saldo queda <c>Active</c>; vacía, <c>Closed</c>. La etiqueta sale aparte. Ruta IK.</summary>
 public sealed record CloseHandlingUnitRequest(Guid LeaseToken, DateTimeOffset? OccurredAt, string? DeviceId) : IIdempotentRequest;
@@ -41,14 +54,15 @@ public sealed record PackTaskLineCommand(
     Guid? LotId,
     decimal Quantity,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static PackTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, PackTaskLineRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         return new(
             tenantId, taskId, lineId, request.LeaseToken, request.HandlingUnitId, request.LotId, request.Quantity, request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty, request.Serials);
     }
 }
 
@@ -60,14 +74,15 @@ public sealed record UnpackTaskLineCommand(
     Guid HandlingUnitId,
     decimal Quantity,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static UnpackTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, UnpackTaskLineRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         return new(
             tenantId, taskId, lineId, request.LeaseToken, request.HandlingUnitId, request.Quantity, request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty, request.Serials);
     }
 }
 
@@ -98,6 +113,7 @@ public sealed class PackTaskLineValidator : AbstractValidator<PackTaskLineComman
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -108,6 +124,7 @@ public sealed class UnpackTaskLineValidator : AbstractValidator<UnpackTaskLineCo
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(PackRules.QuantityLimit);
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -206,14 +223,16 @@ public static class PackRules
             $"Pack line {line.Id} needs {quantity} but the allocation rows of outbound order {order.Id} hold {quantity - left}.") : picked;
     }
 
-    /// <summary>Las entradas del ledger de esas filas, motivo <c>Pack</c>, documento <c>("Task", pack, línea)</c>.</summary>
+    /// <summary>Las entradas del ledger de esas filas, motivo <c>Pack</c>, documento <c>("Task", pack, línea)</c>. Spec serie §6.5: las series
+    /// escaneadas se reparten en orden entre las entradas (una por fila que viaja), tantas como la cantidad de cada una.</summary>
     public static IReadOnlyList<LedgerEntry> EntriesOf(
         WarehouseTask task,
         WarehouseTaskLine line,
         IReadOnlyList<(Reservation Row, decimal Quantity)> rows,
         Guid? fromUnit,
         Guid? toUnit,
-        DateTimeOffset occurredAt)
+        DateTimeOffset occurredAt,
+        IReadOnlyList<Guid>? serialUnitIds = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(line);
@@ -221,9 +240,14 @@ public static class PackRules
         var owner = task.OwnerId.Value;
         var station = line.FromLocationId.Value;
         var lot = line.LotId?.Value;
-        return
-        [
-            .. rows.Select(item => new LedgerEntry(
+        var serials = serialUnitIds ?? [];
+        var offset = 0;
+        var entries = new List<LedgerEntry>(rows.Count);
+        foreach (var item in rows)
+        {
+            // La resolución ya exigió una serie por unidad: con series, cada cantidad es entera.
+            var count = serials.Count == 0 ? 0 : (int)item.Quantity;
+            entries.Add(new LedgerEntry(
                 new StockKey(owner, station, line.RequireVariant(), lot, StockStatus.Available, fromUnit),
                 new StockKey(owner, station, line.RequireVariant(), lot, StockStatus.Available, toUnit),
                 item.Quantity,
@@ -231,8 +255,12 @@ public static class PackRules
                 MovementReason.Pack,
                 new LedgerDocument("Task", task.Id, line.Id),
                 occurredAt,
-                carriesReservation: item.Row.Id)),
-        ];
+                carriesReservation: item.Row.Id,
+                serialUnitIds: [.. serials.Skip(offset).Take(count)]));
+            offset += count;
+        }
+
+        return entries;
     }
 }
 
@@ -298,6 +326,7 @@ public sealed class PackTaskLineHandler(
     IOutboundReservations reservations,
     IInventoryLedger ledger,
     IClock clock,
+    SerialResolver serials,
     IValidator<PackTaskLineCommand> validator)
     : ICommandHandler<PackTaskLineCommand, TaskDto>
 {
@@ -337,6 +366,13 @@ public sealed class PackTaskLineHandler(
             context.MemberId, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, unit.Id, clock.UtcNow, occurredAt,
             context.MemberIsBusy);
 
+        // Spec serie §6.5 (D-5): cada serie, suelta y disponible en la estación de la línea. Se escanean porque la estación es compartida.
+        var serialUnitIds = await serials.ResolveAsync(
+            command.TenantId,
+            new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available),
+            command.Quantity,
+            command.Serials,
+            cancellationToken);
         var rows = await PackRules.RowsAsync(reservations, order, line, null, command.Quantity, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(
@@ -344,7 +380,7 @@ public sealed class PackTaskLineHandler(
                 Guid.CreateVersion7(),
                 context.OperationKey,
                 new LedgerActor(context.MemberId, LedgerActorType.Human, command.DeviceId.Trim()),
-                PackRules.EntriesOf(task, line, rows, null, unit.Id, occurredAt)),
+                PackRules.EntriesOf(task, line, rows, null, unit.Id, occurredAt, serialUnitIds)),
             cancellationToken);
 
         // La línea sigue a lo que quedó suelto: el resto de la última fila (si viajó a medias) o la siguiente que no se movió.
@@ -386,6 +422,7 @@ public sealed class UnpackTaskLineHandler(
     IOutboundReservations reservations,
     IInventoryLedger ledger,
     IClock clock,
+    SerialResolver serials,
     IValidator<UnpackTaskLineCommand> validator)
     : ICommandHandler<UnpackTaskLineCommand, TaskDto>
 {
@@ -431,6 +468,14 @@ public sealed class UnpackTaskLineHandler(
         task.UnpackLine(
             context.MemberId, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, unit.Id, clock.UtcNow, occurredAt,
             context.MemberIsBusy);
+
+        // Spec serie §6.5: cada serie, dentro de esa placa.
+        var serialUnitIds = await serials.ResolveAsync(
+            command.TenantId,
+            new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available, unit.Id),
+            command.Quantity,
+            command.Serials,
+            cancellationToken);
         var rows = await PackRules.RowsAsync(reservations, order, line, unit.Id, command.Quantity, cancellationToken);
         await ledger.PostAsync(
             new LedgerBatch(
@@ -438,7 +483,7 @@ public sealed class UnpackTaskLineHandler(
                 Guid.CreateVersion7(),
                 context.OperationKey,
                 new LedgerActor(context.MemberId, LedgerActorType.Human, command.DeviceId.Trim()),
-                PackRules.EntriesOf(task, line, rows, unit.Id, null, occurredAt)),
+                PackRules.EntriesOf(task, line, rows, unit.Id, null, occurredAt, serialUnitIds)),
             cancellationToken);
 
         // Las filas que viajaron conservan su id y ahora están sueltas. Si el ancla de la línea sigue dentro de una placa, la línea pasa a la
