@@ -248,6 +248,8 @@ internal sealed partial class TaskWorld
             return Task.CompletedTask;
         }
 
+        public void DiscardPendingChanges() => world.Log.Add("discard");
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
             world.Log.Add("save");
