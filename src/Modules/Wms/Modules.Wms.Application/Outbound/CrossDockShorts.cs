@@ -85,6 +85,35 @@ public static class CrossDockShorts
     }
 
     /// <summary>
+    /// Bloquea las filas de los <c>Count</c> que todavía verifican líneas declaradas cortas de esas tareas, sin repetir y por id ascendente, para
+    /// esperar a que terminen antes de mirar sus novedades (<see cref="FoundByCountAsync"/>). Lo toman todos los que sueltan la fila de una línea
+    /// corta: el cierre (<see cref="OutboundCrossDockClosedHook"/>) y, riesgo T8 R-b, <c>Adjust</c> y la cancelación del pedido. Sin esto, si el
+    /// conteo termina sin diferencia mientras uno de ellos cierra la tarea, el conteo ve la tarea abierta y el otro la novedad abierta, y ninguno
+    /// devuelve. Orden de bloqueos: la tarea → el <c>Count</c>, antes de <c>task-seq</c>.
+    /// </summary>
+    public static async Task LockPendingCountsAsync(
+        IIncidentRepository incidents,
+        IWarehouseTaskRepository tasks,
+        Guid tenantId,
+        IEnumerable<WarehouseTask> crossDocks,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(incidents);
+        ArgumentNullException.ThrowIfNull(tasks);
+        ArgumentNullException.ThrowIfNull(crossDocks);
+        var pending = new SortedSet<Guid>();
+        foreach (var task in crossDocks)
+        {
+            pending.UnionWith(await PendingCountsAsync(incidents, tenantId, task, cancellationToken));
+        }
+
+        foreach (var countId in pending)
+        {
+            await tasks.LockAsync(tenantId, countId, cancellationToken);
+        }
+    }
+
+    /// <summary>
     /// La regla por fila del cierre de un <c>CrossDock</c> (spec T8 §5.5 pasos 4 y 5), la que usan <see cref="OutboundCrossDockClosedHook"/> y el
     /// <c>Adjust</c> que deja la tarea cerrada (<see cref="OutboundOrderAdjuster"/>): si la asignación de la línea sigue abierta en el muelle de la
     /// línea, se cierra y se devuelve lo que hay que soltar en el ledger; el <c>Putaway</c> de devolución, sólo si la línea se canceló o si el conteo
