@@ -315,6 +315,22 @@ public sealed class TaskOperatorApiTests
         Assert.True(again.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(10));
     }
 
+    // R2 (spec 2026-12-01 §6.3): el latido HTTP se retiró; una app vieja que lo llame recibe 404 de ruta, no un 200 ni un 409.
+    [Fact]
+    public async Task TheHeartbeatRouteIsGoneAfterR2()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ArrangeFloorAsync(database, factory);
+        using var _c = floor.Client;
+        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
+
+        var response = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     // Fija el comportamiento de hoy: CheckLease es Valid mientras la tarea esté InProgress, aunque el lease ya haya vencido.
     [Fact]
     public async Task AHeartbeatAfterTheLeaseExpiredWithoutASweepRenewsIt()
