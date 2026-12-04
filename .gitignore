@@ -18,3 +18,4 @@ artifacts/
 # que se inicio sesion.
 .wrangler/
 .atl
+.DS_Store
