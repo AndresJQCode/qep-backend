@@ -69,6 +69,24 @@ public sealed class HandlingUnitQtyMismatchTests
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.tasks WHERE type = 'Count'"));
     }
 
+    /// <summary>La respuesta se compone con lo ya persistido: la placa viaja cerrada en el muelle, no como estaba antes del desarme.</summary>
+    [Fact]
+    public async Task TheResponseCarriesThePlacaClosedAtTheDock()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ArrangeFloorAsync(database, factory);
+        using var _c = floor.Client;
+
+        var response = await ShortAsync(floor, 0);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        var placa = Assert.Single((await ReadAsync<TaskDto>(response)).HandlingUnits!);
+        Assert.Equal((floor.Unit, floor.Setup.Receiving, "Closed"), (placa.Id, placa.LocationId, placa.Status));
+        Assert.Equal(0m, placa.Contents.Sum(content => content.Quantity));
+    }
+
     [Fact]
     public async Task CreatesOneLoosePutawayPerKey()
     {

@@ -131,6 +131,25 @@ public sealed class HandlingUnitPutawayConfirmTests
         Assert.Equal(bin, await PlacaLocationAsync(database, floor.Unit));
     }
 
+    /// <summary>La respuesta se compone con lo ya persistido: la placa viaja en el bin y cerrada, no como estaba en el muelle.</summary>
+    [Fact]
+    public async Task TheResponseCarriesThePlacaAtTheBin()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ArrangeFloorAsync(database, factory);
+        using var _c = floor.Client;
+        var bin = floor.Task.Lines[0].ToLocationId!.Value;
+
+        var response = await ConfirmRawAsync(floor.Client, floor.Task, ConfirmBody(floor.Task, 1));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var placa = Assert.Single((await ReadAsync<TaskDto>(response)).HandlingUnits!);
+        Assert.Equal((floor.Unit, bin, "Closed"), (placa.Id, placa.LocationId, placa.Status));
+        Assert.Equal(0m, placa.Contents.Sum(content => content.Quantity));
+    }
+
     [Fact]
     public async Task MixedPlacaMovesAllVariantsAndLots()
     {

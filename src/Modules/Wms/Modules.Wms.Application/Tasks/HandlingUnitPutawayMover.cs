@@ -47,8 +47,10 @@ public sealed record LockedHandlingUnit(HandlingUnit Unit, IReadOnlyList<Handlin
 /// ledger con una entrada por clave <c>(muelle, Received, placa) → (bin, Available, suelto)</c>: la placa queda sin saldo y el ledger la cierra en
 /// la misma transacción, con su ubicación en el bin. Lo usan confirmar y aceptar un <c>SyncConflict</c>.
 /// <para>§5.6 (D-4): <see cref="BreakAtDockAsync"/> la desarma en el muelle cuando no coincide con lo que muestra la app.</para>
+/// <para>Los dos envían la placa (<c>FlushAsync</c>) después del ledger: la respuesta se compone leyendo la base sin rastreo, y sin el envío
+/// la placa viajaba como estaba antes (<c>Active</c>, en el muelle) aunque el ledger ya la hubiera movido y cerrado.</para>
 /// </summary>
-public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInventoryLedger ledger)
+public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInventoryLedger ledger, IWmsUnitOfWork unitOfWork)
 {
     /// <summary>Bloquea la placa, la lee y comprueba que esté en <paramref name="dock"/>, abierta y sólo con <c>Received</c>.</summary>
     public async Task<LockedHandlingUnit> LockReadyAsync(Guid tenantId, Guid unitId, Guid dock, CancellationToken cancellationToken)
@@ -102,8 +104,10 @@ public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInv
                     occurredAt,
                     overrideReason: overrideReason)),
         ];
-        return await ledger.PostAsync(
+        var posting = await ledger.PostAsync(
             new LedgerBatch(tenantId, Guid.CreateVersion7(), operationKey, actor, entries), cancellationToken);
+        await unitOfWork.FlushAsync(cancellationToken);
+        return posting;
     }
 
     /// <summary>Spec T4b §5.6 (D-4): desarma la placa en el muelle, una entrada por clave <c>(muelle, Received, placa) → (muelle, Received,
@@ -134,7 +138,9 @@ public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInv
                     document,
                     occurredAt)),
         ];
-        return await ledger.PostAsync(
+        var posting = await ledger.PostAsync(
             new LedgerBatch(tenantId, Guid.CreateVersion7(), operationKey, actor, entries), cancellationToken);
+        await unitOfWork.FlushAsync(cancellationToken);
+        return posting;
     }
 }

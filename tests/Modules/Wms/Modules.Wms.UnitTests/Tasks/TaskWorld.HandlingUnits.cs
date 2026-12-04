@@ -10,7 +10,7 @@ internal sealed partial class TaskWorld
 
     public IHandlingUnitRepository HandlingUnitRepository() => new FakeHandlingUnits(this);
 
-    public HandlingUnitPutawayMover HandlingUnitMover() => new(HandlingUnitRepository(), Ledger());
+    public HandlingUnitPutawayMover HandlingUnitMover() => new(HandlingUnitRepository(), Ledger(), UnitOfWork());
 
     public IOutboundOrderRepository OutboundRepository() => new FakeOutbound(this);
 
