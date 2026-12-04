@@ -1,3 +1,4 @@
+using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Inventory;
 using static Modules.Wms.Domain.Inbound.ReceiptAllocationKind;
@@ -206,6 +207,49 @@ public sealed class ReceiptAllocatorTests
             var shuffled = counts.OrderBy(_ => random.Next()).ToList();
             Assert.Equal(expected, Describe(ReceiptAllocator.Allocate(lines, shuffled)));
         }
+    }
+
+    // --- T3b §5.2: la placa en la clave ---
+
+    private static readonly Guid Pallet = Guid.Parse("01900000-0000-7000-8000-0000000000f1");
+
+    private static CountedQuantity CountInUnit(Guid variant, Guid? line, decimal delta, Guid unit) =>
+        new(NextId(), Operator, new ReceiptCountKey(variant, line, null, null, ReceiptCondition.Good, false, unit), delta, []);
+
+    [Fact]
+    public void LooseFillsTheLineFirstAndTheSurplusOfAUnitStaysInIt()
+    {
+        var result = ReceiptAllocator.Allocate(
+            [Line(Line1, VariantA, 10m)],
+            [CountInUnit(VariantA, Line1, 3m, Pallet), CountGood(VariantA, Line1, 10m)]);
+
+        Assert.Equal(
+            [(Received, 10m, (Guid?)null), (OverReceipt, 3m, (Guid?)Pallet)],
+            result.Select(a => (a.Kind, a.Quantity, a.HandlingUnitId)));
+    }
+
+    [Fact]
+    public void WhatAUnitBringsIsReceivedInsideIt()
+    {
+        var result = ReceiptAllocator.Allocate(
+            [Line(Line1, VariantA, 10m)],
+            [CountGood(VariantA, Line1, 4m), CountInUnit(VariantA, Line1, 8m, Pallet)]);
+
+        Assert.Equal(
+            [(Received, 4m, (Guid?)null), (Received, 6m, (Guid?)Pallet), (OverReceipt, 2m, (Guid?)Pallet)],
+            result.Select(a => (a.Kind, a.Quantity, a.HandlingUnitId)));
+    }
+
+    [Fact]
+    public void UndoingInsideAUnitCannotSubtractTheLooseCount()
+    {
+        var loose = CountGood(VariantA, Line1, 5m);
+        var inUnit = CountInUnit(VariantA, Line1, 2m, Pallet);
+
+        var tooMuch = Assert.Throws<WmsDomainException>(
+            () => ReceiptTally.EnsureNotNegative([loose, inUnit], CountInUnit(VariantA, Line1, -3m, Pallet)));
+        Assert.Equal(WmsErrorCodes.ReceiptCountNegative, tooMuch.Code);
+        ReceiptTally.EnsureNotNegative([loose, inUnit], CountInUnit(VariantA, Line1, -2m, Pallet));
     }
 
     private static string[] Describe(IReadOnlyList<ReceiptAllocation> allocations) =>

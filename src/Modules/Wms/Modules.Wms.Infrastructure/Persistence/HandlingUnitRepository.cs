@@ -35,8 +35,16 @@ internal sealed class HandlingUnitRepository(WmsDbContext dbContext) : IHandling
             .ThenBy(unit => unit.Id)
             .ToListAsync(cancellationToken);
 
-    public async Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
-        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+        CountBySourceAsync(tenantId, sourceType, sourceIds, includeClosed: false, cancellationToken);
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+        CountBySourceAsync(tenantId, sourceType, sourceIds, includeClosed: true, cancellationToken);
+
+    private async Task<IReadOnlyDictionary<Guid, int>> CountBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, bool includeClosed, CancellationToken cancellationToken)
     {
         if (sourceIds.Count == 0)
         {
@@ -49,7 +57,7 @@ internal sealed class HandlingUnitRepository(WmsDbContext dbContext) : IHandling
                 && unit.SourceType == sourceType
                 && unit.SourceId != null
                 && ids.Contains(unit.SourceId.Value)
-                && unit.Status != HandlingUnitStatus.Closed)
+                && (includeClosed || unit.Status != HandlingUnitStatus.Closed))
             .GroupBy(unit => unit.SourceId!.Value)
             .Select(group => new { SourceId = group.Key, Count = group.Count() })
             .ToListAsync(cancellationToken);

@@ -215,7 +215,8 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         string condition = "Good",
         Guid[]? photos = null,
         bool unreadable = false,
-        bool lotUnknown = false) =>
+        bool lotUnknown = false,
+        Guid? handlingUnitId = null) =>
         new
         {
             variantId,
@@ -230,7 +231,21 @@ internal sealed class ReceivingFixture : IAsyncDisposable
             countedAt = DateTimeOffset.UtcNow,
             unreadableLabel = unreadable,
             lotUnknown,
+            handlingUnitId,
         };
+
+    /// <summary>T3b: lo que hay en el muelle dentro de una placa, por estado (todas las variantes y lotes).</summary>
+    public Task<decimal> OnHandInUnitAsync(Guid unitId, string status) =>
+        ScalarAsync<decimal>(
+            _database,
+            """
+            SELECT coalesce(sum(on_hand), 0) FROM wms.stock_balances
+            WHERE handling_unit_id = @u AND status = @s
+              AND location_id = (SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w)
+            """,
+            ("u", unitId),
+            ("s", status),
+            ("w", WarehouseId));
 
     public Task<HttpResponseMessage> CountRawAsync(Guid receiptId, object body, string? key = null, HttpClient? client = null)
     {

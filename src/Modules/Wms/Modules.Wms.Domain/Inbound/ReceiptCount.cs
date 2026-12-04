@@ -1,14 +1,16 @@
 namespace Modules.Wms.Domain.Inbound;
 
 /// <summary>La clave sobre la que se suman los deltas: variante, línea de la orden (nula si no está en ella), lote, vencimiento y
-/// condición. <c>LotUnknown</c> aparte de un lote nulo: «No sé el lote» no es una variante sin lote (spec §12 B3).</summary>
+/// condición. <c>LotUnknown</c> aparte de un lote nulo: «No sé el lote» no es una variante sin lote (spec §12 B3). T3b §5.2 suma la
+/// placa: deshacer «3 en el palet P1» no puede restar lo contado suelto; <c>null</c> es suelto.</summary>
 public sealed record ReceiptCountKey(
     Guid VariantId,
     Guid? SourceLineId,
     string? LotCode,
     DateOnly? ExpiresOn,
     ReceiptCondition Condition,
-    bool LotUnknown);
+    bool LotUnknown,
+    Guid? HandlingUnitId = null);
 
 /// <summary>Lo que el operario manda en un escaneo o una cantidad tecleada.</summary>
 public sealed record ReceiptCountInput(
@@ -22,7 +24,8 @@ public sealed record ReceiptCountInput(
     IReadOnlyList<Guid> PhotoFileIds,
     string? RawCode,
     string? DeviceId,
-    DateTimeOffset CountedAt);
+    DateTimeOffset CountedAt,
+    Guid? HandlingUnitId = null);
 
 /// <summary>Lo que recibe el reparto de <see cref="ReceiptAllocator"/>: un conteo guardado, o uno que viaja en una novedad
 /// (<c>LateCount</c>, <c>LotMissing</c>) y por eso no tiene <c>CountId</c>.</summary>
@@ -84,7 +87,7 @@ public sealed class ReceiptCount
 
     public string OperationKey { get; private set; } = string.Empty;
 
-    public ReceiptCountKey Key => new(VariantId, SourceLineId, LotCode, ExpiresOn, Condition, LotUnknown);
+    public ReceiptCountKey Key => new(VariantId, SourceLineId, LotCode, ExpiresOn, Condition, LotUnknown, HandlingUnitId);
 
     public static ReceiptCount Record(Guid tenantId, Guid receiptId, ReceiptCountInput input, Guid countedBy, string operationKey)
     {
@@ -115,6 +118,7 @@ public sealed class ReceiptCount
             Condition = input.Condition,
             LotUnknown = input.LotUnknown,
             Delta = input.Delta,
+            HandlingUnitId = input.HandlingUnitId,
             RawCode = string.IsNullOrWhiteSpace(input.RawCode) ? null : input.RawCode.Trim(),
             _photoFileIds = [.. photos],
             CountedBy = countedBy,

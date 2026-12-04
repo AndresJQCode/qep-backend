@@ -38,6 +38,10 @@ public interface IHandlingUnitRepository
     Task<IReadOnlyDictionary<Guid, int>> CountLiveBySourceAsync(
         Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken);
 
+    /// <summary>Como <see cref="CountLiveBySourceAsync"/>, pero en cualquier estado (T3b: las placas que se abrieron en cada recepción).</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountBySourceAsync(
+        Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken);
+
     /// <summary>Los saldos distintos de cero de esas placas, leídos en la transacción de quien llama (ven lo que el ledger acaba de escribir).</summary>
     Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken);
