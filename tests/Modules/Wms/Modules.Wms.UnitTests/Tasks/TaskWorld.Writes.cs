@@ -77,6 +77,11 @@ internal sealed partial class TaskWorld
 
     public PutawaySuggester Suggester() => new(CandidateReader(), Profiles(), IncidentRepository());
 
+    /// <summary>Cuántas veces se pidió una consulta de candidatas por línea (<c>FindAsync</c>) y cuántas en lote (<c>FindForLinesAsync</c>).</summary>
+    public int PutawaySingleReads { get; set; }
+
+    public int PutawayBatchReads { get; set; }
+
     private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
     {
         public Task<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>> FindAsync(
@@ -87,13 +92,31 @@ internal sealed partial class TaskWorld
             Guid? lotId,
             IReadOnlyCollection<Guid> excludedLocationIds,
             IReadOnlyCollection<Guid>? onlyLocationIds,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
+            CancellationToken cancellationToken)
+        {
+            world.PutawaySingleReads++;
+            return Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
             [
                 .. world.PutawayCandidates.Where(candidate =>
                     !excludedLocationIds.Contains(candidate.Id.Value)
                     && (onlyLocationIds is null || onlyLocationIds.Contains(candidate.Id.Value))),
             ]);
+        }
+
+        public Task<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>> FindForLinesAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            Guid ownerId,
+            IReadOnlyCollection<PutawayLineKey> keys,
+            IReadOnlyCollection<Guid> onlyLocationIds,
+            CancellationToken cancellationToken)
+        {
+            world.PutawayBatchReads++;
+            IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate> found =
+                [.. world.PutawayCandidates.Where(candidate => onlyLocationIds.Contains(candidate.Id.Value))];
+            return Task.FromResult<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>>(
+                keys.ToDictionary(key => key, _ => found));
+        }
     }
 
     public OperatorLineRunner LineRunner(string? key = "key-1") =>

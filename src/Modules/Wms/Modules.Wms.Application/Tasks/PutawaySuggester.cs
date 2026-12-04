@@ -19,7 +19,21 @@ public interface IPutawayCandidateReader
         IReadOnlyCollection<Guid> excludedLocationIds,
         IReadOnlyCollection<Guid>? onlyLocationIds,
         CancellationToken cancellationToken);
+
+    /// <summary>Lo mismo que <see cref="FindAsync"/> para varias claves (variante, lote) en una sola consulta, acotado a
+    /// <paramref name="onlyLocationIds"/>: lo usa el compositor para explicar las sugerencias de todas las líneas de una tarea sin una
+    /// consulta por línea. Cada clave pedida aparece en el resultado, con su lista (vacía si ninguna ubicación aplica).</summary>
+    Task<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<PutawayCandidate>>> FindForLinesAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        Guid ownerId,
+        IReadOnlyCollection<PutawayLineKey> keys,
+        IReadOnlyCollection<Guid> onlyLocationIds,
+        CancellationToken cancellationToken);
 }
+
+/// <summary>La clave de una línea para las candidatas: lo que cambia «la misma variante y el mismo lote» entre líneas.</summary>
+public sealed record PutawayLineKey(Guid VariantId, Guid? LotId);
 
 /// <summary>Calcula y guarda en cada línea abierta de una tarea <c>Putaway</c> las (hasta tres) ubicaciones que el servidor sugiere
 /// (spec T4 §5.3). La sugerencia se calcula al reclamar y tras una confirmación parcial, no al crear: la ocupación cambia. Sólo
