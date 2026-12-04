@@ -10,8 +10,9 @@ contenedora, que es local, no está versionado y puede no existir en un clon nue
 ## Topología
 
 `qep-backend` y `qep-frontend` son **repositorios git independientes**, cada uno con su
-remoto y **su propio developer**. La carpeta que los contiene **no es un repositorio**. Nunca
-se commitea desde ahí.
+remoto. Desde el 2026-12-04 el owner es el único developer de todos los repos de QEP: lo que
+los separa es el repo, no la persona. La carpeta que los contiene **no es un repositorio**.
+Nunca se commitea desde ahí.
 
 **Que el checkout hermano exista no alcanza: hay que verificar en qué rama está.** El
 2026-08-11 se leyó `qep-frontend` estando ese repo en `feature/catalog`, nueve commits detrás
@@ -182,8 +183,8 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
 y se mandan con `-d "@archivo.json"`. Git Bash está instalado y es alternativa válida, pero se
 ofrece después de la versión de PowerShell.
 
-Esto vive acá y no en un archivo compartido porque **este repo tiene su propio developer**:
-declarar su entorno en su repo no le impone nada al del frontend.
+Esto vive acá y no en un archivo compartido porque **este repo se clona solo**: su
+`CLAUDE.md` tiene que bastarse sin la carpeta contenedora, que no está versionada.
 
 ## Cómo se escriben los mensajes
 
