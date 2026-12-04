@@ -1507,9 +1507,6 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.ClaimTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ClaimTaskHandler>();
         services.AddScoped<
-            ICommandHandler<Modules.Wms.Application.HeartbeatTaskCommand, Modules.Wms.Application.TaskLeaseDto>,
-            Modules.Wms.Application.HeartbeatTaskHandler>();
-        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UnclaimTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.UnclaimTaskHandler>();
         services.AddScoped<

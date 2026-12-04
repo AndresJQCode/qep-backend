@@ -53,7 +53,6 @@ public sealed class TaskRoutesTests
             ("POST", "/{id:guid}/claim", read),
             ("POST", "/{id:guid}/deliver", read),
             ("POST", "/{id:guid}/finish", read),
-            ("POST", "/{id:guid}/heartbeat", read),
             ("POST", "/{id:guid}/hold", manage),
             ("POST", "/{id:guid}/lines/{lineId:guid}/cancel", manage),
             ("POST", "/{id:guid}/lines/{lineId:guid}/confirm", read),
