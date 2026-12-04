@@ -20,7 +20,8 @@ public sealed record ShortTaskLineCommand(
     string? Note,
     DateTimeOffset? OccurredAt,
     string DeviceId,
-    IReadOnlyList<Guid>? PhotoFileIds) : ICommand<TaskDto>
+    IReadOnlyList<Guid>? PhotoFileIds,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static ShortTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, ShortTaskLineRequest request)
     {
@@ -38,7 +39,8 @@ public sealed record ShortTaskLineCommand(
             request.Note,
             request.OccurredAt,
             request.DeviceId ?? string.Empty,
-            request.PhotoFileIds);
+            request.PhotoFileIds,
+            request.Serials);
     }
 }
 
@@ -60,6 +62,7 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
             .Must(note => note is null || note.Trim().Length <= Incident.NoteMaxLength)
             .WithMessage($"The note has at most {Incident.NoteMaxLength} characters.");
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -92,7 +95,8 @@ public sealed class ShortTaskLineHandler(
     IWarehouseRepository warehouses,
     IHandlingUnitRepository units,
     HandlingUnitPutawayMover handlingUnitMover,
-    PutawayTaskGenerator putaway)
+    PutawayTaskGenerator putaway,
+    SerialResolver serials)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -186,6 +190,13 @@ public sealed class ShortTaskLineHandler(
         }
 
         var lot = line.LotId?.Value ?? command.LotId;
+        var from = new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId);
+
+        // Spec serie §6.2 y §6.4: las series son las de lo encontrado, desde el origen de la línea; sin nada encontrado no se escanea ninguna.
+        // Se resuelven antes de numerar, sin bloqueo, para responder temprano con el texto que falló.
+        var serialUnitIds = command.QuantityFound > 0m || command.Serials is { Count: > 0 }
+            ? await serials.ResolveAsync(command.TenantId, from, command.QuantityFound, command.Serials, cancellationToken)
+            : [];
         var expected = line.Remaining;
         task.ShortLine(
             member, command.LeaseToken, command.DeviceId, line.Id, command.QuantityFound, context.Now, occurredAt, context.MemberIsBusy);
@@ -212,7 +223,7 @@ public sealed class ShortTaskLineHandler(
             : null;
         if (command.QuantityFound > 0)
         {
-            await TakeWhatWasFoundAsync(command, occurredAt, context, lot, twoStep, cancellationToken);
+            await TakeWhatWasFoundAsync(command, occurredAt, context, from, twoStep, serialUnitIds, cancellationToken);
         }
 
         if (order is { Status: not OutboundOrderStatus.Cancelled })
@@ -489,25 +500,26 @@ public sealed class ShortTaskLineHandler(
         ShortTaskLineCommand command,
         DateTimeOffset occurredAt,
         OperatorLineContext context,
-        Guid? lot,
+        StockKey from,
         bool twoStep,
+        IReadOnlyList<Guid> serialUnitIds,
         CancellationToken cancellationToken)
     {
         var (task, line, member) = (context.Task, context.Line, context.MemberId);
-        var owner = task.OwnerId.Value;
         var to = twoStep
             ? (await handling.RequireAsync(command.TenantId, task.WarehouseId, cancellationToken)).Value
             : line.ToLocationId?.Value ?? throw new InvalidOperationException($"Line {line.Id} of task {task.Id} has no destination.");
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
-            new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
+            from,
+            new StockKey(from.OwnerId, to, from.VariantId, from.LotId, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.QuantityFound,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
             // La asignación viaja con lo encontrado en toda línea que la tenga: un Replenish o un Pick (V-19).
-            carriesReservation: line.ReservationId);
+            carriesReservation: line.ReservationId,
+            serialUnitIds: serialUnitIds);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(

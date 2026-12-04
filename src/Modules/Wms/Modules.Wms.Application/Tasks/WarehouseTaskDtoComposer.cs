@@ -39,6 +39,7 @@ public sealed class WarehouseTaskDtoComposer(
             .ToDictionary(variant => variant.VariantId);
         var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
         var baseUoms = profileList.ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var trackings = profileList.ToDictionary(profile => profile.VariantId, profile => profile.Tracking.ToString());
         var suggestions = await SuggestionsAsync(task, profileList, codes, cancellationToken);
         var lotIds = task.Lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var lotsById = await lots.GetManyAsync(task.TenantId, lotIds, cancellationToken);
@@ -111,7 +112,9 @@ public sealed class WarehouseTaskDtoComposer(
                     line.InHand,
                     task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m,
                     line.HandlingUnitId,
-                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null);
+                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null,
+                    (line.VariantId is { } trackedVariant ? trackings.GetValueOrDefault(trackedVariant) : null)
+                        ?? nameof(Domain.Inventory.TrackingPolicy.None));
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),

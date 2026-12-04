@@ -250,29 +250,6 @@ public sealed class InventoryLedgerSerialTests
             DateTimeOffset.UtcNow,
             serialUnitIds: serials);
 
-    /// <summary>Registra la serie en el <c>SUPPLIER</c> y la recibe en <paramref name="location"/> (y en la placa, si viene) en un lote.</summary>
-    private static async Task<Guid> ReceiveSerialAsync(
-        QepApiFactory factory, LedgerSetup s, string text, Guid location, Guid? placa = null)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
-        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
-        var unit = SerialUnit.Register(s.TenantId, s.OwnerId, s.VariantId, text, s.Supplier, Available);
-        scope.ServiceProvider.GetRequiredService<ISerialUnitRepository>().Add(unit);
-        await scope.ServiceProvider.GetRequiredService<IInventoryLedger>().PostAsync(
-            Batch(s, new LedgerEntry(
-                new StockKey(s.OwnerId, s.Supplier, s.VariantId, null, Available),
-                new StockKey(s.OwnerId, location, s.VariantId, null, Available, placa),
-                1m,
-                null,
-                MovementReason.Receipt,
-                null,
-                DateTimeOffset.UtcNow,
-                serialUnitIds: [unit.Id])),
-            Ct);
-        await unitOfWork.SaveChangesAsync(Ct);
-        return unit.Id;
-    }
 
     private static Task<Guid> LocationOfAsync(PostgreSqlContainer database, Guid serial) =>
         ScalarAsync<Guid>(database, "SELECT current_location_id FROM wms.serial_units WHERE id = @id", ("id", serial));

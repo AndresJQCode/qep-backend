@@ -163,6 +163,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<CrossDockReceiving>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
+        services.AddScoped<SerialResolver>();
         services.AddScoped<ReceivingIncidentResolver>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();

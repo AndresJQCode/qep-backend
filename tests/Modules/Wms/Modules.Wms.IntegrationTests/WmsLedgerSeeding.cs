@@ -100,6 +100,33 @@ internal static class WmsLedgerSeeding
             new LedgerActor(Guid.Parse(SubjectId), LedgerActorType.Human, null),
             entries);
 
+    /// <summary>Spec serie: registra la serie en el <c>SUPPLIER</c> y la recibe disponible en <paramref name="location"/> (y en la placa, si
+    /// viene) en un lote, como lo haría una recepción. La variante tiene que ser por serie.</summary>
+    public static async Task<Guid> ReceiveSerialAsync(
+        QepApiFactory factory, LedgerSetup s, string text, Guid location, Guid? placa = null, Guid? variant = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var variantId = variant ?? s.VariantId;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
+        var unit = SerialUnit.Register(s.TenantId, s.OwnerId, variantId, text, s.Supplier, StockStatus.Available);
+        scope.ServiceProvider.GetRequiredService<ISerialUnitRepository>().Add(unit);
+        await scope.ServiceProvider.GetRequiredService<IInventoryLedger>().PostAsync(
+            Batch(s, new LedgerEntry(
+                new StockKey(s.OwnerId, s.Supplier, variantId, null, StockStatus.Available),
+                new StockKey(s.OwnerId, location, variantId, null, StockStatus.Available, placa),
+                1m,
+                null,
+                MovementReason.Receipt,
+                null,
+                DateTimeOffset.UtcNow,
+                serialUnitIds: [unit.Id])),
+            ct);
+        await unitOfWork.SaveChangesAsync(ct);
+        return unit.Id;
+    }
+
     /// <summary>Deja <paramref name="qty"/> disponibles en la ubicación, traídos del proveedor.</summary>
     public static Task<LedgerPosting> StockAsync(QepApiFactory factory, LedgerSetup s, Guid location, decimal qty, Guid? lot = null, Guid? variant = null) =>
         PostAsync(factory, Batch(s, Entry(s, s.Supplier, StockStatus.Available, location, StockStatus.Available, qty, lot: lot, variant: variant)));
