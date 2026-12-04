@@ -181,6 +181,29 @@ public sealed class TeamProductivityApiTests
     }
 
     [Fact]
+    public async Task ATaskClosedBeforeAShiftOpenedEarlyIsNotLostAtTheLowerEdge()
+    {
+        // Turno «Madrugada» del miércoles 00:15–08:00; Ana lo abre a las 23:45 (30 min antes de la hora programada, la tolerancia) y la tarea se
+        // cerró a las 23:20, 25 min antes de la apertura real: es del miércoles en el equipo y en «Mi día», y no desaparece de la lectura.
+        var f = await OpenFloorAsync(Local(12, 1, 23, 15));
+        await using var _ = f.Database;
+        using var __ = f.Factory;
+        await ScheduleAsync(f.Setup.Manager, f.Setup.WarehouseId, "Madrugada", "00:15", "08:00", "Wednesday");
+        var ana = await SeedOperatorAsync(f.Factory);
+        var task = await WorkAsync(f, ana, Local(12, 1, 23, 15), Local(12, 1, 23, 20));
+        f.Clock.UtcNow = Local(12, 1, 23, 45);
+        await PutAsync(ana.Client, "Available", f.Setup.WarehouseId);
+        f.Clock.UtcNow = Local(12, 2, 1, 0);
+        using var lead = Lead(f);
+
+        var wednesday = await SummaryAsync(lead, f.Setup.WarehouseId, "?period=range&from=2026-12-02&to=2026-12-02");
+        var mine = await ReadProductivityAsync(ana.Client, f.Setup.WarehouseId);
+
+        Assert.Equal(task.Id, Assert.Single(mine.Completed).TaskId);
+        Assert.Equal(1, Row(wednesday, ana.MemberId).Figures.TasksCompleted);
+    }
+
+    [Fact]
     public async Task ASupervisorCloseIsUncredited()
     {
         var f = await OpenFloorAsync(Local(12, 1, 10, 0));

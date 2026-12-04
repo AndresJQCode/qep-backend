@@ -50,8 +50,8 @@ public sealed class TeamProductivityReader(
         TeamProductivityInput read, Guid tenantId, ResolvedTeamPeriod period, Guid? memberId, int grace, CancellationToken cancellationToken)
     {
         // Tarjeta YH7rd6K2: una tarea cerrada en la ventana de inicio anticipado del primer turno del período es de ese turno, así que la lectura
-        // empieza `grace` antes; y se leen los turnos del día siguiente al último para que lo cerrado justo antes de él no cuente en este período.
-        var tasksSince = period.TasksSince.AddMinutes(-grace);
+        // empieza `2 × grace` antes (el turno abre hasta `grace` antes de su hora y el cierre cuenta hasta `grace` antes de abrir); y se leen los turnos del día siguiente al último para que lo cerrado justo antes de él no cuente en este período.
+        var tasksSince = period.TasksSince.AddMinutes(-2 * grace);
         var shiftsTo = period.ShiftsTo.AddDays(1);
 
         // El conteo va antes de leer hechos: es lo que pesa (§9).

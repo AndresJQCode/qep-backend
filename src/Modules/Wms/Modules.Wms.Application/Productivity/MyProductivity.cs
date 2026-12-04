@@ -85,13 +85,13 @@ public sealed class GetMyProductivityHandler(
         // §5.3: el límite de abajo es exacto (un turno que empieza antes de from es de un día anterior); el de arriba cubre los turnos de `to`
         // que terminan al día siguiente. Un turno de `to` extendido más de 24 h pierde lo terminado después: límite aceptado en el spec.
         var calendar = new TenantCalendar(now, zone);
-        // Tarjeta YH7rd6K2: la lectura empieza `grace` antes de `from` porque una tarea cerrada en la ventana de inicio anticipado del primer
+        // Tarjeta YH7rd6K2: la lectura empieza `2 × grace` antes de `from` (el turno abre hasta `grace` antes de su hora y el cierre cuenta hasta `grace` antes de abrir) porque una tarea cerrada en la ventana de inicio anticipado del primer
         // turno es de ese turno (mismo cálculo que el equipo del supervisor).
         var grace = (await settings.FindAsync(query.TenantId, cancellationToken))?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
         var tasks = await reads.ListCompletedTasksAsync(
             query.TenantId,
             query.WarehouseId,
-            calendar.StartOfDayUtc(from).AddMinutes(-grace),
+            calendar.StartOfDayUtc(from).AddMinutes(-2 * grace),
             calendar.EndOfDayExclusiveUtc(to).AddDays(1),
             null,
             cancellationToken);

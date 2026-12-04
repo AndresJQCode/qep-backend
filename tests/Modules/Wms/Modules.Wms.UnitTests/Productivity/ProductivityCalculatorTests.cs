@@ -64,6 +64,17 @@ public sealed class ProductivityCalculatorTests
     }
 
     [Fact]
+    public void ATaskClosedBeforeAShiftOpenedEarlyCountsOnTheShiftDay()
+    {
+        // Turno programado 00:15 abierto a las 23:45 (30 min antes); la tarea se cerró a las 23:20, 25 min antes de la apertura real.
+        var task = Worked(Me, At(23, 15), At(23, 20));
+        var shift = new ProductivityShift(Me, Wednesday, At(23, 45), At(8, 0, 2));
+
+        Assert.Equal(1, Run([task], [shift], from: Wednesday).Mine.TasksCompleted);
+        Assert.Equal(0, Run([task], [shift], from: Tuesday).Mine.TasksCompleted);
+    }
+
+    [Fact]
     public void ATaskClosedBeforeTheEarlyStartWindowKeepsItsCalendarDay()
     {
         var task = Worked(Me, At(23, 20), At(23, 25));
