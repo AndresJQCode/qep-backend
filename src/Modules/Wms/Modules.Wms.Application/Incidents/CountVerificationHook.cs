@@ -16,7 +16,7 @@ namespace Modules.Wms.Application;
 /// <c>CountVariance</c> que lo sigue. Con el conteo <c>Cancelled</c>, desenlaza esas novedades y quedan abiertas. <b>Nunca toma el
 /// <c>count-key</c></b>: ya tiene la fila del <c>Count</c> (orden de bloqueos); numera ajuste y novedad al final.
 /// <para>Riesgo T8 #3: lo esperado y el reparto de la diferencia siguen <see cref="BlindCount"/> (Available y Received se cuentan juntos), y sin
-/// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> ya cerrado declaró corto y sí estaba.</para>
+/// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> ya cerrado declaró corto y sí estaba (<see cref="CrossDockShortReturns"/>).</para>
 /// <para><b>Excepción de candados:</b> lee la bodega, el <c>CrossDock</c> de origen y su pedido sin el candado del documento del pedido. La fila del
 /// <c>Count</c> ya está tomada y pedir después <c>inventory-document:Order</c> invertiría el orden. Lo que decide son campos que no cambian (tipo,
 /// origen, pedido, muelle) y el estado de la tarea: el cierre del <c>CrossDock</c> bloquea la fila de este <c>Count</c> antes de mirar sus
@@ -29,9 +29,7 @@ public sealed class CountVerificationHook(
     IWmsAuditRecorder auditRecorder,
     IExecutionContext executionContext,
     WmsNumberingDay numberingDay,
-    IWarehouseTaskRepository tasks,
-    IOutboundOrderRepository outboundOrders,
-    OutboundReturns returns,
+    CrossDockShortReturns shortReturns,
     IWarehouseRepository warehouses)
     : ITaskClosedHook
 {
@@ -173,63 +171,20 @@ public sealed class CountVerificationHook(
     }
 
     /// <summary>
-    /// Riesgo T8 #3: un conteo del muelle sin diferencia dice que lo que el operario declaró corto en un <c>CrossDock</c> sí estaba. El cierre de esa
-    /// tarea ya soltó su asignación y no lo devolvió (la línea corta «no estaba», <see cref="CrossDockShorts"/>), así que sin esto quedaría
-    /// <c>Available</c> en el muelle, donde ninguna asignación lo toma (D-3) y ningún <c>Putaway</c> lo recoge. Lo devuelve con un <c>Putaway</c> de
-    /// devolución del pedido (<see cref="OutboundReturns"/>), como la cancelación (§5.6): por cada novedad que este conteo verifica sobre un
-    /// <c>CrossDock</c>, lo que faltaba menos lo que encontró, sin pasar de lo <c>Available</c> del muelle que nadie tiene apartado. Con diferencia no
-    /// hace nada: lo decide el ajuste (pendiente, ver el reporte del riesgo 3). Numera con <c>task-seq</c>: aquí no se tomó ninguna otra numeración
-    /// ni saldos.
-    /// <para>Revisión M1: sólo si el <c>CrossDock</c> ya cerró. Abierto, la fila de la línea corta sigue apartada y el <c>Putaway</c> quedaría
-    /// trabado con <c>wms.stock.reserved</c>; lo devuelve su cierre, que ve la novedad resuelta (<see cref="CrossDockShorts.FoundByCountAsync"/>).</para>
+    /// Riesgo T8 #3: un conteo del muelle sin diferencia dice que lo que el operario declaró corto en un <c>CrossDock</c> sí estaba; lo devuelve
+    /// <see cref="CrossDockShortReturns"/>. Con diferencia no hace nada aquí: lo devuelve el ajuste al contabilizarse (R-a). Numera con
+    /// <c>task-seq</c>: aquí no se tomó ninguna otra numeración ni saldos.
     /// </summary>
-    private async Task ReturnWhatACrossDockShortDidFindAsync(
+    private Task ReturnWhatACrossDockShortDidFindAsync(
         TaskClosed closed, WarehouseTaskLine line, IReadOnlyList<Incident> mine, CancellationToken cancellationToken)
     {
         var task = closed.Task;
-        var missingByOrder = new SortedDictionary<Guid, decimal>();
-        foreach (var incident in mine.Where(incident => (incident.StockStatus ?? StockStatus.Available) == StockStatus.Available))
-        {
-            var missing = (incident.ExpectedQty ?? 0m) - (incident.ActualQty ?? 0m);
-            if (incident.SourceTaskId is not { } sourceId
-                || missing <= 0m
-                || await tasks.GetAsync(task.TenantId, sourceId, cancellationToken) is not
-                {
-                    Type: WarehouseTaskType.CrossDock,
-                    SourceType: TaskSourceType.OutboundOrder,
-                    SourceId: { } orderId,
-                    Status: WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled,
-                })
-            {
-                continue;
-            }
-
-            missingByOrder[orderId] = missingByOrder.GetValueOrDefault(orderId) + missing;
-        }
-
-        if (missingByOrder.Count == 0)
-        {
-            return;
-        }
-
-        var available = await stock.FindUnreservedAsync(
+        return shortReturns.ReturnFoundAsync(
             task.TenantId,
             new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available),
+            mine,
+            0m,
+            closed.Now,
             cancellationToken);
-        foreach (var (orderId, missing) in missingByOrder)
-        {
-            var quantity = Math.Min(missing, available);
-            if (quantity <= 0m || await outboundOrders.GetAsync(task.TenantId, orderId, cancellationToken) is not { } order)
-            {
-                continue;
-            }
-
-            await returns.CreateAsync(
-                order,
-                [new ReturnStock(line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, null, quantity)],
-                closed.Now,
-                cancellationToken);
-            available -= quantity;
-        }
     }
 }

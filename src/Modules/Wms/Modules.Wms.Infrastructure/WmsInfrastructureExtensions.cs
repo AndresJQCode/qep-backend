@@ -104,6 +104,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
         // T7 §5.11: los Putaway de devolución de lo que un pedido tenía en empaque o en el carril.
         services.AddScoped<OutboundReturns>();
+        services.AddScoped<CrossDockShortReturns>();
         // T7 §5.5 (D-5): Adjust de OrderChanged.
         services.AddScoped<OutboundOrderAdjuster>();
         services.AddScoped<OutboundCancellation>();
