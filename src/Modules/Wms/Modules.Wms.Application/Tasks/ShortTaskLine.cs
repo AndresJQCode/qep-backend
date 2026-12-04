@@ -192,14 +192,15 @@ public sealed class ShortTaskLineHandler(
         var lot = line.LotId?.Value ?? command.LotId;
         var from = new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId);
 
-        // Spec serie §6.2 y §6.4: las series son las de lo encontrado, desde el origen de la línea; sin nada encontrado no se escanea ninguna.
-        // Se resuelven antes de numerar, sin bloqueo, para responder temprano con el texto que falló.
-        var serialUnitIds = command.QuantityFound > 0m || command.Serials is { Count: > 0 }
-            ? await serials.ResolveAsync(command.TenantId, from, command.QuantityFound, command.Serials, cancellationToken)
-            : [];
         var expected = line.Remaining;
         task.ShortLine(
             member, command.LeaseToken, command.DeviceId, line.Id, command.QuantityFound, context.Now, occurredAt, context.MemberIsBusy);
+
+        // Spec serie §6.2 y §6.4: las series son las de lo encontrado, desde el origen de la línea; sin nada encontrado no se escanea ninguna.
+        // Se resuelven después de la transición y antes de numerar, sin bloqueo, para responder temprano con el texto que falló.
+        IReadOnlyList<Guid> serialUnitIds = command.QuantityFound > 0m || command.Serials is { Count: > 0 }
+            ? await serials.ResolveAsync(command.TenantId, from, command.QuantityFound, command.Serials, cancellationToken)
+            : [];
 
         // La numeración toma un lock: antes que los saldos que toca el ledger.
         await recorder.ReportFromLineAsync(

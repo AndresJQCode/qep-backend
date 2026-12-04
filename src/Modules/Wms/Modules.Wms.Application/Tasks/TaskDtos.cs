@@ -87,6 +87,8 @@ public sealed record SuggestedLocationDto(Guid LocationId, string Code, string P
 /// <c>HandlingUnitCode</c> la nombran, para que la app sepa qué línea confirma al escanear la placa sin pedirla aparte.</para>
 /// <para>Spec serie §7: <c>Tracking</c> (<c>None</c>, <c>Lot</c> o <c>Serial</c>, el nombre de <c>TrackingPolicy</c>) dice si la app tiene que
 /// pedir las series al confirmar, tomar o empacar, sin conocer el perfil de la variante; <c>None</c> en una línea sin variante.</para>
+/// <para>Spec serie §6.4 y §7: <c>SerialsInHand</c> son las series que esa línea de un <c>Pick</c> tomó y siguen en <c>HANDLING</c>, en orden de
+/// texto: la app dibuja qué lleva el operario y lo muestra al entregar sin reconstruirlo de los movimientos. Vacía fuera de un <c>Pick</c>.</para>
 /// </summary>
 public sealed record TaskLineDto(
     Guid Id,
@@ -113,7 +115,12 @@ public sealed record TaskLineDto(
     decimal QuantityPacked = 0,
     Guid? HandlingUnitId = null,
     string? HandlingUnitCode = null,
-    string Tracking = "None");
+    string Tracking = "None",
+    IReadOnlyList<string>? SerialsInHand = null)
+{
+    /// <summary>Siempre presente: vacía, nunca nula (spec serie §7).</summary>
+    public IReadOnlyList<string> SerialsInHand { get; init; } = SerialsInHand ?? [];
+}
 
 public sealed record TaskEventDto(
     string Kind,
@@ -333,7 +340,8 @@ public sealed record TakeTaskLineRequest(
     Guid? LotId,
     decimal Quantity,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
 /// <summary>T6 §6.1: el operario entrega todo lo que tiene en la mano en <c>ToLocationId</c>, una estación de empaque de la bodega
 /// (<c>DeliveryKind = Packing</c>). Ruta IK.</summary>

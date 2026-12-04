@@ -15,7 +15,8 @@ public sealed record TakeTaskLineCommand(
     Guid? LotId,
     decimal Quantity,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static TakeTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, TakeTaskLineRequest request)
     {
@@ -29,7 +30,8 @@ public sealed record TakeTaskLineCommand(
             request.LotId,
             request.Quantity,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.Serials);
     }
 }
 
@@ -45,6 +47,7 @@ public sealed class TakeTaskLineValidator : AbstractValidator<TakeTaskLineComman
         RuleFor(command => command.DeviceId).MustBeADeviceId();
         RuleFor(command => command.Quantity).GreaterThan(0m).LessThanOrEqualTo(QuantityLimit);
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -59,6 +62,7 @@ public sealed class TakeTaskLineHandler(
     IInventoryLedger ledger,
     IOutboundOrderRepository outboundOrders,
     IClock clock,
+    SerialResolver serials,
     IValidator<TakeTaskLineCommand> validator)
     : ICommandHandler<TakeTaskLineCommand, TaskDto>
 {
@@ -117,17 +121,24 @@ public sealed class TakeTaskLineHandler(
             occurredAt,
             context.MemberIsBusy);
 
+        // Spec serie §6.4: cada serie escaneada, suelta en el bin de la línea, en su estado y del dueño (después de la transición, como en
+        // confirm: una toma que la tarea no admite responde eso antes que la serie). Sin bloqueo, para responder con el texto que falló; el
+        // ledger vuelve a verificar bajo el candado.
         var lot = line.LotId?.Value;
         var owner = task.OwnerId.Value;
+        var from = new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus);
+        var serialUnitIds = await serials.ResolveAsync(command.TenantId, from, command.Quantity, command.Serials, cancellationToken);
+
         var entry = new LedgerEntry(
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus),
+            from,
             new StockKey(owner, to.Value, line.RequireVariant(), lot, TaskTypePolicy.DestinationStatus(task.Type, line.StockStatus)),
             command.Quantity,
             null,
             TaskTypePolicy.MovementReasonOf(task.Type),
             new LedgerDocument("Task", task.Id, line.Id),
             occurredAt,
-            carriesReservation: line.ReservationId);
+            carriesReservation: line.ReservationId,
+            serialUnitIds: serialUnitIds);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(

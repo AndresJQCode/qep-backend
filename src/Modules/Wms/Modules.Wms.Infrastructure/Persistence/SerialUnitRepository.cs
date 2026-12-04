@@ -31,6 +31,68 @@ internal sealed class SerialUnitRepository(WmsDbContext dbContext) : ISerialUnit
         return [.. found, .. local];
     }
 
+    public async Task<IReadOnlyList<SerialInHand>> ListInHandAsync(Guid tenantId, Guid taskId, CancellationToken ct)
+    {
+        // Por IX_stock_movements_tenant_document: los movimientos de serie de la tarea, el último por serie (orden del servidor). El ledger los
+        // agrega rastreados y se insertan al guardar: los de esta transacción (la toma que se está respondiendo) salen de Local.
+        var saved = await dbContext.Set<StockMovement>()
+            .AsNoTracking()
+            .Where(movement => movement.TenantId == tenantId
+                && movement.DocumentType == "Task"
+                && movement.DocumentId == taskId
+                && movement.SerialUnitId != null)
+            .Select(movement => new { SerialUnitId = movement.SerialUnitId!.Value, movement.ToLocationId, movement.DocumentLineId, movement.RecordedAt, movement.Id })
+            .ToListAsync(ct);
+        var pending = dbContext.ChangeTracker.Entries<StockMovement>()
+            .Where(entry => entry.State == EntityState.Added)
+            .Select(entry => entry.Entity)
+            .Where(movement => movement.TenantId == tenantId
+                && movement.DocumentType == "Task"
+                && movement.DocumentId == taskId
+                && movement.SerialUnitId != null)
+            .Select(movement => new { SerialUnitId = movement.SerialUnitId!.Value, movement.ToLocationId, movement.DocumentLineId, RecordedAt = DateTimeOffset.MaxValue, movement.Id });
+        var movements = saved.Concat(pending).ToList();
+        if (movements.Count == 0)
+        {
+            return [];
+        }
+
+        var last = movements
+            .GroupBy(movement => movement.SerialUnitId)
+            .Select(group => group.OrderByDescending(movement => movement.RecordedAt).ThenByDescending(movement => movement.Id).First())
+            .ToList();
+        var destinations = last.Select(movement => new LocationId(movement.ToLocationId)).Distinct().ToArray();
+        var handling = (await dbContext.Set<Location>()
+                .Where(location => location.TenantId == tenantId && destinations.Contains(location.Id) && location.Role == LocationRole.Handling)
+                .Select(location => location.Id)
+                .ToListAsync(ct))
+            .Select(id => id.Value)
+            .ToHashSet();
+        var inHandling = last.Where(movement => handling.Contains(movement.ToLocationId)).ToList();
+        if (inHandling.Count == 0)
+        {
+            return [];
+        }
+
+        // Rastreadas: si esta transacción ya las movió (la entrega), se ve su ubicación de ahora.
+        var ids = inHandling.Select(movement => movement.SerialUnitId).ToArray();
+        var units = (await dbContext.Set<SerialUnit>()
+                .Where(unit => unit.TenantId == tenantId && ids.Contains(unit.Id))
+                .ToListAsync(ct))
+            .ToDictionary(unit => unit.Id);
+        return
+        [
+            .. inHandling
+                .Where(movement => units.TryGetValue(movement.SerialUnitId, out var unit) && unit.CurrentLocationId == movement.ToLocationId)
+                .Select(movement =>
+                {
+                    var unit = units[movement.SerialUnitId];
+                    return new SerialInHand(unit.Id, unit.Serial, unit.VariantId, movement.DocumentLineId);
+                })
+                .OrderBy(serial => serial.Serial, StringComparer.Ordinal),
+        ];
+    }
+
     public async Task<IReadOnlySet<Guid>> ReentryLocationsAsync(Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken ct)
     {
         if (locationIds.Count == 0)

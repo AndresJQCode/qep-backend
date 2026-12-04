@@ -14,5 +14,13 @@ public interface ISerialUnitRepository
     /// <c>ADJUSTMENT</c>. Una serie ahí fue devuelta, despachada o dada de baja y puede volver a entrar (§5.3, D-8).</summary>
     Task<IReadOnlySet<Guid>> ReentryLocationsAsync(Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken ct);
 
+    /// <summary>Spec serie §6.4: las series que un <c>Pick</c> tiene en la mano: las que están en <c>HANDLING</c> y cuyo último movimiento del
+    /// documento <c>("Task", taskId)</c> las llevó ahí (ninguna otra tarea saca de <c>HANDLING</c> lo que ésta tomó). <c>LineId</c> es la línea
+    /// de la tarea que las tomó. Ve las series rastreadas en esta transacción con su ubicación de ahora.</summary>
+    Task<IReadOnlyList<SerialInHand>> ListInHandAsync(Guid tenantId, Guid taskId, CancellationToken ct);
+
     void Add(SerialUnit unit);
 }
+
+/// <summary>Una serie en la mano de un <c>Pick</c>: su id, su texto, su variante y la línea que la tomó.</summary>
+public sealed record SerialInHand(Guid Id, string Serial, Guid VariantId, Guid? LineId);
