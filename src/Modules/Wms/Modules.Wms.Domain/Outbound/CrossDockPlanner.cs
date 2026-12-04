@@ -26,6 +26,9 @@ public sealed record CrossDockPlan(IReadOnlyList<CrossDockSlice> Slices, IReadOn
 /// fecha al final), liberación e id (D-5) y, dentro de cada uno, sus líneas por posición. Sólo se cruza lo que el alocador apartaría (D-9): una
 /// serie nunca; una variante de lotes sólo con lote y una sin lotes sólo sin lote; un lote vencido antes de <c>today</c> (la fecha de la empresa,
 /// no UTC) no. La cantidad se trunca a los decimales de la variante: el ledger rechazaría una más fina y con ella la recepción entera.
+/// <para><paramref name="splitBudget"/> es cuántas partes pueden quedar partidas (una parte cruzada a medias entra al ledger en dos
+/// movimientos, <c>Available</c> y el resto en su estado). Con el cupo agotado, la parte que quedaría partida no se cruza y no le quita nada a
+/// las líneas: así la recepción nunca pasa del tope de <see cref="LedgerBatch.MaxEntries"/> por encender el cruce.</para>
 /// </summary>
 public static class CrossDockPlanner
 {
@@ -33,7 +36,8 @@ public static class CrossDockPlanner
         IReadOnlyList<CrossDockPart> parts,
         IReadOnlyCollection<CrossDockOrder> orders,
         IReadOnlyDictionary<Guid, CrossDockVariantRules> rules,
-        DateOnly today)
+        DateOnly today,
+        int splitBudget = int.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(orders);
@@ -59,18 +63,43 @@ public static class CrossDockPlanner
                 continue;
             }
 
+            // Se arma la porción de la parte aparte: si queda partida sin cupo, se descarta entera sin tocar lo que falta.
+            var partSlices = new List<CrossDockSlice>();
+            var left = remaining[index];
             foreach (var (outboundOrderId, line) in lines.Where(entry => entry.Line.VariantId == part.VariantId))
             {
-                var quantity = decimal.Round(Math.Min(remaining[index], missing[line.LineId]), rule.Precision, MidpointRounding.ToZero);
+                var quantity = decimal.Round(Math.Min(left, missing[line.LineId]), rule.Precision, MidpointRounding.ToZero);
                 if (quantity <= 0m)
                 {
                     continue;
                 }
 
-                slices.Add(new CrossDockSlice(index, outboundOrderId, line.LineId, part.VariantId, part.LotId, quantity));
-                remaining[index] -= quantity;
-                missing[line.LineId] -= quantity;
+                partSlices.Add(new CrossDockSlice(index, outboundOrderId, line.LineId, part.VariantId, part.LotId, quantity));
+                left -= quantity;
             }
+
+            if (partSlices.Count == 0)
+            {
+                continue;
+            }
+
+            if (left > 0m)
+            {
+                if (splitBudget <= 0)
+                {
+                    continue;
+                }
+
+                splitBudget--;
+            }
+
+            foreach (var slice in partSlices)
+            {
+                missing[slice.LineId] -= slice.Quantity;
+            }
+
+            slices.AddRange(partSlices);
+            remaining[index] = left;
         }
 
         return new CrossDockPlan(slices, remaining);

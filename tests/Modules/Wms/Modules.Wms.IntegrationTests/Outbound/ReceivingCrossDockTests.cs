@@ -382,6 +382,32 @@ public sealed class ReceivingCrossDockTests
             "SELECT sum(l.quantity_planned) FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id WHERE t.type IN ('CrossDock', 'Putaway')"));
     }
 
+    // Riesgo T8 #1: cada parte cruzada a medias gasta dos entradas del ledger (Available y Received). Una recepción que sin el cruce cabe en el
+    // tope de LedgerBatch no puede dejar de confirmarse por encenderlo: lo que no cabe partido no se cruza y va a Putaway.
+    [Fact]
+    public async Task AReceiptThatFillsTheLedgerBatchStillConfirmsWithCrossDock()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var order = await f.ShortOrderAsync(5m);
+        var other = await f.Receiving.VariantAsync("V-OTRA");
+        var crossed = ReceivingFixture.Line(f.Variant, 8m);
+        var rest = Enumerable.Range(0, LedgerBatch.MaxEntries - 1).Select(_ => ReceivingFixture.Line(other, 1m)).ToArray();
+        var document = await f.Receiving.OpenDocumentAsync(f.Receiving.ConfirmedOrder([crossed, .. rest]).Id);
+        var receipt = await f.Receiving.StartReceiptAsync(document.Id);
+        await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(f.Variant, 8m, crossed.LineId));
+        foreach (var line in rest)
+        {
+            await f.Receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(other, 1m, line.LineId));
+        }
+
+        var response = await f.Receiving.ConfirmRawAsync(receipt.Id, receipt.Version);
+
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        Assert.Equal(string.Empty, await f.TaskQuantitiesAsync("CrossDock"));
+        Assert.Equal((0m, 8m), (await f.Receiving.OnHandAtDockAsync(f.Variant, "Available"), await f.Receiving.OnHandAtDockAsync(f.Variant, "Received")));
+        Assert.Equal(("Short", 5m), (await f.Outbound.GetAsync(order.Id)) is var dto ? (dto.Status, dto.QuantityShort) : default);
+    }
+
     private static async Task ResolveAsync(CrossDockFixture f, HttpClient client, Guid incidentId, string resolution, string? lotCode)
     {
         var incident = (await f.Outbound.Manager.GetFromJsonAsync<IncidentDto>($"{f.Outbound.Url}/incidents/{incidentId}", Ct))!;
