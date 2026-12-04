@@ -7,6 +7,14 @@
          contenido del PDF de cotizaciones (spec 2026-11-16 §5.2 y §5.3). FluentValidation, por el ValidationException del rechazo. -->
     <PackageReference Include="HtmlSanitizer" />
     <PackageReference Include="FluentValidation" />
+    <!-- ImageSharpImageOptimizer: el motor de optimización de imágenes que comparten Storage y Mensajería (spec 2026-12-03, R0).
+         Es el único proyecto que referencia ImageSharp; ArchitectureTests lo verifica. -->
+    <PackageReference Include="SixLabors.ImageSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- El tope de concurrencia del optimizador se prueba con un semáforo propio (constructor internal). -->
+    <InternalsVisibleTo Include="Bootstrapper.UnitTests" />
   </ItemGroup>
 
   <ItemGroup>

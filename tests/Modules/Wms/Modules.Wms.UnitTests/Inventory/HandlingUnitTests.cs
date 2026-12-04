@@ -66,6 +66,44 @@ public sealed class HandlingUnitTests
         Assert.EndsWith(unit.Id.ToString("N")[^12..].ToUpperInvariant(), unit.Code, StringComparison.Ordinal);
     }
 
+    // --- T3b §5.1: la placa de recepción ---
+
+    private static readonly Guid Dock = Guid.CreateVersion7();
+
+    private static HandlingUnit OpenForReceipt(HandlingUnitKind kind, Guid receiptId) =>
+        HandlingUnit.OpenForReceipt(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Dock, kind, receiptId, Guid.CreateVersion7(), Now);
+
+    [Fact]
+    public void AReceiptUnitIsBornBuildingInTheDockWithTheReceiptAsSource()
+    {
+        var receiptId = Guid.CreateVersion7();
+
+        var pallet = OpenForReceipt(HandlingUnitKind.Pallet, receiptId);
+
+        Assert.Equal(
+            (HandlingUnitKind.Pallet, HandlingUnitStatus.Building, Dock, HandlingUnit.ReceiptSource, (Guid?)receiptId),
+            (pallet.Kind, pallet.Status, pallet.CurrentLocationId, pallet.SourceType, pallet.SourceId));
+        Assert.Matches("^HU:[0-9A-F]{12}$", pallet.Code);
+        Assert.Equal(HandlingUnitKind.Box, OpenForReceipt(HandlingUnitKind.Box, receiptId).Kind);
+    }
+
+    [Fact]
+    public void SealingAfterTheReceiptLeavesItActiveWithStockOrClosedEmpty()
+    {
+        var full = OpenForReceipt(HandlingUnitKind.Pallet, Guid.CreateVersion7());
+        var empty = OpenForReceipt(HandlingUnitKind.Box, Guid.CreateVersion7());
+
+        full.SealAfterReceipt(hasStock: true, Now);
+        empty.SealAfterReceipt(hasStock: false, Now);
+
+        Assert.Equal((HandlingUnitStatus.Active, (DateTimeOffset?)null), (full.Status, full.ClosedAt));
+        Assert.Equal((HandlingUnitStatus.Closed, (DateTimeOffset?)Now), (empty.Status, empty.ClosedAt));
+        var again = Assert.Throws<WmsDomainException>(() => full.SealAfterReceipt(hasStock: true, Now));
+        Assert.Equal(WmsErrorCodes.HandlingUnitNotBuilding, again.Code);
+        Assert.Throws<WmsDomainException>(() => empty.SealAfterReceipt(hasStock: false, Now));
+    }
+
     [Fact]
     public void MovingKeepsTheUnitInOneLocation()
     {

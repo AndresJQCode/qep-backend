@@ -25,7 +25,8 @@ public sealed record RecordReceiptCountCommand(
     string? DeviceId,
     DateTimeOffset CountedAt,
     bool UnreadableLabel,
-    bool LotUnknown) : ICommand<ReceiptCountResultDto>
+    bool LotUnknown,
+    Guid? HandlingUnitId = null) : ICommand<ReceiptCountResultDto>
 {
     public static RecordReceiptCountCommand From(Guid tenantId, Guid receiptId, RecordReceiptCountRequest request)
     {
@@ -46,7 +47,8 @@ public sealed record RecordReceiptCountCommand(
             request.DeviceId,
             request.CountedAt,
             request.UnreadableLabel,
-            request.LotUnknown);
+            request.LotUnknown,
+            request.HandlingUnitId);
     }
 }
 
@@ -110,6 +112,7 @@ public sealed class RecordReceiptCountHandler(
     ReceivingCountRules rules,
     TaskIncidentRecorder evidenceRecorder,
     ReceivingIncidents incidents,
+    IHandlingUnitRepository units,
     IValidator<RecordReceiptCountCommand> validator)
     : ICommandHandler<RecordReceiptCountCommand, ReceiptCountResultDto>
 {
@@ -179,6 +182,10 @@ public sealed class RecordReceiptCountHandler(
                 WmsErrorCodes.IncidentEvidenceInvalid, "Las fotos sólo acompañan a un conteo dañado.");
         }
 
+        // T3b §5.2: la placa es de esta recepción; mientras cuenta, además, se está armando. Un conteo tardío la nombra igual y su
+        // novedad la guarda (§6.6): la placa ya pudo cerrarse, así que ahí sólo se exige que sea de la recepción.
+        await EnsureHandlingUnitAsync(command, condition, receipt.Id, requireBuilding: !late, cancellationToken);
+
         if (late)
         {
             return new CountAttempt(null, new LateCountContext(document, receipt), evidence);
@@ -209,7 +216,8 @@ public sealed class RecordReceiptCountHandler(
             command.PhotoFileIds,
             command.RawCode,
             command.DeviceId,
-            command.CountedAt);
+            command.CountedAt,
+            command.HandlingUnitId);
         var count = ReceiptCount.Record(command.TenantId, receipt.Id, input, member, key);
 
         // La regla de suma no negativa se revisa bajo el candado de la recepción.
@@ -270,9 +278,19 @@ public sealed class RecordReceiptCountHandler(
             command.LotUnknown,
             command.PhotoFileIds,
             command.CountedAt.ToUniversalTime(),
-            member);
+            member,
+            command.HandlingUnitId);
         var subject = new IncidentSubject(
-            null, null, null, command.VariantId, null, null, null, Math.Abs(command.Delta), InboundSourceLineId: lineId);
+            null,
+            null,
+            null,
+            command.VariantId,
+            null,
+            null,
+            null,
+            Math.Abs(command.Delta),
+            InboundSourceLineId: lineId,
+            HandlingUnitId: command.HandlingUnitId);
         var incident = await incidents.ReportAsync(
             document,
             receipt.Id,
@@ -291,5 +309,32 @@ public sealed class RecordReceiptCountHandler(
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
+    }
+
+    // T3b §5.2 y D-3. Lo dañado se aparta: no entra en una placa. Una placa que no existe en el tenant, que no salió de esta recepción o
+    // (contando) que ya no se está armando es inválida, sin decir cuál de las tres: la del otro tenant no se confirma.
+    private async Task EnsureHandlingUnitAsync(
+        RecordReceiptCountCommand command, ReceiptCondition condition, Guid receiptId, bool requireBuilding, CancellationToken cancellationToken)
+    {
+        if (command.HandlingUnitId is not { } unitId)
+        {
+            return;
+        }
+
+        if (condition == ReceiptCondition.Damaged)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.ReceiptHandlingUnitDamaged, "Lo dañado se aparta: no se cuenta dentro de una caja o un palet.");
+        }
+
+        var unit = await units.FindAsync(command.TenantId, unitId, cancellationToken);
+        if (unit is null
+            || unit.SourceType != HandlingUnitSources.Receipt
+            || unit.SourceId != receiptId
+            || (requireBuilding && unit.Status != HandlingUnitStatus.Building))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.ReceiptHandlingUnitInvalid, "Esa caja o palet no es de esta recepción.");
+        }
     }
 }

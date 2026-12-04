@@ -16,7 +16,8 @@ public sealed record IncidentSubject(
     decimal? ActualQty,
     Guid? InboundDocumentId = null,
     Guid? ReceiptId = null,
-    Guid? InboundSourceLineId = null)
+    Guid? InboundSourceLineId = null,
+    Guid? HandlingUnitId = null)
 {
     public static IncidentSubject Empty { get; } = new(null, null, null, null, null, null, null, null);
 }

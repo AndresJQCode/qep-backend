@@ -44,7 +44,8 @@ public sealed record InboundLineDto(
 /// <summary>La fila de cada recepción del documento: lo justo para que la pantalla pinte el historial y sepa cuál está en conteo.
 /// <c>Version</c> es la que <c>confirm</c> y <c>discard</c> mandan. <c>StartedByName</c> y <c>ConfirmedByName</c> se resuelven en el servidor,
 /// en lote (BFF: la pantalla pinta «quién contó» en cada fila sin un viaje por recepción); son nulos si la persona no tiene nombre y
-/// <c>ConfirmedByName</c> también mientras la recepción no se confirma.</summary>
+/// <c>ConfirmedByName</c> también mientras la recepción no se confirma. <c>HandlingUnitCount</c> (T3b §7, BFF) son las cajas y palets que
+/// se abrieron en la recepción, en cualquier estado: la consola lo muestra sin abrir la recepción.</summary>
 public sealed record ReceiptSummaryDto(
     Guid Id,
     string Status,
@@ -54,7 +55,8 @@ public sealed record ReceiptSummaryDto(
     DateTimeOffset? ConfirmedAt,
     long Version,
     string? StartedByName,
-    string? ConfirmedByName);
+    string? ConfirmedByName,
+    int HandlingUnitCount);
 
 /// <summary>La ficha del documento de entrada, todo lo que la pantalla de recepción dibuja en una llamada. <c>CountingReceiptId</c> es
 /// la recepción en conteo, si hay una: la pantalla no la busca en <c>Receipts</c>. <c>Version</c> es la que <c>close</c> manda y sube

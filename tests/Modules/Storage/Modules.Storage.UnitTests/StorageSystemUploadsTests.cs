@@ -249,6 +249,178 @@ public sealed class StorageSystemUploadsTests
         Assert.Equal(("storage.file.uploaded", "success", true), (audit.Action, audit.Outcome, audit.System));
     }
 
+    // Spec 2026-12-03, R1: la imagen de un producto que sube el servidor (Shopify, mayorista) se optimiza igual que la de la consola,
+    // después del antivirus y antes de promover: lo que queda en files/ es lo optimizado, con su tipo, su nombre y su tamaño.
+    [Fact]
+    public async Task StoringAProductImageReplacesItWithItsOptimizedVersion()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+
+        var stored = await fixture.Uploads.StoreAsync(
+            TenantId, FileOwnerType.Product, Guid.CreateVersion7(), "foto.jpg", "image/jpeg", original, 10 * 1024 * 1024, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, stored.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        var processed = fixture.Images.Processed.Content;
+        Assert.Equal(("foto.webp", "image/webp", (long)processed.Length),
+            (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(processed)), resource.Checksum);
+        Assert.StartsWith("files/", resource.StorageKey, StringComparison.Ordinal);
+        Assert.Equal(processed, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        var call = Assert.Single(fixture.Images.Calls);
+        Assert.Equal((FileOwnerType.Product, original), (call.OwnerType, call.Content));
+    }
+
+    // Revisión de seguridad del bloque 2: si lo que quedó en staging después de subir lo procesado no es lo que el servidor escribió
+    // (un cliente con la URL firmada la reescribió en el medio), no se promueve: se promovería algo que no pasó por el optimizador ni
+    // por el antivirus. Mismo helper para el producto y el chatbot (y el comprobante).
+    [Theory]
+    [InlineData(FileOwnerType.Product)]
+    [InlineData(FileOwnerType.ChatbotMedia)]
+    public async Task AStagingKeyRewrittenAfterTheProcessedUploadIsNotPromoted(FileOwnerType ownerType)
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var session = ownerType is FileOwnerType.ChatbotMedia
+            ? await fixture.OpenChatbotMediaAsync("foto.jpg", "image/jpeg", original)
+            : await fixture.Uploads.OpenAsync(
+                TenantId, FileOwnerType.Product, TenantId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var stagingKey = Assert.Single(fixture.Repository.Items).StorageKey;
+        fixture.Storage.Put(stagingKey, original);
+        fixture.Storage.OverwriteAfterUpload = Bytes(4096, fill: 0x66);
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, ownerType, TenantId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Rejected, result.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal(FileResourceStatus.Quarantined, resource.Status);
+        Assert.Equal(stagingKey, resource.StorageKey);
+        Assert.DoesNotContain(fixture.Storage.Keys, key => key.StartsWith("files/", StringComparison.Ordinal));
+        var audit = Assert.Single(fixture.Audit.Entries);
+        Assert.Equal(("storage.file.rejected", true), (audit.Action, audit.System));
+    }
+
+    // Revisión final: si algo falla entre el reemplazo en staging y el guardado (acá, la promoción), la base vuelve a PendingUpload con
+    // el tamaño declarado pero staging ya tiene lo procesado. El reintento no puede leerlo como un tamaño falso y ponerlo en cuarentena:
+    // reconoce su propia salida y sigue, sin volver a procesar.
+    [Fact]
+    public async Task ARetryAfterAFailureBetweenTheReplaceAndTheSaveIsNotQuarantined()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var productId = Guid.CreateVersion7();
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.Product, productId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var pending = Assert.Single(fixture.Repository.Items);
+        fixture.Storage.Put(pending.StorageKey, original);
+        fixture.Storage.FailNextPromote = true;
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, Ct));
+        // La transacción no se guardó: la fila es la de antes, como la vuelve a leer el reintento.
+        fixture.Repository.Items[0] = FileResource.CreatePendingUpload(
+            pending.Id, TenantId, productId, FileOwnerType.Product, "foto.jpg", "image/jpeg", original.Length, pending.StorageKey,
+            Now);
+
+        var retried = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, retried.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        var processed = fixture.Images.Processed.Content;
+        Assert.Equal(("foto.webp", "image/webp", (long)processed.Length), (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(processed, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        Assert.Single(fixture.Images.Calls);
+        Assert.Equal([resource.StorageKey], fixture.Storage.Keys);
+    }
+
+    // Desde que se reemplaza staging hasta que se guarda, el token del cliente ya no corta: un corte a mitad dejaría staging
+    // reemplazado y la fila sin guardar.
+    [Fact]
+    public async Task TheClientTokenDoesNotCancelFromTheReplaceToTheSave()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var productId = Guid.CreateVersion7();
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.Product, productId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var stagingKey = Assert.Single(fixture.Repository.Items).StorageKey;
+        fixture.Storage.Put(stagingKey, original);
+        using var client = new CancellationTokenSource();
+        fixture.Storage.AfterUpload = key =>
+        {
+            if (key == stagingKey)
+            {
+                client.Cancel();
+            }
+        };
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, client.Token);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        Assert.Equal(FileResourceStatus.Available, Assert.Single(fixture.Repository.Items).Status);
+    }
+
+    // Una imagen que el motor no puede leer (o de más de 40 MP) queda en cuarentena con el código de hoy, como un comprobante.
+    [Theory]
+    [InlineData("storage.image.invalid")]
+    [InlineData("storage.image.dimensions_too_large")]
+    public async Task AnUnprocessableProductImageIsRejected(string code)
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        fixture.Images.Failure = new StorageDomainException(code, "The uploaded image could not be processed.");
+
+        var stored = await fixture.Uploads.StoreAsync(
+            TenantId, FileOwnerType.Product, Guid.CreateVersion7(), "foto.jpg", "image/jpeg", Bytes(64, 0x10), 10 * 1024 * 1024, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Rejected, stored.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal((FileResourceStatus.Quarantined, "foto.jpg"), (resource.Status, resource.Name));
+        var audit = Assert.Single(fixture.Audit.Entries);
+        Assert.Equal(("storage.file.rejected", "image_processing_failed", true), (audit.Action, audit.Outcome, audit.System));
+    }
+
+    // Un dueño sin perfil (acá un adjunto de Soporte) se guarda tal cual: el procesador dice que no y no se le pasa el contenido.
+    [Fact]
+    public async Task AnImageOfAnOwnerWithoutProfileIsLeftIntact()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var ownerId = Guid.NewGuid();
+        var original = Bytes(512, fill: 0x44);
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.SupportTicket, ownerId, "captura.png", "image/png", original.Length, 1024 * 1024, Ct);
+        fixture.Storage.Put(Assert.Single(fixture.Repository.Items).StorageKey, original);
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.SupportTicket, ownerId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        Assert.Equal(("captura.png", "image/png", (long)original.Length), (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(original, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        Assert.Empty(fixture.Images.Calls);
+    }
+
+    // ChatbotMedia sigue en su camino (el compresor de Mensajería y el tope de 5 MB de Meta): el procesador de Storage no lo toca.
+    [Fact]
+    public async Task AChatbotImageIsNotSentToTheStorageImageProcessor()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.ChatbotMedia);
+        var session = await fixture.OpenChatbotMediaAsync("catalogo.png", "image/png", Bytes(2048, fill: 0x10));
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.ChatbotMedia, TenantId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        Assert.Equal(1, fixture.Media.ShrinkCalls);
+        Assert.Empty(fixture.Images.Calls);
+    }
+
     [Fact]
     public async Task StoringAMismatchedContentIsRejected()
     {
@@ -434,11 +606,13 @@ public sealed class StorageSystemUploadsTests
             Inspector = new FixedContentInspector(contentMatches);
             Scanner = new FixedScanner(verdict);
             Uploads = new StorageSystemUploads(
-                Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), new NoProofProcessing(), Media,
+                Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), Images, Media,
                 Scanner, UnitOfWork, Audit, new FixedClock(Now));
         }
 
         public FakeChatbotMediaProcessing Media { get; } = new();
+
+        public FakeUploadedImageProcessor Images { get; } = new();
 
         public ListFileResourceRepository Repository { get; } = new();
 
@@ -484,7 +658,7 @@ public sealed class StorageSystemUploadsTests
         }
 
         public CompleteUploadHandler MemberHandler(IExecutionContext context) =>
-            new(Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), new NoProofProcessing(), Media,
+            new(Repository, FixedTenantModules.Simulated, Storage, Inspector, new NoVariants(), Images, Media,
                 Scanner, UnitOfWork, Audit, context, new FixedClock(Now));
     }
 
@@ -565,17 +739,37 @@ public sealed class StorageSystemUploadsTests
 
         public Task PromoteAsync(string sourceKey, string destinationKey, string expectedChecksum, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FailNextPromote)
+            {
+                FailNextPromote = false;
+                throw new IOException("R2 se cayó a mitad de la promoción.");
+            }
+
             _objects[destinationKey] = _objects[sourceKey];
             return Task.CompletedTask;
         }
+
+        /// <summary>La próxima promoción falla con un error transitorio, como un corte de red con R2.</summary>
+        public bool FailNextPromote { get; set; }
+
+        /// <summary>Se llama después de cada <c>UploadAsync(byte[])</c> con la clave subida.</summary>
+        public Action<string>? AfterUpload { get; set; }
 
         public Task<byte[]> DownloadAsync(string key, CancellationToken cancellationToken) => Task.FromResult(_objects[key]);
 
         public Task UploadAsync(string key, byte[] content, string contentType, CancellationToken cancellationToken)
         {
-            _objects[key] = content;
+            // Un cliente con la URL firmada de staging que reescribe la clave justo después de que el servidor sube lo procesado.
+            _objects[key] = OverwriteAfterUpload ?? content;
+            AfterUpload?.Invoke(key);
             return Task.CompletedTask;
         }
+
+        /// <summary>Si no es null, lo que queda en la clave después de cada <c>UploadAsync</c> en vez de lo subido.</summary>
+        public byte[]? OverwriteAfterUpload { get; set; }
+
+        public string ChecksumOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
         public Task UploadAsync(
             string key, Stream content, long contentLength, string contentType, CancellationToken cancellationToken) =>
@@ -642,11 +836,25 @@ public sealed class StorageSystemUploadsTests
         }
     }
 
-    private sealed class NoProofProcessing : IPaymentProofImageProcessor
+    /// <summary>El puerto que optimiza la imagen de un dueño con perfil: sólo procesa los dueños de <see cref="Supported"/> y devuelve
+    /// lo configurado, o lanza el error configurado (imagen ilegible o demasiado grande).</summary>
+    internal sealed class FakeUploadedImageProcessor : IUploadedImageProcessor
     {
-        public bool Supports(string mimeType) => false;
+        public HashSet<FileOwnerType> Supported { get; } = [];
 
-        public Task<ProcessedPaymentProofImage> ProcessAsync(byte[] content, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public ProcessedImage Processed { get; set; } = new([0x52, 0x49, 0x46, 0x46, 0x01], "image/webp", ".webp", 1600, 1200);
+
+        public StorageDomainException? Failure { get; set; }
+
+        public List<(FileOwnerType OwnerType, byte[] Content)> Calls { get; } = [];
+
+        public bool Supports(FileOwnerType ownerType, string mimeType) =>
+            Supported.Contains(ownerType) && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+
+        public Task<ProcessedImage> ProcessAsync(FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken)
+        {
+            Calls.Add((ownerType, content));
+            return Failure is { } failure ? Task.FromException<ProcessedImage>(failure) : Task.FromResult(Processed);
+        }
     }
 }
