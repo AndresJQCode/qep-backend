@@ -75,7 +75,7 @@ internal sealed partial class TaskWorld
 
     public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
 
-    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles(), IncidentRepository());
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles(), IncidentRepository(), HandlingUnitRepository());
 
     /// <summary>Cuántas veces se pidió una consulta de candidatas por línea (<c>FindAsync</c>) y cuántas en lote (<c>FindForLinesAsync</c>).</summary>
     public int PutawaySingleReads { get; set; }
