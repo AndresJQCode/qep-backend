@@ -675,7 +675,12 @@ public sealed class WarehouseTask
     /// <summary>La saca del pool; conserva a quién está asignada y borra el reclamo que haya quedado de un lease vencido.</summary>
     public void Hold(Guid by, string? reason, DateTimeOffset now)
     {
-        EnsureStatus("hold", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        // Spec T6 §5.3: una NeedsRecovery siempre tiene mercancía en la mano; responde stock_in_hand, no invalid_transition.
+        if (Status != WarehouseTaskStatus.NeedsRecovery)
+        {
+            EnsureStatus("hold", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        }
+
         EnsureNoStockInHand();
         var detail = OptionalReason(reason);
 
@@ -768,16 +773,20 @@ public sealed class WarehouseTask
 
     public void Unassign(Guid by, DateTimeOffset now)
     {
-        EnsureStatus("unassign", WarehouseTaskStatus.Planned, WarehouseTaskStatus.Assigned);
+        // T6 §5.3: dejaría una tarea con mercancía en la mano fuera de la mano de alguien. Una NeedsRecovery siempre la tiene, así que
+        // responde stock_in_hand antes que invalid_transition.
+        if (Status != WarehouseTaskStatus.NeedsRecovery)
+        {
+            EnsureStatus("unassign", WarehouseTaskStatus.Planned, WarehouseTaskStatus.Assigned);
+        }
+
+        EnsureNoStockInHand();
 
         // Una planeada sin asignado no tiene qué quitar.
         if (AssignedMemberId is null)
         {
             throw new TaskTransitionException(Status.ToString(), "unassign");
         }
-
-        // T6 §5.3: dejaría una tarea con mercancía en la mano fuera de la mano de alguien.
-        EnsureNoStockInHand();
 
         AssignedMemberId = null;
         OfferExpiresAt = null;
