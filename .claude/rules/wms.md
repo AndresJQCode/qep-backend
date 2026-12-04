@@ -31,8 +31,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tarea, que la cargue antes de bloquearla o que la bloquee después de postear reabre las carreras de la cola offline y los deadlocks. Y
   quien pueda dejar una tarea en `InProgress` toma primero el lock del operario, o el choque llega al índice
   `IX_tasks_member_in_progress` como 409 sin `taskId`.
-- **`Heartbeat` y `ExtendLeaseTo` no suben `version` a propósito**: si la subieran, cada latido (2 min) o cada renovación del barrido
-  dejaría en 412 la pantalla del supervisor. `ExtendLeaseTo` tampoco mueve `LastActivityAt` (D-5 del spec 2026-12-01: estar conectado no
+- **`ExtendLeaseTo` no sube `version` a propósito** (el latido HTTP y su `Heartbeat` de dominio se retiraron en R2, 2026-12-03): si la
+  subiera, cada renovación del barrido o del hub dejaría en 412 la pantalla del supervisor. `ExtendLeaseTo` tampoco mueve `LastActivityAt` (D-5 del spec 2026-12-01: estar conectado no
   es actividad) y nunca acorta el lease (`max`): no lo cambies por un `Renew`.
 - **El reclamo de una tarea se mantiene vivo por la conexión al hub, no por el latido** (spec 2026-12-01, R1). Tres caminos, todos por
   `WarehouseTask.ExtendLeaseTo`: (1) `WmsClaimConnectionObserver` (segundo `IAppMemberConnectionObserver` de Wms, separado de
@@ -43,11 +43,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   está y ya pasó su plazo; (3) el `PUT /me/availability` que deja `Paused`/`OffShift` corre el plazo desde el cambio. **La pasada avanza
   por keyset `(lease_expires_at, id)` y termina con un lote que no viene lleno**: las filas no vivas y sin vencer vuelven en cada lote, y un
   «mientras venza algo» no termina. Si preguntar la presencia falla, ese tenant **ni vence ni renueva** en la pasada (al revés que la
-  señal, que cuenta como conectado y escribe). `RunOnceAsync` sigue devolviendo cuántas venció. `POST /tasks/{id}/heartbeat` queda igual
-  por la app vieja, con un log `Information` por llamada para medir cuándo retirarlo (R2, D-3).
+  señal, que cuenta como conectado y escribe). `RunOnceAsync` sigue devolviendo cuántas venció. `POST /tasks/{id}/heartbeat` se retiró en
+  R2 (2026-12-03, D-3): ya no existe la ruta y responde 404.
 - **Con más de una réplica, «conectado» del barrido de reclamos exige `Valkey:Areas:Presence`**: sin el área pregunta la presencia de su
   pod y **vencería el reclamo de un operario conectado a otro pod mientras trabaja** (regresión frente al latido). Valkey caído responde
   el registro del pod sin lanzar: el riesgo existe mientras dure la caída y se acepta, como en la señal.
+- **Los dos observadores del hub comparten el `DbContext` del scope: el que falla descarta lo suyo antes de relanzar** (tarjeta
+  `mY3zIw5J`, punto 1). `WmsConnectionObserver` y `WmsClaimConnectionObserver` envuelven su trabajo en try/catch y llaman
+  `IWmsUnitOfWork.DiscardPendingChanges()` antes del `throw`; sin eso, los cambios a medias del que falló viajan en el `SaveChanges` del
+  otro, o deshacen la extensión del lease. Un observador nuevo en ese scope hace lo mismo.
+- **Riesgos aceptados del reclamo por el hub** (decisión del owner, 2026-12-03, tarjeta `mY3zIw5J`, puntos 2 a 4; sólo se documentan):
+  (2) dos carreras de ventana estrecha entre `TaskLeaseSweeper` y el observador al desconectar o reconectar, que no le quitan la tarea a
+  quien sigue conectado; (3) varias réplicas sin `Valkey:Areas:Presence`, el punto de arriba; (4) durante un rolling deploy, un estado de
+  disponibilidad desconocido cuenta como trabajando. Si alguno se vuelve real, se abre tarjeta con la prueba que lo reproduce.
 - **El reclamante oye en vivo que perdió la tarea** (spec 2026-12-01 §6.2): `wmsTaskChanged` con `kind: "LeaseExpired"` cuando el
   barrido vence su lease, y `kind: "Claimed"` cuando otra persona reclama la que él conservaba vencida. Sólo en vivo, sin campana.
   `WmsTaskNoticePlanner` lo decide por transición (`InProgress` → no `InProgress` con el hecho `LeaseExpired`; reclamante anterior

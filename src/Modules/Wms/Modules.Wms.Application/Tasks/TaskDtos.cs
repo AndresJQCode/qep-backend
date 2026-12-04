@@ -299,13 +299,9 @@ public sealed record MyTasksDto(TaskDto? Current, IReadOnlyList<TaskSummaryDto> 
 /// <summary><c>Task</c> nulo: no hay nada para hacer, y la ruta responde 204.</summary>
 public sealed record NextTaskResultDto(TaskDto? Task);
 
-public sealed record TaskLeaseDto(DateTimeOffset LeaseExpiresAt);
-
 public sealed record NextTaskRequest(Guid WarehouseId, string? DeviceId);
 
 public sealed record ClaimTaskRequest(string? DeviceId);
-
-public sealed record HeartbeatTaskRequest(Guid LeaseToken);
 
 /// <summary><c>Reason</c> es el nombre del motivo: <c>ShiftEnd</c>, <c>CannotReach</c>, <c>Skipped</c> u <c>Other</c>.</summary>
 public sealed record UnclaimTaskRequest(Guid LeaseToken, string? Reason);

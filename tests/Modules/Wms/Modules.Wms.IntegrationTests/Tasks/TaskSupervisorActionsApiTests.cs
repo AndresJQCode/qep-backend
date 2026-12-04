@@ -185,7 +185,7 @@ public sealed class TaskSupervisorActionsApiTests
         var claimed = NewMove(s, s.BinA, destination);
         var at = DateTimeOffset.UtcNow.AddMinutes(-20);
         claimed.Claim(worker, "zebra-01", at);
-        claimed.Heartbeat(worker, claimed.LeaseToken!.Value, DateTimeOffset.UtcNow);
+        claimed.RenewClaim(worker, "zebra-01", DateTimeOffset.UtcNow);
         await SaveAsync(factory, claimed);
 
         var board = await s.Manager.GetFromJsonAsync<TaskBoardDto>(

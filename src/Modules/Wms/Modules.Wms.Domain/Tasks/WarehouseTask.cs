@@ -956,14 +956,6 @@ public sealed class WarehouseTask
         };
     }
 
-    /// <summary>Sólo extiende el lease: sin evento ni versión, para no invalidar la que el supervisor tiene en pantalla. No reanuda un
-    /// lease vencido.</summary>
-    public void Heartbeat(Guid memberId, Guid leaseToken, DateTimeOffset now)
-    {
-        EnsureValidLease(memberId, leaseToken);
-        Renew(now);
-    }
-
     /// <summary>Spec 2026-12-01 §4.3: el servidor corre el lease solo, sin latido de la app. El hub lo llama al conectar y al cerrar la
     /// última conexión del miembro (el plazo cuenta desde ahí), el barrido mientras sigue conectado y la pausa o el fin de turno (el plazo
     /// cuenta desde el cambio). Nunca acorta (una confirmación pudo dejarlo más lejos), no sube la versión ni deja hecho (como el latido:

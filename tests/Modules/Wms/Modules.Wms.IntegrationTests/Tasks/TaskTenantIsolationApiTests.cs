@@ -42,7 +42,6 @@ public sealed class TaskTenantIsolationApiTests
             (HttpMethod.Post, $"{url}/{task.Id}/lines/{line}/cancel", new { reason = "x", version = task.Version }),
             (HttpMethod.Post, $"{url}/next", new { warehouseId = w, deviceId = "zebra-01" }),
             (HttpMethod.Post, $"{url}/{task.Id}/claim", new { deviceId = "zebra-01" }),
-            (HttpMethod.Post, $"{url}/{task.Id}/heartbeat", new { leaseToken = token }),
             (HttpMethod.Post, $"{url}/{task.Id}/unclaim", new { leaseToken = token, reason = "ShiftEnd" }),
             (HttpMethod.Post, $"{url}/{task.Id}/lines/{line}/short", new
             {
