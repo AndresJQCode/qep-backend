@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BuildingBlocks.Application;
 using Modules.Storage.Domain;
 
@@ -7,8 +8,9 @@ namespace Modules.Storage.Application;
 /// El núcleo de completar una subida, común al handler de la consola (<see cref="CompleteUploadHandler"/>) y a la subida sin miembro
 /// (<see cref="StorageSystemUploads"/>, plan F31 de Soporte fase 3). Quien llama ya autorizó, cargó el recurso de su tenant y pasó el
 /// guard de módulo; acá van, en este orden, el stat del objeto, el tamaño, los magic bytes, el antivirus, la imagen optimizada
-/// según el perfil del dueño, las variantes o el comprobante, la promoción, la auditoría y el guardado. No conoce al llamador: con <c>actorId</c> la auditoría sale a nombre de esa
-/// persona y sin él, de sistema. Lanza las mismas excepciones que lanzaba el handler, que es el contrato de la consola.
+/// según el perfil del dueño, las variantes o el comprobante, la promoción, la auditoría y el guardado. No conoce al llamador: con
+/// <c>actorId</c> la auditoría sale a nombre de esa persona y sin él, de sistema. Lanza las mismas excepciones que lanzaba el handler,
+/// que es el contrato de la consola.
 /// </summary>
 internal sealed class UploadCompletion(
     IObjectStorage objectStorage,
@@ -30,11 +32,18 @@ internal sealed class UploadCompletion(
 
         var now = clock.UtcNow;
         var declaredSizeBytes = resource.SizeBytes;
+        var stagingKey = resource.StorageKey;
+        // Revisión final de la spec 2026-12-03: si un intento anterior reemplazó staging por lo procesado y falló antes de guardar, la
+        // fila vuelve con el tamaño declarado y staging trae otro. El marcador que sólo escribe el servidor dice si es su propia salida.
+        var resumed = stored.SizeBytes != declaredSizeBytes
+            ? await FindProcessedMarkerAsync(stagingKey, stored, cancellationToken)
+            : null;
         resource.CompleteUpload(stored.Checksum, stored.SizeBytes, now);
 
         // El tamaño guardado tiene que ser el declarado: la URL firmada no lo acota, y el declarado ya pasó por el tope de quien abrió
         // la sesión (25 MB en la consola, el suyo en una subida sin miembro). El techo es el del dueño: 100 MB para un ChatbotMedia.
-        if (stored.SizeBytes != declaredSizeBytes || stored.SizeBytes > FileUploadPolicy.MaxSizeBytesFor(resource.OwnerType))
+        if ((resumed is null && stored.SizeBytes != declaredSizeBytes)
+            || stored.SizeBytes > FileUploadPolicy.MaxSizeBytesFor(resource.OwnerType))
         {
             resource.Quarantine(now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -43,7 +52,12 @@ internal sealed class UploadCompletion(
                 "The uploaded object exceeds the maximum allowed size.");
         }
 
-        var content = await objectStorage.DownloadAsync(resource.StorageKey, cancellationToken);
+        if (resumed is not null)
+        {
+            resource.ReplaceContentWithProcessedImage(resumed.MimeType, resumed.Extension, stored.Checksum, stored.SizeBytes, now);
+        }
+
+        var content = await objectStorage.DownloadAsync(stagingKey, cancellationToken);
         if (!ContentMatches(resource, content))
         {
             resource.Quarantine(now);
@@ -54,29 +68,47 @@ internal sealed class UploadCompletion(
                 "The file content does not match its declared type.");
         }
 
+        // Ya procesada (reintento): no se vuelve a procesar, que recomprimiría lo comprimido.
+        var processedInStaging = resumed is not null;
         string? promotedStagingKey = null;
         var verdict = await scanner.ScanAsync(content, cancellationToken);
         if (verdict is FileScanResult.Clean && resource.OwnerType is FileOwnerType.PaymentProof)
         {
-            await KeepPaymentProofInStagingAsync(resource, actorId, content, now, cancellationToken);
+            // Spec 2026-09-16, D4 y D8: un comprobante no se promueve a files/ ni lleva miniatura; espera en staging/ hasta que se
+            // adjunta a un pedido. Si es imagen se reemplaza ahí mismo por su versión procesada (D7); un PDF queda tal cual (D1).
+            if (!processedInStaging && uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
+            {
+                var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
+                cancellationToken = CancellationToken.None;
+                await ReplaceInStagingAsync(resource, actorId, processed.Content, processed.MimeType, processed.Extension, now);
+                processedInStaging = true;
+            }
+
+            resource.MarkClean(now);
         }
         else if (verdict is FileScanResult.Clean)
         {
             var promotedChecksum = stored.Checksum;
-            if (NeedsShrinking(resource, content))
+            if (!processedInStaging && NeedsShrinking(resource, content))
             {
-                (content, promotedChecksum) = await ShrinkChatbotImageAsync(resource, actorId, content, now, cancellationToken);
+                var shrunk = await ShrinkChatbotImageAsync(resource, actorId, content, now, cancellationToken);
+                cancellationToken = CancellationToken.None;
+                promotedChecksum = await ReplaceInStagingAsync(
+                    resource, actorId, shrunk.Content, shrunk.MimeType, shrunk.Extension, now);
+                content = shrunk.Content;
+                processedInStaging = true;
             }
-            else if (uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
+            else if (!processedInStaging && uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
             {
                 // Spec 2026-12-03, R1: la imagen de un dueño con perfil se optimiza antes de la miniatura, que sale de lo optimizado.
                 var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
+                cancellationToken = CancellationToken.None;
                 promotedChecksum = await ReplaceInStagingAsync(
-                    resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
+                    resource, actorId, processed.Content, processed.MimeType, processed.Extension, now);
                 content = processed.Content;
+                processedInStaging = true;
             }
 
-            var stagingKey = resource.StorageKey;
             var finalKey = StorageKey.FinalFor(resource.TenantId, resource.Id, resource.CreatedAt);
             IReadOnlyList<GeneratedFileVariant> variants;
             try
@@ -124,6 +156,11 @@ internal sealed class UploadCompletion(
         {
             await objectStorage.DeleteAsync(promotedStagingKey, cancellationToken);
         }
+
+        if (processedInStaging)
+        {
+            await objectStorage.DeleteAsync(StorageKey.ProcessedMarkerFor(stagingKey), cancellationToken);
+        }
     }
 
     // Spec 2026-11-18: el inspector de la consola no conoce video ni audio. Un ChatbotMedia lo revisa el sniffer de Mensajería (por el
@@ -142,7 +179,7 @@ internal sealed class UploadCompletion(
 
     // La imagen comprimida reemplaza a la original en la misma clave de staging, como un comprobante (D7): de ahí sale a variantes y a
     // la promoción. Ilegible = cuarentena, igual que una imagen que el generador de variantes no puede leer.
-    private async Task<(byte[] Content, string Checksum)> ShrinkChatbotImageAsync(
+    private async Task<ProcessedChatbotImage> ShrinkChatbotImageAsync(
         FileResource resource,
         Guid? actorId,
         byte[] content,
@@ -159,29 +196,7 @@ internal sealed class UploadCompletion(
                 "The uploaded image could not be decoded.");
         }
 
-        var checksum = await ReplaceInStagingAsync(
-            resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
-        return (processed.Content, checksum);
-    }
-
-    // Spec 2026-09-16, D4 y D8: un comprobante no se promueve a files/ ni lleva miniatura; espera en
-    // staging/ hasta que se adjunta a un pedido. Si es imagen se reemplaza ahí mismo por su versión
-    // procesada (D7), así la conversión sólo tiene que moverlo; un PDF queda tal cual (D1).
-    private async Task KeepPaymentProofInStagingAsync(
-        FileResource resource,
-        Guid? actorId,
-        byte[] content,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        if (uploadedImageProcessor.Supports(resource.OwnerType, resource.MimeType))
-        {
-            var processed = await ProcessImageAsync(resource, actorId, content, now, cancellationToken);
-            await ReplaceInStagingAsync(
-                resource, actorId, processed.Content, processed.MimeType, processed.Extension, now, cancellationToken);
-        }
-
-        resource.MarkClean(now);
+        return processed;
     }
 
     // Una imagen que el motor no puede leer (o de más de 40 MP) deja el recurso en cuarentena y sale con el código del motor.
@@ -203,31 +218,39 @@ internal sealed class UploadCompletion(
         }
     }
 
-    // La imagen procesada reemplaza a la original en la misma clave de staging (D7), sea comprobante, chatbot o dueño con perfil. El
-    // checksum es el que informa el almacenamiento sobre lo que quedó guardado, y tiene que ser el de lo que el servidor subió: la URL
-    // firmada de staging sigue viva, y si un cliente reescribió la clave en el medio se promovería (PromoteAsync casa contra este
-    // checksum) un contenido que no pasó por el optimizador ni por el antivirus. Entonces no se promueve: cuarentena, como un
-    // contenido que no es lo que dice.
+    // La imagen procesada reemplaza a la original en la misma clave de staging (D7), sea comprobante, chatbot o dueño con perfil.
+    // Desde acá hasta el guardado no corta el token del cliente: staging ya no es lo que dice la fila.
+    // Primero el marcador (una clave que sólo escribe el servidor, sin URL firmada) con el checksum, el tamaño, el tipo y la extensión
+    // de lo que se va a subir: si algo falla antes de guardar, el reintento reconoce en staging su propia salida (FindProcessedMarker).
+    // El checksum que informa el almacenamiento tiene que ser el de lo que el servidor subió: la URL firmada de staging sigue viva, y si
+    // un cliente reescribió la clave en el medio se promovería (PromoteAsync casa contra este checksum) un contenido que no pasó por el
+    // optimizador ni por el antivirus. Entonces no se promueve: cuarentena, como un contenido que no es lo que dice.
     private async Task<string> ReplaceInStagingAsync(
         FileResource resource,
         Guid? actorId,
         byte[] content,
         string mimeType,
         string extension,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+        DateTimeOffset now)
     {
-        await objectStorage.UploadAsync(resource.StorageKey, content, mimeType, cancellationToken);
-        var replaced = await objectStorage.StatAsync(resource.StorageKey, cancellationToken)
+        var expectedChecksum = objectStorage.ChecksumOf(content);
+        var marker = new ProcessedMarker(expectedChecksum, content.LongLength, mimeType, extension);
+        await objectStorage.UploadAsync(
+            StorageKey.ProcessedMarkerFor(resource.StorageKey),
+            JsonSerializer.SerializeToUtf8Bytes(marker),
+            "application/json",
+            CancellationToken.None);
+        await objectStorage.UploadAsync(resource.StorageKey, content, mimeType, CancellationToken.None);
+        var replaced = await objectStorage.StatAsync(resource.StorageKey, CancellationToken.None)
             ?? throw new PreconditionRequiredException(
                 "storage.object.missing",
                 "The object has not been uploaded to storage yet.");
-        if (!string.Equals(replaced.Checksum, objectStorage.ChecksumOf(content), StringComparison.OrdinalIgnoreCase)
+        if (!string.Equals(replaced.Checksum, expectedChecksum, StringComparison.OrdinalIgnoreCase)
             || replaced.SizeBytes != content.LongLength)
         {
             resource.Quarantine(now);
             Audit(resource, actorId, "storage.file.rejected", "content_type_mismatch", now);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
             throw new StorageDomainException(
                 "storage.file.content_mismatch",
                 "The file content does not match its declared type.");
@@ -235,6 +258,39 @@ internal sealed class UploadCompletion(
 
         resource.ReplaceContentWithProcessedImage(mimeType, extension, replaced.Checksum, replaced.SizeBytes, now);
         return replaced.Checksum;
+    }
+
+    // El marcador de un reemplazo anterior que no llegó a guardarse, si staging trae exactamente lo que ese reemplazo subió (mismo
+    // checksum y mismo tamaño). Cualquier otra cosa (sin marcador, ilegible o con otro contenido en staging) es null, y el tamaño
+    // distinto del declarado se trata como siempre.
+    private async Task<ProcessedMarker?> FindProcessedMarkerAsync(
+        string stagingKey,
+        StoredObject stored,
+        CancellationToken cancellationToken)
+    {
+        var markerKey = StorageKey.ProcessedMarkerFor(stagingKey);
+        if (await objectStorage.StatAsync(markerKey, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        ProcessedMarker? marker;
+        try
+        {
+            marker = JsonSerializer.Deserialize<ProcessedMarker>(await objectStorage.DownloadAsync(markerKey, cancellationToken));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        return marker is not null
+            && marker.SizeBytes == stored.SizeBytes
+            && string.Equals(marker.Checksum, stored.Checksum, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(marker.MimeType)
+            && !string.IsNullOrWhiteSpace(marker.Extension)
+                ? marker
+                : null;
     }
 
     private async Task QuarantineUnprocessableImageAsync(
@@ -260,4 +316,7 @@ internal sealed class UploadCompletion(
             auditPublisher.PublishSystem(resource.TenantId, action, "file", resource.Id.ToString(), outcome, now);
         }
     }
+
+    /// <summary>Lo que un reemplazo en staging subió, para reconocerlo en un reintento.</summary>
+    private sealed record ProcessedMarker(string Checksum, long SizeBytes, string MimeType, string Extension);
 }

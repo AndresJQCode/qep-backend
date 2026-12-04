@@ -303,6 +303,68 @@ public sealed class StorageSystemUploadsTests
         Assert.Equal(("storage.file.rejected", true), (audit.Action, audit.System));
     }
 
+    // Revisión final: si algo falla entre el reemplazo en staging y el guardado (acá, la promoción), la base vuelve a PendingUpload con
+    // el tamaño declarado pero staging ya tiene lo procesado. El reintento no puede leerlo como un tamaño falso y ponerlo en cuarentena:
+    // reconoce su propia salida y sigue, sin volver a procesar.
+    [Fact]
+    public async Task ARetryAfterAFailureBetweenTheReplaceAndTheSaveIsNotQuarantined()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var productId = Guid.CreateVersion7();
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.Product, productId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var pending = Assert.Single(fixture.Repository.Items);
+        fixture.Storage.Put(pending.StorageKey, original);
+        fixture.Storage.FailNextPromote = true;
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, Ct));
+        // La transacción no se guardó: la fila es la de antes, como la vuelve a leer el reintento.
+        fixture.Repository.Items[0] = FileResource.CreatePendingUpload(
+            pending.Id, TenantId, productId, FileOwnerType.Product, "foto.jpg", "image/jpeg", original.Length, pending.StorageKey,
+            Now);
+
+        var retried = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, Ct);
+
+        Assert.Equal(SystemUploadOutcome.Available, retried.Outcome);
+        var resource = Assert.Single(fixture.Repository.Items);
+        var processed = fixture.Images.Processed.Content;
+        Assert.Equal(("foto.webp", "image/webp", (long)processed.Length), (resource.Name, resource.MimeType, resource.SizeBytes));
+        Assert.Equal(processed, await fixture.Storage.DownloadAsync(resource.StorageKey, Ct));
+        Assert.Single(fixture.Images.Calls);
+        Assert.Equal([resource.StorageKey], fixture.Storage.Keys);
+    }
+
+    // Desde que se reemplaza staging hasta que se guarda, el token del cliente ya no corta: un corte a mitad dejaría staging
+    // reemplazado y la fila sin guardar.
+    [Fact]
+    public async Task TheClientTokenDoesNotCancelFromTheReplaceToTheSave()
+    {
+        var fixture = new Fixture();
+        fixture.Images.Supported.Add(FileOwnerType.Product);
+        var original = Bytes(4096, fill: 0x33);
+        var productId = Guid.CreateVersion7();
+        var session = await fixture.Uploads.OpenAsync(
+            TenantId, FileOwnerType.Product, productId, "foto.jpg", "image/jpeg", original.Length, 10 * 1024 * 1024, Ct);
+        var stagingKey = Assert.Single(fixture.Repository.Items).StorageKey;
+        fixture.Storage.Put(stagingKey, original);
+        using var client = new CancellationTokenSource();
+        fixture.Storage.AfterUpload = key =>
+        {
+            if (key == stagingKey)
+            {
+                client.Cancel();
+            }
+        };
+
+        var result = await fixture.Uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.Product, productId, client.Token);
+
+        Assert.Equal(SystemUploadOutcome.Available, result.Outcome);
+        Assert.Equal(FileResourceStatus.Available, Assert.Single(fixture.Repository.Items).Status);
+    }
+
     // Una imagen que el motor no puede leer (o de más de 40 MP) queda en cuarentena con el código de hoy, como un comprobante.
     [Theory]
     [InlineData("storage.image.invalid")]
@@ -677,9 +739,22 @@ public sealed class StorageSystemUploadsTests
 
         public Task PromoteAsync(string sourceKey, string destinationKey, string expectedChecksum, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FailNextPromote)
+            {
+                FailNextPromote = false;
+                throw new IOException("R2 se cayó a mitad de la promoción.");
+            }
+
             _objects[destinationKey] = _objects[sourceKey];
             return Task.CompletedTask;
         }
+
+        /// <summary>La próxima promoción falla con un error transitorio, como un corte de red con R2.</summary>
+        public bool FailNextPromote { get; set; }
+
+        /// <summary>Se llama después de cada <c>UploadAsync(byte[])</c> con la clave subida.</summary>
+        public Action<string>? AfterUpload { get; set; }
 
         public Task<byte[]> DownloadAsync(string key, CancellationToken cancellationToken) => Task.FromResult(_objects[key]);
 
@@ -687,6 +762,7 @@ public sealed class StorageSystemUploadsTests
         {
             // Un cliente con la URL firmada de staging que reescribe la clave justo después de que el servidor sube lo procesado.
             _objects[key] = OverwriteAfterUpload ?? content;
+            AfterUpload?.Invoke(key);
             return Task.CompletedTask;
         }
 
