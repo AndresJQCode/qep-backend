@@ -134,7 +134,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `putaway_priority` se prefiere **descendente**.
 - **`location-full` no toca el ledger ni agrega un `TaskEventKind`** (un valor nuevo del enum es un riesgo de despliegue: los pods viejos leen la
   historia por nombre). Sube la `version` de la tarea y deja una novedad `LocationFull` cuyo sujeto es **el bin lleno** (`Available`), con su
-  `Count` ciego (DA-44); el orden de bloqueos es operario → tarea → `count-key` → `Count` abierto → `incident-seq` → `task-seq`, sin saldos. Los
+  `Count` ciego (DA-44); **un bin `Blocked` o `Counting` reportado lleno se ignora en silencio** (decisión del owner, 2026-12-04: sin novedad ni `Count`, mismo 200 y versión +1, sugerencia recalculada); el orden de bloqueos es operario → tarea → `count-key` → `Count` abierto → `incident-seq` → `task-seq`, sin saldos. Los
   bins que ya no se sugieren se leen de las novedades `LocationFull` con ese `source_task_line_id` (`ListFullLocationsOfLineAsync`, sin columna
   nueva ni índice: si el plan de ejecución lo pide, el índice va en una migración aparte). `QtyMismatch` se declara con `short` (no hay ruta
   propia): lo encontrado va al bin planeado y el `Count` del **muelle** (`Received`) verifica la diferencia; `DeclarableOnShort` recibe el tipo de
