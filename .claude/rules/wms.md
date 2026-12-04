@@ -19,8 +19,21 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `inventory-document:PurchaseOrder` → `incident-seq` → `task-seq` → placas (ledger) → saldos. Después del ledger, confirmar y descartar
   llaman a `ReceiptHandlingUnitSeal` (`SealAfterReceipt`), que **lee el saldo**: `Active` si tiene, `Closed` si está vacía. No la selles
   con `hasStock: false` a ciegas: un conteo tardío aceptado con la recepción todavía contando (la orden se des-confirmó y volvió) ya puso
-  saldo en una placa `Building`, y una placa `Closed` con stock es la anti-meta del spec. Lo de una placa **no genera `Putaway` ni se
-  cruza** (`PutawayLines`, `CrossDockReceiving`, `ReceivingIncidentResolver` lo filtran): espera en el muelle hasta que T4b la recoja.
+  saldo en una placa `Building`, y una placa `Closed` con stock es la anti-meta del spec. Lo de una placa **no se cruza ni genera `Putaway`
+  suelto** (`PutawayLines`, `CrossDockReceiving`, `ReceivingIncidentResolver` lo filtran): la placa entera recibe un `Putaway` de placa (T4b, abajo).
+- **El `Putaway` de placa (T4b) nace sólo para la placa lista, y la línea de placa no tiene variante.** Lista = en el muelle y no `Closed`, con
+  saldo y **todo** `Received`, sin novedad de recepción abierta (`IncidentCatalog.IsReceiving`) salvo la que se resuelve, y sin otro `Putaway` de
+  placa abierto (éste se mira con `task-seq` tomado). `HandlingUnitPutawayPlanner` lo decide **antes** del ledger con el contenido más el delta del
+  hecho; lo llaman `ReceivingStockPoster` (confirmar, `CompleteLot`, `LateCount`) y `ReceivingIncidentResolver` (`AcceptIntoStock`/`ReturnToSupplier`
+  de un sobrante con placa). Una placa `Building` sólo cuenta al confirmar su recepción (la sella en la misma transacción): almacenarla antes haría
+  chocar el confirmar con la placa cerrada en el bin. Orden de bloqueos: documento → `inventory-document` → `incident-seq` → `task-seq` → **placa**
+  → saldos, también en el rescate (`POST /tasks/putaway` con `handlingUnitId`: numera y después bloquea la placa; el alcance de la placa se
+  autoriza **antes** de compararla con la bodega y el dueño pedidos, o el 422 delata que existe). La línea de placa
+  (`WarehouseTaskLine.IsHandlingUnitLine`: variante nula, cantidad 1, `Received`) la entienden por rama propia el sugeridor
+  (`RankForHandlingUnit`: claves compartidas, todas las clases, que quepa la suma), confirmar (`HandlingUnitPutawayMover`: la placa se mueve al bin y
+  se **desarma** ahí, D-1 opción C: cada clave suelta y `Available`, el ledger la cierra), el `SyncConflict` aceptado (repite el movimiento de
+  placa), `location-full` (la placa en el sujeto, **sin `Count`**) y `short` (sólo `QtyMismatch` con 0: desarma en el muelle y deja un `Putaway`
+  suelto por clave). Un sitio nuevo que lea `line.RequireVariant()` en un `Putaway` revienta con la línea de placa.
 - **El guard del upsert es `on_hand + delta >= reserved`, y sus `CHECK` no pasan por `SaveChanges`**: el ledger escribe con `ExecuteSqlAsync`, así que un `23514` llega como `PostgresException` suelto y lo traduce `InventoryLedger` por `ConstraintName`; una rama en `WmsUnitOfWork.SaveChangesAsync` nunca se ejecutaría. Sacar más de `on_hand − reserved` es `wms.stock.insufficient` si deja `on_hand` negativo y `wms.stock.reserved` si sólo invade lo reservado.
 - **`stock_balances.reserved` lo escribe sólo el ledger, por dos caminos** (T5, D-11): `ReservationShift` (aparta o libera sin mover
   mercancía, en un lote que puede traer sólo eso) y `LedgerEntry.CarriesReservation` (la asignación viaja con el stock: origen baja
