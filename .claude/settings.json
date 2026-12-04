@@ -100,7 +100,14 @@
       "PowerShell(.\\scripts\\test-feature.ps1)",
       "PowerShell(.\\scripts\\test-feature.ps1 *)",
       "PowerShell(.\\scripts\\run-all-tests.ps1)",
-      "PowerShell(.\\scripts\\run-all-tests.ps1 *)"
+      "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadBoard",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadList",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadCard",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadChecklist",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloSearch",
+      "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloWriteCard",
+      "PowerShell($env:COMPUTERNAME)"
     ],
     "deny": [
       "PowerShell(git push*)",
@@ -169,8 +176,7 @@
     "ask": [
       "Bash(*tablero-pruebas*)",
       "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)",
-      "PowerShell(*tablero-pruebas*-*)",
-      "PowerShell(*tablero-pruebas*)"
+      "PowerShell(*tablero-pruebas*-*)"
     ]
   }
 }
