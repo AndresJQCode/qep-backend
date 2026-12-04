@@ -106,6 +106,40 @@ public sealed class CrossDockClosingTests
         await AssertInvariantAsync(f, order);
     }
 
+    // Riesgo T8 #3, pendiente de decisión del owner: lo cruzado entra al muelle Available y el sobrante de la misma recepción Received, en el mismo
+    // bin, con la misma variante y el mismo lote. El Count del faltante cuenta sólo la clave Available, pero un conteo ciego del bin no distingue
+    // las dos: lo Received que el operario cuente entra a la diferencia de lo Available. La prueba fija el estado de hoy, no lo deseable.
+    [Fact]
+    public async Task TheDockCountOfACrossDockShortCoversOnlyTheAvailableKeyThoughTheReceivedSurplusSharesTheBin()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await f.ShortOrderAsync(2m);
+        await f.ReceiveAsync(5m);
+        var (_, client) = await SeedOperatorAsync(f.Outbound.Factory);
+        using var _c = client;
+        var task = await NextCrossDockAsync(f, client);
+
+        await OkAsync(await ShortRawAsync(client, task, 0m));
+
+        var dock = f.Outbound.Setup.Receiving;
+        Assert.Equal("Available", await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT string_agg(l.stock_status, ',') FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id
+            WHERE t.type = 'Count' AND l.from_location_id = @d AND l.variant_id = @v
+            """,
+            ("d", dock),
+            ("v", f.Variant)));
+        Assert.Equal("Available|2,Received|3", await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT string_agg(status || '|' || trim_scale(on_hand)::text, ',' ORDER BY status) FROM wms.stock_balances
+            WHERE location_id = @d AND variant_id = @v AND on_hand <> 0
+            """,
+            ("d", dock),
+            ("v", f.Variant)));
+    }
+
     // §5.6: la mercancía sigue en el muelle. También si algo ya viajó (DA-35 deja la línea Short, pero con el motivo de la cancelación).
     [Theory]
     [InlineData(0)]
