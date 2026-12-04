@@ -46,6 +46,7 @@ public sealed record LockedHandlingUnit(HandlingUnit Unit, IReadOnlyList<Handlin
 /// ponerle cuarentena) y, si no, 422 <c>wms.task.handling_unit_not_ready</c> sin mover nada. Después, <c>MoveTo(bin)</c> y <b>una</b> llamada al
 /// ledger con una entrada por clave <c>(muelle, Received, placa) → (bin, Available, suelto)</c>: la placa queda sin saldo y el ledger la cierra en
 /// la misma transacción, con su ubicación en el bin. Lo usan confirmar y aceptar un <c>SyncConflict</c>.
+/// <para>§5.6 (D-4): <see cref="BreakAtDockAsync"/> la desarma en el muelle cuando no coincide con lo que muestra la app.</para>
 /// </summary>
 public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInventoryLedger ledger)
 {
@@ -100,6 +101,38 @@ public sealed class HandlingUnitPutawayMover(IHandlingUnitRepository units, IInv
                     document,
                     occurredAt,
                     overrideReason: overrideReason)),
+        ];
+        return await ledger.PostAsync(
+            new LedgerBatch(tenantId, Guid.CreateVersion7(), operationKey, actor, entries), cancellationToken);
+    }
+
+    /// <summary>Spec T4b §5.6 (D-4): desarma la placa en el muelle, una entrada por clave <c>(muelle, Received, placa) → (muelle, Received,
+    /// suelto)</c> con motivo <c>Putaway</c>, en un solo lote; el ledger la cierra al dejarla sin saldo.</summary>
+    public async Task<LedgerPosting> BreakAtDockAsync(
+        Guid tenantId,
+        Guid ownerId,
+        LockedHandlingUnit locked,
+        LedgerDocument document,
+        DateTimeOffset occurredAt,
+        LedgerActor actor,
+        string operationKey,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(locked);
+        var unit = locked.Unit;
+        var dock = unit.CurrentLocationId;
+        LedgerEntry[] entries =
+        [
+            .. locked.Contents
+                .Where(content => content.Quantity != 0m)
+                .Select(content => new LedgerEntry(
+                    new StockKey(ownerId, dock, content.VariantId, content.LotId, StockStatus.Received, unit.Id),
+                    new StockKey(ownerId, dock, content.VariantId, content.LotId, StockStatus.Received),
+                    content.Quantity,
+                    null,
+                    MovementReason.Putaway,
+                    document,
+                    occurredAt)),
         ];
         return await ledger.PostAsync(
             new LedgerBatch(tenantId, Guid.CreateVersion7(), operationKey, actor, entries), cancellationToken);
