@@ -66,24 +66,20 @@ public sealed class OutboundCrossDockClosedHook(
                 continue;
             }
 
-            var left = reservation.Status == ReservationStatus.Open && reservation.LocationId == line.FromLocationId.Value
-                ? reservation.Quantity
-                : 0m;
+            var released = CrossDockShorts.ReleaseAtDock(line, reservation);
+            var left = released?.Quantity ?? 0m;
             var (confirmed, covered) = results.GetValueOrDefault(orderLine.Id);
             results[orderLine.Id] = (confirmed + line.QuantityConfirmed, covered + line.QuantityConfirmed + left);
-            if (left == 0m)
+            if (released is null)
             {
                 continue;
             }
 
-            var key = new StockKey(
-                reservation.OwnerId, line.FromLocationId.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available);
-            releases[key] = releases.GetValueOrDefault(key) + left;
+            releases[released.Key] = releases.GetValueOrDefault(released.Key) + left;
             restored[orderLine.OrderLineId] = restored.GetValueOrDefault(orderLine.OrderLineId) + left;
-            reservation.Close();
-            if (line.CancelReason is not null)
+            if (released.Return is { } returned)
             {
-                returning.Add(new ReturnStock(line.FromLocationId.Value, reservation.VariantId, reservation.LotId?.Value, null, left));
+                returning.Add(returned);
             }
         }
 

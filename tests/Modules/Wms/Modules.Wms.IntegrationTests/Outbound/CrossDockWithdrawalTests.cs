@@ -201,6 +201,35 @@ public sealed class CrossDockWithdrawalTests
         Assert.Equal((5m, 0m, 5m), (line.QuantityRequested, line.QuantityAwaiting, line.QuantityShort));
     }
 
+    // Riesgo T8 #6 (revisión): lo que el cierre del CrossDock soltaba lo reasignaba su gancho, que auditaba wms.outbound.allocated. Ahora lo
+    // reasigna el alocador de Adjust, en la misma llamada al ledger, y la auditoría tiene que quedar igual.
+    [Fact]
+    public async Task AdjustThatClosesTheCrossDockAuditsTheReallocation()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (a, _) => [a]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+        await f.Outbound.StockAsync(f.Outbound.Bin, 5m);
+        var audited = await CountAuditEntriesAsync(f.Outbound.Factory, "wms.outbound.allocated", order.Id.ToString());
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal(5m, (await f.Outbound.GetAsync(order.Id)).Lines.Single(line => line.VariantId == f.Variant).QuantityAllocated);
+        Assert.Equal(audited + 1, await CountAuditEntriesAsync(f.Outbound.Factory, "wms.outbound.allocated", order.Id.ToString()));
+        // El texto lleva la escala del decimal que sale de la base ("5.000000"), como el que escribe el cierre: se compara el número.
+        var quantityAllocated = await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT changed_fields ->> 'quantityAllocated' FROM audit.entries
+            WHERE action = 'wms.outbound.allocated' AND resource_id = @id ORDER BY occurred_at DESC LIMIT 1
+            """,
+            ("id", order.Id.ToString()));
+        Assert.Equal(5m, decimal.Parse(quantityAllocated!, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta
     /// y el supervisor cancela el <c>Pack</c>, así que el pedido queda corto por todo.</summary>
     private static async Task<(OutboundOrderDto Order, Guid Other, Guid IncidentId)> ChangedOrderAsync(

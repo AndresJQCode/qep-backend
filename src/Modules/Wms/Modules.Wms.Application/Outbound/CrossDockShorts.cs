@@ -1,3 +1,5 @@
+using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
@@ -24,4 +26,30 @@ public static class CrossDockShorts
                 .Select(line => line.ReservationId!.Value),
         ];
     }
+
+    /// <summary>
+    /// La regla por fila del cierre de un <c>CrossDock</c> (spec T8 §5.5 pasos 4 y 5), la que usan <see cref="OutboundCrossDockClosedHook"/> y el
+    /// <c>Adjust</c> que deja la tarea cerrada (<see cref="OutboundOrderAdjuster"/>): si la asignación de la línea sigue abierta en el muelle de la
+    /// línea, se cierra y se devuelve lo que hay que soltar en el ledger; el <c>Putaway</c> de devolución, sólo si la línea se canceló (la mercancía
+    /// sigue ahí). <c>null</c> si ya no queda nada en el muelle.
+    /// </summary>
+    public static DockRowRelease? ReleaseAtDock(WarehouseTaskLine line, Reservation row)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        ArgumentNullException.ThrowIfNull(row);
+        if (row.Status != ReservationStatus.Open || row.LocationId != line.FromLocationId.Value)
+        {
+            return null;
+        }
+
+        row.Close();
+        return new DockRowRelease(
+            new StockKey(row.OwnerId, line.FromLocationId.Value, row.VariantId, row.LotId?.Value, StockStatus.Available),
+            row.Quantity,
+            line.CancelReason is null ? null : new ReturnStock(line.FromLocationId.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+    }
 }
+
+/// <summary>Lo que se suelta de una fila del muelle al cerrar un <c>CrossDock</c>: la clave y la cantidad del <see cref="ReservationShift"/>
+/// negativo y, si la línea se canceló, el saldo que vuelve por un <c>Putaway</c>.</summary>
+public sealed record DockRowRelease(StockKey Key, decimal Quantity, ReturnStock? Return);

@@ -1,3 +1,4 @@
+using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
@@ -30,7 +31,9 @@ public sealed class OutboundOrderAdjuster(
     OutboundAllocator allocator,
     OutboundPackPlanner packPlanner,
     TaskClosedNotifier closed,
-    IWmsUnitOfWork unitOfWork)
+    IWmsUnitOfWork unitOfWork,
+    IWmsAuditRecorder auditRecorder,
+    IExecutionContext executionContext)
 {
     private const string AdjustReason = "El pedido cambió en Quotations";
 
@@ -80,7 +83,7 @@ public sealed class OutboundOrderAdjuster(
             }
         }
 
-        await ReleaseWhatClosingLeavesAsync(order, crossDocks, before, releases, returning, docked, cancellationToken);
+        var closingReleased = await ReleaseWhatClosingLeavesAsync(order, crossDocks, before, releases, returning, docked, cancellationToken);
         if (docked.Count > 0)
         {
             // Lo que salió del muelle deja de venir en camino.
@@ -128,7 +131,25 @@ public sealed class OutboundOrderAdjuster(
         var actor = new LedgerActor(member, LedgerActorType.Human, null);
         if (order.Status is OutboundOrderStatus.Pending or OutboundOrderStatus.Short)
         {
-            await allocator.AllocateAsync(order, actor, cancellationToken, releases);
+            var allocated = await allocator.AllocateAsync(order, actor, cancellationToken, releases);
+            // Riesgo T8 #6 (revisión): la reasignación que antes hacía el gancho del cierre, con la misma auditoría que él registraba.
+            if (closingReleased && allocated > 0m)
+            {
+                auditRecorder.Record(
+                    order.TenantId,
+                    executionContext.SubjectId,
+                    WmsActorType.Human,
+                    WmsAuditActions.OutboundAllocated,
+                    WmsAuditActions.Resources.OutboundOrder,
+                    order.Id.ToString(),
+                    new Dictionary<string, string?>
+                    {
+                        ["orderNumber"] = order.OrderNumber,
+                        ["quantityAllocated"] = allocated.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["status"] = order.Status.ToString(),
+                    },
+                    now);
+            }
         }
         else if (releases.Count > 0)
         {
@@ -168,8 +189,9 @@ public sealed class OutboundOrderAdjuster(
 
     // Riesgo T8 #6: el CrossDock que Adjust deja cerrado suelta acá lo que su cierre soltaría (las filas que siguen abiertas en el muelle: las de una
     // línea declarada corta o cancelada antes), con la misma regla que OutboundCrossDockClosedHook (Putaway sólo si la línea se canceló). Así viaja en
-    // la única llamada al ledger de Adjust, y el gancho, que corre al final, ya no encuentra nada abierto en el muelle ni vuelve a postear.
-    private async Task ReleaseWhatClosingLeavesAsync(
+    // la única llamada al ledger de Adjust, y el gancho, que corre al final, ya no encuentra nada abierto en el muelle ni vuelve a postear. Devuelve
+    // si soltó algo: entonces la reasignación que hacía el gancho la hace el alocador de Adjust, y la audita Adjust.
+    private async Task<bool> ReleaseWhatClosingLeavesAsync(
         OutboundOrder order,
         IReadOnlyList<WarehouseTask> crossDocks,
         Dictionary<Guid, WarehouseTaskStatus> before,
@@ -186,30 +208,31 @@ public sealed class OutboundOrderAdjuster(
             .ToList();
         if (lines.Count == 0)
         {
-            return;
+            return false;
         }
 
+        var any = false;
         var held = await reservations.GetManyAsync(order.TenantId, [.. lines.Select(line => line.ReservationId!.Value)], cancellationToken);
         foreach (var line in lines)
         {
             if (!held.TryGetValue(line.ReservationId!.Value, out var row)
-                || row.Status != ReservationStatus.Open
-                || row.LocationId != line.FromLocationId.Value
-                || order.Lines.FirstOrDefault(candidate => candidate.OrderLineId == row.DemandLineId) is not { } orderLine)
+                || order.Lines.FirstOrDefault(candidate => candidate.OrderLineId == row.DemandLineId) is not { } orderLine
+                || CrossDockShorts.ReleaseAtDock(line, row) is not { } release)
             {
                 continue;
             }
 
-            row.Close();
-            var key = new StockKey(row.OwnerId, line.FromLocationId.Value, row.VariantId, row.LotId?.Value, StockStatus.Available);
-            releases[key] = releases.GetValueOrDefault(key) + row.Quantity;
-            if (line.CancelReason is not null)
+            releases[release.Key] = releases.GetValueOrDefault(release.Key) + release.Quantity;
+            if (release.Return is { } returned)
             {
-                returning.Add(new ReturnStock(line.FromLocationId.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+                returning.Add(returned);
             }
 
-            docked.Add(new DockRelease(row.Id, orderLine.Id, row.Quantity, row.Quantity));
+            docked.Add(new DockRelease(row.Id, orderLine.Id, release.Quantity, release.Quantity));
+            any = true;
         }
+
+        return any;
     }
 
     /// <summary>Una fila que se soltó en el muelle: la línea del pedido, cuánto y qué parte de eso el pedido todavía necesita.</summary>
