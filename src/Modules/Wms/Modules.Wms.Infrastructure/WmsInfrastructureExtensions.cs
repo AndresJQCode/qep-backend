@@ -143,6 +143,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<PutawaySuggester>();
         // T4b §5.4: la placa entera del muelle al bin (confirmar y aceptar un SyncConflict).
         services.AddScoped<HandlingUnitPutawayMover>();
+        services.AddScoped<HandlingUnitPutawayPlanner>();
         services.AddScoped<TaskClaimedNotifier>();
         services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();

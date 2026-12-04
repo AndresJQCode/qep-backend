@@ -300,6 +300,17 @@ internal sealed partial class TaskWorld
     {
         public void Add(Incident incident) => world.Incidents.Add(incident);
 
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>> ListOpenReceivingIdsByHandlingUnitAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>>(world.Incidents
+                .Where(incident => incident.TenantId == tenantId
+                    && incident.HandlingUnitId is { } unit
+                    && handlingUnitIds.Contains(unit)
+                    && IncidentCatalog.IsReceiving(incident.Type)
+                    && incident.Status is IncidentStatus.Open or IncidentStatus.InReview)
+                .GroupBy(incident => incident.HandlingUnitId!.Value)
+                .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)[.. group.Select(incident => incident.Id)]));
+
         public Task<Incident?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.Id == id));
 
@@ -411,6 +422,20 @@ internal sealed partial class TaskWorld
             world.Tasks.Find(task => task.TenantId == tenantId && task.Id == id);
 
         public void Add(WarehouseTask task) => world.Tasks.Add(task);
+
+        public Task<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>> FindOpenHandlingUnitPutawaysAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>>(world.Tasks
+                .Where(task => task.TenantId == tenantId
+                    && task.Type == WarehouseTaskType.Putaway
+                    && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                .SelectMany(task => task.Lines
+                    .Where(line => line.Status == TaskLineStatus.Open
+                        && line.IsHandlingUnitLine
+                        && handlingUnitIds.Contains(line.HandlingUnitId!.Value))
+                    .Select(line => (Unit: line.HandlingUnitId!.Value, Ref: new HandlingUnitPutawayRef(task.Id, task.Number))))
+                .GroupBy(row => row.Unit)
+                .ToDictionary(group => group.Key, group => group.First().Ref));
 
         public Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, taskId) is { } task ? new TaskOrigin(task.Type, task.SourceType, task.SourceId) : null);

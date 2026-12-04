@@ -49,6 +49,9 @@ public sealed record TaskInHandRef(
 /// estaciones y <see cref="Since"/>, cuándo cerró el más antiguo de sus <c>CrossDock</c> pasados del umbral.</summary>
 public sealed record CrossDockWaitingRef(Guid OutboundOrderId, string OrderNumber, string Status, decimal Quantity, DateTimeOffset Since);
 
+/// <summary>Spec T4b §6.3: el <c>Putaway</c> de placa abierto de una placa (<c>putawayTaskId</c>, <c>putawayTaskNumber</c>).</summary>
+public sealed record HandlingUnitPutawayRef(Guid TaskId, string Number);
+
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
@@ -107,6 +110,11 @@ public interface IWarehouseTaskRepository
 
     /// <summary>Spec T7 §5.10 (D-17): el último <c>LineTaken</c> de una línea (quién, con qué celular y cuándo escaneó); <c>null</c> si nunca se tomó.</summary>
     Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken);
+
+    /// <summary>Spec T4b §5.2 punto 5 y §6.3: el <c>Putaway</c> de placa abierto (ni <c>Done</c> ni <c>Cancelled</c>, con su línea de placa
+    /// <c>Open</c>) de cada una de esas placas, leído de la base y sin rastreo. La placa sin ninguno no viene.</summary>
+    Task<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>> FindOpenHandlingUnitPutawaysAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken);
 
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);

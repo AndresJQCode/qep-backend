@@ -23,7 +23,9 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// <c>Available</c> y apartado en el mismo lote, con su <c>CrossDock</c> (<see cref="CrossDockReceiving"/>). Los candados de esos pedidos van entre
 /// <c>inventory-document:PurchaseOrder</c> e <c>incident-seq</c>. Si el cruce falla, falla todo (D-10).</para>
 /// <para>T3b §5.6: lo contado dentro de una placa entra al muelle <b>en esa placa</b> (<c>SUPPLIER(estado, suelto) → muelle(estado,
-/// placa)</c>); el ledger bloquea las placas del lote antes que los saldos. Lo de una placa no genera <c>Putaway</c> ni se cruza (D-4).</para>
+/// placa)</c>); el ledger bloquea las placas del lote antes que los saldos. Lo de una placa no se cruza (D-4) ni genera <c>Putaway</c> suelto:
+/// T4b §5.2 le genera <b>un</b> <c>Putaway</c> de placa a cada placa que el hecho deja lista (<see cref="HandlingUnitPutawayPlanner"/>), numerado
+/// con los sueltos, antes del ledger. Confirmar la recepción sella sus placas <c>Building</c> en esta misma transacción, así que ahí cuentan.</para>
 /// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
 /// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
 /// lo serializa con confirmar y cerrar es el candado del documento.</para>
@@ -38,7 +40,8 @@ public sealed class ReceivingStockPoster(
     TaskIncidentRecorder evidenceRecorder,
     ReceivingIncidents incidents,
     PutawayTaskGenerator putaway,
-    CrossDockReceiving crossDocking)
+    CrossDockReceiving crossDocking,
+    HandlingUnitPutawayPlanner handlingUnitPutaway)
 {
     public async Task<ReceivingPosting> PostAsync(
         InboundDocument document,
@@ -116,6 +119,8 @@ public sealed class ReceivingStockPoster(
                 document.TenantId, document.WarehouseId, document.OwnerId, dock, putawayLines, putawaySource, now, cancellationToken);
         }
 
+        await CreateHandlingUnitPutawaysAsync(document, allocations, reported, putawaySource, now, cancellationToken);
+
         await unitOfWork.FlushAsync(cancellationToken);
 
         Guid? batchId = null;
@@ -154,6 +159,51 @@ public sealed class ReceivingStockPoster(
 
         document.Touch();
         return new ReceivingPosting(batchId, reported);
+    }
+
+    // T4b §5.2: las placas que el hecho toca y quedan listas reciben su Putaway de placa, con lo que se ve antes del ledger (contenido más lo
+    // que este reparto les asienta) y las novedades que el reparto acaba de abrir. La novedad que se resuelve (CompleteLot, LateCount) no
+    // cuenta. Sólo confirmar la recepción sella las placas Building.
+    private async Task CreateHandlingUnitPutawaysAsync(
+        InboundDocument document,
+        IReadOnlyList<ReceiptAllocation> allocations,
+        IReadOnlyList<Incident> reported,
+        PutawaySource source,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var unitIds = allocations
+            .Where(allocation => allocation.HandlingUnitId is not null)
+            .Select(allocation => allocation.HandlingUnitId!.Value)
+            .Distinct()
+            .ToList();
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        var dock = await incidents.DockOfAsync(document, cancellationToken)
+            ?? throw new WmsDomainException(
+                WmsErrorCodes.InboundWarehouseWithoutDock, "La bodega no tiene un muelle de recepción: configúralo antes de recibir.");
+        var deltas = allocations
+            .Where(allocation => allocation.HandlingUnitId is not null && allocation.Kind != ReceiptAllocationKind.LotMissing && allocation.Quantity > 0m)
+            .Select(allocation => new HandlingUnitDelta(allocation.HandlingUnitId!.Value, ReceiptAllocator.StatusOf(allocation.Kind)!.Value, allocation.Quantity))
+            .ToList();
+        var opened = reported
+            .Where(incident => incident.HandlingUnitId is not null)
+            .GroupBy(incident => incident.HandlingUnitId!.Value)
+            .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)[.. group.Select(incident => incident.Id)]);
+        var ready = await handlingUnitPutaway.ReadyAsync(
+            document.TenantId,
+            dock.Value,
+            unitIds,
+            deltas,
+            opened,
+            source.Type == Domain.Tasks.TaskSourceType.Incident ? source.Id : null,
+            sealsBuilding: source.Type == Domain.Tasks.TaskSourceType.Receipt,
+            cancellationToken);
+        await putaway.CreateForHandlingUnitsAsync(
+            document.TenantId, document.WarehouseId, document.OwnerId, dock, ready, source, now, cancellationToken);
     }
 
     // Un conteo sin línea de una variante que está en la orden cuenta contra la primera línea de esa variante por posición (decisión 1

@@ -12,8 +12,8 @@ namespace Modules.Wms.Application;
 /// tomó el candado de la novedad, validó versión, separación de funciones y resolución, y revisó la compuerta; después cierra la novedad
 /// con el lote que esto devuelva. Toma el candado bloqueante del documento (la misma clave que <c>TryLockDocumentAsync</c>) y sigue el
 /// orden del plan: documento → <c>inventory-document</c> → numeración → lotes → saldos. Una sola llamada al ledger por transacción.
-/// <para>T3b §5.5: una novedad nacida dentro de una placa se mueve con la clave de esa placa; aceptarla la deja en la placa (sin <c>Putaway</c>,
-/// D-4) y devolverla o darla de baja la saca suelta a la ubicación virtual (si la placa queda vacía, el ledger la cierra). Un conteo
+/// <para>T3b §5.5: una novedad nacida dentro de una placa se mueve con la clave de esa placa; aceptarla la deja en la placa (sin <c>Putaway</c>
+/// suelto, D-4; T4b §5.2: si con eso la placa queda lista, recibe su <c>Putaway</c> de placa) y devolverla o darla de baja la saca suelta a la ubicación virtual (si la placa queda vacía, el ledger la cierra). Un conteo
 /// (<c>LateCount</c>, <c>LotMissing</c>) entra en su placa mientras siga viva (<c>Building</c> o <c>Active</c>); si ya se cerró, entra
 /// suelto.</para>
 /// </summary>
@@ -28,7 +28,8 @@ public sealed class ReceivingIncidentResolver(
     ReceivingCountRules countRules,
     ReceivingStockPoster poster,
     PutawayTaskGenerator putaway,
-    IHandlingUnitRepository units)
+    IHandlingUnitRepository units,
+    HandlingUnitPutawayPlanner handlingUnitPutaway)
 {
     /// <summary>Devuelve el lote del ledger si la resolución movió stock; <c>null</c> si sólo cambió el estado de la novedad.</summary>
     public async Task<Guid?> ApplyAsync(
@@ -69,10 +70,16 @@ public sealed class ReceivingIncidentResolver(
         {
             case (IncidentType.OverReceipt or IncidentType.UnexpectedItem, IncidentResolution.AcceptIntoStock):
                 // Lo aceptado queda Received en el muelle: genera su tarea de almacenamiento dirigido (spec T4 §5.2). Va antes de la
-                // llamada al ledger (task-seq antes de los saldos). Lo de una placa espera en el muelle (T3b D-4).
+                // llamada al ledger (task-seq antes de los saldos). Lo de una placa no lleva Putaway suelto (T3b D-4): la placa entera recibe el
+                // suyo si con esto queda lista (T4b §5.2).
                 if (incident.HandlingUnitId is null)
                 {
                     await CreatePutawayAsync(document, incident, now, cancellationToken);
+                }
+                else
+                {
+                    await CreateHandlingUnitPutawayAsync(
+                        document, incident, [(StockStatus.Quarantine, -Quantity(incident)), (StockStatus.Received, Quantity(incident))], now, cancellationToken);
                 }
 
                 batchId = await MoveAsync(
@@ -84,6 +91,12 @@ public sealed class ReceivingIncidentResolver(
 
                 break;
             case (IncidentType.OverReceipt or IncidentType.UnexpectedItem, IncidentResolution.ReturnToSupplier):
+                // T4b §5.2: devolver el sobrante de una placa puede dejarla lista; si la deja vacía, el ledger la cierra y no hay tarea.
+                if (incident.HandlingUnitId is not null)
+                {
+                    await CreateHandlingUnitPutawayAsync(document, incident, [(StockStatus.Quarantine, -Quantity(incident))], now, cancellationToken);
+                }
+
                 batchId = await MoveAsync(
                     document, incident, receiptId, StockStatus.Quarantine, StockStatus.Quarantine, MovementReason.ReturnToSupplier, LocationRole.Supplier, key, actor, now, cancellationToken);
                 if (incident.InboundSourceLineId is { } returnedLine)
@@ -153,6 +166,34 @@ public sealed class ReceivingIncidentResolver(
             new PutawaySource(TaskSourceType.Incident, incident.Id),
             now,
             cancellationToken);
+    }
+
+    private static decimal Quantity(Incident incident) =>
+        incident.ActualQty ?? throw new InvalidOperationException("A receiving incident that moves stock has a quantity.");
+
+    // T4b §5.2: la placa de la novedad, con lo que esta resolución le va a asentar y sin contar la novedad misma, recibe su Putaway de placa
+    // si queda lista. Antes del ledger (task-seq antes de las placas y los saldos).
+    private async Task CreateHandlingUnitPutawayAsync(
+        InboundDocument document,
+        Incident incident,
+        IReadOnlyList<(StockStatus Status, decimal Quantity)> delta,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var unitId = incident.HandlingUnitId ?? throw new InvalidOperationException("The incident has no handling unit.");
+        var dock = incident.LocationId
+            ?? throw new WmsDomainException(WmsErrorCodes.InboundWarehouseWithoutDock, "La novedad no tiene muelle: no hay de dónde mover.");
+        var ready = await handlingUnitPutaway.ReadyAsync(
+            document.TenantId,
+            dock.Value,
+            [unitId],
+            [.. delta.Select(change => new HandlingUnitDelta(unitId, change.Status, change.Quantity))],
+            new Dictionary<Guid, IReadOnlyCollection<Guid>>(),
+            incident.Id,
+            sealsBuilding: false,
+            cancellationToken);
+        await putaway.CreateForHandlingUnitsAsync(
+            document.TenantId, document.WarehouseId, document.OwnerId, dock, ready, new PutawaySource(TaskSourceType.Incident, incident.Id), now, cancellationToken);
     }
 
     // Un movimiento del muelle a sí mismo con otro estado (aceptar) o del muelle a una ubicación virtual (devolver, dar de baja). La
