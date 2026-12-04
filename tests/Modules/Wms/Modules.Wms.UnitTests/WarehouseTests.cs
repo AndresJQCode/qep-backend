@@ -122,6 +122,22 @@ public sealed class WarehouseTests
         Assert.Equal(dock.Id, warehouse.ReceivingDockId);
     }
 
+    [Fact]
+    public void TheReceivingDockIsNeverAPackingStationEvenWithThePackingRole()
+    {
+        var warehouse = NewWarehouse();
+        var dock = warehouse.Locations.Single(l => l.Code == "REC-01");
+
+        warehouse.UpdateLocation(
+            dock.Id, dock.ParentId, dock.Code, dock.Kind, LocationRole.Packing, false, false,
+            dock.Capacity, dock.PutawayPriority, [], dock.Status, Now);
+
+        // Riesgo T8 #5: la recepción sigue descargando en el muelle aunque le editen el rol; si contara como estación, el
+        // picking entregaría ahí y la mercancía surtida se mezclaría con la recibida que espera cross-docking.
+        Assert.False(warehouse.IsPackingStation(dock.Id));
+        Assert.False(warehouse.HasActivePackingStation);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

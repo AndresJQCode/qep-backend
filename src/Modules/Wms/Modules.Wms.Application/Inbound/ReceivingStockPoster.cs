@@ -72,10 +72,14 @@ public sealed class ReceivingStockPoster(
         var lotIds = await FindOrCreateLotsAsync(document, allocations, now, cancellationToken);
 
         // T8 §7: los candados de los pedidos de salida van entre el de la orden de compra y las numeraciones. Todavía no se envía nada.
+        // Riesgo T8 #1: cada parte del reparto que entra al stock es un movimiento (PostLedgerAsync) y cada una que el cruce parte suma otro. El
+        // cupo de partidas es lo que sobra del tope del lote: encender el cruce nunca hace fallar una recepción que sin él cabe.
+        var ledgerEntries = allocations.Count(allocation => allocation.Kind != ReceiptAllocationKind.LotMissing && allocation.Quantity > 0m);
         var crossDock = await crossDocking.PlanAsync(
             document,
             allocations,
             allocation => allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var lot) ? lot : null,
+            Math.Max(0, LedgerBatch.MaxEntries - ledgerEntries),
             now,
             cancellationToken);
 
