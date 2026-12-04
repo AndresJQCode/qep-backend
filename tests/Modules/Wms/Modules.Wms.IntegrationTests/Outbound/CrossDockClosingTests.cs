@@ -110,7 +110,8 @@ public sealed class CrossDockClosingTests
     // bin, con la misma variante y el mismo lote. El Count del faltante cuenta sólo la clave Available, pero un conteo ciego del bin no distingue
     // las dos: lo Received que el operario cuente entra a la diferencia de lo Available. La prueba fija el estado de hoy, no lo deseable.
     [Fact]
-    public async Task TheDockCountOfACrossDockShortCoversOnlyTheAvailableKeyThoughTheReceivedSurplusSharesTheBin()
+    [Trait("Kind", "Characterization")]
+    public async Task TheDockCountOfACrossDockShortCoversOnlyTheAvailableKeyThoughTheReceivedSurplusSharesTheBinCharacterizesTodayNotTheTarget()
     {
         await using var f = await CrossDockFixture.CreateAsync();
         await f.ShortOrderAsync(2m);
