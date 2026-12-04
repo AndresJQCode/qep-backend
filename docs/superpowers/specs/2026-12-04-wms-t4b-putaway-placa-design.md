@@ -36,7 +36,7 @@ muelle (riesgo 1 de T3b) y se vuelve disponible.
 - Línea de `Putaway` **de placa**: `handling_unit_id` = la placa, `variant_id` nulo, `Received`, desde el muelle, planeado 1 (como la línea de
   `Stage`, T7 §5.7). Una tarea por placa, de una sola línea (§5.1).
 - Generarla en la misma transacción que deja la placa **lista** en el muelle: confirmar la recepción, `CompleteLot`, aceptar un `LateCount` y
-  resolver la última novedad abierta de la placa (§5.2, D-2).
+  resolver o rechazar la última novedad abierta de la placa (§5.2, D-2).
 - Sugerencia de bin para la placa entera, también mixta (§5.3, D-3); override con motivo como en T4 (§5.4).
 - `location-full` y `QtyMismatch` sobre la línea de placa (§5.6, D-4, D-5).
 - Rescate del supervisor por placa (`POST /tasks/putaway` con `handlingUnitId`, §5.7, D-6) y cancelación (§5.8).
@@ -98,9 +98,15 @@ Una placa está **lista** para almacenarse cuando, después del hecho que se est
 1. está en el muelle de la bodega (`CurrentLocationId = ReceivingDockId`) y no está `Closed`;
 2. tiene saldo `Received` distinto de cero;
 3. **todo** su saldo es `Received` (nada en `Quarantine`; `Damaged` no puede estar, T3b D-3);
-4. no tiene novedades abiertas con `handling_unit_id` = la placa (`OverReceipt`, `UnexpectedItem`, `LotMissing`: mercancía física cuya decisión
-   o cuyo lote faltan) ni la que se está resolviendo cuenta;
+4. no tiene novedades **de recepción** abiertas (`Open` o `InReview`) con `handling_unit_id` = la placa: las de
+   `IncidentCatalog.IsReceiving` (`OverReceipt`, `UnexpectedItem`, `DamagedOnReceipt`, `ShortReceipt`, `LotMissing`, `LateCount`); la que se
+   está resolviendo o rechazando no cuenta. Es la misma lista que cuenta `openIncidentCount` (§7);
 5. no tiene un `Putaway` abierto con una línea de placa sobre ella.
+
+Una placa `Building` sólo cuenta como lista **al confirmar la recepción**, que la sella `Active` en la misma transacción. En `CompleteLot`, al
+aceptar un `LateCount`, al resolver o rechazar una novedad y en el rescate (§5.7) tiene que estar `Active`: una `Building` sigue en una recepción
+que cuenta, y almacenarla antes haría chocar el confirmar con la placa cerrada en el bin. El rescate de una `Building` es 422
+`wms.task.handling_unit_not_ready`.
 
 Un servicio de Application `HandlingUnitPutawayPlanner` (**nuevo**) decide qué placas están listas con lo que ve **antes** del ledger
 (contenido por estado leído bajo el candado del documento, más el delta que el hecho va a asentar) y `PutawayTaskGenerator` gana
@@ -111,11 +117,12 @@ Un servicio de Application `HandlingUnitPutawayPlanner` (**nuevo**) decide qué 
 | Confirmar la recepción (`ReceivingStockPoster`, desde `ConfirmReceiptHandler`) | Las de las partes `Received` del reparto (todavía `Building`: se sellan `Active` justo después del ledger; la línea guarda sólo el id) | `Receipt`, la recepción |
 | `CompleteLot`, aceptar un `LateCount` (también el poster) | La placa viva del payload (`LiveHandlingUnitAsync`) | `Incident`, la novedad |
 | `AcceptIntoStock` o `ReturnToSupplier` de un `OverReceipt`/`UnexpectedItem` con placa (`ReceivingIncidentResolver`) | La placa de la novedad, que al cerrarse puede quedar lista | `Incident`, la novedad |
+| Rechazar una novedad de recepción con placa (`RejectIncidentHandler`, hoy `LotMissing` y `LateCount`: no movieron nada) | La placa de la novedad, sin delta, bajo el candado del documento | `Incident`, la novedad |
 
 - **Orden de bloqueos sin cambio:** `documento → fila de la recepción (sólo confirmar) → inventory-document → incident-seq → task-seq → placas
   (ledger) → saldos`. La comprobación 5 corre **después** de tomar `task-seq` (el candado de numeración serializa a todo el que genera un
   `Putaway`, también al rescate, §5.7).
-- Una placa que no queda lista no genera nada y espera en el muelle; cuando su última novedad se resuelve, el resolver la evalúa otra vez. Si
+- Una placa que no queda lista no genera nada y espera en el muelle; cuando su última novedad se resuelve o se rechaza, se evalúa otra vez. Si
   queda sin saldo (todo devuelto), el ledger la cierra y no hay tarea.
 - Lo suelto sigue igual que en T4: `PutawayLines.FromAllocations` conserva su filtro `HandlingUnitId is null`.
 - Idempotencia: la clave SK de confirmar y de resolver, como en T4. Atomicidad: si guardar una tarea falla, no queda nada.
@@ -145,7 +152,8 @@ constructor). `PutawayRanker` gana `RankForHandlingUnit(candidatesByKey, classes
 `POST /tasks/{id}/lines/{lineId}/confirm` (IK, sin campos nuevos). `ConfirmTaskLineHandler` gana `PutawayHandlingUnitAsync`, hermano de
 `StageAsync`, para la línea de placa:
 
-1. `fromLocationId` = el muelle de la línea (`wms.task.location_mismatch` si no); `quantity = 1`; `lotId` nulo.
+1. `fromLocationId` = el muelle de la línea (`wms.task.location_mismatch` si no); `quantity = 1` (otra cantidad es 422
+   `wms.task.line_invalid`); `lotId` nulo (uno no nulo es 422 `wms.task.lot_mismatch`).
 2. Destino con `ResolveDestinationAsync` **tal cual** (T4 §5.4): una sugerida sin motivo; otra con `overrideReason` (sin él, 422
    `wms.task.location_mismatch`), física, de la bodega, `AllowsStorage` y distinta del muelle (`wms.task.location_invalid`). El motivo queda en
    `override_reason` de cada movimiento del lote.
@@ -179,8 +187,9 @@ consolida con lo que ya hubiera de esa clave.
 | `LocationFull` | `POST …/location-full` (sin cambio de contrato) | Igual que T4, con sujeto `(bin lleno, variante nula, lote nulo, Available, handlingUnitId = la placa)`. **Sin `Count`** (D-5): `LockVerificationAsync` ya no lo genera sin variante. Recalcula la sugerencia de la placa excluyendo los bins reportados llenos. Bin `Blocked`/`Counting`: se ignora en silencio (owner, 2026-12-04). |
 | `QtyMismatch` | `POST …/short` con `incidentType = "QtyMismatch"` y `quantityFound = 0` (D-4) | «La placa no coincide con lo que muestra la app, o no aparece»: **se desarma en el muelle**. Una llamada al ledger `(muelle, Received, placa) → (muelle, Received, suelto)` por clave, motivo `Putaway`, documento de la tarea; la placa se cierra. La línea queda `Short` y la tarea cierra. Nace la novedad `QtyMismatch` con sujeto `(muelle, Received, handlingUnitId)` y sin variante (sin `Count`), y en la misma transacción **un `Putaway` suelto por clave** (`PutawayTaskGenerator.CreateAsync`, `source_type = Incident`, `source_id` = la novedad). Cada uno es un `Putaway` de T4: si al llevarlo falta mercancía, el operario declara su `QtyMismatch` de línea y el `Count` del muelle verifica la diferencia (DA-18), que es el mecanismo que ya existe y sí cuenta stock suelto. |
 
-- En una línea de placa, `short` con otro `incidentType`, sin él o con `quantityFound ≠ 0` es 422 `wms.task.invalid_transition` (la placa se
-  mueve entera o se desarma; no hay «lo encontrado»). Si la placa tiene contenido no `Received`, el desarme también es 422
+- En una línea de placa, `short` con otro `incidentType` o con `quantityFound ≠ 0` es 422 `wms.task.invalid_transition` (la placa se
+  mueve entera o se desarma; no hay «lo encontrado»). Sin `incidentType` es 422 `validation.failed`, como en cualquier `short` (lo atrapa el
+  validador antes de mirar la línea). Si la placa tiene contenido no `Received`, el desarme también es 422
   `wms.task.handling_unit_not_ready`.
 - Orden de bloqueos del desarme: operario → tarea → `incident-seq` → `task-seq` (los `Putaway` sueltos) → placa → saldos. Es el mismo orden
   relativo del resolver y de confirmar la recepción.
@@ -191,13 +200,13 @@ consolida con lo que ya hubiera de esa clave.
 ### 5.7 Rescate del supervisor por placa (D-6)
 
 `POST /tasks/putaway` gana `handlingUnitId?` (al final del cuerpo). Exactamente uno de los dos: `lines` (no vacía) **o** `handlingUnitId`;
-ambos o ninguno es 422 `validation.failed` con el mapa `errors` (`lines`, `handlingUnitId`).
+ambos o ninguno es 422 `validation.failed` con el mapa `errors` (llaves en PascalCase: `Lines` y `HandlingUnitId`).
 
 Con `handlingUnitId`: tras la transacción y la bodega (403 si ajena, como hoy), numera (`task-seq`) y **luego** bloquea la placa
 (`FOR UPDATE`), en el orden de §5.2. Valida:
 - placa inexistente o de otro tenant → **403** (nunca 404, no confirma que existe en otro tenant);
 - de otra bodega, o `ownerId` pedido distinto del de la placa → 422 `wms.handling_unit.invalid` (existe);
-- no lista por los puntos 1 a 4 de §5.2 → 422 `wms.task.handling_unit_not_ready` (**nuevo**);
+- no lista por los puntos 1 a 4 de §5.2, o no `Active` (una `Building` incluida) → 422 `wms.task.handling_unit_not_ready` (**nuevo**);
 - con un `Putaway` de placa abierto → 422 `wms.task.handling_unit_has_open_task` (**nuevo**, con extensión `taskId`).
 
 Crea **una** tarea `Putaway` `Manual` con la línea de placa, dueño = el de la placa, autor = el supervisor, nota. Auditoría `TaskCreated` en la
@@ -242,7 +251,7 @@ abierta) y, si hay, el supervisor las recoge con el rescate por placa.
 | `POST /tasks/{id}/lines/{lineId}/short` | igual | Sin cambio de cuerpo. En una línea de placa sólo `incidentType = "QtyMismatch"` con `quantityFound = 0` (desarma en el muelle) |
 | `POST /tasks/{id}/lines/{lineId}/location-full` | igual | Sin cambio de cuerpo. En una línea de placa, la novedad lleva la placa y no genera `Count` |
 | `GET /tasks/{id}`, `POST /tasks/next`, `GET /tasks/mine`, `POST /tasks/{id}/claim` | los de hoy | `TaskDto.handlingUnits` también trae la placa de un `Putaway` de placa (hoy sólo `Pack` y `Stage`), con su contenido por estado |
-| `GET /handling-units/{id}`, `GET /handling-units/by-code` | `wms.document.read` | `HandlingUnitDto` gana **al final** `putawayTaskId?: guid`, `putawayTaskNumber?: string` (su `Putaway` de placa abierto) y `openIncidentCount: int` (novedades abiertas con esa placa) |
+| `GET /handling-units/{id}`, `GET /handling-units/by-code` | `wms.document.read` | `HandlingUnitDto` gana **al final** `putawayTaskId?: guid`, `putawayTaskNumber?: string` (su `Putaway` de placa abierto) y `openIncidentCount: int` (novedades **de recepción** abiertas con esa placa, la lista del punto 4 de §5.2) |
 
 **DTOs que cambian (campos nuevos al final):**
 
