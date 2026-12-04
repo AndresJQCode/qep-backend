@@ -155,6 +155,11 @@ public sealed class UpdateReceivingSettingHandler(
         await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.WarehouseManage, ct: cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
+        // El mismo candado que toma OpenInboundDocument: sin él, apagar y abrir un documento a la vez podía dejar un documento Open con la
+        // recepción apagada (ninguno veía lo que el otro todavía no había confirmado). Va antes de leer la fila y de contar los abiertos.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockAsync(ReceivingGate.ToggleLockKey(command.TenantId), cancellationToken);
+
         var row = await settings.FindForUpdateAsync(command.TenantId, cancellationToken);
         WmsVersions.Ensure(row?.Version ?? 0, command.Version);
 
