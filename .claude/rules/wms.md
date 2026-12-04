@@ -48,6 +48,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Con más de una réplica, «conectado» del barrido de reclamos exige `Valkey:Areas:Presence`**: sin el área pregunta la presencia de su
   pod y **vencería el reclamo de un operario conectado a otro pod mientras trabaja** (regresión frente al latido). Valkey caído responde
   el registro del pod sin lanzar: el riesgo existe mientras dure la caída y se acepta, como en la señal.
+- **Los dos observadores del hub comparten el `DbContext` del scope: el que falla descarta lo suyo antes de relanzar** (tarjeta
+  `mY3zIw5J`, punto 1). `WmsConnectionObserver` y `WmsClaimConnectionObserver` envuelven su trabajo en try/catch y llaman
+  `IWmsUnitOfWork.DiscardPendingChanges()` antes del `throw`; sin eso, los cambios a medias del que falló viajan en el `SaveChanges` del
+  otro, o deshacen la extensión del lease. Un observador nuevo en ese scope hace lo mismo.
+- **Riesgos aceptados del reclamo por el hub** (decisión del owner, 2026-12-03, tarjeta `mY3zIw5J`, puntos 2 a 4; sólo se documentan):
+  (2) dos carreras de ventana estrecha entre `TaskLeaseSweeper` y el observador al desconectar o reconectar, que no le quitan la tarea a
+  quien sigue conectado; (3) varias réplicas sin `Valkey:Areas:Presence`, el punto de arriba; (4) durante un rolling deploy, un estado de
+  disponibilidad desconocido cuenta como trabajando. Si alguno se vuelve real, se abre tarjeta con la prueba que lo reproduce.
 - **El reclamante oye en vivo que perdió la tarea** (spec 2026-12-01 §6.2): `wmsTaskChanged` con `kind: "LeaseExpired"` cuando el
   barrido vence su lease, y `kind: "Claimed"` cuando otra persona reclama la que él conservaba vencida. Sólo en vivo, sin campana.
   `WmsTaskNoticePlanner` lo decide por transición (`InProgress` → no `InProgress` con el hecho `LeaseExpired`; reclamante anterior
