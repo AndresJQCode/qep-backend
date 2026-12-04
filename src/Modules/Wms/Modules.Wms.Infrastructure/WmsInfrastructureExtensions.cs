@@ -104,6 +104,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOutboundAutoRelease, OutboundAutoRelease>();
         // T7 §5.11: los Putaway de devolución de lo que un pedido tenía en empaque o en el carril.
         services.AddScoped<OutboundReturns>();
+        services.AddScoped<CrossDockShortReturns>();
         // T7 §5.5 (D-5): Adjust de OrderChanged.
         services.AddScoped<OutboundOrderAdjuster>();
         services.AddScoped<OutboundCancellation>();
@@ -141,6 +142,9 @@ public static class WmsInfrastructureExtensions
         // Los ganchos de reclamo: el almacenamiento dirigido sugiere destino al reclamar (spec T4 §5.3).
         services.AddScoped<IPutawayCandidateReader, PutawayCandidateReader>();
         services.AddScoped<PutawaySuggester>();
+        // T4b §5.4: la placa entera del muelle al bin (confirmar y aceptar un SyncConflict).
+        services.AddScoped<HandlingUnitPutawayMover>();
+        services.AddScoped<HandlingUnitPutawayPlanner>();
         services.AddScoped<TaskClaimedNotifier>();
         services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();

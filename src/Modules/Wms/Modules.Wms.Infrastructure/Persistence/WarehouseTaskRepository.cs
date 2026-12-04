@@ -110,6 +110,31 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
         return ids.Count == 0 ? null : ids[0];
     }
 
+    public async Task<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>> FindOpenHandlingUnitPutawaysAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken)
+    {
+        if (handlingUnitIds.Count == 0)
+        {
+            return new Dictionary<Guid, HandlingUnitPutawayRef>();
+        }
+
+        var ids = handlingUnitIds.Distinct().ToArray();
+        var rows = await OfTenant(tenantId)
+            .Where(task => task.Type == WarehouseTaskType.Putaway
+                && task.Status != WarehouseTaskStatus.Done
+                && task.Status != WarehouseTaskStatus.Cancelled)
+            .SelectMany(task => task.Lines
+                .Where(line => line.Status == TaskLineStatus.Open
+                    && line.VariantId == null
+                    && line.HandlingUnitId != null
+                    && ids.Contains(line.HandlingUnitId.Value))
+                .Select(line => new { HandlingUnitId = line.HandlingUnitId!.Value, TaskId = task.Id, task.Number }))
+            .ToListAsync(cancellationToken);
+        return rows
+            .GroupBy(row => row.HandlingUnitId)
+            .ToDictionary(group => group.Key, group => group.OrderBy(row => row.Number, StringComparer.Ordinal).Select(row => new HandlingUnitPutawayRef(row.TaskId, row.Number)).First());
+    }
+
     public Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken) =>
         OpenOfOrder(tenantId, outboundOrderId, WarehouseTaskType.Replenish).AnyAsync(cancellationToken);
 

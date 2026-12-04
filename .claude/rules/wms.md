@@ -19,8 +19,21 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `inventory-document:PurchaseOrder` → `incident-seq` → `task-seq` → placas (ledger) → saldos. Después del ledger, confirmar y descartar
   llaman a `ReceiptHandlingUnitSeal` (`SealAfterReceipt`), que **lee el saldo**: `Active` si tiene, `Closed` si está vacía. No la selles
   con `hasStock: false` a ciegas: un conteo tardío aceptado con la recepción todavía contando (la orden se des-confirmó y volvió) ya puso
-  saldo en una placa `Building`, y una placa `Closed` con stock es la anti-meta del spec. Lo de una placa **no genera `Putaway` ni se
-  cruza** (`PutawayLines`, `CrossDockReceiving`, `ReceivingIncidentResolver` lo filtran): espera en el muelle hasta que T4b la recoja.
+  saldo en una placa `Building`, y una placa `Closed` con stock es la anti-meta del spec. Lo de una placa **no se cruza ni genera `Putaway`
+  suelto** (`PutawayLines`, `CrossDockReceiving`, `ReceivingIncidentResolver` lo filtran): la placa entera recibe un `Putaway` de placa (T4b, abajo).
+- **El `Putaway` de placa (T4b) nace sólo para la placa lista, y la línea de placa no tiene variante.** Lista = en el muelle y no `Closed`, con
+  saldo y **todo** `Received`, sin novedad de recepción abierta (`IncidentCatalog.IsReceiving`) salvo la que se resuelve, y sin otro `Putaway` de
+  placa abierto (éste se mira con `task-seq` tomado). `HandlingUnitPutawayPlanner` lo decide **antes** del ledger con el contenido más el delta del
+  hecho; lo llaman `ReceivingStockPoster` (confirmar, `CompleteLot`, `LateCount`) y `ReceivingIncidentResolver` (`AcceptIntoStock`/`ReturnToSupplier`
+  de un sobrante con placa). Una placa `Building` sólo cuenta al confirmar su recepción (la sella en la misma transacción): almacenarla antes haría
+  chocar el confirmar con la placa cerrada en el bin. Orden de bloqueos: documento → `inventory-document` → `incident-seq` → `task-seq` → **placa**
+  → saldos, también en el rescate (`POST /tasks/putaway` con `handlingUnitId`: numera y después bloquea la placa; el alcance de la placa se
+  autoriza **antes** de compararla con la bodega y el dueño pedidos, o el 422 delata que existe). La línea de placa
+  (`WarehouseTaskLine.IsHandlingUnitLine`: variante nula, cantidad 1, `Received`) la entienden por rama propia el sugeridor
+  (`RankForHandlingUnit`: claves compartidas, todas las clases, que quepa la suma), confirmar (`HandlingUnitPutawayMover`: la placa se mueve al bin y
+  se **desarma** ahí, D-1 opción C: cada clave suelta y `Available`, el ledger la cierra), el `SyncConflict` aceptado (repite el movimiento de
+  placa), `location-full` (la placa en el sujeto, **sin `Count`**) y `short` (sólo `QtyMismatch` con 0: desarma en el muelle y deja un `Putaway`
+  suelto por clave). Un sitio nuevo que lea `line.RequireVariant()` en un `Putaway` revienta con la línea de placa.
 - **El guard del upsert es `on_hand + delta >= reserved`, y sus `CHECK` no pasan por `SaveChanges`**: el ledger escribe con `ExecuteSqlAsync`, así que un `23514` llega como `PostgresException` suelto y lo traduce `InventoryLedger` por `ConstraintName`; una rama en `WmsUnitOfWork.SaveChangesAsync` nunca se ejecutaría. Sacar más de `on_hand − reserved` es `wms.stock.insufficient` si deja `on_hand` negativo y `wms.stock.reserved` si sólo invade lo reservado.
 - **`stock_balances.reserved` lo escribe sólo el ledger, por dos caminos** (T5, D-11): `ReservationShift` (aparta o libera sin mover
   mercancía, en un lote que puede traer sólo eso) y `LedgerEntry.CarriesReservation` (la asignación viaja con el stock: origen baja
@@ -407,14 +420,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `FindOpenCountAsync` recibe los dos estados; si separas las claves, dos conteos del mismo bin ven cada uno la diferencia del otro. Un pod viejo
   durante el despliegue arma su `count-key` con el estado y su frescura mira la primera línea: enciende el cambio con todos los pods en el build.
 - **Lo que una línea corta de un `CrossDock` declaró y su `Count` encontró sin diferencia vuelve con un `Putaway` de devolución** (riesgo T8 #3, M1):
-  si la tarea ya cerró lo crea `CountVerificationHook` (tope: `on_hand − reserved`, `FindUnreservedAsync`); si sigue abierta, lo crea quien suelta
-  la fila (el cierre, `Adjust`, la cancelación del pedido) con `CrossDockShorts.FoundByCountAsync` (novedad resuelta por el sistema, sin
-  `CountVariance` madre). El cierre bloquea antes la fila del `Count` pendiente de sus líneas cortas (`PendingCountsAsync`, tarea → `Count`, antes de
-  `task-seq`): así, o el conteo ve la tarea cerrada, o el cierre ve la novedad resuelta, y nunca los dos. **Excepción de candados:** el gancho del
-  conteo lee la bodega, el `CrossDock` de origen y su pedido (`tasks.GetAsync`, `outboundOrders.GetAsync`) **sin** `inventory-document:Order`: ya
-  tiene la fila del `Count`, y pedir ese candado después invertiría el orden. Lo que decide son campos que no cambian (tipo, origen, pedido, muelle)
-  más el estado de la tarea, que protege el bloqueo del cierre. `Adjust` y la cancelación no bloquean el `Count` pendiente: si cierran el `CrossDock`
-  mientras alguien termina ese conteo sin diferencia, ninguno de los dos devuelve (queda `Available` en el muelle).
+  si la tarea ya cerró lo crea `CountVerificationHook` con `CrossDockShortReturns` (tope: `on_hand − reserved`, `FindUnreservedAsync`); si sigue
+  abierta, lo crea quien suelta la fila (el cierre, `Adjust`, la cancelación del pedido) con `CrossDockShorts.FoundByCountAsync` (novedad resuelta por
+  el sistema, sin `CountVariance` madre). Los tres bloquean antes la fila del `Count` pendiente de sus líneas cortas
+  (`CrossDockShorts.LockPendingCountsAsync`, tarea → `Count`, antes de `task-seq`; `Adjust` y la cancelación desde el riesgo T8 R-b): así, o el
+  conteo ve la tarea cerrada, o quien la cierra ve la novedad resuelta, y nunca los dos. **Excepción de candados:** el gancho del conteo lee la
+  bodega, el `CrossDock` de origen y su pedido (`tasks.GetAsync`, `outboundOrders.GetAsync`) **sin** `inventory-document:Order`: ya tiene la fila
+  del `Count`, y pedir ese candado después invertiría el orden. Lo que decide son campos que no cambian (tipo, origen, pedido, muelle) más el estado
+  de la tarea, que protege el bloqueo del `Count`.
+- **Con diferencia, la devolución la hace el ajuste al contabilizarse** (riesgo T8 R-a, owner 2026-12-04): `PostAdjustmentHandler` pasa por
+  `CrossDockShortReturns` las novedades que el conteo resolvió con esa `CountVariance` como madre, con lo que el ajuste mueve en la clave `Available`
+  sumado al saldo libre (todavía no lo tiene). Numera después de la frescura y **antes** de bloquear los saldos; si el `CrossDock` sigue abierto al
+  contabilizar, nadie lo devuelve (su cierre no cuenta una novedad con madre).
+  **Pendiente (revisión de R-a):** si ese ajuste se rechaza (`count_stale` o el supervisor), `RelinkVerification` re-enlaza al conteo nuevo las novedades ya resueltas y lo cruzado no se devuelve.
+- **Riesgo T8 R-c, aceptado por el owner (2026-12-04):** un faltante en un `CrossDock` de varias variantes mientras se termina un conteo con diferencia puede dar un deadlock que PostgreSQL aborta y el cliente reintenta; no deja datos malos.
 - **Lo que un `CrossDock` abierto ya dejó en la estación no cuenta como entregado hasta que cierra** (T8 §5.4). Por eso `OutboundPackPlanner` no hace
   nada mientras haya uno a medias (su cierre vuelve a sincronizar) y `Adjust` saca de empaque a lo sumo `quantity_picked`: soltar más lanza y es
   un 500. Un camino nuevo que suelte filas de una estación tiene que respetar ese tope.

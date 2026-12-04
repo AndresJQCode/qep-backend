@@ -71,7 +71,7 @@ public sealed class PeriodComposer(
                 header,
                 new PayrollEmployeeRowDto(
                     excluded.EmployeeId, excluded.DocumentType, excluded.DocumentNumber, excluded.FullName,
-                    null, null, null, false, false, false, null, null, null),
+                    null, null, null, false, false, false, null, null, null, null),
                 EmployeeInputsDto.Empty,
                 [],
                 null,
@@ -124,11 +124,16 @@ public sealed class PeriodComposer(
     {
         var stored = await results.ListAsync(period.TenantId, period.Id, cancellationToken);
         var withInputs = period.Inputs.Select(input => input.EmployeeId).ToHashSet();
+        // The captures already came with the aggregate: one pass for the whole list, no query per row.
+        var inputsTotals = PeriodInputsTotal.ByEmployee(period.Inputs);
 
         if (period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
         {
             return new View(
-                SortedRows(stored.Select(result => RowOf(result, withInputs.Contains(result.EmployeeId))).ToList()),
+                SortedRows(stored
+                    .Select(result => RowOf(
+                        result, withInputs.Contains(result.EmployeeId), PeriodInputsTotal.Of(inputsTotals, result.EmployeeId)))
+                    .ToList()),
                 PeriodExcluded.Parse(period.ExcludedJson)
                     .OrderBy(entry => entry.FullName, StringComparer.CurrentCultureIgnoreCase)
                     .ThenBy(entry => entry.EmployeeId)
@@ -196,7 +201,8 @@ public sealed class PeriodComposer(
                 saved?.Liquidation.NegativeNet ?? false,
                 saved is null ? null : PayrollTotalsDto.From(saved.Liquidation.Summary),
                 saved?.Liquidation.VacationDays,
-                saved?.Liquidation.AbsenceDays));
+                saved?.Liquidation.AbsenceDays,
+                PeriodInputsTotal.Of(inputsTotals, employee.EmployeeId)));
         }
 
         return new View(
@@ -315,7 +321,7 @@ public sealed class PeriodComposer(
             blockers);
     }
 
-    private static PayrollEmployeeRowDto RowOf(EmployeeResult result, bool hasInputs) => new(
+    private static PayrollEmployeeRowDto RowOf(EmployeeResult result, bool hasInputs, decimal? inputsTotal) => new(
         result.EmployeeId,
         result.DocumentType,
         result.DocumentNumber,
@@ -328,7 +334,8 @@ public sealed class PeriodComposer(
         result.Liquidation.NegativeNet,
         PayrollTotalsDto.From(result.Liquidation.Summary),
         result.Liquidation.VacationDays,
-        result.Liquidation.AbsenceDays);
+        result.Liquidation.AbsenceDays,
+        inputsTotal);
 
     private static List<PayrollEmployeeRowDto> SortedRows(List<PayrollEmployeeRowDto> rows) => rows
         .OrderBy(row => row.FullName, StringComparer.CurrentCultureIgnoreCase)

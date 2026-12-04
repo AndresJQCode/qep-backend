@@ -7380,7 +7380,7 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
-| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }] }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403 |
+| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }], handlingUnitId? }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403. Exactamente uno de `lines` o `handlingUnitId` (si no, 422 `validation.failed` con `errors` en los dos). Con `handlingUnitId` (T4b): la tarea de esa placa, con su dueño; placa inexistente o fuera del alcance → 403, de otra bodega o dueño → 422 `wms.handling_unit.invalid`, no lista → 422 `wms.task.handling_unit_not_ready`, con un `Putaway` de placa abierto → 422 `wms.task.handling_unit_has_open_task` (con `taskId`) |
 | `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Planned`…`Cancelled` y `all`) con los filtros salvo `status`; cada tarea trae `allowedActions` |
 | `GET /tasks/summary?warehouseId` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403. Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
 | `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
@@ -7498,6 +7498,13 @@ sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Receive
 - **Cantidad que no coincide.** `short` con `incidentType = "QtyMismatch"` en un `Putaway` (`ShortMove` y `LocationMismatch` ahí dan 422
   `wms.incident.type_not_allowed`): lo encontrado va al bin planeado y el `Count` del muelle verifica la diferencia. Las dos novedades nuevas
   sólo se aceptan (`Accept`).
+- **La placa entera (T4b).** Lo recibido en una placa no genera tareas sueltas: cuando la placa queda **lista** (en el muelle, todo `Received`,
+  sin novedades de recepción abiertas) nace **un `Putaway` de placa** con una línea sin variante (`handlingUnitId`, `quantityPlanned = 1`) y
+  `TaskDto.handlingUnits` trae la placa con su contenido. La sugerencia mira todas sus claves. Confirmar (con `quantity = 1` y `lotId` nulo) lleva
+  la placa al bin y la desarma ahí: cada clave queda suelta y `Available`, y la placa `Closed`. Si al confirmar ya no está lista, 422
+  `wms.task.handling_unit_not_ready`. `location-full` deja la novedad con la placa y sin `Count`. `short` sólo admite `QtyMismatch` con
+  `quantityFound = 0` (otro, 422 `wms.task.invalid_transition`): desarma la placa en el muelle y genera un `Putaway` suelto por clave.
+  `GET /handling-units/{id}` y `by-code` agregan `putawayTaskId`, `putawayTaskNumber` y `openIncidentCount`.
 - **Encender la recepción.** `GET /settings` (`wms.document.read`) devuelve `{ receivingEnabled, version }` (sin fila: apagada y `0`; la rama del
   aviso en vivo le suma `urgentFreeTaskPush`) y `PUT /settings/receiving` (`wms.warehouse.manage`) `{ receivingEnabled, version }` la enciende o la
   apaga: `version = 0` crea la fila, una versión vieja es 412 y apagar con documentos de entrada abiertos es 422
