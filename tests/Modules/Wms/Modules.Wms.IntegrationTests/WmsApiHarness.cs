@@ -41,6 +41,7 @@ internal static partial class WmsApiHarness
         WmsPermissions.TransferManage,
         WmsPermissions.TransferDispatch,
         WmsPermissions.ReceiptPerform,
+        WmsPermissions.ReceiptManage,
         WmsPermissions.PutawayPerform,
         WmsPermissions.DiscrepancyResolve,
         WmsPermissions.CountPerform,
