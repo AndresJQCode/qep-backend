@@ -1,8 +1,8 @@
 # WMS T4b: almacenamiento dirigido de la placa entera (`Putaway` por `HandlingUnit`)
 
 Fecha: 2026-12-04. Repo: `qep-backend`. Tarjeta: <https://trello.com/c/WIx94cLf> («[backend] WMS T4b: almacenamiento dirigido de la
-unidad logística entera»). Rama: `feature/wms-t4b-putaway-placa` (desde `develop` `bc75a8972`). Estado: **borrador, pendiente de aprobación
-del owner** (cambia contrato HTTP; decisiones en §12).
+unidad logística entera»). Rama: `feature/wms-t4b-putaway-placa` (desde `develop` `bc75a8972`). Estado: **aprobado por el owner** (2026-12-04, D-1 a D-8
+con las recomendaciones; ajustes del segundo «aprobado» en la tarjeta).
 
 Fuentes: T4 `docs/superpowers/specs/2026-11-28-wms-t4-almacenamiento-dirigido-design.md` (§5, D-1 que sacó las placas a T4b), T3b
 `2026-12-04-wms-t3b-recepcion-unidades-design.md` (§5.1, §5.2, §5.5, §6.6, D-3, D-4, §10), T7 `2026-12-02-wms-t7-empaque-despacho-design.md`
