@@ -308,6 +308,14 @@ public sealed class Warehouse
     /// editen el rol) y por rol (un muelle que ya no es el de la bodega conserva su mercancía).</summary>
     public bool IsReceiving(LocationId id) => id == ReceivingDockId || FindLocation(id)?.Role == LocationRole.Receiving;
 
+    /// <summary>Riesgo T8 #5: estación de empaque activa y física. El muelle de la bodega nunca lo es aunque le editen el rol: la
+    /// recepción sigue descargando ahí (<see cref="ReceivingDockId"/>), y lo surtido se mezclaría con lo que espera cross-docking.</summary>
+    public bool IsPackingStation(LocationId id) =>
+        id != ReceivingDockId
+        && FindLocation(id) is { IsVirtual: false, Status: LocationStatus.Active, Role: LocationRole.Packing };
+
+    public bool HasActivePackingStation => _locations.Any(location => IsPackingStation(location.Id));
+
     private static string NormalizeName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

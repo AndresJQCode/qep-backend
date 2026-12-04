@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T6**: `hold` y `unassign` sobre una `NeedsRecovery` responden `stock_in_hand` como dice el spec,
   y no `invalid_transition` (decisión del owner: opción B; rama `fix/wms-t6-needsrecovery-stock-in-hand`, tarjeta `42X2q2Dx`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 1, 2, 5 y 7** del cross-docking: tope del ledger, 500 de `PackShort`, muelle como estación
+  y precisión de la asignación; quedan 3, 4 y 6 (rama `fix/wms-t8-riesgos`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS R1, menores 2 a 4** quedan como riesgo aceptado (decisión del owner) y `.claude/rules/wms.md`
   anota el `DiscardPendingChanges` de los observadores del hub (rama `docs/wms-r1-riesgos-aceptados`, tarjeta `mY3zIw5J`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS R2**: se retira `POST /tasks/{id}/heartbeat` (404), su comando y `WarehouseTask.Heartbeat`; el
