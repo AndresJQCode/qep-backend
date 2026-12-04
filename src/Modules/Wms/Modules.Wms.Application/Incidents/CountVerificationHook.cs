@@ -65,8 +65,10 @@ public sealed class CountVerificationHook(
         var counted = line.QuantityCounted!.Value;
         var key = new StockKey(
             task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, line.StockStatus);
-        // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39).
-        var expected = await stock.FindOnHandAsync(task.TenantId, key, cancellationToken);
+        // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39). El operario cuenta
+        // todo lo del bin sin ver el estado, así que lo esperado suma los estados que se ven juntos (Available y Received, riesgo T8 #3).
+        var onHand = await BlindCountOnHand.ReadAsync(stock, task.TenantId, key, cancellationToken);
+        var expected = onHand.Values.Sum();
         var delta = counted - expected;
 
         // Las novedades que este conteo verifica sobre esta ubicación y variante (el lote lo completa el escaneo del operario).
@@ -97,7 +99,11 @@ public sealed class CountVerificationHook(
             AdjustmentReason.CountVariance,
             task.Number,
             closed.OccurredAt,
-            [AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, line.StockStatus, delta, null, null)],
+            // La diferencia se reparte entre los estados con la regla de BlindCount: el faltante sale primero de la clave verificada.
+            [
+                .. BlindCount.Split(line.StockStatus, onHand, delta)
+                    .Select(share => AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, share.Status, share.Delta, null, null)),
+            ],
             closed.ActorMemberId,
             closed.Now);
         adjustments.Add(adjustment);

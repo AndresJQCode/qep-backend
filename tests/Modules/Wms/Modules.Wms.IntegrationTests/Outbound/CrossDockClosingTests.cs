@@ -106,40 +106,102 @@ public sealed class CrossDockClosingTests
         await AssertInvariantAsync(f, order);
     }
 
-    // Riesgo T8 #3, pendiente de decisión del owner: lo cruzado entra al muelle Available y el sobrante de la misma recepción Received, en el mismo
-    // bin, con la misma variante y el mismo lote. El Count del faltante cuenta sólo la clave Available, pero un conteo ciego del bin no distingue
-    // las dos: lo Received que el operario cuente entra a la diferencia de lo Available. La prueba fija el estado de hoy, no lo deseable.
-    [Fact]
-    [Trait("Kind", "Characterization")]
-    public async Task TheDockCountOfACrossDockShortCoversOnlyTheAvailableKeyThoughTheReceivedSurplusSharesTheBinCharacterizesTodayNotTheTarget()
+    /// <summary>Riesgo T8 #3: un pedido corto por 2 y una recepción de 5 dejan en el muelle 2 cruzados (<c>Available</c>) y 3 de sobrante
+    /// (<c>Received</c>), en el mismo bin, variante y lote. El operario declara corto el <c>CrossDock</c> sin encontrar nada y otro cuenta el muelle a
+    /// ciegas: <paramref name="counted"/> es todo lo físico del bin.</summary>
+    private static async Task CountTheDockAfterACrossDockShortAsync(CrossDockFixture f, decimal counted)
     {
-        await using var f = await CrossDockFixture.CreateAsync();
         await f.ShortOrderAsync(2m);
         await f.ReceiveAsync(5m);
         var (_, client) = await SeedOperatorAsync(f.Outbound.Factory);
         using var _c = client;
-        var task = await NextCrossDockAsync(f, client);
+        await OkAsync(await ShortRawAsync(client, await NextCrossDockAsync(f, client), 0m));
+        var (_, counter) = await SeedCounterAsync(f.Outbound.Factory);
+        using var _k = counter;
+        var count = await ReadAsync<TaskDto>(await NextRawAsync(counter, f.Outbound.WarehouseId));
+        Assert.Equal("Count", count.Type);
+        await OkAsync(await CountRawAsync(
+            counter, count.Id, count.Lines[0].Id, CountBody(count.LeaseToken!.Value, f.Outbound.Setup.Receiving, counted), Guid.NewGuid().ToString()));
+    }
 
-        await OkAsync(await ShortRawAsync(client, task, 0m));
-
-        var dock = f.Outbound.Setup.Receiving;
-        Assert.Equal("Available", await ScalarAsync<string>(
+    /// <summary>Las líneas del ajuste <c>CountVariance</c>: <c>estado|delta</c> por posición.</summary>
+    private static Task<string> CountVarianceLinesAsync(CrossDockFixture f) =>
+        ScalarAsync<string>(
             f.Outbound.Database,
             """
-            SELECT string_agg(l.stock_status, ',') FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id
-            WHERE t.type = 'Count' AND l.from_location_id = @d AND l.variant_id = @v
+            SELECT coalesce(string_agg(l.status || '|' || trim_scale(l.quantity_delta)::text, ',' ORDER BY l.position), '')
+            FROM wms.adjustment_lines l JOIN wms.adjustments a ON a.id = l.adjustment_id WHERE a.reason = 'CountVariance'
+            """);
+
+    // Riesgo T8 #3 (opción A del owner, 2026-12-04): el conteo ciego del muelle ve juntos lo cruzado (Available) y el sobrante (Received), así que lo
+    // esperado es la suma de los dos y la diferencia se reparte: un faltante sale primero de lo Available (lo que el faltante esperaba encontrar) y
+    // luego de lo Received; un sobrante va a Received.
+    [Theory]
+    [InlineData(3, "Available|-2", "5", "3")]
+    [InlineData(1, "Available|-2,Received|-2", "5", "1")]
+    [InlineData(6, "Received|1", "5", "6")]
+    public async Task TheDockCountOfACrossDockShortCountsTheWholeBinAndSplitsTheDifference(
+        int counted, string lines, string expected, string actual)
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+
+        await CountTheDockAfterACrossDockShortAsync(f, counted);
+
+        Assert.Equal(lines, await CountVarianceLinesAsync(f));
+        Assert.Equal($"{expected}|{actual}", await ScalarAsync<string>(
+            f.Outbound.Database,
+            "SELECT trim_scale(expected_qty)::text || '|' || trim_scale(actual_qty)::text FROM wms.incidents WHERE type = 'CountVariance'"));
+    }
+
+    // El ajuste de dos líneas se contabiliza: la frescura mira lo mismo que el conteo (Available + Received), no sólo la primera línea.
+    [Fact]
+    public async Task TheSplitCountVarianceOfTheDockPostsAgainstBothKeys()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await CountTheDockAfterACrossDockShortAsync(f, 1m);
+        var adjustmentId = await ScalarAsync<Guid>(f.Outbound.Database, "SELECT id FROM wms.adjustments WHERE reason = 'CountVariance'");
+        var (_, approver) = await SeedMemberAsync(
+            f.Outbound.Factory, "01900000-0000-7000-8000-000000000026", WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove);
+        using var _a = approver;
+
+        var approved = await AdjustmentTestSupport.ActionRawAsync(approver, adjustmentId, "approve", new { version = 1L });
+        Assert.True(approved.IsSuccessStatusCode, await BodyAsync(approved));
+        var posted = await AdjustmentTestSupport.PostRawAsync(approver, adjustmentId, (await ReadAsync<AdjustmentDto>(approved)).Version);
+        Assert.True(posted.IsSuccessStatusCode, await BodyAsync(posted));
+
+        Assert.Equal("Received|1", await DockBalancesAsync(f));
+    }
+
+    // La sospecha del riesgo 3: si el conteo no encuentra diferencia, lo cruzado sí estaba. El cierre del CrossDock ya soltó su asignación y no lo
+    // devolvió (la línea se declaró corta), así que sin un Putaway quedaría Available en el muelle, donde nadie lo asigna (D-3).
+    [Fact]
+    public async Task ADockCountWithoutDifferenceReturnsTheCrossDockedStockWithAPutaway()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+
+        await CountTheDockAfterACrossDockShortAsync(f, 5m);
+
+        Assert.Equal(string.Empty, await CountVarianceLinesAsync(f));
+        Assert.Equal("Resolved", await ScalarAsync<string>(f.Outbound.Database, "SELECT status FROM wms.incidents WHERE type = 'ShortMove'"));
+        Assert.Equal("Available|2,Received|3", await DockBalancesAsync(f));
+        Assert.Equal("Available|2|Ready,Received|3|Ready", await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT string_agg(l.stock_status || '|' || trim_scale(l.quantity_planned)::text || '|' || t.status, ',' ORDER BY l.stock_status)
+            FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id WHERE t.type = 'Putaway' AND l.from_location_id = @d
             """,
-            ("d", dock),
-            ("v", f.Variant)));
-        Assert.Equal("Available|2,Received|3", await ScalarAsync<string>(
+            ("d", f.Outbound.Setup.Receiving)));
+    }
+
+    private static Task<string> DockBalancesAsync(CrossDockFixture f) =>
+        ScalarAsync<string>(
             f.Outbound.Database,
             """
-            SELECT string_agg(status || '|' || trim_scale(on_hand)::text, ',' ORDER BY status) FROM wms.stock_balances
+            SELECT coalesce(string_agg(status || '|' || trim_scale(on_hand)::text, ',' ORDER BY status), '') FROM wms.stock_balances
             WHERE location_id = @d AND variant_id = @v AND on_hand <> 0
             """,
-            ("d", dock),
-            ("v", f.Variant)));
-    }
+            ("d", f.Outbound.Setup.Receiving),
+            ("v", f.Variant));
 
     // §5.6: la mercancía sigue en el muelle. También si algo ya viajó (DA-35 deja la línea Short, pero con el motivo de la cancelación).
     [Theory]
