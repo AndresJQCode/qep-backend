@@ -133,6 +133,103 @@ public sealed class CrossDockWithdrawalTests
         Assert.Equal(1m, await f.Outbound.TotalReservedAsync(other));
     }
 
+    // Riesgo T8 #4: la línea que el operario declaró corta no encontró su mercancía (la verifica el Count del muelle). Cancelar el pedido con otra
+    // línea del mismo CrossDock abierta suelta su asignación, pero no devuelve con un Putaway lo que no está.
+    [Fact]
+    public async Task CancellingTheOrderNeverReturnsWhatACrossDockShortDidNotFind()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var other = await CreateVariantAsync(f.Outbound.Factory, "V-OTRA", null, [12]);
+        var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(5m), f.Outbound.Line(1m, other)]);
+        var released = await f.Outbound.ReleaseAsync(source.Id);
+        var order = await f.Outbound.AllocateAsync(released.Id, released.Version);
+        Assert.Equal("Short", order.Status);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+
+        var cancelled = await f.Outbound.CancelRawAsync(order.Id, (await f.Outbound.GetAsync(order.Id)).Version);
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal("Available|1|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((0m, 0m), (await f.Outbound.TotalReservedAsync(), await f.Outbound.TotalReservedAsync(other)));
+    }
+
+    // Riesgo T8 #4: Adjust baja la línea cuyo CrossDock la declaró corta, con otra línea de la tarea abierta. La fila del muelle se suelta, pero lo
+    // que no estaba no vuelve con un Putaway.
+    [Fact]
+    public async Task AdjustNeverReturnsWhatACrossDockShortDidNotFind()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (_, b) => [b]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal(string.Empty, await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((0m, 1m), (await f.Outbound.TotalReservedAsync(), await f.Outbound.TotalReservedAsync(other)));
+        Assert.Equal("InProgress", (await GetAsync(f.Outbound.Manager, task.Id)).Status);
+        var line = (await f.Outbound.GetAsync(order.Id)).Lines.Single(candidate => candidate.VariantId == f.Variant);
+        Assert.Equal(("Cancelled", 0m), (line.LineStatus, line.QuantityAwaiting));
+    }
+
+    // Riesgo T8 #6: Adjust cancela la última línea abierta del CrossDock y su cierre suelta la fila de la línea corta. Lo soltado por los dos viaja
+    // en la única llamada al ledger de Adjust; antes el cierre hacía una segunda.
+    [Fact]
+    public async Task AdjustThatClosesTheCrossDockPostsToTheLedgerOnce()
+    {
+        var spy = new LedgerSpy();
+        await using var f = await CrossDockFixture.CreateAsync(ledger: spy);
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (a, _) => [a]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+        spy.Batches.Clear();
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Single(spy.Batches);
+        Assert.True((await GetAsync(f.Outbound.Manager, task.Id)).Status is "Done" or "Cancelled");
+        Assert.Equal("Available|1|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((0m, 0m), (await f.Outbound.TotalReservedAsync(), await f.Outbound.TotalReservedAsync(other)));
+        var line = (await f.Outbound.GetAsync(order.Id)).Lines.Single(candidate => candidate.VariantId == f.Variant);
+        Assert.Equal((5m, 0m, 5m), (line.QuantityRequested, line.QuantityAwaiting, line.QuantityShort));
+    }
+
+    // Riesgo T8 #6 (revisión): lo que el cierre del CrossDock soltaba lo reasignaba su gancho, que auditaba wms.outbound.allocated. Ahora lo
+    // reasigna el alocador de Adjust, en la misma llamada al ledger, y la auditoría tiene que quedar igual.
+    [Fact]
+    public async Task AdjustThatClosesTheCrossDockAuditsTheReallocation()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (a, _) => [a]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+        await f.Outbound.StockAsync(f.Outbound.Bin, 5m);
+        var audited = await CountAuditEntriesAsync(f.Outbound.Factory, "wms.outbound.allocated", order.Id.ToString());
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal(5m, (await f.Outbound.GetAsync(order.Id)).Lines.Single(line => line.VariantId == f.Variant).QuantityAllocated);
+        Assert.Equal(audited + 1, await CountAuditEntriesAsync(f.Outbound.Factory, "wms.outbound.allocated", order.Id.ToString()));
+        // El texto lleva la escala del decimal que sale de la base ("5.000000"), como el que escribe el cierre: se compara el número.
+        var quantityAllocated = await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT changed_fields ->> 'quantityAllocated' FROM audit.entries
+            WHERE action = 'wms.outbound.allocated' AND resource_id = @id ORDER BY occurred_at DESC LIMIT 1
+            """,
+            ("id", order.Id.ToString()));
+        Assert.Equal(5m, decimal.Parse(quantityAllocated!, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta
     /// y el supervisor cancela el <c>Pack</c>, así que el pedido queda corto por todo.</summary>
     private static async Task<(OutboundOrderDto Order, Guid Other, Guid IncidentId)> ChangedOrderAsync(

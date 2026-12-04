@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 4 y 6** del cross-docking: sin `Putaway` de lo que un faltante no encontró, alerta de espera
+  sin cantidades en cero y un solo posteo al cerrar con `Adjust`; el 3 queda para el owner (rama `fix/wms-t8-riesgos-3-4-6`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS, productividad por día del turno**: una tarea cerrada antes de un turno de medianoche (o abierto
   temprano) cuenta en el día del turno, en el supervisor y en «Mi día»; sin contrato nuevo (rama `fix/wms-productividad-dia-turno`, tarjeta `YH7rd6K2`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS, permiso `wms.receipt.manage`**: abrir, iniciar, confirmar y descartar una recepción son del supervisor
