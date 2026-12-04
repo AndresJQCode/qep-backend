@@ -39,6 +39,7 @@ public sealed class RejectIncidentHandler(
     IWmsAuditRecorder auditRecorder,
     IClock clock,
     IncidentDtoComposer composer,
+    ReceivingIncidentResolver receivingResolver,
     IValidator<RejectIncidentCommand> validator)
     : ICommandHandler<RejectIncidentCommand, IncidentDto>
 {
@@ -47,6 +48,9 @@ public sealed class RejectIncidentHandler(
         ArgumentNullException.ThrowIfNull(command);
         await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.DiscrepancyResolve, ct: cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+
+        // T4b §5.2: el rechazo de una novedad con placa puede generar su Putaway, que numera con task-seq (candado de transacción).
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
         var incident = await incidents.GetAsync(command.TenantId, command.IncidentId, cancellationToken)
             ?? throw WmsNotFound.Incident(command.IncidentId);
@@ -61,6 +65,7 @@ public sealed class RejectIncidentHandler(
 
         var now = clock.UtcNow;
         incident.Reject(await caller.RequireAsync(command.TenantId, cancellationToken), command.Note, now);
+        await receivingResolver.ReevaluateHandlingUnitAfterRejectAsync(incident, now, cancellationToken);
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

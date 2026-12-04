@@ -7,8 +7,8 @@ using static Modules.Wms.IntegrationTests.Inbound.ReceivingFixture;
 namespace Modules.Wms.IntegrationTests.Inbound;
 
 /// <summary>Spec T3b R2: contar dentro de una placa y confirmar. La placa entra en la clave de suma, el saldo nace con
-/// <c>handling_unit_id</c> en el muelle, la placa queda <c>Active</c> con saldo o <c>Closed</c> vacía, y lo de una placa no genera
-/// <c>Putaway</c> ni se cruza.</summary>
+/// <c>handling_unit_id</c> en el muelle, la placa queda <c>Active</c> con saldo o <c>Closed</c> vacía, y lo de una placa no se cruza ni genera
+/// <c>Putaway</c> suelto: T4b le genera uno de placa.</summary>
 public sealed class ReceivingHandlingUnitCountApiTests
 {
     private sealed record Setup(ReceivingFixture F, Guid Variant, Guid LineId, InboundDocumentDto Document, ReceiptDto Receipt);
@@ -144,7 +144,8 @@ public sealed class ReceivingHandlingUnitCountApiTests
 
         Assert.Equal((first.BatchId, "Active"), (second.BatchId, Assert.Single(second.HandlingUnits).Status));
         Assert.Equal(5m, await s.F.OnHandInUnitAsync(pallet.Id, "Received"));
-        Assert.Equal(0L, await PutawayTasksAsync(s.F, s.Receipt.Id));
+        // T4b §5.2: el palet listo recibe un Putaway de placa, una sola vez.
+        Assert.Equal(1L, await PutawayTasksAsync(s.F, s.Receipt.Id));
     }
 
     [Fact]
@@ -185,7 +186,8 @@ public sealed class ReceivingHandlingUnitCountApiTests
         await x.Receiving.ConfirmAsync(receipt.Id, receipt.Version);
 
         Assert.Equal(string.Empty, await x.TaskQuantitiesAsync("CrossDock"));
-        Assert.Equal(string.Empty, await x.TaskQuantitiesAsync("Putaway"));
+        // T4b §5.2: sólo el Putaway de placa (cantidad 1), sin uno suelto por la variante.
+        Assert.Equal("1", await x.TaskQuantitiesAsync("Putaway"));
         Assert.Equal(5m, await x.Receiving.OnHandInUnitAsync(pallet.Id, "Received"));
     }
 }

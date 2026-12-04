@@ -14,6 +14,9 @@ public sealed record HandlingUnitContentDto(
 /// (una <c>Closed</c>), <c>Contents</c> va vacío. T3b §7 agrega el origen: <c>SourceType</c> (<c>OutboundOrder</c> o <c>Receipt</c>) y, para una
 /// placa de recepción, <c>ReceiptId</c>, <c>InboundDocumentId</c> y <c>PurchaseOrderNumber</c>, para que la app de recepción y la consola la
 /// ubiquen sin leer la recepción.
+/// <para>T4b §6.3: <c>PutawayTaskId</c> y <c>PutawayTaskNumber</c> (su <c>Putaway</c> de placa abierto) y <c>OpenIncidentCount</c> (las novedades de
+/// recepción abiertas con esa placa). Por qué viajan: la app escanea la etiqueta <c>HU:</c> en el muelle y con esto sabe si la placa ya tiene
+/// tarea (reclamarla directo) o por qué no (espera al supervisor), sin listar tareas ni novedades.</para>
 /// </summary>
 public sealed record HandlingUnitDto(
     Guid Id,
@@ -31,7 +34,10 @@ public sealed record HandlingUnitDto(
     string SourceType,
     Guid? ReceiptId,
     Guid? InboundDocumentId,
-    string? PurchaseOrderNumber);
+    string? PurchaseOrderNumber,
+    Guid? PutawayTaskId = null,
+    string? PutawayTaskNumber = null,
+    int OpenIncidentCount = 0);
 
 /// <summary>De qué recepción viene una placa (T3b §5.1): la recepción, su documento y el número de la orden de compra.</summary>
 public sealed record HandlingUnitReceiptOrigin(Guid ReceiptId, Guid InboundDocumentId, string PurchaseOrderNumber);
@@ -42,7 +48,9 @@ public sealed class HandlingUnitDtoComposer(
     IHandlingUnitRepository units,
     IWarehouseRepository warehouses,
     IWmsCatalogReader catalog,
-    ILotRepository lots)
+    ILotRepository lots,
+    IWarehouseTaskRepository tasks,
+    IIncidentRepository incidents)
 {
     /// <param name="orderNumber">El número del pedido de salida, para las placas de empaque.</param>
     /// <param name="receiptOrigin">La recepción, para las placas de recepción (T3b).</param>
@@ -67,6 +75,9 @@ public sealed class HandlingUnitDtoComposer(
             .ToDictionary(variant => variant.VariantId);
         var lotRows = await lots.GetManyAsync(
             tenantId, [.. contents.Where(content => content.LotId is not null).Select(content => content.LotId!.Value).Distinct()], cancellationToken);
+        var unitIds = handlingUnits.Select(unit => unit.Id).ToList();
+        var putaways = await tasks.FindOpenHandlingUnitPutawaysAsync(tenantId, unitIds, cancellationToken);
+        var openIncidents = await incidents.ListOpenReceivingIdsByHandlingUnitAsync(tenantId, unitIds, cancellationToken);
 
         return
         [
@@ -105,7 +116,10 @@ public sealed class HandlingUnitDtoComposer(
                     unit.SourceType,
                     unit.SourceType == HandlingUnitSources.Receipt ? unit.SourceId : null,
                     fromReceipt?.InboundDocumentId,
-                    fromReceipt?.PurchaseOrderNumber);
+                    fromReceipt?.PurchaseOrderNumber,
+                    putaways.GetValueOrDefault(unit.Id)?.TaskId,
+                    putaways.GetValueOrDefault(unit.Id)?.Number,
+                    openIncidents.GetValueOrDefault(unit.Id)?.Count ?? 0);
             }),
         ];
     }

@@ -73,6 +73,11 @@ public interface IIncidentRepository
     /// novedades. Sin rastreo.</summary>
     Task<IReadOnlyList<Guid>> ListFullLocationsOfLineAsync(Guid tenantId, Guid taskLineId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T4b §5.2 punto 4 y §6.3 (<c>openIncidentCount</c>): los ids de las novedades de recepción (<see cref="IncidentCatalog.IsReceiving"/>)
+    /// <c>Open</c> o <c>InReview</c> de cada una de esas placas, leídos de la base y sin rastreo. La placa sin ninguna no viene.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>> ListOpenReceivingIdsByHandlingUnitAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken);
+
     /// <summary><c>NOV-{yyyyMMdd}-{NNNN}</c> por tenant y día, con lock bloqueante <c>incident-seq:{tenant}</c> de transacción; exige la
     /// transacción de <see cref="IWmsUnitOfWork.BeginTransactionAsync"/>.</summary>
     Task<string> NextNumberAsync(Guid tenantId, DateOnly today, CancellationToken cancellationToken);

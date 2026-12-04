@@ -142,6 +142,9 @@ public static class WmsInfrastructureExtensions
         // Los ganchos de reclamo: el almacenamiento dirigido sugiere destino al reclamar (spec T4 §5.3).
         services.AddScoped<IPutawayCandidateReader, PutawayCandidateReader>();
         services.AddScoped<PutawaySuggester>();
+        // T4b §5.4: la placa entera del muelle al bin (confirmar y aceptar un SyncConflict).
+        services.AddScoped<HandlingUnitPutawayMover>();
+        services.AddScoped<HandlingUnitPutawayPlanner>();
         services.AddScoped<TaskClaimedNotifier>();
         services.AddScoped<ITaskClaimedHook, PutawaySuggestionHook>();
         services.AddScoped<OperatorLineRunner>();

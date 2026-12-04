@@ -124,8 +124,18 @@ public sealed class LocationFullTaskLineHandler(
         // que la respuesta tenga la forma de siempre y el operario reciba un destino nuevo sin ver un error.
         if (bin.Status == LocationStatus.Active)
         {
-            // El sujeto es el bin lleno, no el origen de la línea: el Count que la novedad pide cuenta lo que hay ahí de verdad.
-            var subject = new IncidentSubject(task.Id, line.Id, bin.Id, line.VariantId, line.LotId, StockStatus.Available, null, null);
+            // El sujeto es el bin lleno, no el origen de la línea: el Count que la novedad pide cuenta lo que hay ahí de verdad. En una línea de
+            // placa (T4b §5.6, D-5) lleva la placa y no hay variante: sin Count (LockVerificationAsync no lo genera sin variante).
+            var subject = new IncidentSubject(
+                task.Id,
+                line.Id,
+                bin.Id,
+                line.VariantId,
+                line.LotId,
+                StockStatus.Available,
+                null,
+                null,
+                HandlingUnitId: line.IsHandlingUnitLine ? line.HandlingUnitId : null);
             await recorder.ReportAsync(
                 task,
                 subject,

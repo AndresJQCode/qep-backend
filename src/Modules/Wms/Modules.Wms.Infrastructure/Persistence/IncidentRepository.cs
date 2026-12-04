@@ -76,6 +76,30 @@ internal sealed class IncidentRepository(WmsDbContext dbContext) : IIncidentRepo
                     && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview),
                 cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>> ListOpenReceivingIdsByHandlingUnitAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken)
+    {
+        if (handlingUnitIds.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyCollection<Guid>>();
+        }
+
+        var ids = handlingUnitIds.Distinct().ToArray();
+        IncidentType[] receiving = [.. Enum.GetValues<IncidentType>().Where(IncidentCatalog.IsReceiving)];
+        var rows = await dbContext.Set<Incident>()
+            .AsNoTracking()
+            .Where(incident => incident.TenantId == tenantId
+                && incident.HandlingUnitId != null
+                && ids.Contains(incident.HandlingUnitId.Value)
+                && receiving.Contains(incident.Type)
+                && (incident.Status == IncidentStatus.Open || incident.Status == IncidentStatus.InReview))
+            .Select(incident => new { HandlingUnitId = incident.HandlingUnitId!.Value, incident.Id })
+            .ToListAsync(cancellationToken);
+        return rows
+            .GroupBy(row => row.HandlingUnitId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)[.. group.Select(row => row.Id)]);
+    }
+
     public Task<int> CountOpenAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
         var id = new WarehouseId(warehouseId);

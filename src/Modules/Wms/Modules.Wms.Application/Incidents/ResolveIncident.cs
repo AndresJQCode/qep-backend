@@ -64,6 +64,7 @@ public sealed class ResolveIncidentHandler(
     ReceivingIncidentResolver receivingResolver,
     IOutboundOrderRepository outboundOrders,
     OutboundOrderAdjuster adjuster,
+    HandlingUnitPutawayMover handlingUnitMover,
     IValidator<ResolveIncidentCommand> validator)
     : ICommandHandler<ResolveIncidentCommand, IncidentResolutionDto>
 {
@@ -212,11 +213,30 @@ public sealed class ResolveIncidentHandler(
         var destination = facts.LineDestination;
 
         var owner = incident.OwnerId.Value;
+        // La hora del escaneo si el ledger todavía la admite (ventana de 30 días); si no, la de la decisión del supervisor.
+        var occurredAt = incident.ReportedAt >= now.AddDays(-LedgerEntryRules.MaxPastDays) ? incident.ReportedAt : now;
+
+        // T4b §5.6: el confirm de una línea de placa se repite entero (mismo destino, misma comprobación de lista). Si la placa ya no está
+        // lista, 422 wms.task.handling_unit_not_ready al supervisor y nada se mueve.
+        if (incident.VariantId is null && incident.HandlingUnitId is { } unitId)
+        {
+            var locked = await handlingUnitMover.LockReadyAsync(incident.TenantId, unitId, incident.LocationId!.Value.Value, cancellationToken);
+            return (await handlingUnitMover.MoveToBinAsync(
+                incident.TenantId,
+                owner,
+                locked,
+                destination!.Value,
+                new LedgerDocument("Incident", incident.Id, lineId),
+                null,
+                occurredAt,
+                new LedgerActor(member, LedgerActorType.Human, null),
+                key,
+                cancellationToken)).BatchId;
+        }
+
         var lot = incident.LotId?.Value;
         var status = incident.StockStatus!.Value;
         var variant = incident.VariantId!.Value;
-        // La hora del escaneo si el ledger todavía la admite (ventana de 30 días); si no, la de la decisión del supervisor.
-        var occurredAt = incident.ReportedAt >= now.AddDays(-LedgerEntryRules.MaxPastDays) ? incident.ReportedAt : now;
         var entry = new LedgerEntry(
             new StockKey(owner, incident.LocationId!.Value.Value, variant, lot, status),
             new StockKey(owner, destination!.Value, variant, lot, TaskTypePolicy.DestinationStatus(facts.LineTaskType, status)),

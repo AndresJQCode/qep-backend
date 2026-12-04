@@ -25,12 +25,15 @@ public sealed record MoveTaskLineRequest(
     decimal Quantity);
 
 /// <summary>El cuerpo de <c>POST /tasks/putaway</c> (rescate del supervisor, spec T4 D-8): una tarea <c>Putaway</c> con las líneas de lo
-/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.</summary>
+/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.
+/// <para>T4b §5.7 (D-6): con <see cref="HandlingUnitId"/> (y sin líneas) crea el <c>Putaway</c> de esa placa entera; el dueño es el de la placa.
+/// Exactamente uno de los dos.</para></summary>
 public sealed record CreatePutawayTaskRequest(
     Guid WarehouseId,
     Guid? OwnerId,
     string? Note,
-    IReadOnlyList<PutawayTaskLineRequest>? Lines) : IIdempotentRequest;
+    IReadOnlyList<PutawayTaskLineRequest>? Lines,
+    Guid? HandlingUnitId = null) : IIdempotentRequest;
 
 /// <summary>La cantidad va en unidad base; el lote es obligatorio sólo si la variante se controla por lote (lo valida el ledger al
 /// confirmar).</summary>

@@ -74,7 +74,7 @@ public sealed class ReceivingHandlingUnitIncidentApiTests
     }
 
     [Fact]
-    public async Task AcceptingThePalletSurplusLeavesItReceivedInThePalletWithoutPutaway()
+    public async Task AcceptingThePalletSurplusLeavesItReceivedInThePalletWithItsPlacaPutaway()
     {
         var s = await ArrangeAsync("HUI-ACC-1");
         await using var _ = s.F;
@@ -85,7 +85,12 @@ public sealed class ReceivingHandlingUnitIncidentApiTests
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
         Assert.Equal((3m, 0m), (await s.F.OnHandInUnitAsync(pallet.Id, "Received"), await s.F.OnHandInUnitAsync(pallet.Id, "Quarantine")));
         Assert.Equal("Active", await s.F.UnitStatusAsync(pallet.Id));
-        Assert.Equal(0L, await ScalarAsync<long>(
+        // T4b §5.2: sin Putaway suelto; el palet, ya listo, recibe el suyo de placa.
+        Assert.Equal(pallet.Id, await ScalarAsync<Guid>(
+            s.F.Database,
+            "SELECT l.handling_unit_id FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id WHERE t.type = 'Putaway' AND t.source_id = @i AND l.variant_id IS NULL",
+            ("i", over)));
+        Assert.Equal(1L, await ScalarAsync<long>(
             s.F.Database, "SELECT count(*) FROM wms.tasks WHERE type = 'Putaway' AND source_id = @i", ("i", over)));
     }
 

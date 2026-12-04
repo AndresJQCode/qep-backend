@@ -70,6 +70,9 @@ public sealed class ShortTaskLineValidator : AbstractValidator<ShortTaskLineComm
 /// semántica (spec T4 §5.5, D-3): lo encontrado va al bin planeado, estado <c>Available</c>, y el <c>Count</c> de la clave del muelle
 /// (<c>line.FromLocationId</c>, <c>Received</c>) verifica la diferencia. Mismo orden de bloqueos que <c>confirm</c>, con la numeración
 /// de novedades antes del ledger.
+/// <para>T4b §5.6 (D-4): en una línea de placa sólo cabe <c>QtyMismatch</c> con <c>quantityFound = 0</c> (si no, 422
+/// <c>wms.task.invalid_transition</c>): desarma la placa en el muelle, deja la novedad con la placa (sin <c>Count</c>) y genera un <c>Putaway</c>
+/// suelto por clave. Orden de bloqueos: operario → tarea → <c>incident-seq</c> → <c>task-seq</c> → placa → saldos.</para>
 /// </summary>
 public sealed class ShortTaskLineHandler(
     OperatorLineRunner runner,
@@ -86,7 +89,10 @@ public sealed class ShortTaskLineHandler(
     IDemandReservations demandReservations,
     IWmsAuditRecorder auditRecorder,
     IExecutionContext executionContext,
-    IWarehouseRepository warehouses)
+    IWarehouseRepository warehouses,
+    IHandlingUnitRepository units,
+    HandlingUnitPutawayMover handlingUnitMover,
+    PutawayTaskGenerator putaway)
     : ICommandHandler<ShortTaskLineCommand, TaskDto>
 {
     public async Task<TaskDto> HandleAsync(ShortTaskLineCommand command, CancellationToken cancellationToken)
@@ -131,6 +137,12 @@ public sealed class ShortTaskLineHandler(
         if (task.Type == WarehouseTaskType.Pack)
         {
             await ShortPackAsync(command, type, occurredAt, context, cancellationToken);
+            return;
+        }
+
+        if (task.Type == WarehouseTaskType.Putaway && line.IsHandlingUnitLine)
+        {
+            await BreakHandlingUnitAsync(command, type, occurredAt, context, cancellationToken);
             return;
         }
 
@@ -227,6 +239,79 @@ public sealed class ShortTaskLineHandler(
             }
         }
     }
+
+    // T4b §5.6 (D-4): la placa no coincide con lo que muestra la app, o no aparece. Se lee su contenido sin candado para fallar antes de numerar y
+    // para armar los Putaway sueltos (task-seq va antes que la placa); bajo el candado de la placa se exige el mismo contenido.
+    private async Task BreakHandlingUnitAsync(
+        ShortTaskLineCommand command, IncidentType type, DateTimeOffset occurredAt, OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
+        if (type != IncidentType.QtyMismatch || command.QuantityFound != 0m)
+        {
+            throw new TaskTransitionException(line.Status.ToString(), "short-line");
+        }
+
+        var unitId = line.HandlingUnitId!.Value;
+        var dock = line.FromLocationId;
+        var unit = await units.FindAsync(command.TenantId, unitId, cancellationToken);
+        var contents = await units.ListContentsByStatusAsync(command.TenantId, [unitId], cancellationToken);
+        if (unit is null
+            || !HandlingUnitPutawayReadiness.IsAtDock(unit.Status, unit.CurrentLocationId, dock.Value)
+            || !HandlingUnitPutawayReadiness.HoldsOnlyReceived(contents.Select(content => (content.Status, content.Quantity))))
+        {
+            throw HandlingUnitPutawayReadiness.NotReady();
+        }
+
+        var expected = line.Remaining;
+        task.ShortLine(member, command.LeaseToken, command.DeviceId, line.Id, 0m, context.Now, occurredAt, context.MemberIsBusy);
+
+        var subject = new IncidentSubject(task.Id, line.Id, dock, null, null, StockStatus.Received, expected, 0m, HandlingUnitId: unitId);
+        var incident = await recorder.ReportAsync(
+            task,
+            subject,
+            IncidentType.QtyMismatch,
+            command.Note,
+            command.PhotoFileIds,
+            member,
+            command.DeviceId,
+            context.OperationKey,
+            occurredAt,
+            context.Now,
+            cancellationToken);
+
+        var keys = contents.Where(content => content.Quantity != 0m).ToList();
+        await putaway.CreateAsync(
+            command.TenantId,
+            task.WarehouseId.Value,
+            task.OwnerId.Value,
+            dock,
+            [.. keys.Select(content => new PutawayLine(content.VariantId, content.LotId is { } lot ? new LotId(lot) : null, content.Quantity))],
+            new PutawaySource(TaskSourceType.Incident, incident.Id),
+            context.Now,
+            cancellationToken);
+
+        var locked = await handlingUnitMover.LockReadyAsync(command.TenantId, unitId, dock.Value, cancellationToken);
+        if (!SameContents(locked.Contents, keys))
+        {
+            throw HandlingUnitPutawayReadiness.NotReady();
+        }
+
+        await handlingUnitMover.BreakAtDockAsync(
+            command.TenantId,
+            task.OwnerId.Value,
+            locked,
+            new LedgerDocument("Task", task.Id, line.Id),
+            occurredAt,
+            new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
+            context.OperationKey,
+            cancellationToken);
+    }
+
+    private static bool SameContents(IReadOnlyList<HandlingUnitStatusContent> locked, IReadOnlyList<HandlingUnitStatusContent> planned) =>
+        locked.Where(content => content.Quantity != 0m)
+            .Select(content => (content.VariantId, content.LotId, content.Status, content.Quantity))
+            .ToHashSet()
+            .SetEquals(planned.Select(content => (content.VariantId, content.LotId, content.Status, content.Quantity)));
 
     // Spec T7 §5.4 paso 5 (D-20, plan V-4 y V-5): lo que falta de la línea de un Pack se suelta en la estación (las filas sueltas de su clave, el
     // resto vuelve a ser demanda y baja lo entregado del pedido), nace la novedad con un Count ciego de la estación y el alocador re-asigna en la
