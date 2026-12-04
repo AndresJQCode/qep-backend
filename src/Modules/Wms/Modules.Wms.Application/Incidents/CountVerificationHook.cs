@@ -16,7 +16,11 @@ namespace Modules.Wms.Application;
 /// <c>CountVariance</c> que lo sigue. Con el conteo <c>Cancelled</c>, desenlaza esas novedades y quedan abiertas. <b>Nunca toma el
 /// <c>count-key</c></b>: ya tiene la fila del <c>Count</c> (orden de bloqueos); numera ajuste y novedad al final.
 /// <para>Riesgo T8 #3: lo esperado y el reparto de la diferencia siguen <see cref="BlindCount"/> (Available y Received se cuentan juntos), y sin
-/// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> declaró corto y sí estaba.</para>
+/// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> ya cerrado declaró corto y sí estaba.</para>
+/// <para><b>Excepción de candados:</b> lee la bodega, el <c>CrossDock</c> de origen y su pedido sin el candado del documento del pedido. La fila del
+/// <c>Count</c> ya está tomada y pedir después <c>inventory-document:Order</c> invertiría el orden. Lo que decide son campos que no cambian (tipo,
+/// origen, pedido, muelle) y el estado de la tarea: el cierre del <c>CrossDock</c> bloquea la fila de este <c>Count</c> antes de mirar sus
+/// novedades (<see cref="CrossDockShorts.PendingCountsAsync"/>), así que o el cierre ve la novedad resuelta, o este gancho ve la tarea cerrada.</para>
 /// </summary>
 public sealed class CountVerificationHook(
     IIncidentRepository incidents,
@@ -27,7 +31,8 @@ public sealed class CountVerificationHook(
     WmsNumberingDay numberingDay,
     IWarehouseTaskRepository tasks,
     IOutboundOrderRepository outboundOrders,
-    OutboundReturns returns)
+    OutboundReturns returns,
+    IWarehouseRepository warehouses)
     : ITaskClosedHook
 {
     public async Task OnClosedAsync(TaskClosed closed, CancellationToken cancellationToken)
@@ -71,21 +76,26 @@ public sealed class CountVerificationHook(
         var key = new StockKey(
             task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, line.StockStatus);
         // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39). El operario cuenta
-        // todo lo del bin sin ver el estado, así que lo esperado suma los estados que se ven juntos (Available y Received, riesgo T8 #3).
-        var onHand = await BlindCountOnHand.ReadAsync(stock, task.TenantId, key, cancellationToken);
+        // todo lo del bin sin ver el estado, así que en el muelle de recepción lo esperado suma los estados que se ven juntos (Available y Received,
+        // riesgo T8 #3). Fuera del muelle cuenta sólo su clave, como siempre.
+        var atDock = await BlindCountOnHand.AtReceivingDockAsync(
+            warehouses, task.TenantId, task.WarehouseId.Value, line.FromLocationId.Value, cancellationToken);
+        var onHand = await BlindCountOnHand.ReadAsync(stock, task.TenantId, key, atDock, cancellationToken);
         var expected = onHand.Values.Sum();
         var delta = counted - expected;
 
-        // Las novedades que este conteo verifica sobre esta ubicación y variante (el lote lo completa el escaneo del operario).
+        // Las novedades que este conteo verifica sobre esta ubicación y variante (el lote lo completa el escaneo del operario). En el muelle un solo
+        // Count verifica el bin entero, así que también las de los estados que cuenta junto con el suyo (revisión M2).
+        var statuses = BlindCount.StatusesCountedWith(line.StockStatus, atDock);
         var mine = verified
             .Where(incident => incident.LocationId == line.FromLocationId
                 && incident.VariantId == line.VariantId
-                && (incident.StockStatus ?? StockStatus.Available) == line.StockStatus)
+                && statuses.Contains(incident.StockStatus ?? StockStatus.Available))
             .ToList();
 
         if (delta == 0)
         {
-            await ReturnWhatACrossDockShortDidFindAsync(closed, line, mine, onHand.GetValueOrDefault(StockStatus.Available), cancellationToken);
+            await ReturnWhatACrossDockShortDidFindAsync(closed, line, mine, cancellationToken);
             foreach (var incident in mine)
             {
                 incident.ResolveBySystem(
@@ -107,7 +117,7 @@ public sealed class CountVerificationHook(
             closed.OccurredAt,
             // La diferencia se reparte entre los estados con la regla de BlindCount: el faltante sale primero de la clave verificada.
             [
-                .. BlindCount.Split(line.StockStatus, onHand, delta)
+                .. BlindCount.Split(line.StockStatus, atDock, onHand, delta)
                     .Select(share => AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, share.Status, share.Delta, null, null)),
             ],
             closed.ActorMemberId,
@@ -167,27 +177,28 @@ public sealed class CountVerificationHook(
     /// tarea ya soltó su asignación y no lo devolvió (la línea corta «no estaba», <see cref="CrossDockShorts"/>), así que sin esto quedaría
     /// <c>Available</c> en el muelle, donde ninguna asignación lo toma (D-3) y ningún <c>Putaway</c> lo recoge. Lo devuelve con un <c>Putaway</c> de
     /// devolución del pedido (<see cref="OutboundReturns"/>), como la cancelación (§5.6): por cada novedad que este conteo verifica sobre un
-    /// <c>CrossDock</c>, lo que faltaba menos lo que encontró, sin pasar de lo <c>Available</c> que el conteo confirmó. Con diferencia no hace nada: lo
-    /// decide el ajuste (pendiente, ver el reporte del riesgo 3). Numera con <c>task-seq</c>: aquí no se tomó ninguna otra numeración ni saldos.
+    /// <c>CrossDock</c>, lo que faltaba menos lo que encontró, sin pasar de lo <c>Available</c> del muelle que nadie tiene apartado. Con diferencia no
+    /// hace nada: lo decide el ajuste (pendiente, ver el reporte del riesgo 3). Numera con <c>task-seq</c>: aquí no se tomó ninguna otra numeración
+    /// ni saldos.
+    /// <para>Revisión M1: sólo si el <c>CrossDock</c> ya cerró. Abierto, la fila de la línea corta sigue apartada y el <c>Putaway</c> quedaría
+    /// trabado con <c>wms.stock.reserved</c>; lo devuelve su cierre, que ve la novedad resuelta (<see cref="CrossDockShorts.FoundByCountAsync"/>).</para>
     /// </summary>
     private async Task ReturnWhatACrossDockShortDidFindAsync(
-        TaskClosed closed, WarehouseTaskLine line, IReadOnlyList<Incident> mine, decimal available, CancellationToken cancellationToken)
+        TaskClosed closed, WarehouseTaskLine line, IReadOnlyList<Incident> mine, CancellationToken cancellationToken)
     {
-        if (line.StockStatus != StockStatus.Available || available <= 0m)
-        {
-            return;
-        }
-
         var task = closed.Task;
         var missingByOrder = new SortedDictionary<Guid, decimal>();
-        foreach (var incident in mine)
+        foreach (var incident in mine.Where(incident => (incident.StockStatus ?? StockStatus.Available) == StockStatus.Available))
         {
             var missing = (incident.ExpectedQty ?? 0m) - (incident.ActualQty ?? 0m);
             if (incident.SourceTaskId is not { } sourceId
                 || missing <= 0m
                 || await tasks.GetAsync(task.TenantId, sourceId, cancellationToken) is not
                 {
-                    Type: WarehouseTaskType.CrossDock, SourceType: TaskSourceType.OutboundOrder, SourceId: { } orderId,
+                    Type: WarehouseTaskType.CrossDock,
+                    SourceType: TaskSourceType.OutboundOrder,
+                    SourceId: { } orderId,
+                    Status: WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled,
                 })
             {
                 continue;
@@ -196,6 +207,15 @@ public sealed class CountVerificationHook(
             missingByOrder[orderId] = missingByOrder.GetValueOrDefault(orderId) + missing;
         }
 
+        if (missingByOrder.Count == 0)
+        {
+            return;
+        }
+
+        var available = await stock.FindUnreservedAsync(
+            task.TenantId,
+            new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available),
+            cancellationToken);
         foreach (var (orderId, missing) in missingByOrder)
         {
             var quantity = Math.Min(missing, available);

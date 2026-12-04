@@ -187,6 +187,28 @@ public sealed class CountVarianceAdjustmentTests
         Assert.Equal("Open", await IncidentStatusAsync(database, v.VarianceId));
     }
 
+    // Riesgo T8 #3, revisión G1: fuera del muelle el conteo ciego queda como siempre. Contar 10 donde había 8 en un bin de almacenamiento ajusta su
+    // clave Available; mandarlo a Received lo dejaría sin pickear y sin Putaway.
+    [Fact]
+    public async Task ASurplusInAStorageBinAdjustsItsAvailableKey()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var shortage = await ArrangeShortageAsync(database, factory);
+        using var _r = shortage.ReporterClient;
+        var (_, client) = await SeedCounterAsync(factory);
+        using var _c = client;
+        var count = await ReadAsync<Modules.Wms.Application.TaskDto>(await NextRawAsync(client, shortage.Setup.WarehouseId));
+
+        var response = await CountRawAsync(
+            client, count.Id, count.Lines[0].Id, CountBody(count.LeaseToken!.Value, shortage.Setup.BinA, 10), NewKey());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Available|2", await ScalarAsync<string>(
+            database, "SELECT string_agg(status || '|' || trim_scale(quantity_delta)::text, ',' ORDER BY position) FROM wms.adjustment_lines"));
+    }
+
     [Fact]
     public async Task AnAdjustmentWithoutIncidentIsApprovedAsBefore()
     {

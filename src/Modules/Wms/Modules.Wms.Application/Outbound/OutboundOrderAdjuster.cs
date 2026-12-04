@@ -33,7 +33,8 @@ public sealed class OutboundOrderAdjuster(
     TaskClosedNotifier closed,
     IWmsUnitOfWork unitOfWork,
     IWmsAuditRecorder auditRecorder,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IIncidentRepository incidents)
 {
     private const string AdjustReason = "El pedido cambió en Quotations";
 
@@ -70,7 +71,9 @@ public sealed class OutboundOrderAdjuster(
         }
 
         var crossDocks = await LockCrossDocksAsync(order, cancellationToken);
-        var (releases, returning, released, looseKeys, docked) = await TakeExcessAsync(order, seen, crossDocks, cancellationToken);
+        // Riesgo T8 #3 (revisión M1): lo que una línea declaró corta y su Count encontró sin diferencia sí está en el muelle y vuelve con un Putaway.
+        var foundByCount = await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, crossDocks, cancellationToken);
+        var (releases, returning, released, looseKeys, docked) = await TakeExcessAsync(order, seen, crossDocks, foundByCount, cancellationToken);
         var taken = docked.Select(item => item.RowId).ToHashSet();
         var before = crossDocks.ToDictionary(task => task.Id, task => task.Status);
         foreach (var task in crossDocks)
@@ -83,7 +86,8 @@ public sealed class OutboundOrderAdjuster(
             }
         }
 
-        var closingReleased = await ReleaseWhatClosingLeavesAsync(order, crossDocks, before, releases, returning, docked, cancellationToken);
+        var closingReleased = await ReleaseWhatClosingLeavesAsync(
+            order, crossDocks, before, foundByCount, releases, returning, docked, cancellationToken);
         if (docked.Count > 0)
         {
             // Lo que salió del muelle deja de venir en camino.
@@ -195,6 +199,7 @@ public sealed class OutboundOrderAdjuster(
         OutboundOrder order,
         IReadOnlyList<WarehouseTask> crossDocks,
         Dictionary<Guid, WarehouseTaskStatus> before,
+        IReadOnlySet<Guid> foundByCount,
         Dictionary<StockKey, decimal> releases,
         List<ReturnStock> returning,
         List<DockRelease> docked,
@@ -217,7 +222,7 @@ public sealed class OutboundOrderAdjuster(
         {
             if (!held.TryGetValue(line.ReservationId!.Value, out var row)
                 || order.Lines.FirstOrDefault(candidate => candidate.OrderLineId == row.DemandLineId) is not { } orderLine
-                || CrossDockShorts.ReleaseAtDock(line, row) is not { } release)
+                || CrossDockShorts.ReleaseAtDock(line, row, foundByCount) is not { } release)
             {
                 continue;
             }
@@ -244,7 +249,11 @@ public sealed class OutboundOrderAdjuster(
     // perdieron algo (sus líneas abiertas del Pack ya no alcanzan) y lo soltado en el muelle.
     private async Task<(Dictionary<StockKey, decimal> Releases, List<ReturnStock> Returning, Dictionary<Guid, decimal> Released,
         HashSet<(Guid Location, Guid Variant, Guid? Lot)> LooseKeys, List<DockRelease> Docked)> TakeExcessAsync(
-        OutboundOrder order, OrderChangedSnapshot seen, IReadOnlyList<WarehouseTask> crossDocks, CancellationToken cancellationToken)
+        OutboundOrder order,
+        OrderChangedSnapshot seen,
+        IReadOnlyList<WarehouseTask> crossDocks,
+        IReadOnlySet<Guid> foundByCount,
+        CancellationToken cancellationToken)
     {
         var atDock = crossDocks
             .SelectMany(task => task.Lines)
@@ -252,7 +261,7 @@ public sealed class OutboundOrderAdjuster(
             .Select(line => (line.ReservationId!.Value, line.FromLocationId.Value))
             .ToHashSet();
         // Riesgo T8 #4: lo que una línea declaró corta no está en el muelle; su fila se suelta igual, sin Putaway.
-        var missing = CrossDockShorts.MissingRows(crossDocks);
+        var missing = CrossDockShorts.MissingRows(crossDocks, foundByCount);
         var docked = new List<DockRelease>();
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");

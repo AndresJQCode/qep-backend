@@ -193,6 +193,93 @@ public sealed class CrossDockClosingTests
             ("d", f.Outbound.Setup.Receiving)));
     }
 
+    /// <summary>Un pedido corto con dos líneas de la misma variante (2 y 3) y una recepción de 5: un solo <c>CrossDock</c> de dos líneas, todo
+    /// <c>Available</c> en el muelle, reclamado por un operario.</summary>
+    private static async Task<(OutboundOrderDto Order, TaskDto Task, HttpClient Operator)> TwoLineCrossDockAsync(CrossDockFixture f)
+    {
+        var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(2m), f.Outbound.Line(3m)]);
+        var released = await f.Outbound.ReleaseAsync(source.Id);
+        var order = await f.Outbound.AllocateAsync(released.Id, released.Version);
+        Assert.Equal("Short", order.Status);
+        await f.ReceiveAsync(5m);
+        var (_, client) = await SeedOperatorAsync(f.Outbound.Factory);
+        var task = await NextCrossDockAsync(f, client);
+        Assert.Equal(2, task.Lines.Count);
+        return (order, task, client);
+    }
+
+    /// <summary>Cuenta el muelle con un contador que no reportó nada.</summary>
+    private static async Task CountTheDockAsync(CrossDockFixture f, decimal counted)
+    {
+        var (_, counter) = await SeedCounterAsync(f.Outbound.Factory);
+        using var _k = counter;
+        var count = await ReadAsync<TaskDto>(await NextRawAsync(counter, f.Outbound.WarehouseId));
+        Assert.Equal("Count", count.Type);
+        await OkAsync(await CountRawAsync(
+            counter, count.Id, count.Lines[0].Id, CountBody(count.LeaseToken!.Value, f.Outbound.Setup.Receiving, counted), Guid.NewGuid().ToString()));
+    }
+
+    // Revisión M1: con el CrossDock todavía abierto, lo que el conteo encontró sigue apartado por la línea corta (la tarea suelta sus filas al cerrar).
+    // Devolverlo ya dejaría un Putaway trabado con 422 wms.stock.reserved; lo devuelve el cierre, una sola vez.
+    [Fact]
+    public async Task ADockCountWithoutDifferenceOnAnOpenCrossDockLeavesTheReturnToItsClosing()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, task, client) = await TwoLineCrossDockAsync(f);
+        using var _c = client;
+        var shorted = await OkAsync(await ShortRawAsync(client, task, 0m));
+        Assert.Equal("InProgress", shorted.Status);
+
+        await CountTheDockAsync(f, 5m);
+
+        Assert.Equal("Resolved", await ScalarAsync<string>(f.Outbound.Database, "SELECT status FROM wms.incidents WHERE type = 'ShortMove'"));
+        Assert.Equal(string.Empty, await ReturnsFromDockAsync(f, order.Id));
+
+        await OkAsync(await ConfirmRawAsync(client, shorted, task.Lines[1].QuantityPlanned, f.Outbound.Packing, line: 1));
+
+        Assert.Equal(
+            $"Available|{task.Lines[0].QuantityPlanned.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}|Ready",
+            await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal(0m, await f.Outbound.ReservedAtAsync(f.Outbound.Setup.Receiving));
+    }
+
+    // Revisión M2: en el muelle Available y Received comparten el bin, así que comparten un solo Count abierto. Un faltante del CrossDock (Available)
+    // y un QtyMismatch del Putaway del sobrante (Received) sobre el mismo bin enlazan el mismo conteo.
+    [Fact]
+    public async Task ACrossDockShortAndAPutawayQtyMismatchOnTheSameDockBinShareOneCount()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await f.ShortOrderAsync(2m);
+        await f.ReceiveAsync(5m);
+        var (_, client) = await SeedOperatorAsync(f.Outbound.Factory);
+        using var _c = client;
+        await OkAsync(await ShortRawAsync(client, await NextCrossDockAsync(f, client), 0m));
+        var (_, stocker) = await SeedMemberAsync(
+            f.Outbound.Factory, "01900000-0000-7000-8000-000000000016", WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform);
+        using var _s = stocker;
+        var putaway = await NextAsync(stocker, f.Outbound.WarehouseId);
+        Assert.Equal("Putaway", putaway.Type);
+
+        await OkAsync(await PostKeyedAsync(
+            stocker,
+            $"{TasksUrl()}/{putaway.Id}/lines/{putaway.Lines[0].Id}/short",
+            new
+            {
+                leaseToken = putaway.LeaseToken,
+                quantityFound = 0m,
+                incidentType = "QtyMismatch",
+                occurredAt = DateTimeOffset.UtcNow,
+                deviceId = Device,
+            }));
+
+        Assert.Equal(1L, await ScalarAsync<long>(
+            f.Outbound.Database,
+            "SELECT count(*) FROM wms.tasks WHERE type = 'Count' AND status NOT IN ('Done','Cancelled')"));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            f.Outbound.Database,
+            "SELECT count(DISTINCT verification_task_id) FROM wms.incidents WHERE type IN ('ShortMove','QtyMismatch')"));
+    }
+
     private static Task<string> DockBalancesAsync(CrossDockFixture f) =>
         ScalarAsync<string>(
             f.Outbound.Database,

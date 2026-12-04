@@ -24,7 +24,8 @@ public sealed class CountVarianceFreshness(
     TaskIncidentRecorder recorder,
     IWmsAuditRecorder auditRecorder,
     IWmsUnitOfWork unitOfWork,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IWarehouseRepository warehouses)
 {
     /// <summary>Si el saldo sigue siendo el del conteo, vuelve; si no, rechaza, guarda y lanza. Sin bloqueos de saldo: para el camino
     /// que sólo aprueba y para la primera mirada del que contabiliza (el conteo nuevo toma <c>count-key</c> y numeraciones, que van
@@ -33,12 +34,13 @@ public sealed class CountVarianceFreshness(
     {
         ArgumentNullException.ThrowIfNull(adjustment);
         ArgumentNullException.ThrowIfNull(variance);
-        if (variance.ExpectedQty is not { } expected || CountedKeyOf(variance) is not { } key)
+        if (variance.ExpectedQty is not { } expected || CountedKeyOf(adjustment, variance) is not { } key)
         {
             return;
         }
 
-        var current = await CountedOnHandAsync(adjustment.TenantId, key, cancellationToken);
+        var atDock = await AtDockAsync(adjustment, key, cancellationToken);
+        var current = await CountedOnHandAsync(adjustment.TenantId, key, atDock, cancellationToken);
         if (current != expected)
         {
             await RejectAndRecountAsync(adjustment, variance, key, expected, current, now, cancellationToken);
@@ -57,16 +59,17 @@ public sealed class CountVarianceFreshness(
         ArgumentNullException.ThrowIfNull(adjustment);
         ArgumentNullException.ThrowIfNull(variance);
         ArgumentNullException.ThrowIfNull(keysToLock);
-        if (variance.ExpectedQty is not { } expected || CountedKeyOf(variance) is not { } key)
+        if (variance.ExpectedQty is not { } expected || CountedKeyOf(adjustment, variance) is not { } key)
         {
             return;
         }
 
         // Se bloquean también las claves que el conteo vio y el ajuste no mueve (un faltante que sólo toca lo Available deja fuera lo
-        // Received): sin eso, lo Received podría cambiar entre la lectura y el movimiento.
+        // Received): sin eso, lo Received podría cambiar entre la lectura y el movimiento. La bodega se lee antes de los saldos.
+        var atDock = await AtDockAsync(adjustment, key, cancellationToken);
         await stock.LockBalancesAsync(
-            adjustment.TenantId, [.. keysToLock.Concat(BlindCountOnHand.KeysOf(key)).Distinct()], cancellationToken);
-        if (await CountedOnHandAsync(adjustment.TenantId, key, cancellationToken) != expected)
+            adjustment.TenantId, [.. keysToLock.Concat(BlindCountOnHand.KeysOf(key, atDock)).Distinct()], cancellationToken);
+        if (await CountedOnHandAsync(adjustment.TenantId, key, atDock, cancellationToken) != expected)
         {
             throw new RequestConcurrencyException(
                 "concurrency.conflict", "El saldo cambió mientras se contabilizaba el ajuste. Intenta de nuevo.");
@@ -75,15 +78,24 @@ public sealed class CountVarianceFreshness(
 
     /// <summary>La clave que verificó el conteo, del sujeto de su <c>CountVariance</c>, y no de las líneas del ajuste: desde el riesgo T8 #3 un
     /// conteo del muelle ve juntos lo Available y lo Received, y su ajuste puede traer una línea por estado, o una sola que no es la clave
-    /// contada. <c>null</c> si la novedad no trae ubicación o variante.</summary>
-    private static StockKey? CountedKeyOf(Incident variance) =>
+    /// contada. <c>null</c> si la novedad no trae ubicación o variante. El hook siempre guarda el estado de la línea del conteo en la novedad; si
+    /// faltara, el respaldo es el estado de la primera línea del ajuste, que antes del riesgo 3 era la única y era la clave contada.</summary>
+    private static StockKey? CountedKeyOf(Adjustment adjustment, Incident variance) =>
         variance.LocationId is { } location && variance.VariantId is { } variant
-            ? new StockKey(variance.OwnerId.Value, location.Value, variant, variance.LotId?.Value, variance.StockStatus ?? StockStatus.Available)
+            ? new StockKey(
+                variance.OwnerId.Value,
+                location.Value,
+                variant,
+                variance.LotId?.Value,
+                variance.StockStatus ?? (adjustment.Lines.Count > 0 ? adjustment.Lines[0].Status : StockStatus.Available))
             : null;
 
+    private Task<bool> AtDockAsync(Adjustment adjustment, StockKey key, CancellationToken cancellationToken) =>
+        BlindCountOnHand.AtReceivingDockAsync(warehouses, adjustment.TenantId, adjustment.WarehouseId.Value, key.LocationId, cancellationToken);
+
     /// <summary>Lo mismo que sumó el conteo al cerrarse (<see cref="BlindCountOnHand"/>).</summary>
-    private async Task<decimal> CountedOnHandAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken) =>
-        (await BlindCountOnHand.ReadAsync(stock, tenantId, key, cancellationToken)).Values.Sum();
+    private async Task<decimal> CountedOnHandAsync(Guid tenantId, StockKey key, bool atDock, CancellationToken cancellationToken) =>
+        (await BlindCountOnHand.ReadAsync(stock, tenantId, key, atDock, cancellationToken)).Values.Sum();
 
     private async Task RejectAndRecountAsync(
         Adjustment adjustment,

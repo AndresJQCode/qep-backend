@@ -106,6 +106,10 @@ public interface IStockReadQueries
     /// (<c>lot_id IS NOT DISTINCT FROM</c>). Cero si no hay fila. Lo que el conteo ciego compara contra lo que el operario contó.</summary>
     Task<decimal> FindOnHandAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);
 
+    /// <summary>Lo de exactamente esa clave que no está apartado (<c>on_hand − reserved</c>), sin unidad logística ni bloqueo. Cero si no hay
+    /// fila. Lo que se puede devolver con un <c>Putaway</c> sin que quede trabado por <c>wms.stock.reserved</c>.</summary>
+    Task<decimal> FindUnreservedAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken);
+
     /// <summary>Bloquea (<c>SELECT … FOR UPDATE</c>) las filas de saldo suelto de esas claves, <b>en el orden de
     /// <c>StockKeyComparer</c></b>, el mismo con que el ledger toma sus bloqueos: así nadie puede cambiarlas entre una lectura de
     /// <see cref="FindOnHandAsync"/> y el movimiento que le sigue. Exige la transacción abierta, y quien la llama no puede tomar después
