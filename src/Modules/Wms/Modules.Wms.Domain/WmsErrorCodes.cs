@@ -151,6 +151,10 @@ public static class WmsErrorCodes
     public const string TaskQuantityExceedsRemaining = "wms.task.quantity_exceeds_remaining";
     public const string TaskLineInvalid = "wms.task.line_invalid";
 
+    // Almacenamiento dirigido de placa (spec T4b §7).
+    public const string TaskHandlingUnitNotReady = "wms.task.handling_unit_not_ready";
+    public const string TaskHandlingUnitHasOpenTask = "wms.task.handling_unit_has_open_task";
+
     // Picking de dos pasos (spec T6 §6.4).
     public const string TaskStockInHand = "wms.task.stock_in_hand";
     public const string TaskNothingInHand = "wms.task.nothing_in_hand";

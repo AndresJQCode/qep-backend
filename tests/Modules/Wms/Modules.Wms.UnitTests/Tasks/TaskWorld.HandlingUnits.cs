@@ -10,6 +10,8 @@ internal sealed partial class TaskWorld
 
     public IHandlingUnitRepository HandlingUnitRepository() => new FakeHandlingUnits(this);
 
+    public HandlingUnitPutawayMover HandlingUnitMover() => new(HandlingUnitRepository(), Ledger());
+
     public IOutboundOrderRepository OutboundRepository() => new FakeOutbound(this);
 
     /// <summary>Las pruebas de tareas no tienen Pack: el planificador no se alcanza.</summary>

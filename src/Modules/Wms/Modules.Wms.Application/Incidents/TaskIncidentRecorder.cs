@@ -302,7 +302,16 @@ public sealed class TaskIncidentRecorder(
         var subject = line is null
             ? new IncidentSubject(task.Id, null, null, null, null, null, null, quantity)
             : new IncidentSubject(
-                task.Id, line.Id, line.FromLocationId, line.VariantId, line.LotId, line.StockStatus, null, quantity);
+                task.Id,
+                line.Id,
+                line.FromLocationId,
+                line.VariantId,
+                line.LotId,
+                line.StockStatus,
+                null,
+                quantity,
+                // T4b §5.6: la línea de placa no tiene variante; la placa es lo que aceptar el conflicto vuelve a mover.
+                HandlingUnitId: line.IsHandlingUnitLine ? line.HandlingUnitId : null);
         var inWindow = occurredAt >= now.AddDays(-LedgerEntryRules.MaxPastDays)
             && occurredAt <= now.AddMinutes(LedgerEntryRules.MaxFutureMinutes);
         var number = await incidents.NextNumberAsync(task.TenantId, await numberingDay.OfAsync(task.TenantId, now, cancellationToken), cancellationToken);

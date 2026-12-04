@@ -70,6 +70,7 @@ public sealed class ConfirmTaskLineHandler(
     IHandlingUnitRepository units,
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
+    HandlingUnitPutawayMover mover,
     IValidator<ConfirmTaskLineCommand> validator)
     : ICommandHandler<ConfirmTaskLineCommand, TaskDto>
 {
@@ -112,6 +113,13 @@ public sealed class ConfirmTaskLineHandler(
         if (task.Type == WarehouseTaskType.Stage)
         {
             await StageAsync(command, occurredAt, context, cancellationToken);
+            return;
+        }
+
+        // T4b §5.4: la línea de un Putaway de placa lleva la placa entera al bin.
+        if (task.Type == WarehouseTaskType.Putaway && line.IsHandlingUnitLine)
+        {
+            await PutawayHandlingUnitAsync(command, occurredAt, context, cancellationToken);
             return;
         }
 
@@ -243,6 +251,43 @@ public sealed class ConfirmTaskLineHandler(
                 context.OperationKey,
                 new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
                 entries),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// T4b §5.4 (D-1 opción C): la placa entera del muelle a un bin. El destino se resuelve como en T4 (una sugerida sin motivo; otra con motivo,
+    /// física, de la bodega, que admita almacenamiento y distinta del muelle); la cantidad es 1 (una placa) y no lleva lote. Placa
+    /// <c>FOR UPDATE</c> y comprobación de lista antes de los saldos (<see cref="HandlingUnitPutawayMover"/>), y una sola llamada al ledger que la
+    /// desarma en el bin.
+    /// </summary>
+    private async Task PutawayHandlingUnitAsync(
+        ConfirmTaskLineCommand command, DateTimeOffset occurredAt, OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
+        var (to, overrideReason) = await ResolveDestinationAsync(task, line, command, cancellationToken);
+        if (command.Quantity != line.QuantityPlanned)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "Una placa se confirma entera: la cantidad es 1.");
+        }
+
+        if (command.LotId is not null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "La línea de una placa no lleva lote: se mueve todo lo que tiene.");
+        }
+
+        var unitId = line.HandlingUnitId ?? throw new InvalidOperationException($"Handling unit putaway line {line.Id} has no handling unit.");
+        var locked = await mover.LockReadyAsync(task.TenantId, unitId, line.FromLocationId.Value, cancellationToken);
+        task.ConfirmLine(member, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, clock.UtcNow, occurredAt, context.MemberIsBusy);
+        await mover.MoveToBinAsync(
+            command.TenantId,
+            task.OwnerId.Value,
+            locked,
+            to,
+            new LedgerDocument("Task", task.Id, line.Id),
+            overrideReason,
+            occurredAt,
+            new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
+            context.OperationKey,
             cancellationToken);
     }
 
