@@ -26,6 +26,7 @@ sobre este perfil si se contradicen.
 | Carpeta de worktrees | `../qep-backend-worktrees/<nombre>` |
 | Trailers de commit | `Session: <título de la sesión>` y `Co-Authored-By: Claude <modelo> <noreply@anthropic.com>` (ver `CLAUDE.md`) |
 | Push | `no` |
+| Subir ramas de trabajo (varios PC: el agente empuja su rama, nunca la de integración ni la protegida) | `no` |
 
 ## Pruebas y gate
 
