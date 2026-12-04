@@ -79,10 +79,9 @@ public static class LedgerEntryRules
         {
             case TrackingPolicy.Lot when shift.Key.LotId is null:
                 throw new WmsDomainException(WmsErrorCodes.LotRequired, "La variante se controla por lote: lo apartado necesita lote.");
-            case TrackingPolicy.None when shift.Key.LotId is not null:
+            // Spec serie §5.1 y §6.3: la variante por serie se aparta por cantidad sobre la clave, como una sin lote; la serie se elige al tomar.
+            case TrackingPolicy.None or TrackingPolicy.Serial when shift.Key.LotId is not null:
                 throw new WmsDomainException(WmsErrorCodes.LotNotAllowed, "La variante no se controla por lote: lo apartado no puede traer lote.");
-            case TrackingPolicy.Serial:
-                throw new WmsDomainException(WmsErrorCodes.SerialRequired, "La variante se controla por serie: no se aparta por ubicación.");
             default:
                 break;
         }
@@ -103,16 +102,52 @@ public static class LedgerEntryRules
 
     private static void EnsureTracking(LedgerEntry entry, LedgerVariantRules variant)
     {
+        if (variant.Tracking != TrackingPolicy.Serial && entry.SerialUnitIds.Count > 0)
+        {
+            throw new WmsDomainException(WmsErrorCodes.SerialNotAllowed, "Este producto no se controla por serie: no escanees series.");
+        }
+
         switch (variant.Tracking)
         {
             case TrackingPolicy.Lot when entry.From.LotId is null:
                 throw new WmsDomainException(WmsErrorCodes.LotRequired, "La variante se controla por lote: el movimiento necesita lote.");
-            case TrackingPolicy.None when entry.From.LotId is not null:
+            case TrackingPolicy.None or TrackingPolicy.Serial when entry.From.LotId is not null:
                 throw new WmsDomainException(WmsErrorCodes.LotNotAllowed, "La variante no se controla por lote: el movimiento no puede traer lote.");
-            case TrackingPolicy.Serial when entry.SerialUnitId is null || entry.Quantity != 1m:
-                throw new WmsDomainException(WmsErrorCodes.SerialRequired, "La variante se controla por serie: cada movimiento mueve exactamente una unidad con su serie.");
+            case TrackingPolicy.Serial:
+                EnsureSerials(entry);
+                break;
             default:
                 break;
+        }
+    }
+
+    // Spec serie §5.1 y §5.4: una serie por unidad, sin repetidas. Sin series sólo desde una placa: el ledger le asigna todas las de la placa
+    // (y responde wms.serial.required si la entrada no la saca entera). Lo suelto nunca se expande: quien mueve una parte escanea.
+    private static void EnsureSerials(LedgerEntry entry)
+    {
+        if (entry.SerialUnitIds.Count == 0)
+        {
+            if (entry.From.HandlingUnitId is null)
+            {
+                throw new WmsDomainException(WmsErrorCodes.SerialRequired, "Este producto se controla por serie: escanea la serie.");
+            }
+
+            if (decimal.Truncate(entry.Quantity) != entry.Quantity)
+            {
+                throw new WmsDomainException(WmsErrorCodes.SerialCountMismatch, "Una serie es una unidad entera: la cantidad no puede tener decimales.");
+            }
+
+            return;
+        }
+
+        if (entry.SerialUnitIds.Count != entry.Quantity)
+        {
+            throw new WmsDomainException(WmsErrorCodes.SerialCountMismatch, "El número de series no coincide con la cantidad.");
+        }
+
+        if (entry.SerialUnitIds.Distinct().Count() != entry.SerialUnitIds.Count)
+        {
+            throw new WmsDomainException(WmsErrorCodes.SerialDuplicate, "Escaneaste la misma serie dos veces.");
         }
     }
 

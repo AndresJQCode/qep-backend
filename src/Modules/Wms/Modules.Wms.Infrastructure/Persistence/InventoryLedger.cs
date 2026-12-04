@@ -94,9 +94,12 @@ internal sealed class InventoryLedger(
 
         var movements = batch.Entries.Select(entry => ToMovement(batch, entry, now)).ToArray();
         dbContext.Set<StockMovement>().AddRange(movements);
-        foreach (var entry in batch.Entries.Where(entry => entry.SerialUnitId is not null))
+        foreach (var entry in batch.Entries)
         {
-            serialUnits[entry.SerialUnitId!.Value].MoveTo(entry.To.LocationId, entry.To.Status);
+            foreach (var serialUnitId in entry.SerialUnitIds)
+            {
+                serialUnits[serialUnitId].MoveTo(entry.To.LocationId, entry.To.Status, entry.To.HandlingUnitId);
+            }
         }
 
         // Se anotan y no se encolan acá: la cola es el último bloqueo de la transacción y la toma la unidad de trabajo al guardar, en un
@@ -296,7 +299,7 @@ internal sealed class InventoryLedger(
 
     private async Task<Dictionary<Guid, SerialUnit>> LoadSerialUnitsAsync(LedgerBatch batch, CancellationToken ct)
     {
-        var ids = batch.Entries.Where(entry => entry.SerialUnitId is not null).Select(entry => entry.SerialUnitId!.Value).ToArray();
+        var ids = batch.Entries.SelectMany(entry => entry.SerialUnitIds).ToArray();
         if (ids.Length == 0)
         {
             return [];
@@ -650,7 +653,7 @@ internal sealed class InventoryLedger(
             entry.ReversesMovementId,
             entry.ReversesOccurredAt,
             entry.OverrideReason,
-            entry.SerialUnitId);
+            entry.SerialUnitIds.Count == 1 ? entry.SerialUnitIds[0] : null);
 
     private static WmsDomainException TranslateCheck(PostgresException exception) =>
         CheckViolation.Is(exception, WmsDbContext.StockBalanceNonNegativeCheck)

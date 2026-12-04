@@ -25,7 +25,8 @@ public sealed record ReceiptCountInput(
     string? RawCode,
     string? DeviceId,
     DateTimeOffset CountedAt,
-    Guid? HandlingUnitId = null);
+    Guid? HandlingUnitId = null,
+    string? Serial = null);
 
 /// <summary>Lo que recibe el reparto de <see cref="ReceiptAllocator"/>: un conteo guardado, o uno que viaja en una novedad
 /// (<c>LateCount</c>, <c>LotMissing</c>) y por eso no tiene <c>CountId</c>.</summary>
@@ -75,6 +76,10 @@ public sealed class ReceiptCount
     /// <summary>T3b §5.2: la placa de esta recepción dentro de la cual se contó; <c>null</c> es suelto.</summary>
     public Guid? HandlingUnitId { get; private set; }
 
+    /// <summary>T3b §5.4 (spec serie §6.1): la serie contada de una variante por serie, con delta <c>+1</c> o <c>-1</c>; <c>null</c> en
+    /// las demás. No está en la clave: las series netas de una clave salen de sumar sus conteos.</summary>
+    public string? Serial { get; private set; }
+
     public string? RawCode { get; private set; }
 
     public IReadOnlyList<Guid> PhotoFileIds => _photoFileIds;
@@ -119,6 +124,7 @@ public sealed class ReceiptCount
             LotUnknown = input.LotUnknown,
             Delta = input.Delta,
             HandlingUnitId = input.HandlingUnitId,
+            Serial = string.IsNullOrWhiteSpace(input.Serial) ? null : input.Serial.Trim(),
             RawCode = string.IsNullOrWhiteSpace(input.RawCode) ? null : input.RawCode.Trim(),
             _photoFileIds = [.. photos],
             CountedBy = countedBy,

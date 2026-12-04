@@ -152,6 +152,19 @@ internal static class InventoryLedgerModel
             .IsUnique()
             .HasDatabaseName(WmsDbContext.SerialUnitIndex);
         serial.HasIndex(value => value.CurrentLocationId, "IX_serial_units_location");
+
+        // Spec serie §5.2 (D-2): la placa en la que está la serie (nula = suelta). La mueve sólo el ledger.
+        serial.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
+        serial.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_serial_units_handling_unit")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // §8: la verificación del origen, la expansión de placa entera y GET /serials buscan por esta clave.
+        serial.HasIndex(
+                value => new { value.TenantId, value.CurrentLocationId, value.VariantId, value.Status, value.HandlingUnitId },
+                WmsDbContext.SerialUnitKeyIndex);
     }
 
     private static void ConfigureReservation(ModelBuilder modelBuilder)

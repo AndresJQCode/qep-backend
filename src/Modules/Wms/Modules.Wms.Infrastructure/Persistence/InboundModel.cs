@@ -191,6 +191,8 @@ internal static class InboundModel
         {
             table.HasCheckConstraint("CK_receipt_counts_condition", "condition IN ('Good','Damaged')");
             table.HasCheckConstraint("CK_receipt_counts_delta", "delta <> 0");
+            // Spec serie §8 (T3b §5.4): un conteo con serie cuenta o deshace exactamente una unidad.
+            table.HasCheckConstraint("CK_receipt_counts_serial", "serial IS NULL OR delta IN (1, -1)");
         });
         count.HasKey(value => value.Id);
         count.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
@@ -205,6 +207,7 @@ internal static class InboundModel
         count.Property(value => value.Delta).HasColumnName("delta").HasPrecision(18, 6);
         // T3b §5.2: la placa de la recepción en la que se contó (nula = suelto).
         count.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
+        count.Property(value => value.Serial).HasColumnName("serial").HasMaxLength(SerialUnit.MaxLength);
         count.Property(value => value.RawCode).HasColumnName("raw_code").HasMaxLength(200);
         // Hasta cinco ids de archivo: un puñado sin identidad que viaja entero con la fila.
         count.PrimitiveCollection<List<Guid>>("_photoFileIds")
@@ -221,6 +224,9 @@ internal static class InboundModel
 
         count.HasIndex(value => new { value.TenantId, value.OperationKey }, WmsDbContext.ReceiptCountOperationKeyIndex).IsUnique();
         count.HasIndex(value => value.ReceiptId, "IX_receipt_counts_receipt");
+        // No único: la tabla es de deltas y la regla «0 o 1 por serie» se revisa bajo el candado de la recepción (T3b §8).
+        count.HasIndex(value => new { value.TenantId, value.ReceiptId, value.VariantId, value.Serial }, "IX_receipt_counts_serial")
+            .HasFilter("serial IS NOT NULL");
         count.HasOne<Receipt>()
             .WithMany()
             .HasForeignKey(value => value.ReceiptId)
