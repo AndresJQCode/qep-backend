@@ -203,6 +203,8 @@ internal static class InboundModel
         count.Property(value => value.Condition).HasColumnName("condition").HasConversion<string>().HasMaxLength(EnumMaxLength);
         count.Property(value => value.LotUnknown).HasColumnName("lot_unknown");
         count.Property(value => value.Delta).HasColumnName("delta").HasPrecision(18, 6);
+        // T3b §5.2: la placa de la recepción en la que se contó (nula = suelto).
+        count.Property(value => value.HandlingUnitId).HasColumnName("handling_unit_id");
         count.Property(value => value.RawCode).HasColumnName("raw_code").HasMaxLength(200);
         // Hasta cinco ids de archivo: un puñado sin identidad que viaja entero con la fila.
         count.PrimitiveCollection<List<Guid>>("_photoFileIds")
@@ -223,6 +225,11 @@ internal static class InboundModel
             .WithMany()
             .HasForeignKey(value => value.ReceiptId)
             .HasConstraintName("FK_receipt_counts_receipt")
+            .OnDelete(DeleteBehavior.Restrict);
+        count.HasOne<HandlingUnit>()
+            .WithMany()
+            .HasForeignKey(value => value.HandlingUnitId)
+            .HasConstraintName("FK_receipt_counts_handling_unit")
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

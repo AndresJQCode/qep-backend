@@ -517,6 +517,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("follow_up_task_id");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<Guid?>("InboundDocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("inbound_document_id");
@@ -643,6 +647,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnName("warehouse_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("HandlingUnitId");
 
                     b.HasIndex("LocationId");
 
@@ -1018,6 +1024,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("expires_on");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<string>("LotCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -1062,6 +1072,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasDefaultValueSql("'[]'::jsonb");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("HandlingUnitId");
 
                     b.HasIndex(new[] { "TenantId", "OperationKey" }, "IX_receipt_counts_operation_key")
                         .IsUnique();
@@ -1299,7 +1311,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_handling_units_closed", "status <> 'Closed' OR closed_at IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box')");
+                            t.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box','Pallet')");
 
                             t.HasCheckConstraint("CK_handling_units_status", "status IN ('Building','Active','Closed')");
                         });
@@ -3409,6 +3421,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Wms.Domain.Control.Incident", b =>
                 {
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_incidents_handling_unit");
+
                     b.HasOne("Modules.Wms.Domain.Warehousing.Location", null)
                         .WithMany()
                         .HasForeignKey("LocationId")
@@ -3484,6 +3502,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.ReceiptCount", b =>
                 {
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_receipt_counts_handling_unit");
+
                     b.HasOne("Modules.Wms.Domain.Inbound.Receipt", null)
                         .WithMany()
                         .HasForeignKey("ReceiptId")

@@ -12,6 +12,10 @@ namespace Modules.Wms.Application;
 /// tomó el candado de la novedad, validó versión, separación de funciones y resolución, y revisó la compuerta; después cierra la novedad
 /// con el lote que esto devuelva. Toma el candado bloqueante del documento (la misma clave que <c>TryLockDocumentAsync</c>) y sigue el
 /// orden del plan: documento → <c>inventory-document</c> → numeración → lotes → saldos. Una sola llamada al ledger por transacción.
+/// <para>T3b §5.5: una novedad nacida dentro de una placa se mueve con la clave de esa placa; aceptarla la deja en la placa (sin <c>Putaway</c>,
+/// D-4) y devolverla o darla de baja la saca suelta a la ubicación virtual (si la placa queda vacía, el ledger la cierra). Un conteo
+/// (<c>LateCount</c>, <c>LotMissing</c>) entra en su placa mientras siga viva (<c>Building</c> o <c>Active</c>); si ya se cerró, entra
+/// suelto.</para>
 /// </summary>
 public sealed class ReceivingIncidentResolver(
     IWmsUnitOfWork unitOfWork,
@@ -23,7 +27,8 @@ public sealed class ReceivingIncidentResolver(
     IInventoryLedger ledger,
     ReceivingCountRules countRules,
     ReceivingStockPoster poster,
-    PutawayTaskGenerator putaway)
+    PutawayTaskGenerator putaway,
+    IHandlingUnitRepository units)
 {
     /// <summary>Devuelve el lote del ledger si la resolución movió stock; <c>null</c> si sólo cambió el estado de la novedad.</summary>
     public async Task<Guid?> ApplyAsync(
@@ -64,8 +69,12 @@ public sealed class ReceivingIncidentResolver(
         {
             case (IncidentType.OverReceipt or IncidentType.UnexpectedItem, IncidentResolution.AcceptIntoStock):
                 // Lo aceptado queda Received en el muelle: genera su tarea de almacenamiento dirigido (spec T4 §5.2). Va antes de la
-                // llamada al ledger (task-seq antes de los saldos).
-                await CreatePutawayAsync(document, incident, now, cancellationToken);
+                // llamada al ledger (task-seq antes de los saldos). Lo de una placa espera en el muelle (T3b D-4).
+                if (incident.HandlingUnitId is null)
+                {
+                    await CreatePutawayAsync(document, incident, now, cancellationToken);
+                }
+
                 batchId = await MoveAsync(
                     document, incident, receiptId, StockStatus.Quarantine, StockStatus.Received, MovementReason.StatusChange, null, key, actor, now, cancellationToken);
                 if (incident.InboundSourceLineId is { } acceptedLine)
@@ -173,9 +182,11 @@ public sealed class ReceivingIncidentResolver(
                 ?? throw new InvalidOperationException($"The warehouse has no {role} location.");
         }
 
+        // T3b §5.5: sale de la placa de la novedad; se queda en ella si no sale del muelle, y llega suelta a una ubicación virtual.
+        var unit = incident.HandlingUnitId;
         var entry = new LedgerEntry(
-            new StockKey(owner, dock, variant, lot, fromStatus),
-            new StockKey(owner, to, variant, lot, toStatus),
+            new StockKey(owner, dock, variant, lot, fromStatus, unit),
+            new StockKey(owner, to, variant, lot, toStatus, virtualRole is null ? unit : null),
             incident.ActualQty ?? throw new InvalidOperationException("A receiving incident that moves stock has a quantity."),
             null,
             reason,
@@ -224,7 +235,13 @@ public sealed class ReceivingIncidentResolver(
         }
 
         await EnsureOrderReceivableAsync(document, cancellationToken);
-        var completed = payload with { LotCode = code, ExpiresOn = expiresOn, LotUnknown = false };
+        var completed = payload with
+        {
+            LotCode = code,
+            ExpiresOn = expiresOn,
+            LotUnknown = false,
+            HandlingUnitId = await LiveHandlingUnitAsync(incident, payload, cancellationToken),
+        };
         var posting = await poster.PostAsync(
             document,
             incident.ReceiptId ?? incident.Id,
@@ -257,10 +274,11 @@ public sealed class ReceivingIncidentResolver(
         await countRules.EnsureValidAsync(
             document.TenantId, document.OwnerId, payload.VariantId, payload.Delta, payload.LotCode, payload.ExpiresOn, payload.LotUnknown,
             cancellationToken);
+        var live = payload with { HandlingUnitId = await LiveHandlingUnitAsync(incident, payload, cancellationToken) };
         var posting = await poster.PostAsync(
             document,
             incident.ReceiptId ?? incident.Id,
-            [payload.ToCounted()],
+            [live.ToCounted()],
             actor,
             key,
             member,
@@ -268,6 +286,34 @@ public sealed class ReceivingIncidentResolver(
             new PutawaySource(TaskSourceType.Incident, incident.Id),
             cancellationToken);
         return posting.BatchId;
+    }
+
+    // T3b §5.2 y §6.6: la placa del conteo guardado en la novedad. Tiene que ser de la recepción de la novedad
+    // (wms.receipt.handling_unit_invalid) y lo dañado no entra en placa (wms.receipt.handling_unit_damaged). Entra en ella mientras siga viva;
+    // una que ya se cerró (vacía) no se reabre y lo contado entra suelto. Building sí ocurre: un conteo es tardío también si la orden dejó de
+    // estar confirmada o el documento abierto con la recepción contando, y aceptarlo no exige la recepción confirmada. Entonces la placa queda
+    // Building con saldo, y confirmar o descartar la sellan Active leyendo ese saldo. El ledger vuelve a bloquear la placa y rechaza una que se
+    // cerrara entre medio.
+    private async Task<Guid?> LiveHandlingUnitAsync(Incident incident, ReceivingCountPayload payload, CancellationToken cancellationToken)
+    {
+        if (payload.HandlingUnitId is not { } unitId)
+        {
+            return null;
+        }
+
+        if (payload.ConditionValue == ReceiptCondition.Damaged)
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.ReceiptHandlingUnitDamaged, "Lo dañado se aparta: no se cuenta dentro de una caja o un palet.");
+        }
+
+        var unit = await units.FindAsync(incident.TenantId, unitId, cancellationToken);
+        if (unit is null || unit.SourceType != HandlingUnitSources.Receipt || unit.SourceId != incident.ReceiptId)
+        {
+            throw new WmsDomainException(WmsErrorCodes.ReceiptHandlingUnitInvalid, "Esa caja o palet no es de esta recepción.");
+        }
+
+        return unit.Status is HandlingUnitStatus.Building or HandlingUnitStatus.Active ? unit.Id : null;
     }
 
     private async Task EnsureOrderReceivableAsync(InboundDocument document, CancellationToken cancellationToken)

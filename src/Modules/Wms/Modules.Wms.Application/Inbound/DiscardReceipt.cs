@@ -8,7 +8,8 @@ namespace Modules.Wms.Application;
 public sealed record DiscardReceiptCommand(Guid TenantId, Guid ReceiptId, long Version) : ICommand<ReceiptDto>;
 
 /// <summary>
-/// Descarta la recepción en conteo (spec T3a §6.7): los conteos quedan para la historia y nada más cambia. Mismo orden de bloqueos que
+/// Descarta la recepción en conteo (spec T3a §6.7): los conteos quedan para la historia y sus placas <c>Building</c> se cierran (T3b §6.5).
+/// Mismo orden de bloqueos que
 /// <c>confirm</c> (documento, luego la fila de la recepción). Una recepción ya descartada o confirmada responde
 /// <c>wms.receipt.not_counting</c>; la versión vieja, 412. No es una ruta idempotente: repetirla es una acción nueva y falla por versión.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed class DiscardReceiptHandler(
     IClock clock,
     IReceiptRepository receipts,
     IInboundDocumentRepository documents,
+    IHandlingUnitRepository units,
     ReceiptComposer composer)
     : ICommandHandler<DiscardReceiptCommand, ReceiptDto>
 {
@@ -54,6 +56,10 @@ public sealed class DiscardReceiptHandler(
 
         var now = clock.UtcNow;
         receipt.Discard(now);
+
+        // T3b §5.1: las placas que la recepción armó se sellan con ella. Una vacía se cierra; una que ya recibió saldo (un conteo tardío aceptado
+        // con la recepción todavía contando) queda Active: una placa Closed con stock es la anti-meta del spec.
+        await ReceiptHandlingUnitSeal.SealAsync(units, command.TenantId, receipt.Id, now, cancellationToken);
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

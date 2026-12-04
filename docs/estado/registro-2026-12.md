@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T3b, placas de recepción**: palet y caja en la recepción, conteo dentro de la placa, etiquetas y
+  novedades con placa; migración aditiva; las series van aparte (rama `feature/wms-t3b-recepcion-unidades`, tarjeta `JzxQJud5`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **motor de optimización de imágenes compartido**: lo subido se guarda en WebP liviano (Meta en JPEG) y la miniatura
   pasa a WebP con pérdida; 3 pruebas de arquitectura aprobadas por el owner (rama `feature/fotos-producto-optimizadas`, tarjeta `6OsBRGpn`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 4 y 6** del cross-docking: sin `Putaway` de lo que un faltante no encontró, alerta de espera

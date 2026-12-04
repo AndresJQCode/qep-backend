@@ -56,10 +56,12 @@ public sealed class CrossDockReceiving(
         ArgumentNullException.ThrowIfNull(allocations);
         ArgumentNullException.ThrowIfNull(lotOf);
 
-        // Sólo lo esperado: ni cuarentena, ni dañado, ni sobrante (no-meta del spec).
+        // Sólo lo esperado: ni cuarentena, ni dañado, ni sobrante (no-meta del spec). Tampoco lo de una placa (T3b D-4): espera en el muelle.
         var received = allocations
             .Select((allocation, index) => (Allocation: allocation, Index: index))
-            .Where(entry => entry.Allocation.Kind == ReceiptAllocationKind.Received && entry.Allocation.Quantity > 0m)
+            .Where(entry => entry.Allocation.Kind == ReceiptAllocationKind.Received
+                && entry.Allocation.Quantity > 0m
+                && entry.Allocation.HandlingUnitId is null)
             .ToList();
         if (received.Count == 0)
         {
