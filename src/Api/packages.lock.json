@@ -329,7 +329,6 @@
           "Modules.Wholesale.Infrastructure": "[1.0.0, )",
           "Modules.Wms.Application": "[1.0.0, )",
           "Modules.Wms.Infrastructure": "[1.0.0, )",
-          "SixLabors.ImageSharp": "[3.1.12, )",
           "StackExchange.Redis": "[2.13.23, )"
         }
       },
@@ -1353,8 +1352,7 @@
           "Microsoft.EntityFrameworkCore": "[10.0.13, )",
           "Modules.Storage.Application": "[1.0.0, )",
           "Modules.Storage.Domain": "[1.0.0, )",
-          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
-          "SixLabors.ImageSharp": "[3.1.12, )"
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
       "modules.store.api": {
