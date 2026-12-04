@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS, permiso `wms.receipt.manage`**: abrir, iniciar, confirmar y descartar una recepción son del supervisor
+  y el operario sólo cuenta; sin migración, el permiso se agrega a mano al desplegar (rama `feature/wms-recepcion-permiso-supervisor`, tarjeta `v9mJTewy`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T6**: `hold` y `unassign` sobre una `NeedsRecovery` responden `stock_in_hand` como dice el spec,
   y no `invalid_transition` (decisión del owner: opción B; rama `fix/wms-t6-needsrecovery-stock-in-hand`, tarjeta `42X2q2Dx`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 1, 2, 5 y 7** del cross-docking: tope del ledger, 500 de `PackShort`, muelle como estación
