@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Modules.Wms.Application;
 using Modules.Wms.IntegrationTests.Inbound;
+using Npgsql;
 using static Modules.Wms.IntegrationTests.Outbound.CrossDockClosingTests;
 using static Modules.Wms.IntegrationTests.Outbound.CrossDockTaskTests;
 using static Modules.Wms.IntegrationTests.Outbound.OutboundPackingApiTests;
@@ -228,6 +229,120 @@ public sealed class CrossDockWithdrawalTests
             """,
             ("id", order.Id.ToString()));
         Assert.Equal(5m, decimal.Parse(quantityAllocated!, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    // Riesgo T8 R-b (owner, 2026-12-04): la cancelación del pedido cierra el CrossDock y suelta la fila de la línea corta. Si el Count del muelle de
+    // esa línea termina sin diferencia al mismo tiempo, el conteo ve la tarea abierta (no devuelve) y la cancelación ve la novedad abierta (tampoco).
+    // La cancelación toma el candado del Count pendiente, como el cierre: espera a que termine y entonces lo devuelve ella.
+    [Fact]
+    public async Task CancellingTheOrderWaitsForThePendingDockCountOfACrossDockShort()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, task, client) = await TwoLineCrossDockAsync(f);
+        using var _c = client;
+        Assert.Equal("InProgress", (await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m))).Status);
+        var version = (await f.Outbound.GetAsync(order.Id)).Version;
+        var (holder, hold) = await HoldTheDockCountAsync(f);
+        await using var _h = holder;
+        await using var _t = hold;
+
+        var cancelling = Task.Run(() => f.Outbound.CancelRawAsync(order.Id, version), Ct);
+        await WaitForARowLockWaiterAsync(f, holder, cancelling, "The cancellation did not wait for the pending dock Count.");
+        await FinishTheCountWithoutDifferenceAsync(holder, hold);
+        var cancelled = await cancelling;
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal("Available|5|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal(0m, await f.Outbound.TotalReservedAsync());
+    }
+
+    // Riesgo T8 R-b: lo mismo con Adjust que cancela la última línea abierta del CrossDock y lo deja cerrado.
+    [Fact]
+    public async Task AdjustThatClosesTheCrossDockWaitsForThePendingDockCountOfItsShort()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (a, _) => [a]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+        var (holder, hold) = await HoldTheDockCountAsync(f);
+        await using var _h = holder;
+        await using var _t = hold;
+
+        var adjusting = Task.Run(() => AdjustRawAsync(f, incidentId), Ct);
+        await WaitForARowLockWaiterAsync(f, holder, adjusting, "Adjust did not wait for the pending dock Count.");
+        await FinishTheCountWithoutDifferenceAsync(holder, hold);
+        var adjusted = await adjusting;
+
+        Assert.True(adjusted.IsSuccessStatusCode, await BodyAsync(adjusted));
+        Assert.True((await GetAsync(f.Outbound.Manager, task.Id)).Status is "Done" or "Cancelled");
+        Assert.Equal("1,5", await ScalarAsync<string>(
+            f.Outbound.Database,
+            """
+            SELECT string_agg(trim_scale(l.quantity_planned)::text, ',' ORDER BY l.quantity_planned)
+            FROM wms.tasks t JOIN wms.task_lines l ON l.task_id = t.id
+            WHERE t.type = 'Putaway' AND t.source_id = @s AND l.from_location_id = @d AND l.handling_unit_id IS NULL
+            """,
+            ("s", order.Id),
+            ("d", f.Outbound.Setup.Receiving)));
+    }
+
+    /// <summary>Sostiene desde afuera la fila del <c>Count</c> que verifica la línea corta, como el contador que la está cerrando.</summary>
+    private static async Task<(NpgsqlConnection Holder, NpgsqlTransaction Hold)> HoldTheDockCountAsync(CrossDockFixture f)
+    {
+        var countId = await ScalarAsync<Guid>(
+            f.Outbound.Database, "SELECT verification_task_id FROM wms.incidents WHERE type = 'ShortMove' AND status = 'Open'");
+        var holder = new NpgsqlConnection(f.Outbound.Database.GetConnectionString());
+        await holder.OpenAsync(Ct);
+        var hold = await holder.BeginTransactionAsync(Ct);
+        await using var take = new NpgsqlCommand("SELECT id FROM wms.tasks WHERE id = @id FOR UPDATE", holder, hold);
+        take.Parameters.AddWithValue("id", countId);
+        Assert.Equal(countId, (Guid)(await take.ExecuteScalarAsync(Ct))!);
+        return (holder, hold);
+    }
+
+    /// <summary>Lo que deja el conteo sin diferencia en la novedad que verificaba (<c>Incident.ResolveBySystem</c>), y suelta la fila.</summary>
+    private static async Task FinishTheCountWithoutDifferenceAsync(NpgsqlConnection holder, NpgsqlTransaction hold)
+    {
+        await using (var resolve = new NpgsqlCommand(
+            """
+            UPDATE wms.incidents
+            SET status = 'Resolved', resolution = 'Accept', resolved_by = '00000000-0000-0000-0000-000000000000', resolved_at = now(),
+                resolution_note = 'Verificada: sin diferencia.', version = version + 1
+            WHERE type = 'ShortMove' AND status = 'Open'
+            """,
+            holder,
+            hold))
+        {
+            Assert.Equal(1, await resolve.ExecuteNonQueryAsync(Ct));
+        }
+
+        await hold.CommitAsync(Ct);
+    }
+
+    // Alguien de la base espera la fila que sostiene holder; si la operación termina antes, no la esperó.
+    private static async Task WaitForARowLockWaiterAsync(CrossDockFixture f, NpgsqlConnection holder, Task operation, string failure)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < deadline && !operation.IsCompleted)
+        {
+            var waiting = await ScalarAsync<long>(
+                f.Outbound.Database,
+                """
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND @holder = ANY (pg_blocking_pids(pid))
+                """,
+                ("holder", holder.ProcessID));
+            if (waiting >= 1)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.Fail(failure);
     }
 
     /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta

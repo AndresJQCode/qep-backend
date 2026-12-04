@@ -100,7 +100,9 @@ public sealed partial class OutboundCancellation(
                 await tasks.LockDependentsAsync(order.TenantId, taskId, cancellationToken);
             }
 
-            // Riesgo T8 #3 (revisión M1): lo que el Count encontró sin diferencia sí está y vuelve con las demás filas.
+            // Riesgo T8 #3 (revisión M1): lo que el Count encontró sin diferencia sí está y vuelve con las demás filas. R-b: si ese Count sigue
+            // abierto, se espera a que termine con el mismo candado del cierre (la tarea → el Count).
+            await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, order.TenantId, [task], cancellationToken);
             missing.UnionWith(CrossDockShorts.MissingRows(
                 [task], await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, [task], cancellationToken)));
             var before = task.Status;

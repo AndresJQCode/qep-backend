@@ -220,7 +220,7 @@ public sealed class CrossDockClosingTests
 
     /// <summary>Un pedido corto con dos líneas de la misma variante (2 y 3) y una recepción de 5: un solo <c>CrossDock</c> de dos líneas, todo
     /// <c>Available</c> en el muelle, reclamado por un operario.</summary>
-    private static async Task<(OutboundOrderDto Order, TaskDto Task, HttpClient Operator)> TwoLineCrossDockAsync(CrossDockFixture f)
+    internal static async Task<(OutboundOrderDto Order, TaskDto Task, HttpClient Operator)> TwoLineCrossDockAsync(CrossDockFixture f)
     {
         var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(2m), f.Outbound.Line(3m)]);
         var released = await f.Outbound.ReleaseAsync(source.Id);

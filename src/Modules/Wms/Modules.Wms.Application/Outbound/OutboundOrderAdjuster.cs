@@ -14,7 +14,8 @@ namespace Modules.Wms.Application;
 /// su asignación se cierra sin volver a la demanda y la mercancía vuelve por un <c>Putaway</c> de devolución (la placa se rompe, §5.11); lo que sube o es
 /// nuevo vuelve a contar como demanda y lo pide <see cref="OutboundAllocator"/> (repick). Las líneas abiertas del <c>Pack</c> cuya clave perdió algo
 /// suelto se cancelan y <see cref="OutboundPackPlanner"/> vuelve a cubrir lo que quede. Una sola llamada al ledger (la del alocador, con lo soltado en el
-/// mismo lote). Orden de bloqueos: novedad → documento → <c>Pack</c> → <c>CrossDock</c> por id → <c>task-seq</c> → saldos.
+/// mismo lote). Orden de bloqueos: novedad → documento → <c>Pack</c> → <c>CrossDock</c> por id → <c>Count</c> pendientes de sus líneas cortas →
+/// <c>task-seq</c> → saldos.
 /// <para>T8 §5.6: lo cruzado que sigue en el muelle también sirve para bajar una línea: se suelta, se cancela la línea del <c>CrossDock</c> que lo lleva
 /// y vuelve por un <c>Putaway</c> (salvo la fila de una línea declarada corta: no está, ver <see cref="CrossDockShorts"/>). Primero lo que cabe entero en lo que sobra, porque no está empacado; una fila más grande, sólo si empaque no
 /// alcanza (plan V-10): se suelta entera, porque la línea de una tarea no se achica, y su resto vuelve a ser demanda. Si el <c>CrossDock</c> queda
@@ -71,6 +72,8 @@ public sealed class OutboundOrderAdjuster(
         }
 
         var crossDocks = await LockCrossDocksAsync(order, cancellationToken);
+        // Riesgo T8 R-b: el mismo candado que el cierre, por si Adjust deja el CrossDock cerrado mientras alguien termina el Count de una línea corta.
+        await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, order.TenantId, crossDocks, cancellationToken);
         // Riesgo T8 #3 (revisión M1): lo que una línea declaró corta y su Count encontró sin diferencia sí está en el muelle y vuelve con un Putaway.
         var foundByCount = await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, crossDocks, cancellationToken);
         var (releases, returning, released, looseKeys, docked) = await TakeExcessAsync(order, seen, crossDocks, foundByCount, cancellationToken);
