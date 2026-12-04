@@ -142,8 +142,11 @@ píxeles, y una foto de producto casi nunca necesita transparencia.
 
   Con 85, el peor caso (la foto con más error medio) no se distingue del original en un recorte al 100 %. 90 pesa 40 % más para una
   diferencia que no se ve. ImageSharp dará cifras parecidas, no iguales; la prueba de aceptación de R1 lo mide con ImageSharp.
-- **Nunca empeora:** si el resultado pesa más que lo que entró y no hubo que reducir, se guarda lo que entró, sólo sin metadatos. Un
-  JPEG ya optimizado no se recodifica para quedar peor o más pesado.
+- **Nunca empeora:** si el resultado pesa más que lo que entró, la entrada ya está en el formato de salida y no hubo que reducir, se
+  guarda lo que entró sin metadatos. Un JPEG ya optimizado que va a WhatsApp, o un WebP que se guarda, no se recodifica para quedar
+  peor o más pesado. Un JPEG o un PNG que se guarda en QEP sale en WebP aunque pese más (decisión del owner, 2026-12-03, en
+  https://trello.com/c/6OsBRGpn: «Lo recomendable sería que la salida fuera en webp, excepto para el tema de envío de mensajes de
+  WhatsApp»).
 - **Perfiles de esta entrega** (las decisiones por dueño son de quien escribe y se pueden corregir):
 
   | Perfil | Quién lo usa | Lado máx. | Formato | Calidad |
