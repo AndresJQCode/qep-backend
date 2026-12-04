@@ -75,7 +75,7 @@ internal sealed partial class TaskWorld
 
     public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
 
-    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles());
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles(), IncidentRepository());
 
     private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
     {
