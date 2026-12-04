@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T3b, placas de recepción**: palet y caja en la recepción, conteo dentro de la placa, etiquetas y
+  novedades con placa; migración aditiva; las series van aparte (rama `feature/wms-t3b-recepcion-unidades`, tarjeta `JzxQJud5`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS, productividad por día del turno**: una tarea cerrada antes de un turno de medianoche (o abierto
   temprano) cuenta en el día del turno, en el supervisor y en «Mi día»; sin contrato nuevo (rama `fix/wms-productividad-dia-turno`, tarjeta `YH7rd6K2`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS, permiso `wms.receipt.manage`**: abrir, iniciar, confirmar y descartar una recepción son del supervisor
