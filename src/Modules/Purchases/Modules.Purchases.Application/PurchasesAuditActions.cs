@@ -21,8 +21,12 @@ public static class PurchasesAuditActions
 
     public const string EmailFailed = "purchases.order.email_failed";
 
+    public const string SettingsUpdated = "purchases.settings.updated";
+
     public static class Resources
     {
         public const string PurchaseOrder = "purchase_order";
+
+        public const string PurchasesSettings = "purchases_settings";
     }
 }
