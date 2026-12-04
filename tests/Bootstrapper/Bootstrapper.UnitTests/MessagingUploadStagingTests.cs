@@ -67,6 +67,8 @@ public sealed class MessagingUploadStagingTests
             return Task.FromResult(new Uri($"https://r2.test/{key}"));
         }
 
+        public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) =>
             Task.FromResult(Stored.GetValueOrDefault(key));
 

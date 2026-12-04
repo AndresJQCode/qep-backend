@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4, menor 4**: un bin `Blocked` o `Counting` reportado lleno se ignora en silencio, sin novedad ni
   `Count` (decisión del owner); misma respuesta (rama `fix/wms-t4-location-full-bin-bloqueado`, tarjeta `y60Pa2Mj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **motor de optimización de imágenes compartido**: lo subido se guarda en WebP liviano (Meta en JPEG) y la miniatura
+  pasa a WebP con pérdida; 3 pruebas de arquitectura aprobadas por el owner (rama `feature/fotos-producto-optimizadas`, tarjeta `6OsBRGpn`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 4 y 6** del cross-docking: sin `Putaway` de lo que un faltante no encontró, alerta de espera
   sin cantidades en cero y un solo posteo al cerrar con `Adjust`; el 3 queda para el owner (rama `fix/wms-t8-riesgos-3-4-6`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS, productividad por día del turno**: una tarea cerrada antes de un turno de medianoche (o abierto

@@ -113,6 +113,13 @@ public static class QepServiceCollectionExtensions
         services.AddHttpContextAccessor();
         services.AddScoped<IClaimsTransformation, ExternalClaimsTransformation>();
         services.AddScoped<IClock, BuildingBlocks.Infrastructure.SystemClock>();
+        // Spec 2026-12-03, R0: el motor de optimización de imágenes que comparten Storage y Mensajería. Singleton: su tope de
+        // optimizaciones simultáneas es por proceso.
+        // Imaging:OptimizationTimeout (un TimeSpan, "00:00:30") cambia el tope de tiempo de cada optimización; sin él, 30 s.
+        var imageOptimizationTimeout = configuration.GetValue<TimeSpan?>("Imaging:OptimizationTimeout")
+            ?? BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer.DefaultTimeout;
+        services.AddSingleton<BuildingBlocks.Application.Imaging.IImageOptimizer>(
+            _ => new BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer(imageOptimizationTimeout));
         // Plan fase 2, C2.4: el de los claims del request, salvo en un scope del ejecutor del copiloto, que trae el del miembro.
         services.AddQepExecutionContext();
         // API externa (spec 2026-10-30 §4.3): los handlers externos leen a quien llama de este puerto, no de IExecutionContext.
@@ -2936,7 +2943,7 @@ public static class QepServiceCollectionExtensions
         // Messaging-media-reply: el staging de los adjuntos del asesor (R1, R13) en el mismo bucket privado y el compresor de
         // imágenes (R12); el compresor no guarda estado y es singleton.
         services.AddScoped<IMessagingUploadStaging, MessagingUploadStaging>();
-        services.AddSingleton<IMessagingImageCompressor, ImageSharpMessagingImageCompressor>();
+        services.AddSingleton<IMessagingImageCompressor, MessagingImageCompressor>();
         // Pipeline (spec 2026-10-13 D9): conversaciones por el DbContext de Messaging, clientes por Customers y nombres de
         // miembros con el mismo adaptador que Messaging (una sola copia de «DisplayName ?? correo»). El único punto donde Pipeline
         // toca esos módulos.

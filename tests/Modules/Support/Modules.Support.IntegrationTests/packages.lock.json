@@ -1020,7 +1020,8 @@
           "BuildingBlocks.Domain": "[1.0.0, )",
           "FluentValidation": "[12.1.1, )",
           "HtmlSanitizer": "[11.0.26, )",
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )"
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )",
+          "SixLabors.ImageSharp": "[3.1.12, )"
         }
       },
       "buildingblocks.observability": {

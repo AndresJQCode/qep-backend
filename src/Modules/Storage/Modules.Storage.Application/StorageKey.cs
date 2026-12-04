@@ -11,6 +11,10 @@ internal static class StorageKey
     public static string StagingFor(Guid tenantId, FileResourceId resourceId) =>
         $"staging/tenants/{tenantId:N}/{resourceId.Value:N}";
 
+    // Marcador que escribe el servidor al reemplazar staging por su salida procesada (UploadCompletion): no tiene URL firmada, así
+    // que un cliente no lo puede escribir, y un reintento lo usa para reconocer en staging lo que el servidor subió.
+    public static string ProcessedMarkerFor(string stagingKey) => $"{stagingKey}.processed";
+
     public static string FinalFor(
         Guid tenantId,
         FileResourceId resourceId,

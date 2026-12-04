@@ -931,7 +931,6 @@
           "Modules.Wholesale.Infrastructure": "[1.0.0, )",
           "Modules.Wms.Application": "[1.0.0, )",
           "Modules.Wms.Infrastructure": "[1.0.0, )",
-          "SixLabors.ImageSharp": "[3.1.12, )",
           "StackExchange.Redis": "[2.13.23, )"
         }
       },
@@ -951,7 +950,8 @@
           "BuildingBlocks.Domain": "[1.0.0, )",
           "FluentValidation": "[12.1.1, )",
           "HtmlSanitizer": "[11.0.26, )",
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )"
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )",
+          "SixLabors.ImageSharp": "[3.1.12, )"
         }
       },
       "buildingblocks.observability": {
@@ -1989,8 +1989,7 @@
           "Microsoft.Extensions.Options.ConfigurationExtensions": "[10.0.13, )",
           "Modules.Storage.Application": "[1.0.0, )",
           "Modules.Storage.Domain": "[1.0.0, )",
-          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
-          "SixLabors.ImageSharp": "[3.1.12, )"
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
       "modules.store.api": {

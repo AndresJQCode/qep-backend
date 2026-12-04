@@ -263,6 +263,8 @@ public static class MultiReplicaInventory
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheRegistration.cs:37-41 — con Valkey:Areas:LegalParameters la tabla vive en qep:legalparams:{ver}; apagada, copia del pod con TTL de 60 s (decisión del spec 2026-11-22, «Caché»): el pod que escribe se invalida al instante y los demás sirven la tabla vieja a lo sumo 60 s, así que el área no es prerrequisito de más de una réplica"),
         new("Bootstrapper.ApiKeys.ExternalApiCallLogChannel", StateClassification.PerPodByDesign,
             "Bootstrapper/ApiKeys/ExternalApiCallLogChannel.cs:21 — Channel.CreateBounded por pod; lo no escrito se pierde con SIGKILL, igual que con un pod"),
+        new("BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer", StateClassification.PerPodByDesign,
+            "BuildingBlocks/BuildingBlocks.Infrastructure/Imaging/ImageSharpImageOptimizer.cs — SemaphoreSlim que acota las optimizaciones simultáneas del pod (spec 2026-12-03, falla 4): protege la memoria de cada pod, así que con dos pods cada uno lleva su propio tope"),
         new("Api.WebTelemetryMetrics", StateClassification.PerPodByDesign,
             "Api/WebTelemetryMetrics.cs:23 — HashSet de rutas que acota la cardinalidad del histograma a 256 (MaxRoutes) por pod; cada pod publica sus métricas"),
         new("Bootstrapper.Observability.QueueGauges", StateClassification.PerPodByDesign,
@@ -341,6 +343,8 @@ public static class MultiReplicaInventory
     /// </summary>
     public static readonly IReadOnlyList<FactoryEntry> InterfaceFactories =
     [
+        new("BuildingBlocks.Application.Imaging.IImageOptimizer", "BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer",
+            "Bootstrapper/QepServiceCollectionExtensions.cs:121 — fábrica con el tope de tiempo de Imaging:OptimizationTimeout; el semáforo del concreto va en State"),
         new("Modules.Messaging.Application.IMessagingPresence", "Modules.Messaging.Application.MessagingPresence",
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:65 — reenvía al singleton MessagingPresence (presencia apagada)"),
         new("Bootstrapper.Realtime.IRealtimePresence", "Bootstrapper.Realtime.LocalRealtimePresence",

@@ -1,16 +1,28 @@
+using BuildingBlocks.Infrastructure.Imaging;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
+using SixLabors.ImageSharp.Formats.Webp;
 using SixLabors.ImageSharp.Metadata.Profiles.Exif;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace Bootstrapper.UnitTests;
 
-/// <summary>Messaging-media-reply R12: toda imagen del asesor sale como JPEG q80, con el lado mayor a lo sumo en 1600 px,
-/// sin metadatos y sin ampliarla. Lo que no decodifica como jpeg/png (o pasa de 40 MP) es <c>null</c>.</summary>
-public sealed class ImageSharpMessagingImageCompressorTests
+/// <summary>Messaging-media-reply R12: toda imagen del asesor sale como JPEG (perfil «WhatsApp» del motor compartido, spec
+/// 2026-12-03), con el lado mayor a lo sumo en 1600 px, sin metadatos y sin ampliarla. Lo que no decodifica como jpeg/png (o pasa de
+/// 40 MP) es <c>null</c>.</summary>
+public sealed class MessagingImageCompressorTests
 {
-    private readonly ImageSharpMessagingImageCompressor _compressor = new();
+    private readonly MessagingImageCompressor _compressor = new(new ImageSharpImageOptimizer());
+
+    // En Mensajería un WebP se manda como sticker, no como foto: el compresor no lo recibe, y si le llega no lo convierte.
+    [Fact]
+    public async Task AWebpGivesNull()
+    {
+        using var source = Encode(new Image<Rgb24>(64, 64, new Rgb24(10, 120, 200)), new WebpEncoder());
+
+        Assert.Null(await _compressor.CompressAsync(source, TestContext.Current.CancellationToken));
+    }
 
     [Fact]
     public async Task ABigPhotoIsShrunkToTheLongestSideOf1600()
