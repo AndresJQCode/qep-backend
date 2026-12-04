@@ -24,7 +24,22 @@ internal sealed class WmsConnectionObserver(IOperatorAvailabilityRepository avai
     public Task OnDisconnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
         StampAsync(tenantId, memberId, at, cancellationToken);
 
+    // Los dos observadores comparten el scope del hub, y por tanto el DbContext. Si éste falla, lo que dejó rastreado se suelta antes de
+    // relanzar: si no, el siguiente observador lo guardaría en su propio SaveChanges. Es más chico que un scope por observador.
     private async Task StampAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await StampCoreAsync(tenantId, memberId, at, cancellationToken);
+        }
+        catch
+        {
+            unitOfWork.DiscardPendingChanges();
+            throw;
+        }
+    }
+
+    private async Task StampCoreAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         var row = await availability.LockForUpdateAsync(tenantId, memberId, cancellationToken);
