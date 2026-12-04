@@ -15,7 +15,7 @@ namespace Modules.Wms.Application;
 /// suelto se cancelan y <see cref="OutboundPackPlanner"/> vuelve a cubrir lo que quede. Una sola llamada al ledger (la del alocador, con lo soltado en el
 /// mismo lote). Orden de bloqueos: novedad → documento → <c>Pack</c> → <c>CrossDock</c> por id → <c>task-seq</c> → saldos.
 /// <para>T8 §5.6: lo cruzado que sigue en el muelle también sirve para bajar una línea: se suelta, se cancela la línea del <c>CrossDock</c> que lo lleva
-/// y vuelve por un <c>Putaway</c>. Primero lo que cabe entero en lo que sobra, porque no está empacado; una fila más grande, sólo si empaque no
+/// y vuelve por un <c>Putaway</c> (salvo la fila de una línea declarada corta: no está, ver <see cref="CrossDockShorts"/>). Primero lo que cabe entero en lo que sobra, porque no está empacado; una fila más grande, sólo si empaque no
 /// alcanza (plan V-10): se suelta entera, porque la línea de una tarea no se achica, y su resto vuelve a ser demanda. Si el <c>CrossDock</c> queda
 /// cerrado, pasa por <see cref="TaskClosedNotifier"/>, siempre al final.</para>
 /// </summary>
@@ -181,6 +181,8 @@ public sealed class OutboundOrderAdjuster(
             .Where(line => line.ReservationId is not null)
             .Select(line => (line.ReservationId!.Value, line.FromLocationId.Value))
             .ToHashSet();
+        // Riesgo T8 #4: lo que una línea declaró corta no está en el muelle; su fila se suelta igual, sin Putaway.
+        var missing = CrossDockShorts.MissingRows(crossDocks);
         var docked = new List<DockRelease>();
         var warehouse = await warehouses.GetAsync(order.TenantId, new WarehouseId(order.WarehouseId), cancellationToken)
             ?? throw new InvalidOperationException($"The warehouse {order.WarehouseId} of outbound order {order.Id} does not exist.");
@@ -269,7 +271,11 @@ public sealed class OutboundOrderAdjuster(
             row.Close();
             var key = new StockKey(row.OwnerId, row.LocationId!.Value, row.VariantId, row.LotId?.Value, StockStatus.Available);
             releases[key] = releases.GetValueOrDefault(key) + row.Quantity;
-            returning.Add(new ReturnStock(row.LocationId!.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+            if (!missing.Contains(row.Id))
+            {
+                returning.Add(new ReturnStock(row.LocationId!.Value, row.VariantId, row.LotId?.Value, null, row.Quantity));
+            }
+
             docked.Add(new DockRelease(row.Id, line.Id, row.Quantity, Math.Max(0m, row.Quantity - left)));
             return Math.Min(left, row.Quantity);
         }

@@ -133,6 +133,50 @@ public sealed class CrossDockWithdrawalTests
         Assert.Equal(1m, await f.Outbound.TotalReservedAsync(other));
     }
 
+    // Riesgo T8 #4: la línea que el operario declaró corta no encontró su mercancía (la verifica el Count del muelle). Cancelar el pedido con otra
+    // línea del mismo CrossDock abierta suelta su asignación, pero no devuelve con un Putaway lo que no está.
+    [Fact]
+    public async Task CancellingTheOrderNeverReturnsWhatACrossDockShortDidNotFind()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var other = await CreateVariantAsync(f.Outbound.Factory, "V-OTRA", null, [12]);
+        var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(5m), f.Outbound.Line(1m, other)]);
+        var released = await f.Outbound.ReleaseAsync(source.Id);
+        var order = await f.Outbound.AllocateAsync(released.Id, released.Version);
+        Assert.Equal("Short", order.Status);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+
+        var cancelled = await f.Outbound.CancelRawAsync(order.Id, (await f.Outbound.GetAsync(order.Id)).Version);
+
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+        Assert.Equal("Available|1|Ready", await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((0m, 0m), (await f.Outbound.TotalReservedAsync(), await f.Outbound.TotalReservedAsync(other)));
+    }
+
+    // Riesgo T8 #4: Adjust baja la línea cuyo CrossDock la declaró corta, con otra línea de la tarea abierta. La fila del muelle se suelta, pero lo
+    // que no estaba no vuelve con un Putaway.
+    [Fact]
+    public async Task AdjustNeverReturnsWhatACrossDockShortDidNotFind()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var (order, other, incidentId) = await ChangedOrderAsync(f, (_, b) => [b]);
+        await ReceiveBothAsync(f, 5m, 1m, other);
+        var (task, client) = await ClaimBothAsync(f);
+        using var _c = client;
+        await OkAsync(await CrossDockTaskTests.ShortRawAsync(client, task, 0m, line: 0));
+
+        await AdjustAsync(f, incidentId);
+
+        Assert.Equal(string.Empty, await ReturnsFromDockAsync(f, order.Id));
+        Assert.Equal((0m, 1m), (await f.Outbound.TotalReservedAsync(), await f.Outbound.TotalReservedAsync(other)));
+        Assert.Equal("InProgress", (await GetAsync(f.Outbound.Manager, task.Id)).Status);
+        var line = (await f.Outbound.GetAsync(order.Id)).Lines.Single(candidate => candidate.VariantId == f.Variant);
+        Assert.Equal(("Cancelled", 0m), (line.LineStatus, line.QuantityAwaiting));
+    }
+
     /// <summary>Un pedido (5 de la variante y 1 de otra) empacado que Quotations cambió antes de terminar: su novedad <c>OrderChanged</c> queda abierta
     /// y el supervisor cancela el <c>Pack</c>, así que el pedido queda corto por todo.</summary>
     private static async Task<(OutboundOrderDto Order, Guid Other, Guid IncidentId)> ChangedOrderAsync(
