@@ -40,6 +40,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
         services.AddScoped<ILotRepository, LotRepository>();
+        services.AddScoped<ISerialUnitRepository, SerialUnitRepository>();
         services.AddScoped<IBalanceChangeQueue, BalanceChangeQueue>();
         services.AddScoped<IDemandReservations, DemandReservations>();
         services.AddScoped<IDocumentStockStates, DocumentStockStates>();
