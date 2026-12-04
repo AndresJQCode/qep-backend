@@ -160,13 +160,14 @@ public sealed class CreatePutawayTaskHandler(
             throw WmsAuthorization.Denied();
         }
 
+        // El alcance de la placa (su dueño y su bodega) va antes de compararla con lo pedido: quien no la alcanza recibe el mismo 403 que con una
+        // placa inexistente, y el 422 de abajo no le confirma que existe.
+        await authorization.EnsureAsync(
+            executionContext, command.TenantId, WmsPermissions.TaskManage, unit.OwnerId, unit.WarehouseId, cancellationToken);
         if (unit.WarehouseId != command.WarehouseId || (command.OwnerId is { } requested && requested != unit.OwnerId))
         {
             throw new WmsDomainException(WmsErrorCodes.HandlingUnitInvalid, "La placa no es de esta bodega o de este dueño.");
         }
-
-        await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.TaskManage, unit.OwnerId, command.WarehouseId, cancellationToken);
         var dock = warehouse.ReceivingDockId
             ?? throw new WmsDomainException(
                 WmsErrorCodes.InboundWarehouseWithoutDock, "La bodega no tiene un muelle de recepción: configúralo antes de crear la tarea.");

@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using BuildingBlocks.Application;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Npgsql;
@@ -22,6 +24,22 @@ public sealed class HandlingUnitPutawayRescueTests
 
     private static object PlacaBody(Guid warehouseId, Guid handlingUnitId, Guid? ownerId = null) =>
         new { warehouseId, ownerId, note = "Rescate de placa", handlingUnitId };
+
+    /// <summary>Hoy <see cref="WmsAuthorization"/> ignora el alcance (fase 3): esta la simula negando un dueño, para probar que el handler pregunta por
+    /// el alcance de la placa antes de delatar con un 422 que existe.</summary>
+    private sealed class OwnerScopedAuthorization(ITenantModules tenantModules, DeniedOwner denied) : WmsAuthorization(tenantModules)
+    {
+        public override Task EnsureAsync(
+            IExecutionContext ctx, Guid tenantId, string permission, Guid? ownerId = null, Guid? warehouseId = null, CancellationToken ct = default) =>
+            denied.OwnerId is { } owner && ownerId == owner
+                ? throw Denied()
+                : base.EnsureAsync(ctx, tenantId, permission, ownerId, warehouseId, ct);
+    }
+
+    private sealed class DeniedOwner
+    {
+        public Guid? OwnerId { get; set; }
+    }
 
     private static async Task<HttpResponseMessage> PostAsync(HttpClient client, object body)
     {
@@ -86,6 +104,33 @@ public sealed class HandlingUnitPutawayRescueTests
             (HttpStatusCode.UnprocessableEntity, "wms.handling_unit.invalid"), (otherWarehouse.StatusCode, await CodeOfAsync(otherWarehouse)));
         Assert.Equal(
             (HttpStatusCode.UnprocessableEntity, "wms.handling_unit.invalid"), (otherOwner.StatusCode, await CodeOfAsync(otherOwner)));
+        Assert.Equal(0L, await PutawayCountAsync(database));
+    }
+
+    [Fact]
+    public async Task APlacaOutOfTheCallersScopeIs403Not422()
+    {
+        var denied = new DeniedOwner();
+        var (database, factory) = await OpenAsync(configureServices: services =>
+            services.AddScoped<WmsAuthorization>(provider => new OwnerScopedAuthorization(provider.GetRequiredService<ITenantModules>(), denied)));
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var unit = await SeedPlacaAtDockAsync(database, factory, s, new PlacaContent(s.VariantId, 6));
+        var other = await CreateWarehouseAsync(s.Manager, "MED");
+        // Desde aquí quien llama no alcanza al dueño de la placa: ni otra bodega ni otro dueño le confirman que la placa existe.
+        denied.OwnerId = s.OwnerId;
+
+        var otherWarehouse = await PostAsync(s.Manager, PlacaBody(other.Id, unit));
+        var otherOwner = await PostAsync(s.Manager, PlacaBody(s.WarehouseId, unit, ownerId: Guid.NewGuid()));
+        var missing = await PostAsync(s.Manager, PlacaBody(s.WarehouseId, Guid.NewGuid()));
+
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden),
+            (otherWarehouse.StatusCode, otherOwner.StatusCode, missing.StatusCode));
+        Assert.Equal(
+            (await CodeOfAsync(missing), await CodeOfAsync(missing)),
+            (await CodeOfAsync(otherWarehouse), await CodeOfAsync(otherOwner)));
         Assert.Equal(0L, await PutawayCountAsync(database));
     }
 
