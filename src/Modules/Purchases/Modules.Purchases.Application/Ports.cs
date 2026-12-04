@@ -149,3 +149,16 @@ public interface IReceivingModeReader
 {
     Task<bool> IsReceivingEnabledAsync(Guid tenantId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Los ajustes de Compras por tenant (<c>purchases.settings</c>, spec 2026-12-03): una fila por tenant y, sin fila, todo en su
+/// valor por defecto. <see cref="FindForUpdateAsync"/> toma la fila con bloqueo dentro de la transacción del llamador.
+/// </summary>
+public interface IPurchasesSettingsRepository
+{
+    Task<PurchasesSettings?> FindAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<PurchasesSettings?> FindForUpdateAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    void Add(PurchasesSettings settings);
+}

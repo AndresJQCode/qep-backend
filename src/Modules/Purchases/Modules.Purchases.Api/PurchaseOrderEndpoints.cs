@@ -126,8 +126,34 @@ public static class PurchaseOrderEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-03: los ajustes de Compras por tenant. Leerlos pide el permiso de leer órdenes (la pantalla de órdenes los
+        // necesita); cambiarlos, purchases.settings.manage. La versión va en el cuerpo (412 si es vieja, 0 crea la fila).
+        var settings = endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/purchases/settings")
+            .WithTags("Purchases");
+
+        settings.MapGet("/", GetSettingsAsync)
+            .RequireAuthorization(PurchasesPermissions.OrderRead)
+            .Produces<PurchasesSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        settings.MapPut("/", UpdateSettingsAsync)
+            .RequireAuthorization(PurchasesPermissions.SettingsManage)
+            .Accepts<UpdatePurchasesSettingsRequest>("application/json")
+            .Produces<PurchasesSettingsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
+
+    private static async Task<IResult> GetSettingsAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetPurchasesSettingsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> UpdateSettingsAsync(
+        Guid tenantId, UpdatePurchasesSettingsRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(UpdatePurchasesSettingsCommand.From(tenantId, request), cancellationToken));
 
     private static async Task<IResult> ListSupplierCatalogAsync(
         Guid tenantId,

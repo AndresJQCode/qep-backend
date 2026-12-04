@@ -37,7 +37,8 @@ public sealed class TransitionPurchaseOrderEmailTests
         new PurchaseOrderComposer(_context, _suppliers, _members, new FakeReceivingModeReader()),
         _intake,
         new PurchaseOrderEmailDelivery(_email, _documents, _unitOfWork, _audit),
-        new FakeReceivingModeReader());
+        new FakeReceivingModeReader(),
+        new FakePurchasesSettingsRepository());
 
     private Task<PurchaseOrderDetailDto> Transition(PurchaseOrder order, PurchaseOrderAction action) =>
         Handler().HandleAsync(new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, action), Ct);

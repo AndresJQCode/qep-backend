@@ -19,11 +19,16 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
     /// </summary>
     internal const string LineOrdinal = "Ordinal";
 
+    /// <summary>Clave primaria de <c>purchases.settings</c>: dos altas a la vez del ajuste del mismo tenant chocan acá.</summary>
+    public const string SettingsPrimaryKey = "PK_settings";
+
     private const string OrderIdColumn = "OrderId";
 
     public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
 
     internal DbSet<PurchaseOrderNumberCounter> OrderNumberCounters => Set<PurchaseOrderNumberCounter>();
+
+    internal DbSet<PurchasesSettings> Settings => Set<PurchasesSettings>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -52,6 +57,7 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         ConfigureOrder(modelBuilder);
         ConfigureLine(modelBuilder);
         ConfigureCounter(modelBuilder);
+        ConfigureSettings(modelBuilder);
         ConfigureInbox(modelBuilder);
         ConfigureOutboxProjection(modelBuilder);
     }
@@ -212,6 +218,21 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         outbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
         outbox.Property(value => value.Attempts).HasColumnName("attempts");
         outbox.Property(value => value.LastError).HasColumnName("last_error");
+    }
+
+    // Una fila por tenant. La versión es de la fila entera y la sube el dominio (no es token de concurrencia: el PUT la compara
+    // a mano, con la fila bloqueada); `bigint` fijado a mano como en las órdenes.
+    private static void ConfigureSettings(ModelBuilder modelBuilder)
+    {
+        var settings = modelBuilder.Entity<PurchasesSettings>();
+        settings.ToTable("settings", Schema, table => table.HasCheckConstraint("CK_settings_version", "version >= 1"));
+        settings.HasKey(value => value.TenantId).HasName(SettingsPrimaryKey);
+        settings.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        settings.Property(value => value.AutoConfirmOnSend)
+            .HasColumnName("auto_confirm_on_send")
+            .HasDefaultValueSql("false");
+        settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint");
+        settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
     }
 
     private static void ConfigureCounter(ModelBuilder modelBuilder)

@@ -29,6 +29,7 @@ public static class PurchasesInfrastructureExtensions
 
         services.AddScoped<IPurchaseOrderRepository, PurchaseOrderRepository>();
         services.AddScoped<IPurchaseOrderNumberGenerator, PurchaseOrderNumberGenerator>();
+        services.AddScoped<IPurchasesSettingsRepository, PurchasesSettingsRepository>();
         services.AddScoped<IPurchasesUnitOfWork, PurchasesUnitOfWork>();
         services.AddScoped<IPurchasesAuditPublisher, PurchasesAuditPublisher>();
         services.AddScoped<IPurchaseOrderEventPublisher, PurchaseOrderEventPublisher>();

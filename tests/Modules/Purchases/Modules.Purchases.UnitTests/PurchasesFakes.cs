@@ -1,4 +1,5 @@
 using Modules.Purchases.Application;
+using Modules.Purchases.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -95,4 +96,18 @@ internal sealed class FakeReceivingModeReader(bool enabled = false) : IReceiving
     public bool Enabled { get; set; } = enabled;
 
     public Task<bool> IsReceivingEnabledAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(Enabled);
+}
+
+/// <summary>Los ajustes de Compras en memoria: sin fila, como un tenant que nunca los tocó (confirmar al enviar apagado).</summary>
+internal sealed class FakePurchasesSettingsRepository : IPurchasesSettingsRepository
+{
+    public Dictionary<Guid, PurchasesSettings> Rows { get; } = [];
+
+    public Task<PurchasesSettings?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.GetValueOrDefault(tenantId));
+
+    public Task<PurchasesSettings?> FindForUpdateAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.GetValueOrDefault(tenantId));
+
+    public void Add(PurchasesSettings settings) => Rows[settings.TenantId] = settings;
 }

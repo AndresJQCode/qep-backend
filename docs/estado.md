@@ -178,6 +178,8 @@ Registro.
 
 **Mayorista y compras**
 
+- [ ] **Confirmar al enviar (proveedor externo)** (rama `feature/compras-confirmar-al-enviar`, frontend pendiente): `PUT /purchases/settings` con `autoConfirmOnSend`
+  encendido, enviar una orden externa y comprobar que queda `Confirmed`; una vinculada sigue `Sent`. Roles personalizados necesitan `purchases.settings.manage` a mano.
 - [ ] **Crear la cuenta sin código** (`34fbb20c5`, frontend `25e78cde`): invitar a un distribuidor con un correo propio,
   abrir el link del correo y crear la cuenta; no pide el código. Abrir el link de «Copiar» y comprobar que sí lo pide.
 - [ ] **Datos del distribuidor y su empresa** (`eddcfadc8`, frontend `e93f966b`): invitar con ciudad y dirección,
