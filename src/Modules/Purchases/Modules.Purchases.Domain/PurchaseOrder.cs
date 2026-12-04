@@ -163,6 +163,27 @@ public sealed class PurchaseOrder
     }
 
     /// <summary>
+    /// Envía una orden externa y, si todas las líneas traen cantidad y costo, la confirma tal cual se pidió (ajuste
+    /// <see cref="PurchasesSettings.AutoConfirmOnSend"/>). Devuelve <c>true</c> si quedó <c>Confirmed</c> y <c>false</c> si
+    /// quedó <c>Sent</c>: una línea sin cantidad o sin costo no se inventa, la orden se confirma a mano. Una orden vinculada
+    /// lanza lo mismo que <see cref="Send"/>.
+    /// </summary>
+    public bool SendAutoConfirmed(Guid memberId, DateTimeOffset now)
+    {
+        Send(memberId, now);
+        if (_lines.Any(line => line.Quantity is null || line.UnitCost is null))
+        {
+            return false;
+        }
+
+        Confirm(
+            _lines.Select(line => new PurchaseOrderLineConfirmation(line.Id, line.Quantity!.Value, line.UnitCost!.Value)).ToList(),
+            memberId,
+            now);
+        return true;
+    }
+
+    /// <summary>
     /// Envío de una orden vinculada, ya con el pedido creado en el mayorista. Las líneas pasan a ser las del pedido, con
     /// sus ids (D-8): en un reintento después de que el pedido ya existía, la orden adopta lo que el pedido guardó.
     /// Con <paramref name="withPrices"/> en <c>false</c> (lista oculta, spec 2026-11-19) las adopta sin montos: el precio

@@ -25,7 +25,21 @@ internal sealed class WmsClaimConnectionObserver(
     public Task OnDisconnectedAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken) =>
         ExtendAsync(tenantId, memberId, at, cancellationToken);
 
+    // Comparte scope (y DbContext) con WmsConnectionObserver: si falla, suelta lo rastreado antes de relanzar para no contaminar al otro.
     private async Task ExtendAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ExtendCoreAsync(tenantId, memberId, at, cancellationToken);
+        }
+        catch
+        {
+            unitOfWork.DiscardPendingChanges();
+            throw;
+        }
+    }
+
+    private async Task ExtendCoreAsync(Guid tenantId, Guid memberId, DateTimeOffset at, CancellationToken cancellationToken)
     {
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (await tasks.LockInProgressOfMemberSkipLockedAsync(tenantId, memberId, cancellationToken) is not { } taskId)

@@ -1060,6 +1060,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ConfirmPurchaseOrderCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ConfirmPurchaseOrderHandler>();
+        // Spec 2026-12-03: los ajustes de Compras por tenant. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.GetPurchasesSettingsQuery, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.GetPurchasesSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.UpdatePurchasesSettingsCommand, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.UpdatePurchasesSettingsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ResendPurchaseOrderEmailCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ResendPurchaseOrderEmailHandler>();
@@ -3611,6 +3618,8 @@ public static class QepServiceCollectionExtensions
                 // Spec 2026-11-17 (compras): las órdenes de compra las administra quien administra la empresa (P-3, propuesta).
                 PurchasesPermissions.OrderRead,
                 PurchasesPermissions.OrderManage,
+                // Spec 2026-12-03 (compras, confirmar al enviar): los ajustes de Compras, sólo admin; un rol personalizado lo recibe a mano.
+                PurchasesPermissions.SettingsManage,
                 // Spec 2026-11-17 (mayorista), P-3 aprobada: distribuidores los administra quien administra la empresa. Las listas de
                 // precios son catalog.price_list.manage desde el spec 2026-11-22 (más abajo).
                 WholesalePermissions.DistributorRead,
@@ -4785,6 +4794,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("purchases.order", "Órdenes de compra", "manage"),
         });
+        // Spec 2026-12-03 (compras, confirmar al enviar): mismo criterio de módulo que los otros dos; sólo admin.
+        services.AddSingleton(new PermissionDefinition(
+            PurchasesPermissions.SettingsManage,
+            "Gestionar ajustes de compras",
+            "Permite cambiar los ajustes de Compras.",
+            "Compras",
+            "medium",
+            RequiredModules: [ModuleKeys.Purchases])
+        {
+            Shape = new("purchases.settings", "Ajustes de compras", "manage"),
+        });
         // Spec 2026-11-17 (mayorista): con [wholesale], ModuleEntitlementMask quita el permiso al apagar el módulo y el editor de
         // roles no lo ofrece; la API responde un 403 pelado, sin tenancy.module_not_enabled.
         services.AddSingleton(new PermissionDefinition(
@@ -5824,6 +5844,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 PurchasesPermissions.OrderManage,
                 policy => AddPermissionRequirement(policy, PurchasesPermissions.OrderManage))
+            .AddPolicy(
+                PurchasesPermissions.SettingsManage,
+                policy => AddPermissionRequirement(policy, PurchasesPermissions.SettingsManage))
             // Spec 2026-11-17 (mayorista): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
             .AddPolicy(
                 WholesalePermissions.DistributorRead,

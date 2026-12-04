@@ -16,7 +16,7 @@ public sealed record TransitionPurchaseOrderCommand(
     : ICommand<PurchaseOrderDetailDto>;
 
 /// <summary>
-/// Un handler para enviar, recibir y cancelar. Enviar vuelve a mirar el proveedor: si lo desactivaron (o ya no está) después del
+/// Un handler para enviar, recibir y cancelar. Enviar una orden externa con el ajuste <c>AutoConfirmOnSend</c> encendido la deja confirmada en el mismo guardado. Enviar vuelve a mirar el proveedor: si lo desactivaron (o ya no está) después del
 /// alta, 422 <c>supplier_inactive</c> y la orden sigue en borrador. Recibir y cancelar no tienen reglas extra.
 /// <para>Mayorista fase 3: una orden vinculada (el modo fijado al guardar, D-10) se envía creando el pedido en el mayorista
 /// (<see cref="IWholesaleOrderIntake"/>, idempotente, D-8) y adopta sus líneas; cancelarla en <c>Sent</c> anula primero el
@@ -35,7 +35,8 @@ public sealed class TransitionPurchaseOrderHandler(
     PurchaseOrderComposer composer,
     IWholesaleOrderIntake wholesaleOrders,
     PurchaseOrderEmailDelivery emailDelivery,
-    IReceivingModeReader receivingMode)
+    IReceivingModeReader receivingMode,
+    IPurchasesSettingsRepository settings)
     : ICommandHandler<TransitionPurchaseOrderCommand, PurchaseOrderDetailDto>
 {
     private static readonly string[] StatusField = ["status"];
@@ -99,7 +100,17 @@ public sealed class TransitionPurchaseOrderHandler(
                     submitted.OrderId, submitted.OrderNumber, submitted.Lines, memberId, clock.UtcNow, submitted.ShowPrices);
                 break;
             case PurchaseOrderAction.Send:
-                order.Send(memberId, clock.UtcNow);
+                // Spec 2026-12-03: con el ajuste encendido la orden externa sale confirmada tal cual se pidió, en este mismo guardado.
+                var row = await settings.FindAsync(command.TenantId, cancellationToken);
+                if (row is { AutoConfirmOnSend: true })
+                {
+                    order.SendAutoConfirmed(memberId, clock.UtcNow);
+                }
+                else
+                {
+                    order.Send(memberId, clock.UtcNow);
+                }
+
                 break;
             case PurchaseOrderAction.Receive:
                 order.Receive(memberId, now);

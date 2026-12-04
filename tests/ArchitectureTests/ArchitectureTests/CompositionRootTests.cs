@@ -450,7 +450,8 @@ public sealed class CompositionRootTests
         // + el de despachar (wms.shipment.dispatch, spec WMS T7 2026-12-02 §6.5 y §11.2, autorizado por el owner).
         // + el de la productividad de los operarios (wms.productivity.read, spec 2026-12-02 de productividad del supervisor §8.1 y §10, autorizado por el owner).
         // + los dos de Coordinadora (coordinadora.settings.manage, coordinadora.shipment.manage, spec 2026-11-21).
-        Assert.Equal(140, PermissionConstants().Length);
+        // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
+        Assert.Equal(141, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1364,6 +1365,28 @@ public sealed class CompositionRootTests
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "billing"));
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-03 (compras, confirmar al enviar): cambiar los ajustes de Compras exige el módulo <c>purchases</c>, tiene su política
+    /// (sin ella el <c>PUT</c> daría 500 y no 403) y va sólo a admin; ni asesor, ni facturación, ni cajero.
+    /// </summary>
+    [Fact]
+    public async Task ThePurchasesSettingsPermissionRequiresThePurchasesModuleAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var definitions = RegisteredPermissionDefinitions()
+            .ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
+        var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
+
+        Assert.Equal("purchases.settings.manage", PurchasesPermissions.SettingsManage);
+        Assert.Equal("Compras", definitions[PurchasesPermissions.SettingsManage].Category);
+        Assert.Equal([ModuleKeys.Purchases], definitions[PurchasesPermissions.SettingsManage].RequiredModules!.ToArray());
+        Assert.NotNull(await policies.GetPolicyAsync(PurchasesPermissions.SettingsManage));
+        Assert.Contains(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PurchasesPermissions.SettingsManage, FactoryPermissions(provider, "cashier"));
     }
 
     /// <summary>

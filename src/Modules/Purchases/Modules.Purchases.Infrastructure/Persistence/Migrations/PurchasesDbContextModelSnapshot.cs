@@ -284,6 +284,35 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                     b.ToTable("purchase_order_lines", "purchases");
                 });
 
+            modelBuilder.Entity("Modules.Purchases.Domain.PurchasesSettings", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<bool>("AutoConfirmOnSend")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_confirm_on_send")
+                        .HasDefaultValueSql("false");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("TenantId")
+                        .HasName("PK_settings");
+
+                    b.ToTable("settings", "purchases", t =>
+                        {
+                            t.HasCheckConstraint("CK_settings_version", "version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Purchases.Infrastructure.Persistence.PurchaseOrderNumberCounter", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -336,10 +365,24 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("correlation_id");
+
                     b.Property<string>("EventName")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("event_name");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
 
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
@@ -349,6 +392,10 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
 
                     b.HasKey("Id");
 
