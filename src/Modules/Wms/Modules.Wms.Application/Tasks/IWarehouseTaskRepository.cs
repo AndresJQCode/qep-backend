@@ -116,13 +116,13 @@ public interface IWarehouseTaskRepository
 
     /// <summary>T8 §5.7: los pedidos de salida de la bodega sin empacar (<see cref="CrossDockWaiting.Statuses"/>) con un <c>CrossDock</c> <c>Done</c> que
     /// llevó algo y cerró antes de <paramref name="completedBefore"/>, en orden de <see cref="CrossDockWaitingRef.Since"/>. Todos, sin paginar. Riesgo
-    /// T8 #6: sólo los que todavía tienen algo cruzado suelto en una estación (<c>Quantity</c> mayor que cero): lo empacado, soltado o devuelto ya no
-    /// espera.</summary>
+    /// T8 #6: sólo los que todavía tienen algo cruzado en una estación, suelto o en cajas (el empaque en curso sigue esperando); lo soltado o devuelto
+    /// ya no. <c>Quantity</c> cuenta sólo lo suelto, así que puede ser 0 con todo en cajas.</summary>
     Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
         Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken);
 
     /// <summary>T8 §5.7: de esos pedidos de salida, cuándo cerró el más antiguo de sus <c>CrossDock</c> <c>Done</c> que llevó algo; el que no tiene
-    /// ninguno, o ya no tiene nada cruzado suelto en una estación (la misma regla que <see cref="ListCrossDockWaitingAsync"/>), no viene. El umbral y
+    /// ninguno, o ya no tiene nada cruzado en una estación, suelto o en cajas (la misma regla que <see cref="ListCrossDockWaitingAsync"/>), no viene. El umbral y
     /// el estado del pedido los mira quien llama.</summary>
     Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
         Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken);

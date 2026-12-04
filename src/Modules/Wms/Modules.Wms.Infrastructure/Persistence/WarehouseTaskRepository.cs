@@ -118,7 +118,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             .AnyAsync(task => task.Lines.Any(line => line.QuantityConfirmed > 0m), cancellationToken);
 
     // SQL crudo (lee columnas por nombre): lo suelto en estaciones mezcla lo cruzado con lo recogido y ninguna fila dice de dónde vino, así que por
-    // variante y lote cuenta el menor de los dos. Lo que se empacó, se soltó o se devolvió ya no está suelto.
+    // variante y lote cuenta el menor de los dos. Lo que se empacó, se soltó o se devolvió ya no está suelto. Para estar en la lista (riesgo T8 #6,
+    // spec §5.7) cuenta también lo que está en cajas en la estación: el empaque en curso sigue esperando, aunque su cantidad suelta sea 0.
     public async Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
         Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken)
     {
@@ -140,30 +141,35 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 AND t.type = 'CrossDock' AND t.status = 'Done'
               JOIN wms.task_lines l ON l.task_id = t.id
               GROUP BY w.id, l.variant_id, l.lot_id
-            ), loose AS (
-              SELECT w.id, r.variant_id, r.lot_id, sum(r.quantity) AS quantity
+            ), stationed AS (
+              SELECT w.id, r.variant_id, r.lot_id,
+                     coalesce(sum(r.quantity) FILTER (WHERE r.handling_unit_id IS NULL), 0) AS loose, sum(r.quantity) AS present
               FROM waiting w
               JOIN wms.reservations r ON r.tenant_id = w.tenant_id AND r.demand_type = 'Order' AND r.demand_id = w.order_id
-                AND r.status = 'Open' AND r.handling_unit_id IS NULL
+                AND r.status = 'Open'
               JOIN wms.locations p ON p.id = r.location_id AND p.role = 'Packing' AND NOT p.is_virtual
               GROUP BY w.id, r.variant_id, r.lot_id
             ), result AS (
               SELECT w.id, w.order_number, w.status, w.since,
                      coalesce((
-                       SELECT sum(least(c.quantity, s.quantity)) FROM crossed c
-                       JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
-                       WHERE c.id = w.id), 0) AS quantity
+                       SELECT sum(least(c.quantity, s.loose)) FROM crossed c
+                       JOIN stationed s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+                       WHERE c.id = w.id), 0) AS quantity,
+                     EXISTS (
+                       SELECT 1 FROM crossed c
+                       JOIN stationed s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+                       WHERE c.id = w.id AND least(c.quantity, s.present) > 0) AS waits
               FROM waiting w
             )
             SELECT id AS "OutboundOrderId", order_number AS "OrderNumber", status AS "Status", since AS "Since", quantity AS "Quantity"
             FROM result
-            WHERE quantity > 0
+            WHERE waits
             ORDER BY since, order_number
             """).ToListAsync(cancellationToken);
     }
 
-    // El mismo cálculo que ListCrossDockWaitingAsync, por pedido y sin umbral (cada bodega tiene el suyo): sin nada cruzado suelto en una estación,
-    // el pedido no espera (riesgo T8 #6), así que la ficha y el tablero coinciden.
+    // La misma pertenencia que ListCrossDockWaitingAsync, por pedido y sin umbral (cada bodega tiene el suyo): sin nada cruzado en una estación,
+    // suelto o en cajas, el pedido no espera (riesgo T8 #6), así que la ficha y el tablero coinciden.
     public async Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
         Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken)
     {
@@ -179,7 +185,7 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
               SELECT o.tenant_id, o.id, o.order_id, min(t.completed_at) AS since
               FROM wms.tasks t
               JOIN wms.outbound_orders o ON o.tenant_id = t.tenant_id AND o.id = t.source_id
-              WHERE t.tenant_id = {tenantId} AND t.source_id = ANY({ids}) AND t.completed_at IS NOT NULL
+              WHERE t.tenant_id = {tenantId} AND t.source_id = ANY({ids}) AND t.warehouse_id = o.warehouse_id AND t.completed_at IS NOT NULL
                 AND t.type = 'CrossDock' AND t.status = 'Done' AND t.source_type = 'OutboundOrder'
                 AND EXISTS (SELECT 1 FROM wms.task_lines l WHERE l.task_id = t.id AND l.quantity_confirmed > 0)
               GROUP BY o.tenant_id, o.id, o.order_id
@@ -190,11 +196,11 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
                 AND t.type = 'CrossDock' AND t.status = 'Done'
               JOIN wms.task_lines l ON l.task_id = t.id
               GROUP BY w.id, l.variant_id, l.lot_id
-            ), loose AS (
-              SELECT w.id, r.variant_id, r.lot_id, sum(r.quantity) AS quantity
+            ), stationed AS (
+              SELECT w.id, r.variant_id, r.lot_id, sum(r.quantity) AS present
               FROM waiting w
               JOIN wms.reservations r ON r.tenant_id = w.tenant_id AND r.demand_type = 'Order' AND r.demand_id = w.order_id
-                AND r.status = 'Open' AND r.handling_unit_id IS NULL
+                AND r.status = 'Open'
               JOIN wms.locations p ON p.id = r.location_id AND p.role = 'Packing' AND NOT p.is_virtual
               GROUP BY w.id, r.variant_id, r.lot_id
             )
@@ -202,8 +208,8 @@ internal sealed class WarehouseTaskRepository(WmsDbContext dbContext) : IWarehou
             FROM waiting w
             WHERE EXISTS (
               SELECT 1 FROM crossed c
-              JOIN loose s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
-              WHERE c.id = w.id AND least(c.quantity, s.quantity) > 0)
+              JOIN stationed s ON s.id = c.id AND s.variant_id = c.variant_id AND s.lot_id IS NOT DISTINCT FROM c.lot_id
+              WHERE c.id = w.id AND least(c.quantity, s.present) > 0)
             """).ToListAsync(cancellationToken);
         return rows.ToDictionary(row => row.OutboundOrderId, row => row.At);
     }
