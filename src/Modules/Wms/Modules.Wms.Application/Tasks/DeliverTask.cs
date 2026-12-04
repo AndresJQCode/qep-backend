@@ -108,7 +108,8 @@ public sealed class DeliverTaskHandler(
                     WmsErrorCodes.TaskLocationInvalid, "El pedido se canceló: devuelve lo que tienes en la mano a un bin de almacenamiento de la bodega.");
             }
         }
-        else if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing)
+        // Riesgo T8 #5: el muelle de la bodega no es estación aunque le editen el rol (Warehouse.IsPackingStation).
+        else if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing || destination.Id == warehouse.ReceivingDockId)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: entrega en una estación de empaque de la bodega.");
