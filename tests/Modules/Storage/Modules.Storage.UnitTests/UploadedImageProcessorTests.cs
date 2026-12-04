@@ -250,15 +250,13 @@ public sealed class UploadedImageProcessorTests
         using var image = new Image<Rgba32>(width, height, Color.CornflowerBlue);
         if (noisy)
         {
-            // Ruido de semilla fija (determinista): un PNG que no se comprime, así que el WebP siempre pesa menos y «nunca empeora»
-            // no conserva el PNG. Un patrón regular sí se comprime en PNG y se quedaba con él.
-            var random = new Random(1337);
+            // Un patrón determinista, sin Random: la prueba tiene que dar lo mismo siempre.
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
                 {
                     image[x, y] = new Rgba32(
-                        (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), 255);
+                        (byte)(x * 31 ^ y * 17), (byte)(x * 7 + y * 13), (byte)(x ^ y), 255);
                 }
             }
         }

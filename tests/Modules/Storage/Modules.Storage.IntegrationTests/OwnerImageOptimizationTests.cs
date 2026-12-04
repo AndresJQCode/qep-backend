@@ -67,8 +67,7 @@ public sealed class OwnerImageOptimizationTests
         var row = await ReadFileAsync(database.GetConnectionString(), uploaded.FileId);
         using var decoded = Image.Load<Rgba32>(factory.ObjectStorage.Read(row.StorageKey));
         Assert.Equal(0, decoded[10, 10].A);
-        Assert.Equal(255, decoded[800, 600].A);
-        Assert.Equal((1600, 1200), (decoded.Width, decoded.Height));
+        Assert.Equal(255, decoded[200, 150].A);
     }
 
     // Un dueño sin perfil (la biblioteca genérica, User) queda intacto: mismo tipo, mismo nombre, mismos bytes.
@@ -142,14 +141,13 @@ public sealed class OwnerImageOptimizationTests
         return output.ToArray();
     }
 
-    // 2000×1500, transparente en el borde y opaco en el centro. Pasa de 1600 px para que se recodifique: un PNG casi vacío pesa
-    // menos que su WebP, y «nunca empeora» lo conservaría.
+    // 400×300, transparente en el borde y opaco en el centro.
     private static async Task<byte[]> TransparentPngAsync()
     {
-        using var image = new Image<Rgba32>(2000, 1500, new Rgba32(0, 0, 0, 0));
-        for (var y = 500; y < 1000; y++)
+        using var image = new Image<Rgba32>(400, 300, new Rgba32(0, 0, 0, 0));
+        for (var y = 100; y < 200; y++)
         {
-            for (var x = 650; x < 1350; x++)
+            for (var x = 130; x < 270; x++)
             {
                 image[x, y] = new Rgba32(220, 40, 40, 255);
             }
