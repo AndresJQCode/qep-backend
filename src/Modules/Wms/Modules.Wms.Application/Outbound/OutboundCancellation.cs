@@ -80,7 +80,8 @@ public sealed partial class OutboundCancellation(
     // del muelle que un CrossDock declaró cortas (riesgo T8 #4): se sueltan con las demás, pero no vuelven con un Putaway.
     private async Task<HashSet<Guid>> CancelOpenTasksAsync(OutboundOrder order, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var missing = new HashSet<Guid>();
+        // Primera pasada: todas las tareas que se van a tocar, bloqueadas por id con sus dependientes.
+        var open = new List<WarehouseTask>();
         foreach (var taskId in await tasks.ListOpenIdsBySourceAsync(order.TenantId, TaskSourceType.OutboundOrder, order.Id, cancellationToken))
         {
             if (!await tasks.LockAsync(order.TenantId, taskId, cancellationToken))
@@ -100,6 +101,17 @@ public sealed partial class OutboundCancellation(
                 await tasks.LockDependentsAsync(order.TenantId, taskId, cancellationToken);
             }
 
+            open.Add(task);
+        }
+
+        // Riesgo T8 R-b: si el Count de una línea corta sigue abierto, se espera a que termine con el mismo candado del cierre (las tareas → los
+        // Count). Una sola vez y en orden ascendente global, como Adjust: tarea por tarea tomaría los Count fuera de orden y se trabaría con el cierre
+        // de otro CrossDock que comparte esos Count del muelle.
+        await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, order.TenantId, open, cancellationToken);
+
+        var missing = new HashSet<Guid>();
+        foreach (var task in open)
+        {
             // Riesgo T8 #3 (revisión M1): lo que el Count encontró sin diferencia sí está y vuelve con las demás filas.
             missing.UnionWith(CrossDockShorts.MissingRows(
                 [task], await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, [task], cancellationToken)));

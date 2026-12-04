@@ -172,6 +172,31 @@ public sealed class CrossDockClosingTests
         Assert.Equal("Received|1", await DockBalancesAsync(f));
     }
 
+    // Riesgo T8 R-a (owner, 2026-12-04): el conteo con diferencia no devuelve nada (lo decide el ajuste). Contar 4 donde había 2 cruzados y 3 de
+    // sobrante descuenta 1 de lo Available; al contabilizar, el otro cruzado sigue Available y sin reserva en el muelle, y vuelve con el mismo
+    // Putaway de devolución del conteo sin diferencia: lo que faltaba (2), sin pasar de lo que queda libre (1).
+    [Fact]
+    public async Task PostingTheDockCountVarianceReturnsTheCrossDockedStockThatSurvivesIt()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        await CountTheDockAfterACrossDockShortAsync(f, 4m);
+        Assert.Equal("Available|-1", await CountVarianceLinesAsync(f));
+        var outboundId = await ScalarAsync<Guid>(f.Outbound.Database, "SELECT id FROM wms.outbound_orders");
+        Assert.Equal(string.Empty, await ReturnsFromDockAsync(f, outboundId));
+        var adjustmentId = await ScalarAsync<Guid>(f.Outbound.Database, "SELECT id FROM wms.adjustments WHERE reason = 'CountVariance'");
+        var (_, approver) = await SeedMemberAsync(
+            f.Outbound.Factory, "01900000-0000-7000-8000-000000000026", WmsPermissions.DocumentRead, WmsPermissions.AdjustmentApprove);
+        using var _a = approver;
+
+        var approved = await AdjustmentTestSupport.ActionRawAsync(approver, adjustmentId, "approve", new { version = 1L });
+        Assert.True(approved.IsSuccessStatusCode, await BodyAsync(approved));
+        var posted = await AdjustmentTestSupport.PostRawAsync(approver, adjustmentId, (await ReadAsync<AdjustmentDto>(approved)).Version);
+        Assert.True(posted.IsSuccessStatusCode, await BodyAsync(posted));
+
+        Assert.Equal("Available|1,Received|3", await DockBalancesAsync(f));
+        Assert.Equal("Available|1|Ready", await ReturnsFromDockAsync(f, outboundId));
+    }
+
     // La sospecha del riesgo 3: si el conteo no encuentra diferencia, lo cruzado sí estaba. El cierre del CrossDock ya soltó su asignación y no lo
     // devolvió (la línea se declaró corta), así que sin un Putaway quedaría Available en el muelle, donde nadie lo asigna (D-3).
     [Fact]
@@ -195,7 +220,7 @@ public sealed class CrossDockClosingTests
 
     /// <summary>Un pedido corto con dos líneas de la misma variante (2 y 3) y una recepción de 5: un solo <c>CrossDock</c> de dos líneas, todo
     /// <c>Available</c> en el muelle, reclamado por un operario.</summary>
-    private static async Task<(OutboundOrderDto Order, TaskDto Task, HttpClient Operator)> TwoLineCrossDockAsync(CrossDockFixture f)
+    internal static async Task<(OutboundOrderDto Order, TaskDto Task, HttpClient Operator)> TwoLineCrossDockAsync(CrossDockFixture f)
     {
         var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(2m), f.Outbound.Line(3m)]);
         var released = await f.Outbound.ReleaseAsync(source.Id);

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, R-a y R-b**: lo cruzado que sobrevive al ajuste del conteo del muelle vuelve con `Putaway`, y
+  `Adjust` y la cancelación esperan el `Count` pendiente (rama `fix/wms-t8-ra-rb`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgo 3**: el conteo ciego del muelle ve `Available` y `Received` juntos (un `Count` por bin) y
   devuelve lo encontrado una sola vez (rama `fix/wms-t8-riesgo-3-conteo-muelle`, tarjeta `8XyGb4Hj`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4, menor 4**: un bin `Blocked` o `Counting` reportado lleno se ignora en silencio, sin novedad ni

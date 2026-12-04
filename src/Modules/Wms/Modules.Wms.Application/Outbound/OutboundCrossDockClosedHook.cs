@@ -51,11 +51,7 @@ public sealed class OutboundCrossDockClosedHook(
         // Riesgo T8 #3 (revisión M1): una línea corta cuyo Count ya terminó sin diferencia sí tenía su mercancía y se devuelve. Si ese conteo sigue
         // abierto, se espera a que termine bloqueando su fila (la tarea → el Count, el mismo orden del faltante que lo enlazó, y antes de task-seq):
         // si no, el conteo vería la tarea abierta y no devolvería, y aquí la novedad todavía no estaría resuelta.
-        foreach (var countId in await CrossDockShorts.PendingCountsAsync(incidents, task.TenantId, task, cancellationToken))
-        {
-            await tasks.LockAsync(task.TenantId, countId, cancellationToken);
-        }
-
+        await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, task.TenantId, [task], cancellationToken);
         var foundByCount = await CrossDockShorts.FoundByCountAsync(incidents, task.TenantId, [task], cancellationToken);
         await tasks.LockNumberingAsync(task.TenantId, cancellationToken);
         var held = await reservations.GetManyAsync(
