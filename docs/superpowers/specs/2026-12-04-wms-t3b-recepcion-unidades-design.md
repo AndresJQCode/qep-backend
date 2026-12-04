@@ -1,7 +1,8 @@
 # WMS T3b: recepción por cajas y palets (`HandlingUnit`) y de productos por serie
 
 Fecha: 2026-12-04. Repo: `qep-backend`. Tarjeta: <https://trello.com/c/JzxQJud5>. Rama: `feature/wms-t3b-recepcion-unidades` (desde
-`develop` `f9ad08506`). Estado: **borrador, pendiente de aprobación del owner** (cambia contrato HTTP y trae migración; ver §12).
+`develop` `f9ad08506`). Estado: **aprobado por el owner** (D-1 a D-11 tal como se recomiendan, §12). Las series (§5.4, §6.4, R4–R6) pasaron a otra tarjeta, «WMS:
+serie de punta a punta» (D-1): esta rama implementa sólo las placas (R1–R3).
 
 Fuentes: T3a `docs/superpowers/specs/2026-11-28-wms-t3a-recepcion-design.md` (§2, §5.3, §6, §10 punto 8, §12), T7
 `2026-12-02-wms-t7-empaque-despacho-design.md` (§5.3, D-9), T4 `2026-11-28-wms-t4-almacenamiento-dirigido-design.md` (D-1), arquitectura
@@ -59,7 +60,7 @@ serie, de modo que cada unidad quede identificada desde que entra.
   D-1**.
 - La placa y su contenido se leen como hoy (`GET /handling-units/{id}`, `by-code`), con lo que la pantalla de recepción necesita (§7).
 
-**No-metas** (propuestas; cada una tiene su decisión en §12)
+**No-metas** (aprobadas; cada una tiene su decisión en §12)
 - Almacenar la placa entera (`Putaway` por unidad): **T4b** (<https://trello.com/c/WIx94cLf>). Lo de una placa espera en el muelle (D-4).
 - Placas anidadas (cajas dentro de un palet): regla 2 de §16.2 de la arquitectura, «fuera del primer corte» (D-5).
 - SSCC y `gs1_company_prefix`: no existen en el código (D-6).
@@ -127,9 +128,9 @@ serie, de modo que cada unidad quede identificada desde que entra.
   `ReceiptCountKey(variante, línea, lote, vencimiento, condición, lotUnknown, placa)`. La regla de suma no negativa (`wms.receipt.count_negative`)
   se aplica por clave con placa: deshacer «3 en el palet P1» no puede restar lo contado suelto.
 - La placa del conteo tiene que ser `Building` y de **esa** recepción. Otra placa (de otra recepción, de salida o que no existe en el tenant)
-  → 422 `wms.receipt.handling_unit_invalid` (**propuesto**); una de esta recepción que ya no es `Building` no ocurre mientras la recepción
+  → 422 `wms.receipt.handling_unit_invalid` ; una de esta recepción que ya no es `Building` no ocurre mientras la recepción
   esté `Counting` (sólo confirmar y descartar la sacan de `Building`), y si llega tarde va a `LateCount` como cualquier conteo (§6.6).
-- **Lo dañado no va en placa** (D-3): un conteo `Damaged` con `handlingUnitId` → 422 `wms.receipt.handling_unit_damaged` (**propuesto**).
+- **Lo dañado no va en placa** (D-3): un conteo `Damaged` con `handlingUnitId` → 422 `wms.receipt.handling_unit_damaged`.
 - El reparto de T3a (`ReceiptAllocator`) no cambia de regla: reparte por línea contra lo que falta. Lo que en una clave con placa sobra o no
   venía queda **en la misma placa** con estado `Quarantine` (es donde está físicamente), y su novedad guarda la placa (§5.5).
 
@@ -198,7 +199,7 @@ No cambia `InventoryLedger` ni la clave: la placa y la serie ya están soportada
 `POST …/receipts/{id}/handling-units { kind: "Box" | "Pallet" }` (IK, `wms.receipt.perform`, compuerta `wms.inbound.receiving_disabled`).
 Toma la fila de la recepción (`SELECT … FOR UPDATE`, el candado de T3a B2), exige `Counting` (`wms.receipt.not_counting`, existe) y la orden
 recibible (`wms.inbound.source_not_receivable`, existe), crea la placa (§5.1) y responde 201 con el `HandlingUnitDto`. Auditoría
-`wms.handling_unit.opened` (**propuesta**). Sin ledger.
+`wms.handling_unit.opened`. Sin ledger.
 
 ### 6.2 Contar
 
@@ -255,7 +256,7 @@ Los enums viajan por nombre (`Box`, `Pallet`, `Receipt`, `Received`, `Quarantine
 `wms.handling_unit.not_found` (404), `wms.handling_unit.closed`, `wms.handling_unit.split_location`, `concurrency.conflict`,
 `validation.failed`.
 
-**Códigos nuevos (propuestos):**
+**Códigos nuevos** (los de series viajan con su tarjeta, D-1):
 
 | Código | HTTP | Cuándo |
 | --- | --- | --- |
