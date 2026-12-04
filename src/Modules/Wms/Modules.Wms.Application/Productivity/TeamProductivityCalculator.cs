@@ -104,7 +104,7 @@ public static class TeamProductivityCalculator
                 shift.MemberId, shift.BusinessDay, shift.StartedAt, shift.EffectiveEnd(input.Now, input.GraceMinutes)))
             .ToList();
         var (credited, uncredited) = ProductivityCalculator.Credit(
-            input.From, input.To, input.Zone, input.Now, input.Tasks, shifts, input.Availability);
+            input.From, input.To, input.Zone, input.Now, input.Tasks, shifts, input.Availability, input.GraceMinutes);
 
         var tasksOf = credited.ToLookup(item => item.MemberId);
         var hereOf = input.ShiftsHere.ToLookup(shift => shift.MemberId);

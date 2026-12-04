@@ -153,6 +153,34 @@ public sealed class TeamProductivityApiTests
     }
 
     [Fact]
+    public async Task ATaskClosedJustBeforeAMidnightShiftCountsOnTheShiftDayInTheTeamAndInMyDay()
+    {
+        // Tarjeta YH7rd6K2 (opción A, owner 2026-12-03): turno «Medianoche» del miércoles 00:00–08:00. Ana cierra una tarea el martes 23:45 y abre
+        // el turno a las 23:50 (ventana de inicio anticipado, 30 min): la tarea es del miércoles, no del martes, en el equipo y en «Mi día».
+        var f = await OpenFloorAsync(Local(12, 1, 23, 40));
+        await using var _ = f.Database;
+        using var __ = f.Factory;
+        await ScheduleAsync(f.Setup.Manager, f.Setup.WarehouseId, "Medianoche", "00:00", "08:00", "Wednesday");
+        var ana = await SeedOperatorAsync(f.Factory);
+        var task = await WorkAsync(f, ana, Local(12, 1, 23, 40), Local(12, 1, 23, 45));
+        f.Clock.UtcNow = Local(12, 1, 23, 50);
+        await PutAsync(ana.Client, "Available", f.Setup.WarehouseId);
+        f.Clock.UtcNow = Local(12, 2, 1, 0);
+        using var lead = Lead(f);
+
+        var wednesday = await SummaryAsync(lead, f.Setup.WarehouseId, "?period=range&from=2026-12-02&to=2026-12-02");
+        var tuesday = await SummaryAsync(lead, f.Setup.WarehouseId, "?period=range&from=2026-12-01&to=2026-12-01");
+        var mine = await ReadProductivityAsync(ana.Client, f.Setup.WarehouseId);
+
+        var row = Row(wednesday, ana.MemberId);
+        Assert.Equal(new DateOnly(2026, 12, 2), mine.From);
+        Assert.Equal(task.Id, Assert.Single(mine.Completed).TaskId);
+        Assert.Equal(1, row.Figures.TasksCompleted);
+        Assert.Equal(mine.Mine, new ProductivityFiguresDto(row.Figures.TasksCompleted, row.Figures.LinesPerHour, row.Figures.AvgTaskMinutes));
+        Assert.Equal((0, 0), (tuesday.Totals.TasksCompleted, tuesday.UncreditedTasks));
+    }
+
+    [Fact]
     public async Task ASupervisorCloseIsUncredited()
     {
         var f = await OpenFloorAsync(Local(12, 1, 10, 0));
