@@ -102,6 +102,23 @@ public sealed class OutboundAllocationApiTests
         Assert.Equal(0, await CountAuditEntriesAsync(f.Factory, "wms.outbound.allocated", released.Id.ToString()));
     }
 
+    // Riesgo T8 #7 (anterior a T8): un pedido por una fracción que la variante no admite no se aparta entero. El Pick pediría tomar 2,5 y el ledger
+    // rechazaría la toma siempre; se aparta lo que la variante puede expresar y el resto queda corto, como ya hace el cruce.
+    [Fact]
+    public async Task AllocationTruncatesToTheVariantPrecision()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        await f.StockAsync(f.Bin, 5);
+        var order = await f.ReservedOrderAsync([f.Line(2.5m)]);
+        var released = await f.ReleaseAsync(order.Id);
+        Assert.Equal(1, await ExecuteAsync(f.Database, "UPDATE wms.variant_profiles SET base_uom_precision = 0 WHERE variant_id = @v", ("v", f.Variant)));
+
+        var dto = await f.AllocateAsync(released.Id, released.Version);
+
+        Assert.Equal(("Short", 2m, 0.5m), (dto.Status, dto.QuantityAllocated, dto.QuantityShort));
+        Assert.Equal(2m, await f.ReservedAtAsync(f.Bin));
+    }
+
     [Fact]
     public async Task ShortLineStaysVisibleInTheSummary()
     {
