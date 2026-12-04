@@ -201,4 +201,72 @@ public sealed class CrossDockClosingTests
                 "SELECT coalesce(sum(quantity_planned), 0) FROM wms.task_lines WHERE task_id = @t AND position > (SELECT min(position) FROM wms.task_lines WHERE task_id = @t)",
                 ("t", pack.Id));
     }
+
+    // Riesgo T8 #2: dos líneas de la misma variante, un Pack abierto y un CrossDock a medias. Lo que el CrossDock ya dejó en la estación todavía no
+    // cuenta como entregado: un faltante de empaque no puede soltarlo (era un 500 por soltar más de lo entregado). La fila cruzada nace en la recepción,
+    // antes que las del re-pick, así que el orden por id la tomaba antes que la segunda fila de la línea del Pack.
+    [Fact]
+    public async Task APackShortNeverReleasesWhatAnUnfinishedCrossDockLeftInTheStation()
+    {
+        await using var f = await CrossDockFixture.CreateAsync();
+        var other = await f.Receiving.VariantAsync("V-OTRA");
+        await f.Outbound.StockAsync(f.Outbound.Bin, 10m);
+        await f.Outbound.StockAsync(f.Outbound.Bin, 1m, other);
+        // La otra variante deja el Pack abierto cuando la línea de V se cierra corta.
+        var source = await f.Outbound.ReservedOrderAsync([f.Outbound.Line(5m), f.Outbound.Line(5m), f.Outbound.Line(1m, other)]);
+        var released = await f.Outbound.ReleaseAsync(source.Id);
+        var allocated = await f.Outbound.AllocateAsync(released.Id, released.Version);
+        // Sin permiso de almacenar: «siguiente» no le puede dar el CrossDock.
+        var (_, picker) = await SeedMemberAsync(f.Outbound.Factory, OperatorSubject, WmsPermissions.DocumentRead, WmsPermissions.PickPerform);
+        using var _p = picker;
+        await PickEverythingAsync(await NextAsync(picker, f.Outbound.WarehouseId));
+        var (_, packer) = await SeedPackerAsync(f.Outbound);
+        using var _k = packer;
+        var pack = await NextAsync(packer, f.Outbound.WarehouseId);
+        Assert.Equal("Pack", pack.Type);
+
+        // No aparece nada de V: las dos líneas quedan cortas y sin stock.
+        pack = await OkAsync(await OutboundPickingApiTests.ShortRawAsync(packer, pack, LineOf(pack, f.Variant), 0, "PackShort"));
+        Assert.Equal("Short", (await f.Outbound.GetAsync(allocated.Id)).Status);
+        // Se cruzan 3 para la primera línea; el resto se repone del bin y se recoge antes de que el CrossDock empiece.
+        await f.ReceiveAsync(3m);
+        await f.Outbound.StockAsync(f.Outbound.Bin, 7m);
+        var current = await f.Outbound.GetAsync(allocated.Id);
+        await f.Outbound.AllocateAsync(current.Id, current.Version);
+        await PickEverythingAsync(await NextAsync(picker, f.Outbound.WarehouseId));
+        var (_, dockHand) = await SeedMemberAsync(f.Outbound.Factory, SecondOperatorSubject, WmsPermissions.DocumentRead, WmsPermissions.PutawayPerform);
+        using var _d = dockHand;
+        var crossDock = await NextCrossDockAsync(f, dockHand);
+        crossDock = await OkAsync(await ConfirmRawAsync(dockHand, crossDock, 1m, f.Outbound.Packing));
+        pack = await GetAsync(packer, pack.Id);
+        var repicked = pack.Lines.Single(line => line.VariantId == f.Variant && line.LineStatus == "Open");
+        Assert.Equal(7m, repicked.QuantityPlanned);
+
+        var response = await OutboundPickingApiTests.ShortRawAsync(packer, pack, pack.Lines.ToList().IndexOf(repicked), 0, "PackShort");
+
+        await OkAsync(response);
+        // Lo cruzado sigue apartado para su línea: el CrossDock termina sin tropezar con una fila cerrada.
+        await OkAsync(await ConfirmRawAsync(dockHand, crossDock, 2m, f.Outbound.Packing));
+        // El invariante de §5.5 con las dos variantes: AssertInvariantAsync sólo suma los saldos de V.
+        var after = await f.Outbound.GetAsync(allocated.Id);
+        var located = await ScalarAsync<decimal>(
+            f.Outbound.Database,
+            "SELECT coalesce(sum(quantity), 0) FROM wms.reservations WHERE demand_id = @d AND status = 'Open' AND location_id IS NOT NULL",
+            ("d", allocated.OrderId));
+        Assert.Equal(after.QuantityRequested - after.Lines.Sum(line => line.QuantityWaived), located + after.QuantityShort);
+        Assert.Equal(located, await f.Outbound.TotalReservedAsync() + await f.Outbound.TotalReservedAsync(other));
+
+        static int LineOf(TaskDto task, Guid variant) => task.Lines.ToList().FindIndex(line => line.VariantId == variant && line.LineStatus == "Open");
+
+        async Task PickEverythingAsync(TaskDto pick)
+        {
+            Assert.Equal("Pick", pick.Type);
+            for (var index = 0; index < pick.Lines.Count; index++)
+            {
+                pick = await OkAsync(await TakeRawAsync(picker, pick, index, pick.Lines[index].QuantityPlanned));
+            }
+
+            await OkAsync(await DeliverRawAsync(picker, pick, f.Outbound.Packing));
+        }
+    }
 }

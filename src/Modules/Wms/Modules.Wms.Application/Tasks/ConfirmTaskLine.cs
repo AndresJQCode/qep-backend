@@ -290,8 +290,7 @@ public sealed class ConfirmTaskLineHandler(
     {
         var warehouse = await warehouses.GetAsync(task.TenantId, task.WarehouseId, cancellationToken)
             ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
-        return warehouse.FindLocation(new LocationId(locationId)) is
-            { IsVirtual: false, Status: LocationStatus.Active, Role: LocationRole.Packing }
+        return warehouse.IsPackingStation(new LocationId(locationId))
             ? locationId
             : throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: escanea una estación de empaque activa de la bodega.");

@@ -67,6 +67,30 @@ public sealed class PickRecoveryApiTests
         Assert.DoesNotContain(reloaded.Events, value => value.Kind == TaskEventKind.LeaseExpired);
     }
 
+    // Spec T6 §5.3 y §6.4: retener o desasignar una NeedsRecovery (siempre con mercancía en la mano) es 422 wms.task.stock_in_hand
+    // con quantityInHand, no wms.task.invalid_transition.
+    [Theory]
+    [InlineData("hold")]
+    [InlineData("unassign")]
+    public async Task HoldingOrUnassigningANeedsRecoveryIs422StockInHand(string action)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var task = RecoveringPick(s, Guid.CreateVersion7(), taken: 2);
+        await SaveAsync(factory, task);
+        var reloaded = await ReloadAsync(factory, task);
+
+        var response = await s.Manager.PostAsJsonAsync($"{TasksUrl()}/{task.Id}/{action}", new { version = reloaded.Version }, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using var problem = JsonDocument.Parse(await BodyAsync(response));
+        Assert.Equal("wms.task.stock_in_hand", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal(2m, problem.RootElement.GetProperty("quantityInHand").GetDecimal());
+        Assert.Equal(WarehouseTaskStatus.NeedsRecovery, (await ReloadAsync(factory, task)).Status);
+    }
+
     [Fact]
     public async Task TheSweeperStillReturnsAPickWithNothingInHandToThePool()
     {

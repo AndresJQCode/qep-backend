@@ -38,6 +38,27 @@ public sealed class CrossDockPlannerTests
         Assert.Equal(8m - plan.Slices.Sum(slice => slice.Quantity), plan.Remaining[0]);
     }
 
+    // Riesgo T8 #1: una parte cruzada a medias gasta dos entradas del ledger. Con el cupo agotado, la que quedaría partida no se cruza y no le
+    // quita nada a las líneas (la siguiente parte todavía las puede cubrir); la que se cruza entera no gasta cupo.
+    [Fact]
+    public void CrossDockPlanSplitsNoMorePartsThanTheBudgetAllows()
+    {
+        var (first, second, third) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var rules = new Dictionary<Guid, CrossDockVariantRules>
+        {
+            [first] = new(TrackingPolicy.None, 0),
+            [second] = new(TrackingPolicy.None, 0),
+            [third] = new(TrackingPolicy.None, 0),
+        };
+        var order = Order(Now, Now, Line(1m, 1, first), Line(2m, 2, second), Line(1m, 3, third));
+
+        var plan = CrossDockPlanner.Plan(
+            [Part(3m, first), Part(2m, second), Part(3m, third), Part(1m, third)], [order], rules, Today, splitBudget: 1);
+
+        Assert.Equal([(0, 1m), (1, 2m), (3, 1m)], plan.Slices.Select(slice => (slice.PartIndex, slice.Quantity)));
+        Assert.Equal([2m, 0m, 3m, 0m], plan.Remaining);
+    }
+
     // D-5: vence antes, primero; sin fecha, al final; a igual fecha, el liberado antes.
     [Fact]
     public void CrossDockPlanSplitsAPartAcrossOrdersByDueAt()
