@@ -40,11 +40,12 @@ public sealed class OperatorShiftApiTests
             more?.Invoke(services);
         });
 
-    internal static async Task ScheduleAsync(HttpClient manager, Guid warehouseId, string name, string startsAt, string endsAt)
+    internal static async Task ScheduleAsync(
+        HttpClient manager, Guid warehouseId, string name, string startsAt, string endsAt, string day = "Tuesday")
     {
         var response = await manager.PutAsJsonAsync(
             $"{WmsUrl()}/warehouses/{warehouseId}/shifts",
-            new { timeZone = (string?)null, shifts = new[] { new { name, startsAt, endsAt, days = Tuesday } }, version = 0 },
+            new { timeZone = (string?)null, shifts = new[] { new { name, startsAt, endsAt, days = new[] { day } } }, version = 0 },
             Ct);
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
     }

@@ -27,7 +27,7 @@ public sealed class DiscardReceiptHandler(
     public async Task<ReceiptDto> HandleAsync(DiscardReceiptCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptPerform, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptManage, ct: cancellationToken);
         await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
@@ -49,7 +49,7 @@ public sealed class DiscardReceiptHandler(
         var document = await documents.GetAsync(command.TenantId, documentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(documentId);
         await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.ReceiptPerform, document.OwnerId, document.WarehouseId, cancellationToken);
+            executionContext, command.TenantId, WmsPermissions.ReceiptManage, document.OwnerId, document.WarehouseId, cancellationToken);
         WmsVersions.Ensure(receipt.Version, command.Version);
 
         var now = clock.UtcNow;

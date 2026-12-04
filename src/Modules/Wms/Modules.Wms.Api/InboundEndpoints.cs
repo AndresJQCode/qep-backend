@@ -6,7 +6,8 @@ using Modules.Wms.Application;
 
 namespace Modules.Wms.Api;
 
-/// <summary>La recepción contra la orden de compra (spec T3a §7). Contar, confirmar y abrir usan <c>wms.receipt.perform</c>; leer,
+/// <summary>La recepción contra la orden de compra (spec T3a §7). Abrir, iniciar, confirmar y descartar usan <c>wms.receipt.manage</c> (supervisor); contar y listar las órdenes por recibir,
+/// <c>wms.receipt.perform</c> (spec 2026-12-04); leer,
 /// <c>wms.document.read</c>; cerrar el documento, <c>wms.discrepancy.resolve</c>. Cada handler revalida tenant y permiso, y todo
 /// responde 422 <c>wms.inbound.receiving_disabled</c> o vacío mientras la recepción esté apagada.</summary>
 internal static class InboundEndpoints
@@ -22,7 +23,7 @@ internal static class InboundEndpoints
 
         group.MapPost("/inbound-documents", OpenAsync)
             .RequireIdempotencyKey()
-            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .RequireAuthorization(WmsPermissions.ReceiptManage)
             .Accepts<OpenInboundDocumentRequest>("application/json")
             .Produces<InboundDocumentDto>(StatusCodes.Status201Created)
             .Produces<InboundDocumentDto>()
@@ -46,7 +47,7 @@ internal static class InboundEndpoints
 
         group.MapPost("/inbound-documents/{id:guid}/receipts", StartReceiptAsync)
             .RequireIdempotencyKey()
-            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .RequireAuthorization(WmsPermissions.ReceiptManage)
             .Produces<ReceiptDto>(StatusCodes.Status201Created)
             .Produces<ReceiptDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -76,7 +77,7 @@ internal static class InboundEndpoints
         // confirm es SK (receipt:{id}:confirm:{version}): repetirla con la misma versión devuelve el lote guardado.
         group.MapPost("/receipts/{id:guid}/confirm", ConfirmAsync)
             .UseServerIdempotencyKey("receipt", "confirm")
-            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .RequireAuthorization(WmsPermissions.ReceiptManage)
             .Accepts<ReceiptVersionRequest>("application/json")
             .Produces<ReceiptConfirmationDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -86,7 +87,7 @@ internal static class InboundEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapPost("/receipts/{id:guid}/discard", DiscardAsync)
-            .RequireAuthorization(WmsPermissions.ReceiptPerform)
+            .RequireAuthorization(WmsPermissions.ReceiptManage)
             .Accepts<ReceiptVersionRequest>("application/json")
             .Produces<ReceiptDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)

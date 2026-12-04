@@ -34,7 +34,7 @@ public sealed class StartReceiptHandler(
     public async Task<StartedReceipt> HandleAsync(StartReceiptCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptPerform, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptManage, ct: cancellationToken);
         await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
@@ -44,7 +44,7 @@ public sealed class StartReceiptHandler(
         var document = await documents.GetAsync(command.TenantId, command.DocumentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(command.DocumentId);
         await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.ReceiptPerform, document.OwnerId, document.WarehouseId, cancellationToken);
+            executionContext, command.TenantId, WmsPermissions.ReceiptManage, document.OwnerId, document.WarehouseId, cancellationToken);
         document.EnsureOpen();
 
         var order = await orders.GetAsync(command.TenantId, document.SourceId, cancellationToken);

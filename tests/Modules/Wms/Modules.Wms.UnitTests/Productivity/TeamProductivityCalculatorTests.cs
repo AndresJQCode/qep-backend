@@ -111,7 +111,8 @@ public sealed class TeamProductivityCalculatorTests
                 At(12, 0, 2),
                 tasks,
                 [.. shifts.Select(shift => new ProductivityShift(shift.MemberId, shift.BusinessDay, shift.StartedAt, shift.EndedAt))],
-                availability);
+                availability,
+                Grace);
             var row = Of(team, member);
             Assert.Equal(2, mine.Mine.TasksCompleted);
             Assert.Equal(mine.Mine, new ProductivityFiguresDto(row.Figures.TasksCompleted, row.Figures.LinesPerHour, row.Figures.AvgTaskMinutes));

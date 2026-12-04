@@ -43,10 +43,12 @@ public sealed class CrossDockReceiving(
     IExecutionContext executionContext,
     WmsNumberingDay numberingDay)
 {
+    // splitBudget: cuántas partes puede dejar partidas el cruce, lo que sobra del tope del lote del ledger (ver CrossDockPlanner).
     public async Task<CrossDockPlanning> PlanAsync(
         InboundDocument document,
         IReadOnlyList<ReceiptAllocation> allocations,
         Func<ReceiptAllocation, Lot?> lotOf,
+        int splitBudget,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -102,7 +104,8 @@ public sealed class CrossDockReceiving(
                     ])),
             ],
             rules,
-            today);
+            today,
+            splitBudget);
         if (plan.Slices.Count == 0)
         {
             return CrossDockPlanning.None;
