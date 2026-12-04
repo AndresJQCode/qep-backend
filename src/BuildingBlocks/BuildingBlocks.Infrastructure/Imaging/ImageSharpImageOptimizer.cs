@@ -163,13 +163,15 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         await image.SaveAsync(stream, encoder, cancellationToken);
         var encoded = stream.ToArray();
 
-        // Nunca empeora: si no hubo que reducir ni girar y lo que entró ya está en el formato de salida, se queda con lo que entró
-        // (sin metadatos) cuando lo recodificado pesa más. Un JPEG ya optimizado no se recodifica para quedar peor o más pesado.
-        if (!reduce && !reoriented && input == output && IsKeepable(info, input)
+        // Nunca empeora (spec 2026-12-03): si no hubo que reducir ni girar, se queda con lo que entró (sin metadatos) cuando
+        // lo recodificado pesa más, aunque el formato de salida sea otro; sale con su propio tipo y extensión. Un JPEG ya optimizado no
+        // se recodifica para quedar peor o más pesado.
+        if (!reduce && !reoriented && MayKeepInputFormat(profile, input, output) && IsKeepable(info, input)
             && ImageMetadataStripper.Strip(content, input) is { } stripped
             && stripped.Length <= encoded.Length)
         {
-            return ImageOptimizationResult.Optimized(new OptimizedImage(stripped, mimeType, extension, info.Width, info.Height));
+            var (keptMimeType, keptExtension) = MediaTypeOf(input);
+            return ImageOptimizationResult.Optimized(new OptimizedImage(stripped, keptMimeType, keptExtension, info.Width, info.Height));
         }
 
         return ImageOptimizationResult.Optimized(new OptimizedImage(encoded, mimeType, extension, image.Width, image.Height));
@@ -194,6 +196,21 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
                 "image/jpeg", ".jpg", ImageInputFormats.Jpeg),
             _ => throw new UnreachableException(),
         };
+
+    // Un perfil WebP guarda cualquiera de los tres formatos: el bucket, la miniatura y el PDF los leen todos. Lo que va a Meta no:
+    // WhatsApp sale siempre en JPEG (y aplana la transparencia), y el encabezado de una plantilla acepta JPEG o PNG, nunca WebP.
+    private static bool MayKeepInputFormat(ImageProfile profile, ImageInputFormats input, ImageInputFormats output) =>
+        input == output
+        || profile.Format is ImageOutputFormat.WebpLossy or ImageOutputFormat.WebpLossless
+        || (profile.Format is ImageOutputFormat.JpegOrPngWhenTransparent && input is ImageInputFormats.Jpeg or ImageInputFormats.Png);
+
+    private static (string MimeType, string Extension) MediaTypeOf(ImageInputFormats input) => input switch
+    {
+        ImageInputFormats.Jpeg => ("image/jpeg", ".jpg"),
+        ImageInputFormats.Png => ("image/png", ".png"),
+        ImageInputFormats.Webp => ("image/webp", ".webp"),
+        _ => throw new UnreachableException(),
+    };
 
     // Validado en OptimizeAsync, antes de entrar al filtro de excepciones.
     private static int QualityOf(ImageProfile profile) => profile.Quality!.Value;

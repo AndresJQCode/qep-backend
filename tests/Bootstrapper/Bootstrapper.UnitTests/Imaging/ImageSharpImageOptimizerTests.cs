@@ -46,7 +46,7 @@ public sealed class ImageSharpImageOptimizerTests
     [Fact]
     public async Task TheCatalogPhotoIsLossyWebp()
     {
-        var image = await OptimizeAsync(Png(Noisy(640, 480)), ImageProfiles.CatalogPhoto);
+        var image = await OptimizeAsync(Png(Incompressible(640, 480)), ImageProfiles.CatalogPhoto);
 
         Assert.Equal("image/webp", image.MimeType);
         Assert.Equal(".webp", image.Extension);
@@ -142,7 +142,7 @@ public sealed class ImageSharpImageOptimizerTests
     [Fact]
     public async Task TheTemplateHeaderIsJpegWhenOpaqueAndPngWhenTransparent()
     {
-        var opaque = await OptimizeAsync(Png(Noisy(300, 200)), ImageProfiles.MessageTemplateHeader);
+        var opaque = await OptimizeAsync(Png(Incompressible(300, 200)), ImageProfiles.MessageTemplateHeader);
         using var halfTransparent = Noisy(300, 200);
         halfTransparent[10, 10] = new Rgba32(0, 0, 0, 0);
         var transparent = await OptimizeAsync(Png(halfTransparent), ImageProfiles.MessageTemplateHeader);
@@ -216,6 +216,49 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.True(image.Content.Length <= jpeg.Length, $"{image.Content.Length} > {jpeg.Length}");
         Assert.Null(Image.Identify(image.Content).Metadata.ExifProfile);
         Assert.Equal(PixelsOf(jpeg), PixelsOf(image.Content));
+        Assert.Equal("image/jpeg", image.MimeType);
+    }
+
+    // Nunca empeora también cuando el formato de salida es otro (spec § «Nunca empeora»): un JPEG chico de producto ya muy comprimido,
+    // cuyo WebP q85 pesaría más, se guarda como JPEG, sin metadatos y con su propio tipo y extensión.
+    [Fact]
+    public async Task ASmallCompressedProductJpegIsKeptAsJpegWhenItsWebpWouldWeighMore()
+    {
+        using var source = Noisy(300, 200);
+        source.Metadata.ExifProfile = GpsExif();
+        var jpeg = Encode(source, new JpegEncoder { Quality = 40 });
+        using var decoded = Image.Load<Rgba32>(jpeg);
+        var webp = Encode(decoded, new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = 85, SkipMetadata = true });
+        Assert.True(webp.Length > jpeg.Length, $"la prueba necesita un WebP más pesado: {webp.Length} <= {jpeg.Length}");
+
+        var image = await OptimizeAsync(jpeg, ImageProfiles.CatalogPhoto);
+
+        Assert.Equal(("image/jpeg", ".jpg"), (image.MimeType, image.Extension));
+        Assert.True(image.Content.Length <= jpeg.Length, $"{image.Content.Length} > {jpeg.Length}");
+        Assert.Null(Image.Identify(image.Content).Metadata.ExifProfile);
+        Assert.Equal(PixelsOf(jpeg), PixelsOf(image.Content));
+        Assert.Equal((300, 200), (image.Width, image.Height));
+    }
+
+    // Meta no acepta WebP en el encabezado de una plantilla: un WebP chico no se conserva en ese perfil aunque pese menos.
+    [Fact]
+    public async Task ASmallWebpIsNotKeptForATemplateHeader()
+    {
+        var webp = Encode(Noisy(300, 200), new WebpEncoder { FileFormat = WebpFileFormatType.Lossy, Quality = 30 });
+
+        var image = await OptimizeAsync(webp, ImageProfiles.MessageTemplateHeader);
+
+        Assert.Equal("image/jpeg", image.MimeType);
+    }
+
+    // WhatsApp exige JPEG (y aplanar la transparencia): un PNG chico nunca se manda tal cual.
+    [Fact]
+    public async Task ASmallPngIsNotKeptForWhatsApp()
+    {
+        var png = Png(Solid(64, 64));
+
+        var image = await OptimizeAsync(png, ImageProfiles.WhatsApp);
+
         Assert.Equal("image/jpeg", image.MimeType);
     }
 
@@ -376,6 +419,23 @@ public sealed class ImageSharpImageOptimizerTests
     }
 
     private static Image<Rgba32> Solid(int width, int height) => new(width, height, new Rgba32(10, 120, 200, 255));
+
+    // Ruido de semilla fija: un PNG que no se comprime, así que lo recodificado siempre pesa menos y «nunca empeora» no lo conserva.
+    // Para las pruebas que miran el codificador del perfil.
+    private static Image<Rgba32> Incompressible(int width, int height)
+    {
+        var image = new Image<Rgba32>(width, height);
+        var random = new Random(1337);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                image[x, y] = new Rgba32((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), 255);
+            }
+        }
+
+        return image;
+    }
 
     // Un patrón determinista, sin Random: la prueba tiene que dar lo mismo siempre.
     private static Image<Rgba32> Noisy(int width, int height)
