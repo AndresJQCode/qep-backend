@@ -8,7 +8,6 @@ internal static class OutboundPackingStations
     public static bool HasActive(Warehouse warehouse)
     {
         ArgumentNullException.ThrowIfNull(warehouse);
-        return warehouse.Locations.Any(location =>
-            location.Role == LocationRole.Packing && location.Status == LocationStatus.Active && !location.IsVirtual);
+        return warehouse.HasActivePackingStation;
     }
 }

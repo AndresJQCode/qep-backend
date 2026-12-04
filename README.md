@@ -3229,8 +3229,8 @@ revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se p
 escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
 marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
 asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
-`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage` y
-`wms.productivity.read`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage`,
+`wms.productivity.read` y `wms.receipt.manage`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
 `wms.count.perform`, `wms.pick.perform`, `wms.pack.perform` y `wms.shipment.dispatch`, sin
 `wms.stock.read` a propósito (un conteo es a ciegas). Un permiso nuevo en una plantilla no llega a los
 roles ya sembrados: se agrega desde la consola de roles.
@@ -7398,7 +7398,6 @@ sin `events` y se auditan.
 | `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
 | `POST /tasks/next` | `{ warehouseId, deviceId }` | `warehouseId` ajeno o inexistente → 403 (antes que `TaskMemberBusy`). 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
-| `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
@@ -7410,12 +7409,13 @@ la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tip
 `short` sobre un `Count`, y `count` sobre un `Move`, responden 422 `wms.task.invalid_transition`.
 
 **Lease.** `claimedBy*`, `leaseExpiresAt` y `leaseToken` sólo viajan con la tarea `InProgress`, y `leaseToken` sólo a quien la tiene. El
-lease de `Move` dura 15 minutos; el latido y cada confirmación lo renuevan. Al vencer, el barrido devuelve la tarea y conserva quién la
+lease de `Move` dura 15 minutos; la conexión al hub (spec 2026-12-01) y cada confirmación lo renuevan. `POST /tasks/{id}/heartbeat` se
+retiró en R2 (2026-12-03): responde 404 de ruta. Al vencer, el barrido devuelve la tarea y conserva quién la
 reclamó y su token: una **confirmación tardía** con ese token la reanuda si nadie más la tomó (si quien confirma ya tiene otra en curso,
-se aplica sin reanudar). Latir y soltar exigen el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
+se aplica sin reanudar). Soltar exige el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
 **Dos celulares:** si la persona reclama (o pide `next`) con otro `deviceId` una tarea que ya tiene en curso, la tarea se mueve a ese
 celular con un `leaseToken` nuevo (sube la versión y queda un evento `Claimed`); el primer celular recibe 409 `wms.task.lease_lost` con
-`resumable: false` en `confirm`, `short`, `count`, `heartbeat` y `unclaim`.
+`resumable: false` en `confirm`, `short`, `count` y `unclaim`.
 `next` no vuelve a ofrecer durante 15 minutos lo que la persona soltó con `Skipped`, salvo que se lo asignen. Los eventos de una
 confirmación llevan la hora del escaneo (`occurredAt`).
 
@@ -7505,6 +7505,12 @@ sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Receive
   manual de Compras** de toda la empresa (422 `purchases.order.receive_by_wms`). El `Putaway` ya generado se ejecuta con la recepción apagada.
 - **Roles.** La plantilla `warehouse_operator` suma `wms.receipt.perform` (el operario cuenta en el muelle); las plantillas no pisan roles
   existentes: a los tenants que ya prendieron `wms` se les agrega a mano en la consola de roles.
+- **Permisos de la recepción (spec 2026-12-04).** `wms.receipt.manage` (supervisor y `admin`) abre el documento (`POST /inbound-documents`), inicia
+  la recepción (`POST /inbound-documents/{id}/receipts`), la confirma (`POST /receipts/{id}/confirm`) y la descarta (`POST /receipts/{id}/discard`).
+  `wms.receipt.perform` (operario) queda para listar las órdenes por recibir (`GET /inbound/receivable-orders`) y contar
+  (`POST /receipts/{id}/counts`); cerrar el documento (`POST /inbound-documents/{id}/close`) sigue con `wms.discrepancy.resolve` y leer con
+  `wms.document.read`. Sin el permiso es 403. No hay migración: al desplegar se agrega `wms.receipt.manage` a mano, desde la consola de roles,
+  a los roles de supervisor de los tenants que ya tienen `wms`.
 - **Despliegue.** La migración `AddPutawayTasks` es sólo de expansión (`CK` más amplios, una columna nula). Antes de revertir el código hay que
   cerrar o cancelar las `Putaway` abiertas. Hasta T5, las ventas descuentan de la ubicación general: con el putaway repartiendo en otros bins, la
   general queda en negativo y esos bins en positivo (el total por variante y bodega sigue cuadrando).

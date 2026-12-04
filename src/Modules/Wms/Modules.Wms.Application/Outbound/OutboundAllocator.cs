@@ -128,17 +128,17 @@ public sealed class OutboundAllocator(
             order.TenantId, await numberingDay.OfAsync(order.TenantId, clock.UtcNow, cancellationToken), count, cancellationToken);
     }
 
-    private async Task<Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)>> LoadTrackingAsync(
+    private async Task<Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry, int Precision)>> LoadTrackingAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         var stored = (await profiles.ListAsync(tenantId, variantIds, cancellationToken)).ToDictionary(profile => profile.VariantId);
-        var rules = new Dictionary<Guid, (TrackingPolicy, bool)>();
+        var rules = new Dictionary<Guid, (TrackingPolicy, bool, int)>();
         foreach (var variantId in variantIds)
         {
             var profile = stored.TryGetValue(variantId, out var found)
                 ? found
                 : await profiles.GetOrCreateDefaultAsync(tenantId, variantId, cancellationToken);
-            rules[variantId] = (profile.Tracking, profile.TracksExpiry);
+            rules[variantId] = (profile.Tracking, profile.TracksExpiry, profile.BaseUomPrecision);
         }
 
         return rules;
@@ -147,7 +147,7 @@ public sealed class OutboundAllocator(
     private List<(OutboundOrderLine Line, AllocationPlan Plan)> BuildPlan(
         OutboundOrder order,
         IReadOnlyList<OutboundOrderLine> pending,
-        Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)> rules,
+        Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry, int Precision)> rules,
         IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>> view,
         IReadOnlyDictionary<Guid, Guid> bins,
         HashSet<(Guid LocationId, Guid VariantId)> skipped,
@@ -158,7 +158,7 @@ public sealed class OutboundAllocator(
         var plan = new List<(OutboundOrderLine, AllocationPlan)>();
         foreach (var line in pending)
         {
-            var (tracking, tracksExpiry) = rules[line.VariantId];
+            var (tracking, tracksExpiry, precision) = rules[line.VariantId];
             if (!working.TryGetValue(line.VariantId, out var pool))
             {
                 pool = [.. view.GetValueOrDefault(line.VariantId, [])];
@@ -179,8 +179,11 @@ public sealed class OutboundAllocator(
                 _ => usable.Where(candidate => candidate.LotId is null).ToList(),
             };
 
-            var linePlan = line.QuantityShort > 0m
-                ? strategy.Plan(line.QuantityShort, tracksExpiry, order.OwnerId, eligible, today)
+            // Riesgo T8 #7: se aparta sólo lo que la variante admite (BaseUomPrecision), truncado como en el CrossDockPlanner. Una reserva con
+            // más decimales dejaría un Pick que el ledger rechaza (wms.uom.precision_exceeded); la fracción queda como faltante.
+            var wanted = decimal.Round(line.QuantityShort, precision, MidpointRounding.ToZero);
+            var linePlan = wanted > 0m
+                ? strategy.Plan(wanted, tracksExpiry, order.OwnerId, eligible, today)
                 : new AllocationPlan([]);
             plan.Add((line, linePlan));
             foreach (var slice in linePlan.Slices)

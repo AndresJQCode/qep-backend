@@ -451,7 +451,8 @@ public sealed class CompositionRootTests
         // + el de la productividad de los operarios (wms.productivity.read, spec 2026-12-02 de productividad del supervisor §8.1 y §10, autorizado por el owner).
         // + los dos de Coordinadora (coordinadora.settings.manage, coordinadora.shipment.manage, spec 2026-11-21).
         // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
-        Assert.Equal(141, PermissionConstants().Length);
+        // + el de gestionar recepciones (wms.receipt.manage, spec WMS 2026-12-04, aprobado por el owner).
+        Assert.Equal(142, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1044,6 +1045,8 @@ public sealed class CompositionRootTests
             (WmsPermissions.TransferManage, "wms.transfer", "Traslados", "manage"),
             (WmsPermissions.TransferDispatch, "wms.transfer", "Traslados", "dispatch"),
             (WmsPermissions.ReceiptPerform, "wms.receipt", "Recepción de mercancía", "perform"),
+            // Spec 2026-12-04 (aprobado por el owner): abrir, iniciar, confirmar y descartar una recepción son del supervisor.
+            (WmsPermissions.ReceiptManage, "wms.receipt", "Recepción de mercancía", "manage"),
             (WmsPermissions.PutawayPerform, "wms.putaway", "Ubicación de mercancía", "perform"),
             (WmsPermissions.DiscrepancyResolve, "wms.discrepancy", "Discrepancias de recepción", "resolve"),
             (WmsPermissions.CountPerform, "wms.count", "Conteos", "perform"),
@@ -1085,6 +1088,7 @@ public sealed class CompositionRootTests
             WmsPermissions.CountApprove,
             WmsPermissions.OutboundManage,
             WmsPermissions.ReceiptPerform,
+            WmsPermissions.ReceiptManage,
             WmsPermissions.PutawayPerform,
             WmsPermissions.CountPerform,
             WmsPermissions.PickPerform,
@@ -1129,6 +1133,8 @@ public sealed class CompositionRootTests
                 WmsPermissions.OutboundManage,
                 // Productividad del supervisor D-1 (aprobado por el owner, 2026-12-02): sólo el supervisor, nunca el operario.
                 WmsPermissions.ProductivityRead,
+                // Spec 2026-12-04 (aprobado por el owner): abrir, iniciar, confirmar y descartar una recepción es del supervisor.
+                WmsPermissions.ReceiptManage,
             }.Order(StringComparer.Ordinal),
             supervisor.Permissions.Order(StringComparer.Ordinal));
         Assert.Equal(
@@ -1162,6 +1168,7 @@ public sealed class CompositionRootTests
         var permissions = provider.GetServices<RoleTemplate>()
             .Single(template => template.Key == RoleTemplateKeys.WarehouseOperator).Permissions;
 
+        Assert.DoesNotContain(WmsPermissions.ReceiptManage, permissions);
         Assert.DoesNotContain(WmsPermissions.StockRead, permissions);
         Assert.DoesNotContain(WmsPermissions.StockExport, permissions);
         Assert.DoesNotContain(WmsPermissions.AdjustmentPropose, permissions);

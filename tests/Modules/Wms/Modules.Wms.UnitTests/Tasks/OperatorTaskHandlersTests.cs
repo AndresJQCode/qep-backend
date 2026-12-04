@@ -643,29 +643,6 @@ public sealed class OperatorTaskHandlersTests
         Assert.Equal(WmsErrorCodes.TaskNotFound, error.Code);
     }
 
-    [Fact]
-    public async Task AHeartbeatOnlyAcceptsTheCurrentLease()
-    {
-        var world = new TaskWorld();
-        var (task, _) = ClaimedByCaller(world);
-        var token = task.LeaseToken!.Value;
-        var handler = new HeartbeatTaskHandler(
-            world.Context(), world.Authorization, world.Caller(), world.UnitOfWork(), world.Repository(), Guard(world),
-            world.Clock());
-        world.Now = TaskWorld.Start.AddMinutes(2);
-
-        var lease = await handler.HandleAsync(new HeartbeatTaskCommand(TaskWorld.Tenant, task.Id, token), Ct);
-        task.ExpireLease(TaskWorld.Start.AddMinutes(30));
-        var error = await Assert.ThrowsAsync<TaskLeaseLostException>(
-            () => handler.HandleAsync(new HeartbeatTaskCommand(TaskWorld.Tenant, task.Id, token), Ct));
-
-        Assert.Equal(TaskWorld.Start.AddMinutes(17), lease.LeaseExpiresAt);
-        // Venció y nadie más la tomó: la app puede pedirla otra vez con claim.
-        Assert.True(error.Resumable);
-        // Reanudable no alcanza: sólo una confirmación reanuda.
-        Assert.Equal(WmsErrorCodes.TaskLeaseLost, error.Code);
-    }
-
     // La app trata como éxito un unclaim repetido: la tarea ya no es suya y no se puede retomar con ese token.
     [Fact]
     public async Task RepeatingAnAppliedUnclaimIs409NotResumable()

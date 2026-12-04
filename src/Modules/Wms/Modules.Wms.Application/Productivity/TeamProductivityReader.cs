@@ -40,18 +40,23 @@ public sealed class TeamProductivityReader(
             warehouseId, period.From, period.To, zone, now, grace, [], [], new Dictionary<Guid, int>(), []);
         if (!period.ReadsNothing)
         {
-            read = await FillAsync(read, tenantId, period, memberId, cancellationToken);
+            read = await FillAsync(read, tenantId, period, memberId, grace, cancellationToken);
         }
 
         return new TeamProductivityReading(period, zone, now, TeamProductivityCalculator.Compute(read, memberId));
     }
 
     private async Task<TeamProductivityInput> FillAsync(
-        TeamProductivityInput read, Guid tenantId, ResolvedTeamPeriod period, Guid? memberId, CancellationToken cancellationToken)
+        TeamProductivityInput read, Guid tenantId, ResolvedTeamPeriod period, Guid? memberId, int grace, CancellationToken cancellationToken)
     {
+        // Tarjeta YH7rd6K2: una tarea cerrada en la ventana de inicio anticipado del primer turno del período es de ese turno, así que la lectura
+        // empieza `2 × grace` antes (el turno abre hasta `grace` antes de su hora y el cierre cuenta hasta `grace` antes de abrir); y se leen los turnos del día siguiente al último para que lo cerrado justo antes de él no cuente en este período.
+        var tasksSince = period.TasksSince.AddMinutes(-2 * grace);
+        var shiftsTo = period.ShiftsTo.AddDays(1);
+
         // El conteo va antes de leer hechos: es lo que pesa (§9).
         var count = await reads.CountCompletedTasksAsync(
-            tenantId, read.WarehouseId, period.TasksSince, period.TasksUntil, memberId, cancellationToken);
+            tenantId, read.WarehouseId, tasksSince, period.TasksUntil, memberId, cancellationToken);
         if (count > limits.MaxTasks)
         {
             throw new WmsDomainException(
@@ -59,8 +64,8 @@ public sealed class TeamProductivityReader(
         }
 
         var tasks = await reads.ListCompletedTasksAsync(
-            tenantId, read.WarehouseId, period.TasksSince, period.TasksUntil, memberId, cancellationToken);
-        var shifts = await reads.ListTeamShiftsAsync(tenantId, memberId, period.ShiftsFrom, period.ShiftsTo, cancellationToken);
+            tenantId, read.WarehouseId, tasksSince, period.TasksUntil, memberId, cancellationToken);
+        var shifts = await reads.ListTeamShiftsAsync(tenantId, memberId, period.ShiftsFrom, shiftsTo, cancellationToken);
         read = read with { Tasks = tasks, Shifts = shifts };
 
         var here = read.ShiftsHere.ToList();

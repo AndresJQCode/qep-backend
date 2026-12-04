@@ -291,7 +291,8 @@ public sealed class ShortTaskLineHandler(
     private async Task<IReadOnlyDictionary<StockKey, decimal>> ReleaseFromStationAsync(
         OutboundOrder order, WarehouseTaskLine line, decimal missing, CancellationToken cancellationToken)
     {
-        var rows = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
+        var open = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
+        var rows = open
             .Where(row => row.LocationId == line.FromLocationId.Value
                 && row.HandlingUnitId is null
                 && row.VariantId == line.VariantId
@@ -299,6 +300,14 @@ public sealed class ShortTaskLineHandler(
             .OrderBy(row => row.Id == line.ReservationId ? 0 : 1)
             .ThenBy(row => row.Id)
             .ToList();
+
+        // Riesgo T8 #2: lo que un CrossDock a medias ya dejó en la estación es una fila suelta más de su línea del pedido, pero no cuenta como
+        // entregado hasta que cierra (plan V-9), y su fila nace en la recepción, antes que las de un re-pick: el orden por id podía tomarla y soltar
+        // más de lo entregado (500). Cada línea del pedido suelta a lo sumo lo que tiene entregado y sin empacar.
+        var loose = order.Lines.ToDictionary(
+            orderLine => orderLine.OrderLineId,
+            orderLine => orderLine.QuantityPicked
+                - open.Where(row => row.DemandLineId == orderLine.OrderLineId && row.HandlingUnitId is not null).Sum(row => row.Quantity));
         var left = missing;
         var byOrderLine = new Dictionary<Guid, decimal>();
         foreach (var row in rows)
@@ -308,7 +317,13 @@ public sealed class ShortTaskLineHandler(
                 break;
             }
 
-            var take = Math.Min(left, row.Quantity);
+            var take = Math.Min(Math.Min(left, row.Quantity), loose.GetValueOrDefault(row.DemandLineId!.Value));
+            if (take <= 0m)
+            {
+                continue;
+            }
+
+            loose[row.DemandLineId!.Value] -= take;
             var closing = row;
             if (take < row.Quantity)
             {

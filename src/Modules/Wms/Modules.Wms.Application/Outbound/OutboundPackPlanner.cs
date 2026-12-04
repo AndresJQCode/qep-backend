@@ -66,7 +66,8 @@ public sealed class OutboundPackPlanner(
         var loose = (await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken))
             .Where(reservation => reservation.HandlingUnitId is null)
             .Select(reservation => (Reservation: reservation, Location: warehouse.FindLocation(new LocationId(reservation.LocationId!.Value))))
-            .Where(pair => pair.Location is { Role: LocationRole.Packing, IsVirtual: false })
+            // Riesgo T8 #5: lo que espera cross-docking en el muelle no se empaca aunque al muelle le hayan puesto el rol de empaque.
+            .Where(pair => pair.Location is { Role: LocationRole.Packing, IsVirtual: false } && pair.Location.Id != warehouse.ReceivingDockId)
             .GroupBy(pair => (Location: pair.Reservation.LocationId!.Value, pair.Reservation.VariantId, Lot: pair.Reservation.LotId?.Value))
             .Select(group =>
             {
