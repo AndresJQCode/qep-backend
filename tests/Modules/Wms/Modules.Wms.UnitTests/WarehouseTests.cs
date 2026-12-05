@@ -431,6 +431,89 @@ public sealed class WarehouseTests
         Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, update.Code);
     }
 
+    // Spec 2026-12-05 (país de la bodega) §4.1: la firma con Guid? cityId es el atajo del carril colombiano.
+    [Fact]
+    public void CreateWithoutLocalityIsColombian()
+    {
+        var cityId = Guid.CreateVersion7();
+
+        var warehouse = Warehouse.Create(WarehouseId.New(), Tenant, "BOG", "Bogotá", cityId, Now);
+
+        Assert.Equal("CO", warehouse.Country);
+        Assert.Equal(Warehouse.ColombiaCountryCode, warehouse.Country);
+        Assert.Equal(cityId, warehouse.CityId);
+        Assert.Null(warehouse.CityName);
+        Assert.Null(warehouse.RegionId);
+    }
+
+    [Fact]
+    public void ACountryIsStoredUppercase()
+    {
+        var warehouse = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality(" es ", null, null, null), Now);
+
+        Assert.Equal("ES", warehouse.Country);
+    }
+
+    [Fact]
+    public void AForeignCityNameIsTrimmedAndBlankIsNull()
+    {
+        var regionId = Guid.CreateVersion7();
+
+        var named = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, "  Madrid  ", regionId), Now);
+        var blank = Warehouse.Create(
+            WarehouseId.New(), Tenant, "SEV", "Sevilla", new WarehouseLocality("ES", null, "   ", null), Now);
+
+        Assert.Equal(("Madrid", regionId), (named.CityName, named.RegionId));
+        Assert.Null(named.CityId);
+        Assert.Null(blank.CityName);
+        Assert.Null(blank.RegionId);
+    }
+
+    // Red del dominio: el validador cubre cada caso con su campo, así que acá basta una ArgumentException (no un código nuevo).
+    [Fact]
+    public void AColombianLocalityRejectsCityNameAndRegion()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, "Bogotá", null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, null, Guid.CreateVersion7()), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, null, Guid.Empty), Now));
+    }
+
+    [Fact]
+    public void AForeignLocalityRejectsACityId()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", Guid.CreateVersion7(), null, null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, null, Guid.Empty), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, new string('a', 121), null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("E1", null, null, null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ESP", null, null, null), Now));
+    }
+
+    [Fact]
+    public void UpdateMovesAWarehouseFromSpainToColombiaAndClearsCityNameAndRegion()
+    {
+        var warehouse = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, "Madrid", Guid.CreateVersion7()), Now);
+        var before = warehouse.Version;
+        var cityId = Guid.CreateVersion7();
+
+        warehouse.Update("Bogotá", WarehouseLocality.Colombian(cityId), true, Now.AddHours(1));
+
+        Assert.Equal(("CO", cityId), (warehouse.Country, warehouse.CityId));
+        Assert.Null(warehouse.CityName);
+        Assert.Null(warehouse.RegionId);
+        Assert.Equal(before + 1, warehouse.Version);
+    }
+
     /// <summary>Simula una bodega que guardó un pod viejo después de la migración (V-20): sin la ubicación HANDLING ni su id.</summary>
     private static Warehouse WithoutHandling(Warehouse warehouse)
     {
