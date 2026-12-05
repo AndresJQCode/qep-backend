@@ -237,7 +237,9 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
                     shipping.FreightTaxPercentage, shipping.CashOnDelivery),
             draft.ExternalKey,
             draft.ExternalShippingTitle,
-            draft.BuyerNotes);
+            draft.BuyerNotes,
+            // Spec 2026-12-05 §3.2: tal cual; Order.CreateExternal la guarda canónica o null.
+            draft.BrowserIp);
     }
 
     /// <summary>El borrador de la parte como lo recibe Quotations. Lo usan los tres adaptadores que la escriben: un campo que no

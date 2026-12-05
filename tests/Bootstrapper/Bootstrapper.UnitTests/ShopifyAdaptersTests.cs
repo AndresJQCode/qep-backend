@@ -287,6 +287,20 @@ public sealed class ShopifyAdaptersTests
         Assert.Equal(writer.LastResult!.OrderId, result.OrderId);
     }
 
+    // Spec 2026-12-05 §3.2: la IP del borrador de Shopify llega al de Quotations tal cual; la normaliza el dominio del pedido.
+    [Theory]
+    [InlineData("203.0.113.7")]
+    [InlineData("no-es-ip")]
+    [InlineData(null)]
+    public async Task OrderWriterCreateCarriesTheBrowserIp(string? browserIp)
+    {
+        var writer = new FakeExternalOrderWriter();
+
+        await OrderWriter(writer).CreateAsync(Draft() with { BrowserIp = browserIp }, Ct);
+
+        Assert.Equal(browserIp, Assert.Single(writer.Created).BrowserIp);
+    }
+
     [Fact]
     public async Task OrderWriterStorePickupHasNoShippingAndNoShippingParty()
     {
