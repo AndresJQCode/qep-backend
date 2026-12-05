@@ -532,6 +532,76 @@ public sealed class OrderParsersTests
         Assert.True(Assert.Single(ShopifyOrderIngestion.ReadPayload(node.ToJsonString()).Lines).IsRemoved);
     }
 
+    // Spec 2026-12-05 §3.2: la IP del navegador sale de browser_ip y, sin él, de client_details.browser_ip.
+    [Theory]
+    [InlineData("""{"browser_ip": "203.0.113.7"}""", "203.0.113.7")]
+    [InlineData("""{"client_details": {"browser_ip": "198.51.100.4"}}""", "198.51.100.4")]
+    [InlineData("""{"browser_ip": null, "client_details": {"browser_ip": "198.51.100.4"}}""", "198.51.100.4")]
+    [InlineData("""{"browser_ip": "203.0.113.7", "client_details": {"browser_ip": "198.51.100.4"}}""", "203.0.113.7")]
+    [InlineData("""{"browser_ip": null}""", null)]
+    [InlineData("""{"client_details": {"browser_ip": null}}""", null)]
+    [InlineData("""{"client_details": null}""", null)]
+    [InlineData("""{"note": null}""", null)]
+    public void RestReadsTheBrowserIpWithTheClientDetailsFallback(string fields, string? expected)
+    {
+        var json = RestOrderHead + fields.TrimStart('{');
+
+        Assert.Equal(expected, RestOrderParser.Parse(Json(json)).BrowserIp);
+    }
+
+    [Theory]
+    [InlineData("""{"clientIp": "2001:db8::1"}""", "2001:db8::1")]
+    [InlineData("""{"clientIp": null}""", null)]
+    [InlineData("""{"note": null}""", null)]
+    public void GraphQlReadsTheClientIp(string fields, string? expected)
+    {
+        var json = GraphQlOrderHead + fields.TrimStart('{');
+
+        Assert.Equal(expected, GraphQlOrderParser.Parse(Json(json)).BrowserIp);
+    }
+
+    // El parser no normaliza ni valida la IP: eso es del dominio (§3.1), que deja en null lo que no es IP sin rechazar el pedido.
+    [Theory]
+    [InlineData("rest", """{"browser_ip": "no-es-ip"}""")]
+    [InlineData("graphql", """{"clientIp": "no-es-ip"}""")]
+    public void AnInvalidIpIsCarriedAsText(string format, string fields)
+    {
+        var json = (format == "rest" ? RestOrderHead : GraphQlOrderHead) + fields.TrimStart('{');
+
+        Assert.Equal("no-es-ip", Parse(format, json).BrowserIp);
+    }
+
+    // §3.2: la IP viaja del parser al importador en memoria, pero no entra al espejo, que no cubren la purga ni customers/redact.
+    [Fact]
+    public void ThePayloadDoesNotStoreTheBrowserIp()
+    {
+        var snapshot = Parse("rest", RestOrderHead + """ "browser_ip": "203.0.113.7"}""");
+        Assert.Equal("203.0.113.7", snapshot.BrowserIp);
+
+        var payload = ShopifyOrderIngestion.WritePayload(snapshot);
+
+        Assert.DoesNotContain("203.0.113.7", payload, StringComparison.Ordinal);
+        Assert.False(System.Text.Json.Nodes.JsonNode.Parse(payload)!.AsObject().ContainsKey("browserIp"));
+        Assert.Null(ShopifyOrderIngestion.ReadPayload(payload).BrowserIp);
+    }
+
+    // Un payload guardado antes de este cambio (sin la clave) se sigue leyendo, y uno que la trajera no la cargaría: el espejo no
+    // es fuente de la IP.
+    [Fact]
+    public void AnOldPayloadWithoutTheBrowserIpStillReads()
+    {
+        var snapshot = RestOrderParser.Parse(Fixture("rest", "taxes-included"));
+        var payload = ShopifyOrderIngestion.WritePayload(snapshot);
+        var withKey = System.Text.Json.Nodes.JsonNode.Parse(payload)!;
+        withKey["browserIp"] = "203.0.113.7";
+
+        var read = ShopifyOrderIngestion.ReadPayload(payload);
+
+        AssertSameSnapshot(snapshot, read);
+        Assert.Null(read.BrowserIp);
+        Assert.Null(ShopifyOrderIngestion.ReadPayload(withKey.ToJsonString()).BrowserIp);
+    }
+
     private static string LineJson(string format, int quantity, int currentQuantity) =>
         format == "rest"
             ? RestOrderHead + $$$"""
