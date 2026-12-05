@@ -23,7 +23,7 @@ commit.
 
 1. RED: pruebas de integración de pedido y cotización con los casos de la sección «Pruebas» del spec.
 2. Agrega `PaymentMode` a los requests y a sus interfaces (`CreateOrder.cs:42`, `OrderEdits.cs:51`,
-   `QuotationEdits.cs:64`), a los validadores y a la conversión.
+   `QuotationEdits.cs:64`) y a los validadores. La conversión no lo recibe: su request no lleva `shipping` (ver el spec).
 3. Agrega `PaymentMode` a `QuotationDto`, `OrderDto`, `OrderListItemDto` y sus `*Response`, con el motivo BFF escrito
    en el DTO.
 4. Pon `errors.PaymentMode` en los errores `cash_on_delivery_*` que llegan por `paymentMode`.

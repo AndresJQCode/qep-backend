@@ -319,7 +319,10 @@ public sealed class ShopifyAdaptersTests
 
         await OrderWriter(writer).CreateAsync(draft, Ct);
 
-        Assert.Equal(OrderPaymentStatus.PaymentPending, Assert.Single(writer.Created).PaymentStatus);
+        var sent = Assert.Single(writer.Created);
+        Assert.Equal(OrderPaymentStatus.PaymentPending, sent.PaymentStatus);
+        // Sin esto, un escritor que pase Prepaid deja la guía de Coordinadora sin recaudo y ninguna prueba se entera.
+        Assert.Equal(PaymentMode.CashOnDelivery, sent.PaymentMode);
     }
 
     [Theory]

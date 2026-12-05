@@ -40,7 +40,6 @@ lado de `shipping`, no adentro):
 
 - Crear y previsualizar una cotización nueva.
 - Guardar y previsualizar las ediciones de una cotización.
-- Convertir una cotización en pedido.
 - Crear y previsualizar un pedido nuevo.
 - Guardar y previsualizar las ediciones de un pedido.
 
@@ -54,6 +53,13 @@ Cómo se elige el medio de pago efectivo:
 | presente | cualquiera | manda `paymentMode`; `shipping.cashOnDelivery` se ignora |
 | ausente | presente | `shipping.cashOnDelivery`, como hoy |
 | ausente | ausente | al crear: `Prepaid` (D-4). Al editar: se conserva el que tenía el documento, como hoy pasa con el envío |
+
+**La conversión no está en la lista** (corregido el 2026-12-05, al revisar la rama). La tarjeta la nombraba, pero
+`ConvertQuotationToOrderRequest(Notes, PaymentProofs)` no lleva `shipping`, así que la regla del contrato aprobado no la
+alcanza: el pedido copia el medio de la cotización (`Order.FromQuotation`), como hoy copia la contraentrega.
+
+**Documentos de proyecto:** ignoran `paymentMode` y conservan su medio, igual que ignoran `shipping`
+(`ProjectIgnoredShipping`). Lo que no hacen es aceptar un valor inválido: ese sí responde `422` con `errors.PaymentMode`.
 
 Con recogida en tienda el medio queda en `Prepaid`, venga lo que venga en el cuerpo. Es lo que hace hoy
 `ShippingResolver` (paso 1), que con recogida devuelve `ShippingDetails.None` sin mirar el cuerpo.
