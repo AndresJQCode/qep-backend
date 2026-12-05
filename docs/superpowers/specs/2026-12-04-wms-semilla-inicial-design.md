@@ -5,8 +5,10 @@
 - **Rama:** `feature/wms-semilla-inicial`
 - **Estado:** D-1, D-2, D-3, D-5, D-6 y D-7 aprobadas por el owner con la recomendación del spec (2026-12-04; D-6 incluye la
   autorización del acople Tenancy → Wms en tiempo de ejecución). D-4 la cambió el owner («las bodegas existentes se pueden
-  borrar no hay clientes productivos») y queda reescrita en §3.d y §6, **pendiente de D-4a a D-4d**. Se puede implementar
-  3.a, 3.b y 3.c; el borrado de §3.d no se escribe ni se corre sin la respuesta a D-4a–D-4d.
+  borrar no hay clientes productivos») y queda reescrita en §3.d y §6. Después pidió el SQL sin `TRUNCATE` («dime que el
+  elimino de la bd pasame el sql para no usar truncate»): D-4b queda como script por empresa con `DELETE` y el trigger del
+  ledger deshabilitado en la transacción, ya escrito en `ops/wms-borrar-bodegas-por-tenant.sql`. **No se corre** sin la
+  respuesta a D-4a (qué empresas) y a D-4c/D-4d. Se puede implementar 3.a, 3.b y 3.c.
 
 ## 1. Pedido (copia literal)
 
@@ -101,13 +103,16 @@ Verificado en las migraciones de `Modules.Wms.Infrastructure/Persistence/Migrati
 RESTRICT`**: un `DELETE FROM wms.warehouses` falla mientras quede una sola fila que la nombre. Ninguna tabla de otro esquema
 tiene FK hacia `wms` (`REFERENCES wms.` y `principalSchema: "wms"` sólo aparecen dentro de `Modules.Wms.*`).
 
-**El ledger no se deja borrar.** `wms.stock_movements` es inmutable: `trg_stock_movements_immutable` lanza
-`wms.ledger.immutable` ante `UPDATE` o `DELETE` por fila (`InventoryLedgerSql.cs:38-43`), y referencia ubicaciones
-(`FK_stock_movements_from_location`, `_to_location`). Mientras exista un movimiento, sus ubicaciones —y por lo tanto su
-bodega— no se pueden borrar con `DELETE`. Los dos caminos son `TRUNCATE` (no es DML por fila, el trigger no lo ve, y sobre
-la tabla padre vacía todas las particiones mensuales y `stock_movements_default`; `.claude/rules/wms.md`) o deshabilitar el
-trigger, que es justo lo que la regla del ledger prohíbe. `stock_movements` no tiene `warehouse_id` ni puede filtrarse por
-empresa con `TRUNCATE`: **el borrado es de todas las empresas o de ninguna**.
+**El ledger no se deja borrar con un `DELETE` normal.** `wms.stock_movements` es inmutable: `trg_stock_movements_immutable`
+lanza `wms.ledger.immutable` ante `UPDATE` o `DELETE` por fila (`InventoryLedgerSql.cs:38-43`), y referencia ubicaciones
+(`FK_stock_movements_from_location`, `_to_location`), unidades seriadas, lotes y dueños. Mientras exista un movimiento, sus
+ubicaciones —y por lo tanto su bodega— no se pueden borrar. Los dos caminos son `TRUNCATE` (no es DML por fila, el trigger no lo
+ve, pero no filtra por empresa) o **deshabilitar el trigger dentro de la transacción del borrado** y borrar con
+`DELETE … WHERE tenant_id = …` (la tabla sí tiene `tenant_id`, con índice `IX_stock_movements_tenant_occurred`). Es una tabla
+particionada por mes (`PARTITION BY RANGE (occurred_at)`, más `stock_movements_default`); el trigger se creó sobre la padre y
+PostgreSQL lo clona en cada partición, y `ALTER TABLE … DISABLE/ENABLE TRIGGER` sobre la padre se propaga a los clones (docs de
+`ALTER TABLE`, PostgreSQL 15 o más; el proyecto usa 18). El owner eligió el segundo camino (D-4b): **el borrado es por empresa**.
+No hay otros triggers en `wms` (`trg_stock_movements_immutable` es el único `CREATE TRIGGER` del módulo).
 
 | Tabla (`wms.`) | Columna que apunta | Cómo | Qué se pierde |
 |---|---|---|---|
@@ -142,6 +147,22 @@ de Siigo (`SiigoSettings.cs:63`), no de WMS.
 
 Lo que **no** cuelga de bodegas y se conserva: `owners`, `lots`, `units_of_measure`, `uom_conversions`, `variant_profiles`,
 `identifiers`, `settings` (incluido `receiving_enabled`), `task_assignment_modes`, `inbox_messages` e `inventory_event_stops`.
+Ninguna tiene FK hacia una tabla que se borra (`lots` sólo apunta a `owners`; `uom_conversions` a `variant_profiles`;
+`task_assignment_modes` a `settings`), así que conservarlas no bloquea el borrado. Al revés sí hay FKs (el ledger, saldos,
+reservas, tareas y novedades apuntan a `lots` y `owners`), pero esas filas se borran antes.
+
+**FKs que faltaban en la tabla de arriba** (verificadas en las migraciones): `FK_task_lines_reservation` (`task_lines` →
+`reservations`), las de placa (`reservations`, `stock_balances`, `task_lines`, `incidents` y `receipt_counts` →
+`handling_units`, todas `RESTRICT`), `FK_incidents_parent` y `FK_locations_parent` (autorreferencias `RESTRICT`), y
+`FK_stock_movements_serial_unit` (`RESTRICT`). `operator_availability` y `warehouse_shift_schedules` tienen FK `RESTRICT` a
+`warehouses` aunque el snapshot no la muestre (`AddForeignKey` en `20261201121908_AddOperatorAvailability.cs:76` y
+`20261201221410_AddWarehouseShiftSchedules.cs:95`). `warehouses` no tiene FK hacia `locations` (sus `*_location_id` son ids
+sueltos), así que no hay ciclo.
+
+**Tablas sin `tenant_id`** (se borran en cascada con su padre, que sí lo tiene): `task_lines` (de `tasks`), `incident_evidence`
+(de `incidents`), `inbound_document_lines` (de `inbound_documents`), `outbound_order_lines` (de `outbound_orders`) y
+`adjustment_lines` (de `adjustments`). Todas las demás de la lista tienen `tenant_id`, incluida `balance_change_queue` (SQL crudo,
+`InventoryLedgerSql.cs:63-67`).
 
 **Efecto en otros módulos** (datos de ellos que quedan sin contraparte en WMS):
 
@@ -223,13 +244,16 @@ No hay migración: el cambio es de valores por defecto en el dominio. La regla d
 - Backfill automático de tenants con `wms` ya prendido (D-5 aprobada: lo cubre el perezoso; §3.d dice cómo acelerarlo).
 - Escribir en `qep-frontend`: se crea su tarjeta (D-7).
 
-### 3.d Borrado de las bodegas existentes (D-4, pendiente de D-4a a D-4d)
+### 3.d Borrado de las bodegas existentes (D-4: script por empresa escrito; correrlo espera D-4a, D-4c y D-4d)
 
 Pedido del owner (tarjeta, literal): «cambiar: **D-4** las bodegas existentes se puede borrar no hay clientes productivos.»
 
-Borrar una bodega no es borrar una fila: arrastra todo lo de §2.5, y el ledger sólo se vacía con `TRUNCATE`, que no distingue
-empresa. En la práctica es **vaciar los datos operativos de WMS de todas las empresas** y conservar su configuración (dueños,
-unidades, perfiles de variante, lotes, ajustes del tenant).
+Segunda respuesta del owner (literal): «cambiar: dime que el elimino de la bd pasame el sql para no usar truncate».
+
+Borrar una bodega no es borrar una fila: arrastra todo lo de §2.5. Con `DELETE` y el trigger del ledger deshabilitado dentro de
+la transacción, el borrado es **por empresa**: se vacían los datos operativos de WMS del tenant que se indique y se conserva su
+configuración (dueños, unidades, perfiles de variante, lotes, identificadores, ajustes del tenant). Las demás empresas no se
+tocan.
 
 **Alternativas.**
 
@@ -243,18 +267,49 @@ unidades, perfiles de variante, lotes, ajustes del tenant).
 armada para el futuro: una migración con `TRUNCATE` vaciaría también el WMS de una base restaurada o de un ambiente nuevo que
 ya tenga datos reales.
 
-**Cómo sería (b)** —se escribe sólo con D-4a a D-4d respondidas—:
+**Cómo es (b): script por empresa con `DELETE` y el trigger deshabilitado en la transacción** (D-4b, escrito y sin correr):
 
-1. Archivo `scripts/wms/vaciar-bodegas.sql` (nombre de trabajo), en este repo y en esta rama.
-2. Primero cuenta y muestra las filas por tabla de §2.5 (lo que se va a perder), sin escribir nada.
-3. Después, en **una** transacción, un solo `TRUNCATE` con la lista explícita de tablas de §2.5 (sin `CASCADE`). Si mañana
-   aparece una tabla nueva con FK a una de la lista y no está en ella, PostgreSQL **rechaza** el `TRUNCATE` en vez de vaciarla
-   por arrastre: el script falla y no borra nada. `TRUNCATE` sobre `stock_movements` vacía todas sus particiones; el trigger de
-   inmutabilidad no se toca.
-4. Lo corres tú, con un respaldo previo del esquema `wms` (`pg_dump -n wms`), con la API ya desplegada con este cambio y sin
-   nadie usando WMS (`TRUNCATE` toma un candado exclusivo de las tablas: las rutas de WMS esperan mientras corre).
-5. Orden por ambiente: local → (staging está postergado) → producción. En cada uno, comentas en la tarjeta el resultado de los
-   conteos.
+1. Archivo [`ops/wms-borrar-bodegas-por-tenant.sql`](../../../ops/wms-borrar-bodegas-por-tenant.sql), junto a los otros scripts
+   manuales de `ops/`. Se corre con psql: `-v tenant_id=<uuid>` (o `\set tenant_id '<uuid>'`), con `ON_ERROR_STOP`. Sin la
+   variable, no corre. Comprueba que el tenant exista en `tenancy.tenants` (única lectura fuera de `wms`; no escribe fuera).
+2. Todo va en **una** transacción que por defecto termina en `ROLLBACK`: muestra los conteos de antes (lo que se perdería, y lo
+   que se conserva), borra, muestra los de después y deshace. Si los números cuadran, se cambia la última línea por `COMMIT` y se
+   corre otra vez.
+3. `ALTER TABLE wms.stock_movements DISABLE TRIGGER trg_stock_movements_immutable`, verificación en `pg_trigger` de que quedó
+   deshabilitado en la padre y en cada partición (si no, aborta), `DELETE … WHERE tenant_id = :'tenant_id'` del ledger y
+   `ENABLE TRIGGER` enseguida. Antes del cierre verifica que el trigger quedó habilitado en todas. Como `ALTER TABLE` es
+   transaccional, un `ROLLBACK` o cualquier error deja el trigger como estaba; y su candado (`SHARE ROW EXCLUSIVE` sobre la padre
+   y las particiones) impide que otra sesión escriba en el ledger mientras está apagado.
+4. Luego los `DELETE` por `tenant_id`, de hijos a padres, en el orden de la tabla de abajo. Sin `TRUNCATE` ni `CASCADE`: las
+   únicas cascadas son las FKs `CASCADE` que ya existen. Si mañana aparece una tabla con FK `RESTRICT` a `locations` o
+   `warehouses` que el script no conoce, el `DELETE` falla y la transacción entera se deshace.
+5. Lo corres tú, con un rol dueño de `wms.stock_movements` y sus particiones (lo exige `ALTER TABLE`), con respaldo previo
+   (`pg_dump -n wms`), después de terminar el despliegue de este cambio y sin nadie usando WMS: mientras corre, los movimientos de
+   inventario de **todas** las empresas esperan (son segundos). Nunca en un `Up` de migración.
+6. Orden por ambiente: local → (staging está postergado) → producción. En cada uno, comentas en la tarjeta los conteos.
+
+| Orden | Tabla (`wms.`) | Filtro | Arrastra en cascada |
+|---|---|---|---|
+| 1 | `stock_movements` (y particiones) | `tenant_id`, con el trigger deshabilitado | — |
+| 2 | `balance_change_queue`, `balance_checks` | `tenant_id` | — |
+| 3 | `task_events` | `tenant_id` | — |
+| 4 | `tasks` | `tenant_id` | `task_lines`, `task_dependencies` |
+| 5 | `incidents` | `tenant_id` | `incident_events`, `incident_evidence` |
+| 6 | `receipt_counts`, `receipts` | `tenant_id` | — |
+| 7 | `inbound_documents` | `tenant_id` | `inbound_document_lines` |
+| 8 | `outbound_orders`, `outbound_rules` | `tenant_id` | `outbound_order_lines` |
+| 9 | `reservations`, `stock_balances` | `tenant_id` | — |
+| 10 | `adjustments` | `tenant_id` | `adjustment_lines` |
+| 11 | `serial_units`, `handling_units` | `tenant_id` | — |
+| 12 | `document_stock_states`, `import_previews`, `member_scopes`, `assignment_wakeups`, `operation_receipts`, `operator_availability_events`, `operator_availability` | `tenant_id` | — |
+| 13 | `operator_shifts` | `tenant_id` | `operator_shift_extensions` |
+| 14 | `warehouse_shift_schedules` | `tenant_id` | `warehouse_shifts` |
+| 15 | `locations` | `tenant_id` | — |
+| 16 | `warehouses` | `tenant_id` | — |
+
+**Se conservan** (el script no las toca y muestra su conteo antes y después): `owners`, `lots`, `units_of_measure`,
+`uom_conversions`, `variant_profiles`, `identifiers`, `settings`, `task_assignment_modes`, `inventory_event_stops` e
+`inbox_messages` (esta sin `tenant_id`).
 
 **Qué pasa después con los tenants que tienen `wms` prendido.** Quedan sin bodegas hasta que algo dispare la siembra:
 
@@ -284,9 +339,10 @@ Con esto desaparece el riesgo de códigos mezclados (riesgo 4): después del scr
 7. **Pruebas con literales.** 64 apariciones en 21 archivos de `tests/` usan los códigos (la mayoría en `WarehouseTests.cs`,
    `LocationApiTests.cs`, `LocationLabelApiTests.cs`, `WmsLedgerSeeding.cs`). Las que verifican bodegas nuevas cambian a
    `LocationCodes.*`; `PickingLocationsMigrationTests` prueba la migración histórica y conserva `'HANDLING'`.
-8. **El borrado de §3.d es irreversible y de todas las empresas.** `TRUNCATE` no deja filtrar por tenant y el ledger no admite
-   `DELETE`; lo único que lo deshace es el respaldo previo (`pg_dump -n wms`). Si en producción hay un tenant con datos de WMS que
-   alguien quiera conservar, el script no sirve tal cual (D-4a).
+8. **El borrado de §3.d es irreversible.** Es por empresa, pero lo que se borra de esa empresa (kárdex incluido) sólo vuelve con
+   el respaldo previo (`pg_dump -n wms`). Deshabilitar el trigger del ledger es justo lo que su regla protege: el script lo hace
+   sólo dentro de su transacción, con el candado de la tabla tomado, y verifica que quede habilitado antes de cerrar. Si alguien
+   lo copia sin el `ENABLE`, el ledger queda mutable para todos: no se reutiliza fuera de este script.
 9. **Órdenes de compra atascadas.** Una orden con documento de recepción abierto queda sin él y, con `receiving_enabled`
    encendido, Compras no la deja recibir a mano (§2.5, D-4c).
 10. **Pedidos con reserva.** Los pedidos `Reserved` o liberados a WMS pierden la reserva sin aviso al usuario; Quotations los
@@ -308,7 +364,8 @@ Con esto desaparece el riesgo de códigos mezclados (riesgo 4): después del scr
 ## 6. Decisiones del owner
 
 Respuesta del owner en la tarjeta (2026-12-04): D-1, D-2, D-3, D-5, D-6 y D-7 **aprobadas** con la recomendación; D-4
-**cambiada** («las bodegas existentes se puede borrar no hay clientes productivos»), con D-4a a D-4d pendientes.
+**cambiada** («las bodegas existentes se puede borrar no hay clientes productivos»). Después (2026-12-04): «cambiar: dime que el
+elimino de la bd pasame el sql para no usar truncate», que fija D-4b; quedan pendientes D-4a, D-4c y D-4d.
 
 **D-1 (APROBADA: a). Disparador.** (a) Al activar el módulo, con el perezoso como reparación; (b) mantener sólo el perezoso.
 *Recomiendo (a):* es lo que pide la tarjeta («la primera vez que se le activa»), quita el 422 de la regla `Auto` en un tenant
@@ -327,15 +384,15 @@ la escanea (`HANDLING` no sale en `GET …/locations/scannable`). `REC-01` y `GE
 owner respondió «las bodegas existentes se puede borrar no hay clientes productivos». El detalle está en §2.5 (qué cuelga) y §3.d
 (mecanismo). Antes de escribir o correr nada, necesito tu respuesta a:
 
-- **D-4a. Alcance y lista exacta de lo que se pierde.** El borrado vacía, **en todas las empresas**, las tablas de `wms` de la
-  tabla de §2.5 (bodegas, ubicaciones, kárdex completo, saldos, reservas, estado del inventario básico, seriales, placas,
+- **D-4a (PENDIENTE). Empresas y lista exacta de lo que se pierde.** El script borra, **de la empresa que le pases**, las tablas
+  de la tabla de §3.d (bodegas, ubicaciones, kárdex completo, saldos, reservas, estado del inventario básico, seriales, placas,
   ajustes, tareas, novedades, recepciones, pedidos de salida, reglas de salida, horarios y turnos, disponibilidad e historial
-  de operarios, conciliaciones, vistas previas de importación, recibos de idempotencia). Se conservan dueños, unidades, perfiles
-  de variante, lotes y ajustes del tenant. No se puede hacer por empresa: el ledger sólo se vacía con `TRUNCATE`. ¿Apruebas esa
-  lista tal cual, para todas las empresas?
-- **D-4b. Mecanismo.** (a) migración con el `Up` que borra; (b) script SQL versionado que corres tú, a mano, en cada ambiente,
-  después del despliegue y con respaldo `pg_dump -n wms`; (c) renombrar en vez de borrar. *Recomiendo (b)* (§3.d): no hay `Up`
-  que borre y no se queda armado para bases futuras.
+  de operarios, conciliaciones, vistas previas de importación, recibos de idempotencia). Conserva dueños, lotes, unidades,
+  conversiones, perfiles de variante, identificadores, ajustes del tenant, modos de asignación y paradas de eventos. ¿Apruebas
+  esa lista, y en qué empresas (ids) de cada ambiente lo corres?
+- **D-4b (CAMBIADA por el owner: script por empresa con `DELETE` y trigger deshabilitado en la transacción).** Se descartan la
+  migración (a), el `TRUNCATE` y el renombre (c). Escrito en `ops/wms-borrar-bodegas-por-tenant.sql` (§3.d); lo corres tú, a
+  mano, por ambiente y por empresa, después del despliegue y con respaldo `pg_dump -n wms`.
 - **D-4c. Recepción por WMS de Compras.** Después del borrado, una orden de compra con documento de recepción abierto no se puede
   recibir mientras `receiving_enabled` siga encendido. (a) el script no toca `wms.settings` y, si hace falta, tú apagas la
   recepción desde la consola (`PUT /settings/receiving`); (b) el script también la apaga (es un `UPDATE` que pisa un valor
@@ -393,9 +450,13 @@ filtrada para verificar que el nombre nuevo no rompe sus aserciones.
 
 **Arquitectura:** `WmsLayerTests` corre sin cambios (no se modifica ninguna prueba de `tests/ArchitectureTests/`).
 
-**Script de §3.d (sólo si D-4b es b):** una prueba de integración en `Modules.Wms.IntegrationTests` lee el archivo versionado y
-lo corre contra el esquema migrado de Testcontainers con datos de dos tenants (bodega, movimientos, saldos, una tarea, un
-documento de recepción, un turno). Verifica que todas las tablas de §2.5 quedan vacías, que dueños, lotes, perfiles y
-`wms.settings` siguen, y que el primer evento de inventario después siembra `PRINCIPAL` con los códigos de 3.b. RED: el archivo no
-existe. Si alguien agrega después una tabla con FK a bodegas y no la suma al script, esta prueba se pone en rojo (el `TRUNCATE`
-sin `CASCADE` falla).
+**Script de §3.d:** una prueba de integración en `Modules.Wms.IntegrationTests` lee el archivo versionado, lo adapta para Npgsql
+(las metaórdenes de psql —`\set`, `\if`, `\echo`— no corren ahí: se reemplaza `:'tenant_id'` y se quitan esas líneas) y lo corre
+contra el esquema migrado de Testcontainers con datos de dos tenants (bodega, movimientos en dos particiones, saldos, una tarea
+con línea, una novedad hija de otra, un documento de recepción con recepción y conteo, un turno). Verifica que el tenant A queda
+sin filas en las tablas de §3.d, que el tenant B queda intacto, que dueños, lotes, perfiles y `wms.settings` de A siguen, que el
+trigger queda habilitado en la padre y en cada partición (un `DELETE` posterior sigue lanzando `wms.ledger.immutable`), y que el
+primer evento de inventario después siembra `PRINCIPAL` con los códigos de 3.b. Cubre también las autorreferencias `RESTRICT`
+(`FK_incidents_parent`, `FK_locations_parent`) borradas en una sola sentencia. Si alguien agrega después una tabla con FK a
+bodegas y no la suma al script, esta prueba se pone en rojo. **Esta prueba aún no existe:** el script se escribió sin correrlo
+contra ninguna base.
