@@ -16,7 +16,9 @@ public static class StoreErrorCodes
     public const string CurrencyMismatch = "store.settings.currency_mismatch";
     public const string PrimaryCurrencyInvalid = "store.settings.primary_currency_invalid";
     public const string CategoryNotFound = "store.settings.category_not_found";
-    public const string BannerInvalid = "store.settings.banner_invalid";
+    // Spec 2026-12-05: un código por versión del banner, para que el backoffice marque el campo que corresponde.
+    public const string DesktopBannerInvalid = "store.settings.desktop_banner_invalid";
+    public const string MobileBannerInvalid = "store.settings.mobile_banner_invalid";
     public const string IconInvalid = "store.settings.icon_invalid";
     public const string SalesCountryInvalid = "store.settings.sales_country_invalid";
     public const string SalesCountryDuplicate = "store.settings.sales_country_duplicate";

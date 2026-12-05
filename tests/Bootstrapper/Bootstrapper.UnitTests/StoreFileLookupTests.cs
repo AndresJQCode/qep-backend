@@ -3,8 +3,8 @@ using Modules.Storage.Domain;
 namespace Bootstrapper.UnitTests;
 
 /// <summary>
-/// Spec 2026-12-05: qué archivo puede ser el icono de la app de una tienda. La regla vive en el adaptador, como la del banner: un solo
-/// null para «no existe», «es de otro tenant» y «no sirve».
+/// Spec 2026-12-05: qué archivo puede ser el icono de la app de una tienda y cada versión de su banner (escritorio y celular). La regla
+/// vive en el adaptador: un solo null para «no existe», «es de otro tenant» y «no sirve».
 /// </summary>
 public sealed class StoreFileLookupTests
 {
@@ -47,7 +47,41 @@ public sealed class StoreFileLookupTests
         var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(banner, icon), new RecordingPublicObjectStorage());
 
         Assert.Null(await lookup.FindPublicIconAsync(TenantId, banner.Id.Value, Ct));
-        Assert.Null(await lookup.FindPublicImageAsync(TenantId, icon.Id.Value, Ct));
+        Assert.Null(await lookup.FindDesktopBannerAsync(TenantId, icon.Id.Value, Ct));
+        Assert.Null(await lookup.FindMobileBannerAsync(TenantId, icon.Id.Value, Ct));
+    }
+
+    // Spec 2026-12-05 (banner de escritorio y de celular): cada versión exige su dueño. Escritorio es Store y celular StoreMobileBanner.
+    [Fact]
+    public async Task EachBannerVersionResolvesOnlyWithItsOwner()
+    {
+        var desktop = Icon(FileOwnerType.Store);
+        var mobile = Icon(FileOwnerType.StoreMobileBanner);
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(desktop, mobile), new RecordingPublicObjectStorage());
+
+        Assert.Equal(
+            $"{RecordingPublicObjectStorage.BaseUrl}/tenants/{TenantId:N}/media/{desktop.Id.Value:N}/original.webp",
+            await lookup.FindDesktopBannerAsync(TenantId, desktop.Id.Value, Ct));
+        Assert.Equal(
+            $"{RecordingPublicObjectStorage.BaseUrl}/tenants/{TenantId:N}/media/{mobile.Id.Value:N}/original.webp",
+            await lookup.FindMobileBannerAsync(TenantId, mobile.Id.Value, Ct));
+        Assert.Null(await lookup.FindDesktopBannerAsync(TenantId, mobile.Id.Value, Ct));
+        Assert.Null(await lookup.FindMobileBannerAsync(TenantId, desktop.Id.Value, Ct));
+    }
+
+    [Fact]
+    public async Task ABannerOfAnotherTenantOrUnpublishedIsNull()
+    {
+        var desktop = Icon(FileOwnerType.Store);
+        var mobile = Icon(FileOwnerType.StoreMobileBanner);
+        var unpublishedMobile = Icon(FileOwnerType.StoreMobileBanner, publish: false);
+        var lookup = new StoreFileLookup(
+            new InMemoryFileResourceRepository(desktop, mobile, unpublishedMobile), new RecordingPublicObjectStorage());
+        var otherTenant = Guid.CreateVersion7();
+
+        Assert.Null(await lookup.FindDesktopBannerAsync(otherTenant, desktop.Id.Value, Ct));
+        Assert.Null(await lookup.FindMobileBannerAsync(otherTenant, mobile.Id.Value, Ct));
+        Assert.Null(await lookup.FindMobileBannerAsync(TenantId, unpublishedMobile.Id.Value, Ct));
     }
 
     [Fact]

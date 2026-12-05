@@ -37,7 +37,11 @@ public sealed class OnlineStore
 
     public string? AccentTextColor { get; private set; }
 
-    public Guid? BannerFileId { get; private set; }
+    // Spec 2026-12-05: el banner tiene una versión de escritorio (un archivo Store de Storage) y otra de celular (StoreMobileBanner),
+    // cada una opcional: si falta la de un dispositivo, ahí no hay imagen. Qué archivo sirve lo decide el adaptador.
+    public Guid? DesktopBannerFileId { get; private set; }
+
+    public Guid? MobileBannerFileId { get; private set; }
 
     public string? BannerText { get; private set; }
 
@@ -140,7 +144,8 @@ public sealed class OnlineStore
         PrimaryColor = primaryColor.ToHex();
         OnPrimaryColor = onPrimaryColor?.ToHex();
         AccentTextColor = accentTextColor?.ToHex();
-        BannerFileId = input.BannerFileId;
+        DesktopBannerFileId = input.DesktopBannerFileId;
+        MobileBannerFileId = input.MobileBannerFileId;
         BannerText = StoreText.Clean(input.BannerText);
         IconFileId = input.IconFileId;
         Contact = new StoreContact(
@@ -175,7 +180,7 @@ public sealed class OnlineStore
     // Los records componen su ToString con todos sus campos, así que la clave cambia si cambia cualquiera.
     private string StateKey() => string.Join(
         '',
-        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, BannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
+        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
         PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>

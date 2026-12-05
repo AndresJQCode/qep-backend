@@ -5,7 +5,7 @@ using Modules.Store.Application;
 namespace Bootstrapper;
 
 /// <summary>
-/// Storage → Store: el banner y el icono de la app. A diferencia de <see cref="ProductImageLookup"/>, que devuelve el dato crudo y deja
+/// Storage → Store: el banner (de escritorio y de celular) y el icono de la app. A diferencia de <see cref="ProductImageLookup"/>, que devuelve el dato crudo y deja
 /// la regla a su resolver, acá la regla vive en el adaptador (como en <see cref="TenantLogoStorage"/>): «qué archivo puede ser el banner
 /// (o el icono) de una tienda» es una pregunta de Storage que Store sólo necesita responder con una URL o con nada.
 /// </summary>
@@ -15,9 +15,18 @@ internal sealed class StoreFileLookup(IFileResourceRepository repository, IPubli
     private static readonly HashSet<string> ImageMimeTypes =
         new(StringComparer.OrdinalIgnoreCase) { "image/png", "image/jpeg", "image/webp" };
 
-    public async Task<string?> FindPublicImageAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
+    // Spec 2026-12-05: cada versión del banner exige su dueño. Escritorio es Store (el banner de siempre) y celular StoreMobileBanner:
+    // Storage elige el perfil de optimización por el dueño, así que una versión puesta en el campo de la otra no sirve.
+    public Task<string?> FindDesktopBannerAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        FindBannerAsync(tenantId, fileId, FileOwnerType.Store, cancellationToken);
+
+    public Task<string?> FindMobileBannerAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        FindBannerAsync(tenantId, fileId, FileOwnerType.StoreMobileBanner, cancellationToken);
+
+    private async Task<string?> FindBannerAsync(
+        Guid tenantId, Guid fileId, FileOwnerType ownerType, CancellationToken cancellationToken)
     {
-        var (resource, key) = await FindPublishedAsync(tenantId, fileId, FileOwnerType.Store, cancellationToken);
+        var (resource, key) = await FindPublishedAsync(tenantId, fileId, ownerType, cancellationToken);
         return resource is null ? null : publicStorage.GetUrl(key!);
     }
 
