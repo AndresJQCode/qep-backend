@@ -472,7 +472,8 @@ public sealed record ShopifyBillingCompanyRef(Guid CompanyId, bool ChargesVat);
 /// Los datos de <c>ExternalOrderDraft</c> de Quotations con tipos propios (§6.2.3). <see cref="FinancialStatus"/> es el de
 /// Shopify tal cual: el adaptador lo traduce (<c>paid</c>, <c>partially_paid</c>, el resto pendiente), y con contraentrega el
 /// pedido nace pendiente aunque diga otra cosa (H5). <see cref="ExternalKey"/> es <c>"{shopId}:{shopifyOrderId}"</c> (D-S23).
-/// La facturación va siempre a los datos del cliente.
+/// La facturación va siempre a los datos del cliente. <see cref="BrowserIp"/> es la IP del navegador tal como la trajo Shopify
+/// (spec 2026-12-05 §3.2): la normaliza Quotations al crear, y una que no es IP queda en <c>null</c>.
 /// </summary>
 public sealed record ShopifyOrderDraft(
     Guid TenantId,
@@ -489,7 +490,8 @@ public sealed record ShopifyOrderDraft(
     ShopifyShippingDraft? Shipping,
     string ExternalKey,
     string? ExternalShippingTitle,
-    string? BuyerNotes = null);
+    string? BuyerNotes = null,
+    string? BrowserIp = null);
 
 /// <summary>Lo que devolvió el alta: el pedido (nuevo o el que ya existía con esa clave, <see cref="AlreadyExisted"/>) o el
 /// código con que una regla del pedido lo rechazó (<c>order_rejected</c>, §6.2.3 paso 5). <see cref="ClientId"/> es el cliente
