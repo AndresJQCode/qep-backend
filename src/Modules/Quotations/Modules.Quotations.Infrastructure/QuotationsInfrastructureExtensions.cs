@@ -14,6 +14,7 @@ using Modules.Quotations.Infrastructure.Exports;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Pdf;
 using Modules.Quotations.Infrastructure.Persistence;
+using Modules.Quotations.Infrastructure.Retention;
 using Modules.Quotations.Infrastructure.Whatsapp;
 
 namespace Modules.Quotations.Infrastructure;
@@ -95,6 +96,9 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<IValidateOptions<QuotationsOptions>, QuotationsOptionsValidator>();
         services.AddScoped<IQuotationExpirationProcessor, QuotationExpirationProcessor>();
         services.AddHostedService<QuotationExpirationWorker>();
+        // Spec 2026-12-05 §5 (D-10): la IP del navegador vive 180 días.
+        services.AddScoped<IOrderBrowserIpPurgeProcessor, OrderBrowserIpPurgeProcessor>();
+        services.AddHostedService<OrderBrowserIpPurgeWorker>();
 
         AddPdfRenderer(services);
         AddWhatsAppSender(services);
