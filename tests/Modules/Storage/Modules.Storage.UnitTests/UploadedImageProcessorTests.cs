@@ -172,11 +172,10 @@ public sealed class UploadedImageProcessorTests
     }
 
     // Cada dueño pide su perfil: catálogo a 1600 px, banner a 2400 y comprobante a 2000, los tres en WebP con pérdida. El banner de
-    // celular usa todavía el perfil del banner (spec 2026-12-05; la rebanada 2 le da el suyo).
+    // celular tiene el suyo, que limita el ancho y no el lado largo (abajo).
     [Theory]
     [InlineData(FileOwnerType.Product, 1600)]
     [InlineData(FileOwnerType.Store, 2400)]
-    [InlineData(FileOwnerType.StoreMobileBanner, 2400)]
     [InlineData(FileOwnerType.PaymentProof, 2000)]
     public async Task EachOwnerShrinksToTheLongSideOfItsProfile(FileOwnerType ownerType, int longSide)
     {
@@ -184,6 +183,22 @@ public sealed class UploadedImageProcessorTests
             ownerType, await PngAsync(3000, 1500), TestContext.Current.CancellationToken);
 
         Assert.Equal((longSide, longSide / 2), (processed.Width, processed.Height));
+        Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
+        Assert.Equal("VP8 "u8.ToArray(), FirstImageChunk(processed.Content));
+    }
+
+    // Spec 2026-12-05: el banner de celular va a todo el ancho de la pantalla, así que se limita el ancho a 1200 y no el lado largo;
+    // una imagen vertical no queda angosta. WebP con pérdida, sin agrandar lo chico.
+    [Theory]
+    [InlineData(3000, 4000, 1200, 1600)]
+    [InlineData(800, 800, 800, 800)]
+    public async Task TheMobileBannerIsCappedAt1200WideWithoutEnlarging(
+        int width, int height, int expectedWidth, int expectedHeight)
+    {
+        var processed = await _processor.ProcessAsync(
+            FileOwnerType.StoreMobileBanner, await PngAsync(width, height), TestContext.Current.CancellationToken);
+
+        Assert.Equal((expectedWidth, expectedHeight), (processed.Width, processed.Height));
         Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
         Assert.Equal("VP8 "u8.ToArray(), FirstImageChunk(processed.Content));
     }
