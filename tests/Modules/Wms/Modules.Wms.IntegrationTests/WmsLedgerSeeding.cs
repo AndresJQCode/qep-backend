@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Testcontainers.PostgreSql;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -46,9 +47,9 @@ internal static class WmsLedgerSeeding
             manager,
             warehouse.Id,
             ownerId,
-            LocationCoded("SUPPLIER"),
-            LocationCoded("ADJUSTMENT"),
-            LocationCoded("TRANSIT"),
+            LocationCoded(LocationCodes.Supplier),
+            LocationCoded(LocationCodes.Adjustment),
+            LocationCoded(LocationCodes.Transit),
             LocationCoded("REC-01"),
             bin.Id,
             variantId);

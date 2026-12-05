@@ -114,7 +114,7 @@ public sealed class InitialBalanceRowRulesTests
     [Fact]
     public void AVirtualLocationIsUnknownForImport()
     {
-        var result = Classify(Row(location: "ADJUSTMENT"), [Variant("ABC")], Warehouse.VirtualLocation(LocationRole.Adjustment), Rules());
+        var result = Classify(Row(location: LocationCodes.Adjustment), [Variant("ABC")], Warehouse.VirtualLocation(LocationRole.Adjustment), Rules());
 
         Assert.Equal([WmsErrorCodes.ImportUnknownLocation], result.Issues);
     }

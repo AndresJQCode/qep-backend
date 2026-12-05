@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using ClosedXML.Excel;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -233,7 +234,7 @@ public sealed class InitialBalanceImportTests
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
 
-        var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", "ADJUSTMENT")]));
+        var preview = await PreviewAsync(s.Manager, s.WarehouseId, Workbook([new SheetRow("V1", LocationCodes.Adjustment)]));
 
         Assert.False(preview.CanCommit);
         Assert.Equal([WmsErrorCodesLiteral.UnknownLocation], preview.Rows[0].Issues);
