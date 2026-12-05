@@ -140,8 +140,12 @@ public sealed class ConfirmTaskLineHandler(
         var owner = task.OwnerId.Value;
         // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
         var from = new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId);
-        // Spec serie §6.2: las series escaneadas, una por unidad, desde el origen de la línea (obligatorias en una variante por serie).
-        var serialUnitIds = await serials.ResolveAsync(command.TenantId, from, command.Quantity, command.Serials, cancellationToken);
+        // Spec serie §6.2: las series escaneadas, una por unidad, desde el origen de la línea (obligatorias en una variante por serie). La línea
+        // que sale de una placa (la devolución de un pedido cancelado, §6.6) no las pide: sin series, el ledger le da todas las de la placa en
+        // esa clave (§5.4), y si la cantidad no las cubre todas responde wms.serial.required (quien mueve una parte escanea).
+        IReadOnlyList<Guid> serialUnitIds = line.HandlingUnitId is not null && command.Serials is not { Count: > 0 }
+            ? []
+            : await serials.ResolveAsync(command.TenantId, from, command.Quantity, command.Serials, cancellationToken);
         var entry = new LedgerEntry(
             from,
             new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),

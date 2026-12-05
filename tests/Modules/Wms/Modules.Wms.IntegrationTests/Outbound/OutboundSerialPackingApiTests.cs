@@ -169,4 +169,29 @@ public sealed class OutboundSerialPackingApiTests
         Assert.Equal(["S-1", "S-2"], (await f.GetAsync(allocated.Id)).Lines[0].ShippedSerials);
         Assert.Empty((await f.GetAsync(allocated.Id)).HandlingUnits!.SelectMany(unit => unit.Contents));
     }
+
+    /// <summary>Spec serie §6.6: cancelar un pedido alistado genera el <c>Putaway</c> de devolución de la placa desde el carril (T7 §5.11), y
+    /// confirmarlo sin escanear lleva la placa entera con sus series al bin, sueltas (§5.4: la placa viaja con sus series).</summary>
+    [Fact]
+    public async Task CancelledOrderReturnsThePlacaWithItsSerials()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (allocated, box, _) = await StagedSerialsAsync(f, "S-1", "S-2");
+        var cancelled = await f.CancelRawAsync(allocated.Id, (await f.GetAsync(allocated.Id)).Version);
+        Assert.True(cancelled.IsSuccessStatusCode, await BodyAsync(cancelled));
+
+        await OutboundReturnsApiTests.ConfirmReturnAsync(f, box);
+
+        var (first, second) = (await WhereIsAsync(f, "S-1"), await WhereIsAsync(f, "S-2"));
+        Assert.Equal((first, true), (second, first.EndsWith("|-", StringComparison.Ordinal)));
+        Assert.Equal(
+            2L,
+            await ScalarAsync<long>(
+                f.Database,
+                """
+                SELECT count(*) FROM wms.serial_units su JOIN wms.locations l ON l.id = su.current_location_id
+                WHERE su.serial IN ('S-1', 'S-2') AND su.handling_unit_id IS NULL AND l.allows_storage AND l.role <> 'Shipping'
+                """));
+        Assert.Equal("Closed", await ScalarAsync<string>(f.Database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", box)));
+    }
 }
