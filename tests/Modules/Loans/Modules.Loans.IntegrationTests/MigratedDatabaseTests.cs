@@ -56,6 +56,11 @@ public sealed class MigratedDatabaseTests
             start.ArgumentList.Add(argument);
         }
 
+        if (MigratedPostgres.CliDockerHost(Environment.GetEnvironmentVariable("DOCKER_HOST")) is { } cliHost)
+        {
+            start.Environment["DOCKER_HOST"] = cliHost;
+        }
+
         using var process = System.Diagnostics.Process.Start(start)!;
         var output = await process.StandardOutput.ReadToEndAsync(Ct);
         await process.WaitForExitAsync(Ct);

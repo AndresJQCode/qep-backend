@@ -108,6 +108,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (con `docker stop` cada contenedor hace recuperación: 22 s en vez de 0,6 s), y ese `exec` sale con 137 porque se lleva el
   contenedor; y `docker commit` copia las etiquetas de Testcontainers, así que sin pisarlas Ryuk borra la imagen al terminar la
   corrida que la construyó.
+- **Un named pipe en `DOCKER_HOST` se escribe distinto para Testcontainers y para el CLI de docker** (2026-12-04, con Kiri).
+  Testcontainers sólo acepta `npipe://./pipe/kiri`; el CLI, sólo `npipe:////./pipe/kiri`. Con `DOCKER_CONTEXT=kiri`, o con la
+  forma de cuatro barras, Testcontainers **cae a Docker Desktop sin avisar** y la prueba pasa en el motor equivocado: confirma
+  dónde corrió con `docker --context kiri images`. Una prueba que llame al CLI `docker` le pasa la forma de cuatro barras con
+  `MigratedPostgres.CliDockerHost`, como `DockerAsync`; si no, sale `failed to connect to the docker API at npipe://./pipe/kiri`.
 - **Un exportador OTLP sin endpoint cuesta 8 s por host de prueba.** Al apagarse, el SDK intenta enviar a `localhost:4317` y
   espera; eran 8,2 de los ~25 s de cada prueba de integración (2026-11-29). Desde `bad5c3a05`, `QepObservability` sólo registra
   los exportadores con `OpenTelemetry:Endpoint` u `OTEL_EXPORTER_OTLP_*`, y los harness lo fijan vacío. Si un host de prueba

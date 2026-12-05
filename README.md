@@ -7638,7 +7638,16 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
+.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop (sólo Windows)
 ```
+
+**Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
+scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
+el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
+primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
+ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s), y en el Mac no
+está configurado. Para una corrida a mano, `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`,
+o con la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
@@ -7684,6 +7693,7 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 .\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita Docker)
 .\scripts\run-all-tests.ps1 -Filter Quotations       # sólo los proyectos cuya ruta contenga el texto
 .\scripts\run-all-tests.ps1 -Filter Quotations -NoBuild -MaxThreads 2
+.\scripts\run-all-tests.ps1 -Engine Kiri             # integración en Kiri (ver «Motor de contenedores»)
 ```
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
@@ -7701,7 +7711,7 @@ docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach
 
 Antes de correrlo:
 
-- **Docker Desktop debe estar corriendo** (`docker info` responde). Sin daemon, todas las pruebas de integración
+- **Docker Desktop debe estar corriendo** (`docker info` responde), o Kiri con `-Engine Kiri`. Sin daemon, todas las pruebas de integración
   fallan por conexión y el resumen de `dotnet test` muestra miles de "errores" aunque el build esté limpio.
 - No debe haber `Api.exe` ni `testhost` vivos; el script se detiene si los encuentra. El build host de C# Dev Kit
   (`dotnet.exe` de VS Code) no estorba.

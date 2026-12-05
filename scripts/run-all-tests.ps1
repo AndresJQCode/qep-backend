@@ -19,6 +19,9 @@
 .PARAMETER NoBuild
   Omite la compilación previa.
 
+.PARAMETER Engine
+  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (sólo Windows; en el Mac, Docker).
+
 .OUTPUTS
   TestResults/report.md (resumen y fallas) y TestResults/progress.log, que se actualizan al empezar y al terminar cada
   proyecto, y un .trx y un output.log por proyecto en TestResults/<proyecto>/. Para ver el avance en la tarjeta de Trello
@@ -29,7 +32,8 @@ param(
     [ValidateSet("Unit", "Integration", "All")][string]$Kind = "All",
     [int]$MaxThreads = 4,
     [int]$HangMinutes = 15,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker"
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,10 +42,11 @@ Set-Location $root
 Import-Module (Join-Path $PSScriptRoot "TestSelection.psm1") -Force
 Import-Module (Join-Path $PSScriptRoot "SuiteProgress.psm1") -Force
 
-# Pre-requisitos: sin Docker las pruebas de integración fallan todas por conexión.
-docker info *> $null
+# Pre-requisitos: sin motor de contenedores las pruebas de integración fallan todas por conexión.
+$containers = Get-ContainerEngine -Engine $Engine
+docker @($containers.InfoArguments) info *> $null
 if ($LASTEXITCODE -ne 0 -and $Kind -ne "Unit") {
-    throw "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo."
+    throw $containers.Unavailable
 }
 if (Get-Process testhost -ErrorAction SilentlyContinue) {
     throw "Hay un testhost corriendo (otra sesión). Espera a que termine; no lo detengas."
@@ -143,7 +148,7 @@ foreach ($p in $projects) {
     # Sin tubería de PowerShell: una tubería espera a que se cierre la salida, y el ejecutable de pruebas que sobrevive a
     # un cuelgue cortado la deja abierta, así que la corrida entera se quedaría esperando. Start-Process le da al proceso
     # un archivo, y WaitForExit espera sólo a `dotnet test`.
-    $arguments = @("test", $p.FullName, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $hang + $threads
+    $arguments = @("test", $p.FullName, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $hang + $threads + $containers.TestArguments
     $quoted = @($arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
     $process = Start-Process dotnet -ArgumentList $quoted -NoNewWindow -PassThru `
         -RedirectStandardOutput (Join-Path $dir "output.log") -RedirectStandardError (Join-Path $dir "error.log")
