@@ -5,6 +5,30 @@ using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Infrastructure.Persistence;
 
+/// <summary>Una fila de <c>GET /serials</c> tal como la devuelve el SQL: el rol y el estado llegan como texto.</summary>
+internal sealed class SerialSearchSqlRow
+{
+    public Guid Id { get; set; }
+
+    public string Serial { get; set; } = string.Empty;
+
+    public Guid VariantId { get; set; }
+
+    public Guid OwnerId { get; set; }
+
+    public Guid LocationId { get; set; }
+
+    public string LocationCode { get; set; } = string.Empty;
+
+    public string LocationRole { get; set; } = string.Empty;
+
+    public string Status { get; set; } = string.Empty;
+
+    public Guid? HandlingUnitId { get; set; }
+
+    public string? HandlingUnitCode { get; set; }
+}
+
 internal sealed class SerialUnitRepository(WmsDbContext dbContext) : ISerialUnitRepository
 {
     private static readonly LocationRole[] ReentryRoles = [LocationRole.Supplier, LocationRole.Customer, LocationRole.Adjustment];
@@ -149,6 +173,68 @@ internal sealed class SerialUnitRepository(WmsDbContext dbContext) : ISerialUnit
                 .Select(movement => new ShippedSerial(texts[movement.SerialUnitId], movement.DocumentLineId))
                 .OrderBy(serial => serial.Serial, StringComparer.Ordinal),
         ];
+    }
+
+    public async Task<SerialSearchPage> SearchAsync(SerialSearch search, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(search);
+        var tenantId = search.TenantId;
+        var warehouseId = search.WarehouseId;
+        var variantId = search.VariantId;
+        var locationId = search.LocationId;
+        var handlingUnitId = search.HandlingUnitId;
+        var serial = search.Serial;
+
+        // Sólo tablas del módulo, por IX_serial_units_variant_serial (serie y variante) e IX_serial_units_key (ubicación y placa). La bodega
+        // es la de la ubicación actual: una serie despachada está en el CUSTOMER de la bodega que la despachó.
+        var total = await dbContext.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value"
+            FROM wms.serial_units su
+            JOIN wms.locations l ON l.id = su.current_location_id
+            WHERE su.tenant_id = {tenantId}
+              AND ({warehouseId}::uuid IS NULL OR l.warehouse_id = {warehouseId}::uuid)
+              AND ({variantId}::uuid IS NULL OR su.variant_id = {variantId}::uuid)
+              AND ({locationId}::uuid IS NULL OR su.current_location_id = {locationId}::uuid)
+              AND ({handlingUnitId}::uuid IS NULL OR su.handling_unit_id = {handlingUnitId}::uuid)
+              AND ({serial}::text IS NULL OR su.serial = {serial}::text)
+            """).SingleAsync(ct);
+        if (total == 0)
+        {
+            return new SerialSearchPage([], 0);
+        }
+
+        var rows = await dbContext.Database.SqlQuery<SerialSearchSqlRow>($"""
+            SELECT su.id AS "Id", su.serial AS "Serial", su.variant_id AS "VariantId", su.owner_id AS "OwnerId",
+                   su.current_location_id AS "LocationId", l.code AS "LocationCode", l.role AS "LocationRole", su.status AS "Status",
+                   su.handling_unit_id AS "HandlingUnitId", hu.code AS "HandlingUnitCode"
+            FROM wms.serial_units su
+            JOIN wms.locations l ON l.id = su.current_location_id
+            LEFT JOIN wms.handling_units hu ON hu.id = su.handling_unit_id
+            WHERE su.tenant_id = {tenantId}
+              AND ({warehouseId}::uuid IS NULL OR l.warehouse_id = {warehouseId}::uuid)
+              AND ({variantId}::uuid IS NULL OR su.variant_id = {variantId}::uuid)
+              AND ({locationId}::uuid IS NULL OR su.current_location_id = {locationId}::uuid)
+              AND ({handlingUnitId}::uuid IS NULL OR su.handling_unit_id = {handlingUnitId}::uuid)
+              AND ({serial}::text IS NULL OR su.serial = {serial}::text)
+            ORDER BY su.serial, su.id
+            OFFSET {search.Offset} LIMIT {search.Limit}
+            """).ToListAsync(ct);
+
+        return new SerialSearchPage(
+            [
+                .. rows.Select(row => new SerialSearchRow(
+                    row.Id,
+                    row.Serial,
+                    row.VariantId,
+                    row.OwnerId,
+                    row.LocationId,
+                    row.LocationCode,
+                    row.LocationRole,
+                    row.Status,
+                    row.HandlingUnitId,
+                    row.HandlingUnitCode)),
+            ],
+            total);
     }
 
     public async Task<IReadOnlySet<Guid>> ReentryLocationsAsync(Guid tenantId, IReadOnlyCollection<Guid> locationIds, CancellationToken ct)

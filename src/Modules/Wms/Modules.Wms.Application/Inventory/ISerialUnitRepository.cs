@@ -27,8 +27,30 @@ public interface ISerialUnitRepository
     /// <c>("OutboundOrder", outboundOrderId)</c>), con la línea del pedido de salida que las llevó.</summary>
     Task<IReadOnlyList<ShippedSerial>> ListShippedAsync(Guid tenantId, Guid outboundOrderId, CancellationToken ct);
 
+    /// <summary>Spec serie §7 (<c>GET /serials</c>): las series del tenant con esos filtros, ordenadas por texto, con su ubicación y su placa.
+    /// Lectura sin rastreo; los filtros nulos no acotan.</summary>
+    Task<SerialSearchPage> SearchAsync(SerialSearch search, CancellationToken ct);
+
     void Add(SerialUnit unit);
 }
+
+public sealed record SerialSearch(
+    Guid TenantId, Guid? WarehouseId, Guid? VariantId, Guid? LocationId, Guid? HandlingUnitId, string? Serial, long Offset, int Limit);
+
+public sealed record SerialSearchPage(IReadOnlyList<SerialSearchRow> Rows, int Total);
+
+/// <summary>Una serie con dónde está: el rol de la ubicación y el estado van por nombre.</summary>
+public sealed record SerialSearchRow(
+    Guid Id,
+    string Serial,
+    Guid VariantId,
+    Guid OwnerId,
+    Guid LocationId,
+    string LocationCode,
+    string LocationRole,
+    string Status,
+    Guid? HandlingUnitId,
+    string? HandlingUnitCode);
 
 /// <summary>Una serie despachada: su texto y la línea del pedido de salida (<c>outbound_order_lines.id</c>) que la llevó.</summary>
 public sealed record ShippedSerial(string Serial, Guid? LineId);

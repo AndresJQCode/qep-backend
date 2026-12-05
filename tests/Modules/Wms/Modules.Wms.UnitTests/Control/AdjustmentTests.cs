@@ -165,4 +165,40 @@ public sealed class AdjustmentTests
 
         Assert.Equal(new LedgerCapture("CAJA", 2m, 12m), entry.Captured);
     }
+
+    [Fact]
+    public void ALineKeepsItsSerialsTrimmedAndOnePerUnit()
+    {
+        var line = AdjustmentLine.Create(LocationId.New(), Variant, null, StockStatus.Available, -2m, null, null, [" IMEI-1 ", "IMEI-2"]);
+        var plain = Line(3);
+
+        var fewer = Assert.Throws<SerialException>(() =>
+            AdjustmentLine.Create(LocationId.New(), Variant, null, StockStatus.Available, 2m, null, null, ["IMEI-1"]));
+        var repeated = Assert.Throws<SerialException>(() =>
+            AdjustmentLine.Create(LocationId.New(), Variant, null, StockStatus.Available, 2m, null, null, ["IMEI-1", " IMEI-1"]));
+
+        Assert.Equal(["IMEI-1", "IMEI-2"], line.Serials);
+        Assert.Empty(plain.Serials);
+        Assert.Equal((WmsErrorCodes.SerialCountMismatch, "IMEI-1"), (fewer.Code, string.Join(",", fewer.Serials)));
+        Assert.Equal((WmsErrorCodes.SerialDuplicate, "IMEI-1"), (repeated.Code, string.Join(",", repeated.Serials)));
+    }
+
+    [Fact]
+    public void PostingEntriesCarryTheSerialsOfTheirLine()
+    {
+        var warehouse = Warehouse.Create(WarehouseId.New(), Tenant, "BOG", "Bogota", null, Now);
+        var withSerials = AdjustmentLine.Create(LocationId.New(), Variant, null, StockStatus.Available, -2m, null, null, ["IMEI-1", "IMEI-2"]);
+        var adjustment = Proposed(withSerials, Line(1));
+        var ids = new[] { Guid.CreateVersion7(), Guid.CreateVersion7() };
+
+        var entries = AdjustmentPosting.EntriesFor(
+            adjustment,
+            warehouse.VirtualLocation(LocationRole.Adjustment),
+            Now,
+            MovementReason.Adjustment,
+            new Dictionary<Guid, IReadOnlyList<Guid>> { [withSerials.Id] = ids });
+
+        Assert.Equal(ids, entries[0].SerialUnitIds);
+        Assert.Empty(entries[1].SerialUnitIds);
+    }
 }

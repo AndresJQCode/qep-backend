@@ -364,6 +364,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("variant_id");
 
+                    b.PrimitiveCollection<List<string>>("_serials")
+                        .HasColumnType("character varying(128)[]")
+                        .HasColumnName("serials");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AdjustmentId", "Position")

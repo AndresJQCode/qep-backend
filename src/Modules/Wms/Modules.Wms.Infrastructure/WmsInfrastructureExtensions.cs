@@ -164,6 +164,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
         services.AddScoped<SerialResolver>();
+        // Spec serie §6.7: las series del ajuste manual, al proponer (aviso) y al contabilizar (alta de las desconocidas).
+        services.AddScoped<AdjustmentSerials>();
         services.AddScoped<ReceivingIncidentResolver>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();

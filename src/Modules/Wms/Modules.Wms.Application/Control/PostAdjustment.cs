@@ -33,7 +33,8 @@ public sealed class PostAdjustmentHandler(
     AdjustmentDtoComposer composer,
     IIncidentRepository incidents,
     CountVarianceFreshness freshness,
-    CrossDockShortReturns shortReturns)
+    CrossDockShortReturns shortReturns,
+    AdjustmentSerials serials)
     : ICommandHandler<PostAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(PostAdjustmentCommand command, CancellationToken cancellationToken)
@@ -76,6 +77,15 @@ public sealed class PostAdjustmentHandler(
             await ReturnWhatSurvivesTheCountAsync(adjustment, variance, now, cancellationToken);
             await freshness.LockBalancesAsync(
                 adjustment, variance, [.. entries.SelectMany(entry => new[] { entry.From, entry.To })], cancellationToken);
+        }
+
+        // Spec serie §6.7: las series de cada línea (las desconocidas de un alta se registran en ADJUSTMENT) y el ledger las bloquea y verifica.
+        // Va después del conteo: su rechazo por saldo vencido se guarda antes del throw y no debe llevarse una serie registrada a medias. Las
+        // claves no cambian con las series, así que los saldos que el conteo bloqueó son los mismos.
+        var serialUnitIds = await serials.ResolveForPostingAsync(adjustment, adjustmentLocation, cancellationToken);
+        if (serialUnitIds.Count > 0)
+        {
+            entries = AdjustmentPosting.EntriesFor(adjustment, adjustmentLocation, occurredAt, MovementReason.Adjustment, serialUnitIds);
         }
 
         // El ledger vuelve a validar la ventana de occurredAt: un ajuste propuesto hace 29 días puede estar fuera al contabilizarse.

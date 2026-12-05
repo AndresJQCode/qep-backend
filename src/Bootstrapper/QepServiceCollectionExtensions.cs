@@ -1423,6 +1423,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListStockMovementsQuery, Modules.Wms.Application.MovementPageDto>,
             Modules.Wms.Application.ListStockMovementsHandler>();
+        // Spec serie §7: GET /serials. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListSerialsQuery, Modules.Wms.Application.SerialUnitPageDto>,
+            Modules.Wms.Application.ListSerialsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListAdjustmentsQuery, Modules.Wms.Application.AdjustmentPageDto>,
             Modules.Wms.Application.ListAdjustmentsHandler>();

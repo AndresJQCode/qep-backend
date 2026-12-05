@@ -11,7 +11,13 @@ internal static class AdjustmentTestSupport
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static object Line(
-        Guid location, Guid variant, decimal delta, string status = "Available", string? lotCode = null, DateOnly? expirationDate = null) =>
+        Guid location,
+        Guid variant,
+        decimal delta,
+        string status = "Available",
+        string? lotCode = null,
+        DateOnly? expirationDate = null,
+        string[]? serials = null) =>
         new
         {
             locationId = location,
@@ -20,6 +26,7 @@ internal static class AdjustmentTestSupport
             expirationDate,
             status,
             quantityDelta = delta,
+            serials,
         };
 
     public static object Body(

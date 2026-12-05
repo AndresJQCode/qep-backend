@@ -29,6 +29,8 @@ internal sealed partial class TaskWorld
         public Task<IReadOnlyList<ShippedSerial>> ListShippedAsync(Guid tenantId, Guid outboundOrderId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<ShippedSerial>>([]);
 
+        public Task<SerialSearchPage> SearchAsync(SerialSearch search, CancellationToken ct) => Task.FromResult(new SerialSearchPage([], 0));
+
         public void Add(SerialUnit unit) => throw new NotSupportedException("Las pruebas de tareas no registran series.");
     }
 }

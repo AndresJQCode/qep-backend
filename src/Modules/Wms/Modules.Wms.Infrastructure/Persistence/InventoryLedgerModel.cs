@@ -333,6 +333,13 @@ internal static class InventoryLedgerModel
         line.Property(value => value.CapturedUom).HasColumnName("captured_uom").HasMaxLength(32);
         line.Property(value => value.CapturedQty).HasColumnName("captured_qty").HasPrecision(18, 6);
         line.Property(value => value.Position).HasColumnName("position");
+        // Spec serie §6.7: los textos de las series de la línea, como `suggested_location_ids` de las tareas: una colección de primitivos sin
+        // identidad que se escribe entera. Nula en las filas de antes (la migración no rellena) y en las líneas sin series.
+        line.PrimitiveCollection<List<string>?>("_serials")
+            .HasColumnName("serials")
+            .HasColumnType("character varying(128)[]")
+            .IsRequired(false);
+        line.Ignore(value => value.Serials);
         line.HasIndex("AdjustmentId", nameof(AdjustmentLine.Position)).IsUnique().HasDatabaseName("IX_adjustment_lines_position");
     }
 }
