@@ -177,14 +177,24 @@ internal static class QuotationEditsApplication
         var shippingRequest = changesCurrency && edits.Shipping is { } requested
             ? requested with { FreightChargeMode = null, FreightAmount = 0m }
             : edits.Shipping;
+        // El medio de pago (spec 2026-12-05) sale del cuerpo original: la contraentrega no depende de la moneda (D-F15).
+        // Se elige antes del envío porque el resolver comprueba que la transportadora recaude, y se fija después.
+        var payment = isProject
+            ? PaymentModeChoice.Keep
+            : PaymentModeChoice.Resolve(paymentMode: null, edits.Shipping, quotation.PaymentMode, quotation.IsStorePickup);
         var shipping = isProject
             ? null
             : await shippingResolver.ResolveAsync(
-                tenantId, shippingRequest, quotation.ShippingDetails, quotation.IsStorePickup, quotation.Currency,
-                quotation.ChargesVat, "quotation.quotation", cancellationToken);
+                tenantId, shippingRequest, quotation.ShippingDetails, payment, quotation.PaymentMode,
+                quotation.IsStorePickup, quotation.Currency, quotation.ChargesVat, "quotation.quotation", cancellationToken);
         if (shipping is not null)
         {
             quotation.SetShipping(shipping, updatedBy, now);
+        }
+
+        if (payment.Mode is { } paymentMode)
+        {
+            quotation.SetPaymentMode(paymentMode, payment.ErrorFieldKey, updatedBy, now);
         }
 
         var after = QuotationHeaderSnapshot.Of(quotation);

@@ -385,7 +385,7 @@ public sealed class OrderExternalInvoicingTests
     public async Task GetForInvoicingShipsToTheCustomersAddressAndCityWhenTheOrderHasNoShippingParty()
     {
         // Envío gratis y sin transportadora: hay envío registrado, y ninguna parte de envío propia.
-        var order = NewOrder(shipping: new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0, CashOnDelivery: false));
+        var order = NewOrder(shipping: new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0));
         Assert.Null(order.Shipping);
         var cityId = Guid.CreateVersion7();
         var service = NewService(

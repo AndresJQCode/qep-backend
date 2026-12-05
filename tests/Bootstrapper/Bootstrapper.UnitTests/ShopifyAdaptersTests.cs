@@ -273,7 +273,7 @@ public sealed class ShopifyAdaptersTests
         Assert.Equal("#1001", sent.ExternalReference);
         Assert.Equal("123:456", sent.ExternalKey);
         Assert.Equal(OrderPaymentStatus.FullPaymentReceived, sent.PaymentStatus);
-        Assert.Equal(new ShippingDetails(carrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false), sent.Shipping);
+        Assert.Equal(new ShippingDetails(carrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19), sent.Shipping);
         Assert.Equal(new QuotationBillingAccountRequest(draft.BillingAccount.CompanyId, "Bancolombia", "CTA-1", "COP"), sent.BillingAccount);
         Assert.NotNull(sent.Parties);
         Assert.Null(sent.Parties.Billing);

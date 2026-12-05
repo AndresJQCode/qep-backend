@@ -333,7 +333,7 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
         var factory = await sharedHost.StartTestAsync();
         var setup = await ArrangeAsync(factory);
         using var _ = setup.Client;
-        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false);
+        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19);
 
         var result = await CreateAsync(factory, Draft(setup, "#2001", shipping: shipping));
 

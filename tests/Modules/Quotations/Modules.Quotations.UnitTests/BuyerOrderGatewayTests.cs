@@ -33,7 +33,7 @@ public sealed class BuyerOrderGatewayTests
         new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2m, 11_900m, 0m, 19, new QuotationProductSnapshot("ABC", name));
 
     private static readonly ShippingDetails Charged =
-        new(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false);
+        new(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19);
 
     private static QuotationPartyDetails ColombianParty() => new()
     {

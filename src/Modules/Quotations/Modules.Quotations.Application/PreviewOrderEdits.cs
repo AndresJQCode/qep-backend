@@ -157,15 +157,23 @@ public sealed class PreviewOrderEditsHandler(
                 companyLookup, withholdingLookup, geographyLookup, tenantClock, query.TenantId, shippingResolver),
             updatedBy, now, cancellationToken);
 
-        // Mismo orden que el guardado: el envío antes de recalcular el estado de pago.
+        // Mismo orden que el guardado: el envío y el medio de pago antes de recalcular el estado de pago.
+        var payment = keepsProjectLine
+            ? PaymentModeChoice.Keep
+            : PaymentModeChoice.Resolve(paymentMode: null, query.Shipping, order.PaymentMode, order.IsStorePickup);
         var shipping = keepsProjectLine
             ? null
             : await shippingResolver.ResolveAsync(
-                query.TenantId, query.Shipping, order.ShippingDetails, order.IsStorePickup, order.Currency,
-                order.ChargesVat, "order.order", cancellationToken);
+                query.TenantId, query.Shipping, order.ShippingDetails, payment, order.PaymentMode, order.IsStorePickup,
+                order.Currency, order.ChargesVat, "order.order", cancellationToken);
         if (shipping is not null && shipping != order.ShippingDetails)
         {
             order.SetShipping(shipping, updatedBy, now);
+        }
+
+        if (payment.Mode is { } paymentMode)
+        {
+            order.SetPaymentMode(paymentMode, payment.ErrorFieldKey, updatedBy, now);
         }
 
         // Mismo lugar que el guardado (spec retenciones por UVT §5.4): la vista previa muestra la UVT que el guardado dejaría.

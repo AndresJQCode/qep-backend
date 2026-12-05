@@ -195,7 +195,7 @@ public sealed class TaxUnitRefreshTests
     public void FromQuotationRefreshKeepsCashOnDeliveryPending()
     {
         var quotation = NewQuotation();
-        quotation.SetShipping(new ShippingDetails(null, null, null, 0m, 0, true), AdvisorId, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, AdvisorId, Now);
 
         var order = FromQuotation(quotation, Uvt2026);
 

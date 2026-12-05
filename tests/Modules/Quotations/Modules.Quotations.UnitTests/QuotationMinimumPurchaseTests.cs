@@ -74,7 +74,7 @@ public sealed class QuotationMinimumPurchaseTests
             "COP", customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, advisor, now);
         quotation.AddItem(QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 150_000m, 0m, 19, advisor, now);
         quotation.SetShipping(
-            new ShippingDetails(null, null, FreightChargeMode.Charged, 60_000m, 19, false), advisor, now);
+            new ShippingDetails(null, null, FreightChargeMode.Charged, 60_000m, 19), advisor, now);
         return quotation;
     }
 

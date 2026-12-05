@@ -413,7 +413,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
                 new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency),
                 [new ExternalOrderLine(productId, productId, 2m, 11_900m, 0m, 19)],
                 OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow,
-                new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false),
+                new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19),
                 $"shop-1:{Guid.CreateVersion7()}", title),
             TestContext.Current.CancellationToken);
         return result.OrderId;
