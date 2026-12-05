@@ -14,8 +14,8 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// drains it in its own loop, after the bell's consumers, so a row written in this loop is sent in the same one. Like
 /// <see cref="TaskNotices.TaskNoticeEscalationProcessor"/> it claims rows in SQL (<c>FOR UPDATE SKIP LOCKED</c> and a lease of
 /// <see cref="Lease"/>, so two replicas never take the same one), counts the attempt at claim time and re-checks right before sending:
-/// the membership and the module (<see cref="IPushRecipientGate"/>), whether the member has QEP open (only for deliveries with a bell
-/// entry; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
+/// the membership, the module and, by kind, the permission (<see cref="IPushRecipientGate"/>), whether the member has QEP open (only for
+/// deliveries with a bell entry or a conversation; a failure to ask counts as «not connected»: a repeated push is a nuisance, one that never goes out defeats the feature), whether the bell entry was already read, and
 /// whether there is any device. It never sends to a device of another member: devices are read by tenant and member. A crash between the
 /// send and the save can repeat a push; the app absorbs it (same tag), and FCM does not dedupe.
 ///
@@ -46,6 +46,9 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
 
     [LoggerMessage(EventId = 3, Level = LogLevel.Information, Message = "Push delivery {DeliveryId} deleted {Count} dead devices of member {MemberId}.")]
     private static partial void LogDevicesDeleted(ILogger logger, Guid deliveryId, int count, Guid memberId);
+
+    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Push delivery {DeliveryId} could not read the contact name; it is sent without it.")]
+    private static partial void LogContactNameFailed(ILogger logger, Guid deliveryId, Exception exception);
 
     /// <summary>Called by the loop of the delivery worker and, directly, by the tests. Virtual so the loop tests can count drains without a
     /// database. <c>true</c> when the batch came full: there may be more.</summary>
@@ -137,8 +140,9 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             return;
         }
 
+        // By kind (spec 2026-12-04 §2.4): a conversation push needs the messaging module and the permission to read conversations.
         var gate = await services.GetRequiredService<IPushRecipientGate>()
-            .SkipReasonAsync(delivery.TenantId, delivery.MemberId, cancellationToken);
+            .SkipReasonAsync(delivery.TenantId, delivery.MemberId, delivery.Kind, cancellationToken);
         if (gate is not null)
         {
             await FinishAsync(dbContext, () => delivery.Skip(gate, now));
@@ -161,8 +165,10 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         // times it out (30 s), so the first look waits until PresenceRecheck after the row was written and only the second one is
         // definitive (owner's decision 2026-11-28, Trello card 6WesunL9). The wait is anchored on created_at, so it happens once: a row
         // looked at past that moment is skipped for good. A push-only delivery (urgent free task, no bell entry) has nothing else telling a
-        // connected member, so presence never skips it (owner's decision 2026-11-28, Trello card B2w1bi9b).
-        if (delivery.InAppNotificationId is not null
+        // connected member, so presence never skips it (owner's decision 2026-11-28, Trello card B2w1bi9b). An inbound message has no bell
+        // entry either, but a connected member already hears it live in the inbox, so it waits for presence like a bell notice (D-4,
+        // spec 2026-12-04 §2.5).
+        if ((delivery.InAppNotificationId is not null || delivery.ConversationId is not null)
             && await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
         {
             var recheckAt = delivery.CreatedAt + PresenceRecheck;
@@ -192,9 +198,19 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             return;
         }
 
+        // D-3: the contact's name is the notice's title. Resolved when sending, never stored in the row (it keeps ids only).
+        var contactName = delivery.ConversationId is { } conversationId
+            ? await ContactNameAsync(services, delivery, conversationId, cancellationToken)
+            : null;
         var sender = services.GetRequiredService<IPushSender>();
         var message = new PushMessage(
-            delivery.Kind, delivery.TenantId, delivery.TaskId, delivery.WarehouseId, delivery.InAppNotificationId, delivery.ConversationId);
+            delivery.Kind,
+            delivery.TenantId,
+            delivery.TaskId,
+            delivery.WarehouseId,
+            delivery.InAppNotificationId,
+            delivery.ConversationId,
+            contactName);
         var accepted = 0;
         var retry = 0;
         var failed = 0;
@@ -268,6 +284,28 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
 
     private static DateTimeOffset ToMicroseconds(DateTimeOffset value) =>
         new(value.UtcTicks - (value.UtcTicks % 10), TimeSpan.Zero);
+
+    // A push without a title is worth more than none (same criterion as presence): a failed lookup is logged and the push goes without
+    // the name. A conversation without a name, or of another tenant, is not in the result: the app then says «un contacto».
+    private async Task<string?> ContactNameAsync(
+        IServiceProvider services, PushDelivery delivery, Guid conversationId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var names = await services.GetRequiredService<IInAppNotificationNames>()
+                .ConversationContactNamesAsync(delivery.TenantId, [conversationId], cancellationToken);
+            return names.TryGetValue(conversationId, out var name) ? name : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogContactNameFailed(logger, delivery.Id, exception);
+            return null;
+        }
+    }
 
     private async Task<bool> IsConnectedAsync(ITaskNoticePresence presence, PushDelivery delivery, CancellationToken cancellationToken)
     {

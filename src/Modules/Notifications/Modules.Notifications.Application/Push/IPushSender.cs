@@ -46,9 +46,11 @@ public interface IPushSender
 }
 
 /// <summary>Spec §4.6: the membership and the module behind a delivery, asked right before sending. Implemented in Bootstrapper
-/// (Notifications references neither Tenancy.Infrastructure nor Wms).</summary>
+/// (Notifications references neither Tenancy.Infrastructure nor Wms). Spec 2026-12-04 §2.4: what is checked depends on the push's
+/// <c>kind</c>: a task push needs the <c>wms</c> module; a conversation push needs <c>messaging</c> and <c>messaging.conversation.read</c>.</summary>
 public interface IPushRecipientGate
 {
-    /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c> or <c>module_off</c>).</summary>
-    Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+    /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c>, <c>module_off</c> or
+    /// <c>forbidden</c>). A kind the gate does not know is checked as a task push.</summary>
+    Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, string kind, CancellationToken cancellationToken);
 }

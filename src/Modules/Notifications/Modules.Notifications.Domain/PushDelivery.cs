@@ -14,6 +14,10 @@ public static class PushSkipReasons
 {
     public const string MemberInactive = "member_inactive";
     public const string ModuleOff = "module_off";
+
+    /// <summary>Spec 2026-12-04 §2.4: the member no longer has the permission the push's kind needs (a conversation push needs
+    /// <c>messaging.conversation.read</c>).</summary>
+    public const string Forbidden = "forbidden";
     public const string Connected = "connected";
     public const string Read = "read";
     public const string NoDevice = "no_device";

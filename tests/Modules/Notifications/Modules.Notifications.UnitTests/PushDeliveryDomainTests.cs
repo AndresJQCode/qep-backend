@@ -41,6 +41,14 @@ public sealed class PushDeliveryDomainTests
         Assert.Null(row.ConversationId);
     }
 
+    // §2.4: a member who lost messaging.conversation.read between the row and the send. skip_reason is a varchar(32).
+    [Fact]
+    public void TheForbiddenReasonFitsItsColumn()
+    {
+        Assert.Equal("forbidden", PushSkipReasons.Forbidden);
+        Assert.True(PushSkipReasons.Forbidden.Length <= 32);
+    }
+
     [Fact]
     public void AConversationDeliveryNeedsADedupeKey() =>
         Assert.Throws<ArgumentException>(() =>
