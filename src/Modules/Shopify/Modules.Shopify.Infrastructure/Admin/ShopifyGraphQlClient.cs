@@ -50,9 +50,12 @@ internal sealed partial class ShopifyGraphQlClient(
         "query Orders($after: String, $query: String!) { orders(first: 50, after: $after, sortKey: UPDATED_AT, query: $query) { "
         + PageInfo + " nodes { id } } }";
 
+    // Spec 2026-12-05 §3.3: clientIp (la IP del navegador del comprador) se verificó en el objeto Order de la API 2026-10, sin
+    // deprecar y sin scope propio. Un campo que no existe en el esquema hace fallar la consulta entera: al subir
+    // Shopify:App:ApiVersion, revisa que siga existiendo.
     internal const string OrderQuery =
         "query Order($id: ID!) { order(id: $id) { "
-        + "id name email phone createdAt updatedAt cancelledAt cancelReason displayFinancialStatus currencyCode "
+        + "id name email phone clientIp createdAt updatedAt cancelledAt cancelReason displayFinancialStatus currencyCode "
         + "totalPriceSet { shopMoney { amount } } taxesIncluded test note paymentGatewayNames "
         + "customer { id firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } } "
         + "shippingAddress { name address1 address2 city province provinceCode countryCodeV2 phone company zip } "
