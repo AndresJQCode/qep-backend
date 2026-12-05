@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Quotations.Domain;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -466,6 +468,60 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
 
         var row = Assert.Single(page!.Items);
         Assert.Equal(("Open", "NotPrepared", false), (row.Status, row.FulfillmentStatus, row.Invoiced));
+    }
+
+    // Spec 2026-12-05 §2.1 (CA-9, CA-10): la fila trae el título del envío de la tienda dentro de shipping y el modo de pago, con
+    // los mismos valores que el detalle; shipping.cashOnDelivery sigue viajando. CA-8: un pedido manual responde storeName null.
+    // El storeName real de un pedido de Shopify lo prueba el adaptador de Bootstrapper (Bloque B).
+    [Fact]
+    public async Task TheListRowCarriesTheShippingTitleAndThePaymentModeLikeTheDetail()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var account = new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency);
+        var advisorId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
+        ExternalOrderResult shopify;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            shopify = await scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>().CreateAsync(
+                new ExternalOrderDraft(
+                    tenantId, OrderSource.Shopify, "#5001", clientId, advisorId, "Cash on Delivery (COD)", null, null, account,
+                    [new ExternalOrderLine(productId, productId, 1m, 11_900m, 0m, 19)],
+                    OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow,
+                    new ShippingDetails(null, null, null, 0m, 0, CashOnDelivery: true),
+                    ExternalKey: "shop-1:5001", ExternalShippingTitle: "Envío estándar"),
+                TestContext.Current.CancellationToken);
+        }
+
+        var created = await client.PostAsJsonAsync(
+            OrdersUrl(tenantId),
+            new CreateOrderRequest(
+                clientId, "Transferencia", null, false, null, null, account, [new OrderEditItemRequest(productId, 1m)], []),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var manual = (await created.Content.ReadFromJsonAsync<OrderDetailResponse>(TestContext.Current.CancellationToken))!;
+
+        var page = await client.GetFromJsonAsync<OrdersPageResponse>(OrdersUrl(tenantId), TestContext.Current.CancellationToken);
+        var shopifyDetail = await client.GetFromJsonAsync<OrderDetailResponse>(
+            $"{OrdersUrl(tenantId)}/{shopify.OrderId}", TestContext.Current.CancellationToken);
+
+        var shopifyRow = Assert.Single(page!.Items, row => row.Id == shopify.OrderId);
+        Assert.Equal(
+            ("Envío estándar", true, "CashOnDelivery"),
+            (shopifyRow.Shipping.ExternalShippingTitle, shopifyRow.Shipping.CashOnDelivery, shopifyRow.PaymentMode));
+        Assert.Equal(
+            (shopifyDetail!.Order.Shipping.ExternalShippingTitle, shopifyDetail.Order.PaymentMode),
+            (shopifyRow.Shipping.ExternalShippingTitle, shopifyRow.PaymentMode));
+        Assert.Equal("Cash on Delivery (COD)", shopifyRow.PaymentMethod);
+        var manualRow = Assert.Single(page.Items, row => row.Id == manual.Order.Id);
+        Assert.Equal(
+            ((string?)null, false, "Prepaid", (string?)null),
+            (manualRow.Shipping.ExternalShippingTitle, manualRow.Shipping.CashOnDelivery, manualRow.PaymentMode, manualRow.StoreName));
+        Assert.Equal("Prepaid", manual.Order.PaymentMode);
     }
 
     /// <summary>Un pedido con un comprobante por el neto, marcado como pagado: facturar exige pago completo por defecto.</summary>
