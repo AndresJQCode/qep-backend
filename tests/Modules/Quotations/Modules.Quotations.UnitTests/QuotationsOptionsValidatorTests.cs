@@ -42,6 +42,30 @@ public sealed class QuotationsOptionsValidatorTests
         Assert.Contains("Quotations:ExpirationSweepMinutes", result.FailureMessage);
     }
 
+    // Spec 2026-12-05 §5: el intervalo de la purga de la IP del navegador es configurable y tiene que ser positivo; la
+    // ventana de 180 días no lo es.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void NonPositiveBrowserIpPurgeIntervalFails(int hours)
+    {
+        var options = new QuotationsOptions
+        {
+            BrowserIpPurgeIntervalHours = hours,
+            Pdf = CompletePdf,
+        };
+
+        var result = ValidatorFor(Environments.Production).Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Quotations:BrowserIpPurgeIntervalHours", result.FailureMessage);
+    }
+
+    // Spec 2026-12-05 §5: una vez al día por defecto.
+    [Fact]
+    public void TheBrowserIpPurgeRunsDailyByDefault() =>
+        Assert.Equal(24, new QuotationsOptions().BrowserIpPurgeIntervalHours);
+
     // Sin la key, `qcode-pdf` responde 401 y el envío falla con un error de dominio -- ruidoso,
     // no silencioso como el fallback de WhatsApp. Igual se exige al arrancar: que el proceso no
     // levante es más barato que descubrirlo cuando una asesora aprieta Enviar.

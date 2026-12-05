@@ -13,6 +13,11 @@ public sealed class QuotationsOptions
     /// vencida visible antes.</summary>
     public int ExpirationSweepMinutes { get; init; } = 60;
 
+    /// <summary>Spec 2026-12-05 §5 (D-10): cada cuántas horas se borra la IP del navegador de los pedidos con más de 180
+    /// días. Sólo el intervalo es configurable; la ventana es una constante del procesador
+    /// (<c>OrderBrowserIpPurgeProcessor.RetentionDays</c>), porque la fijó el owner.</summary>
+    public int BrowserIpPurgeIntervalHours { get; init; } = 24;
+
     public WhatsAppOptions WhatsApp { get; init; } = new();
 
     public PdfOptions Pdf { get; init; } = new();
