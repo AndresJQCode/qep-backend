@@ -13,17 +13,19 @@ public sealed class OrderChangeSummaryTests
     public void DescribesTheShippingChange()
     {
         var with = new ShippingDetails(
-            Guid.CreateVersion7(), "Coordinadora", FreightChargeMode.Charged, 15000m, 19, CashOnDelivery: true);
+            Guid.CreateVersion7(), "Coordinadora", FreightChargeMode.Charged, 15000m, 19);
+        const PaymentMode Cod = PaymentMode.CashOnDelivery;
+        const PaymentMode Prepaid = PaymentMode.Prepaid;
 
         Assert.Equal(
             "Editó transportadora (Coordinadora), cobro del envío (cobrado), valor del envío (15.000), contraentrega.",
-            OrderChangeSummary.ShippingChanged(ShippingDetails.None, with, Colombian));
+            OrderChangeSummary.ShippingChanged(ShippingDetails.None, Prepaid, with, Cod, Colombian));
         Assert.Equal(
             "Editó quitó la transportadora, quitó el cobro del envío, quitó la contraentrega.",
-            OrderChangeSummary.ShippingChanged(with, ShippingDetails.None, Colombian));
+            OrderChangeSummary.ShippingChanged(with, Cod, ShippingDetails.None, Prepaid, Colombian));
         Assert.Equal(
             "Editó valor del envío (18.000).",
-            OrderChangeSummary.ShippingChanged(with, with with { FreightAmount = 18000m }, Colombian));
+            OrderChangeSummary.ShippingChanged(with, Cod, with with { FreightAmount = 18000m }, Cod, Colombian));
     }
 
     // Entrega editable (spec 2026-11-24 §10.4): la fila dice de dónde a dónde cambió la entrega.
@@ -58,7 +60,22 @@ public sealed class OrderChangeSummaryTests
 
     [Fact]
     public void AnUnchangedShippingHasNoSummary() =>
-        Assert.Null(OrderChangeSummary.ShippingChanged(ShippingDetails.None, ShippingDetails.None, Colombian));
+        Assert.Null(OrderChangeSummary.ShippingChanged(
+            ShippingDetails.None, PaymentMode.Prepaid, ShippingDetails.None, PaymentMode.Prepaid, Colombian));
+
+    // Spec 2026-12-05: cambiar sólo el medio de pago se sigue contando en el historial como hoy.
+    [Fact]
+    public void APaymentModeChangeAloneIsDescribed()
+    {
+        Assert.Equal(
+            "Editó contraentrega.",
+            OrderChangeSummary.ShippingChanged(
+                ShippingDetails.None, PaymentMode.Prepaid, ShippingDetails.None, PaymentMode.CashOnDelivery, Colombian));
+        Assert.Equal(
+            "Editó quitó la contraentrega.",
+            OrderChangeSummary.ShippingChanged(
+                ShippingDetails.None, PaymentMode.CashOnDelivery, ShippingDetails.None, PaymentMode.Prepaid, Colombian));
+    }
 
     // Spec 2026-11-10 §3.2: una edición que sube el neto por encima de lo consignado baja el pagado.
     [Fact]

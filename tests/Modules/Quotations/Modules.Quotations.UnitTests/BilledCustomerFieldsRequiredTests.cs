@@ -16,7 +16,7 @@ public sealed class BilledCustomerFieldsRequiredTests
 
     // P3: el constructor publico, no Validated (interno).
     private static readonly ShippingDetails Freight =
-        new(Guid.CreateVersion7(), "Servientrega", FreightChargeMode.Charged, 15_000m, 0, false);
+        new(Guid.CreateVersion7(), "Servientrega", FreightChargeMode.Charged, 15_000m, 0);
 
     private static readonly FieldRequirement NotOnBilling = new(true, false);
     private static readonly FieldRequirement OnBilling = new(false, true);

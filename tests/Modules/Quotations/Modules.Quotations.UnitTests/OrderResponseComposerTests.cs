@@ -54,7 +54,8 @@ public sealed class OrderResponseComposerTests
             [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 119_000m, 0m, 19)],
             OrderPaymentStatus.PaymentPending, null, AdvisorId, [], Now,
             orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1004",
-            new ShippingDetails(null, null, null, 0m, 0, cashOnDelivery), null, null, OrderLineCosts.None);
+            ShippingDetails.None, null, null, OrderLineCosts.None,
+            paymentMode: cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid);
 
         var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
 

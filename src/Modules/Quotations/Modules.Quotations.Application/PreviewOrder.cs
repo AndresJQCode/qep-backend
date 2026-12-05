@@ -20,7 +20,9 @@ public sealed record PreviewOrderQuery(
     IReadOnlyCollection<OrderPaymentProofRequest> PaymentProofs,
     ShippingRequest? Shipping = null,
     Guid? BillingCompanyId = null,
-    IReadOnlyList<OrderItemAddition>? Gifts = null) : IQuery<OrderDetailDto>, IOrderDraft;
+    IReadOnlyList<OrderItemAddition>? Gifts = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : IQuery<OrderDetailDto>, IOrderDraft;
 
 public sealed class PreviewOrderValidator : OrderDraftValidator<PreviewOrderQuery>
 {
@@ -54,7 +56,7 @@ public sealed class PreviewOrderHandler(
             new OrderDraftInput(
                 query.TenantId, query.ClientId, advisorId, query.PaymentMethod, query.Notes, query.IsRetail,
                 query.GlobalScaleFloor, query.Parties, query.BillingAccount, query.Items, proofs,
-                AllowIncompleteCustomer: false, query.Shipping, query.BillingCompanyId, query.Gifts),
+                AllowIncompleteCustomer: false, query.Shipping, query.BillingCompanyId, query.Gifts, query.PaymentMode),
             now,
             cancellationToken);
 

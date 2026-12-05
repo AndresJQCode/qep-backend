@@ -735,7 +735,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
             var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
             var stored = await dbContext.Orders.SingleAsync(row => row.TenantId == tenantId, TestContext.Current.CancellationToken);
             stored.SetShipping(
-                new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19, false),
+                new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19),
                 stored.AdvisorId,
                 DateTimeOffset.UtcNow);
             await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);

@@ -18,7 +18,8 @@ public sealed class ExternalOrderShippingServiceTests
         ClientId, TenantId, "CUC-1", true, "Pedro Pérez", "3189023450", "Calle 40 20-40", false, false,
         Email: "pedro@test.co", CityId: CustomerCityId, CityName: "Bogotá", IdentificationNumber: "900123456");
 
-    private static Order NewOrder(QuotationParties? parties = null, ShippingDetails? shipping = null) =>
+    private static Order NewOrder(
+        QuotationParties? parties = null, ShippingDetails? shipping = null, PaymentMode paymentMode = PaymentMode.Prepaid) =>
         Order.CreateManual(
             OrderId.New(),
             TenantId,
@@ -32,7 +33,8 @@ public sealed class ExternalOrderShippingServiceTests
             Advisor,
             [],
             Now,
-            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            paymentMode: paymentMode);
 
     private static ExternalOrderShippingService Service(Order order, bool customerUnresolvable = false) =>
         new(
@@ -43,7 +45,9 @@ public sealed class ExternalOrderShippingServiceTests
     [Fact]
     public async Task WithoutAShippingPartyTheRecipientIsTheCustomerCard()
     {
-        var order = NewOrder(shipping: new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 11_900m, 19, true));
+        var order = NewOrder(
+            shipping: new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 11_900m, 19),
+            paymentMode: PaymentMode.CashOnDelivery);
 
         var snapshot = await Service(order).GetForShippingAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken);
 

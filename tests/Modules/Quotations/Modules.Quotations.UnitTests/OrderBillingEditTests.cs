@@ -42,7 +42,7 @@ public sealed class OrderBillingEditTests
     private static Order NewOrder(QuotationParties? parties = null, OrderHeader? header = null) =>
         Order.CreateManual(
             OrderId.New(), TenantId, "PED-2026-0001", header ?? Header, parties ?? QuotationParties.Empty,
-            Account, new ShippingDetails(null, null, null, 0m, 0, false), [Line],
+            Account, new ShippingDetails(null, null, null, 0m, 0), [Line],
             null, Advisor, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
 
     private static Order OrderWithRow(QuotationPartyDetails? row = null) =>

@@ -428,8 +428,8 @@ public sealed class ListOrdersHandlerTests
     public async Task ListCarriesTheExternalShippingTitleAndThePaymentMode()
     {
         var cashOnDelivery = NewShopifyRow(
-            "PED-2026-0001", "shop-1:1001", shipping: new ShippingDetails(null, null, null, 0m, 0, true),
-            externalShippingTitle: "Envío estándar");
+            "PED-2026-0001", "shop-1:1001", externalShippingTitle: "Envío estándar",
+            paymentMode: PaymentMode.CashOnDelivery);
         var handler = NewHandler(NewCustomerLookup(), cashOnDelivery, NewRow("PED-2026-0002", ClientId));
 
         var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
@@ -477,7 +477,8 @@ public sealed class ListOrdersHandlerTests
         string externalKey,
         string? browserIp = null,
         ShippingDetails? shipping = null,
-        string? externalShippingTitle = null) =>
+        string? externalShippingTitle = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid) =>
         Order.CreateExternal(
             OrderId.New(),
             TenantId,
@@ -504,6 +505,7 @@ public sealed class ListOrdersHandlerTests
             externalKey,
             externalShippingTitle,
             OrderLineCosts.None,
+            paymentMode: paymentMode,
             browserIp: browserIp);
 
     // Una cotización cualquiera: el doble de IQuotationRepository exige una, y los pedidos de estas

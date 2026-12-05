@@ -78,7 +78,7 @@ public sealed record OrderListItemDto(
     /// <summary>El nombre de la tienda de Shopify de la que vino; null en otro origen o sin conexión (spec 2026-12-05 §3.4).
     /// Resuelto por página.</summary>
     string? StoreName = null,
-    /// <summary><see cref="OrderPaymentModes"/> según la contraentrega del envío (spec 2026-12-05 §2.1).</summary>
+    /// <summary>Ver <see cref="OrderDto.PaymentMode"/>.</summary>
     string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary><c>PendingWholesaleApprovals</c>: el aviso «N pedidos de distribuidores esperan tu aprobación» (adenda), con los

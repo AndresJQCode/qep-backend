@@ -57,7 +57,8 @@ internal static class QuotationMapping
         [.. quotation.WithholdingVerdicts.Select(ToDto)],
         quotation.RequiresShipping,
         quotation.Kind.ToString(),
-        ProjectScopeDto.From(quotation.ProjectScope, quotation.Currency));
+        ProjectScopeDto.From(quotation.ProjectScope, quotation.Currency),
+        quotation.PaymentMode.ToString());
 
     /// <summary>El veredicto de una tasa tal como viaja (spec retenciones por UVT §6); el motivo, con el nombre del enum. La
     /// usa también el pedido.</summary>
