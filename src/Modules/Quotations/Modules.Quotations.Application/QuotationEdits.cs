@@ -63,6 +63,10 @@ public interface IQuotationEdits : IQuotationHeaderEdits
     /// </summary>
     ShippingRequest? Shipping { get; }
 
+    /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
+    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>», y sin envío, «consérvalo» (al crear, <c>Prepaid</c>).</summary>
+    string? PaymentMode { get; }
+
     /// <summary>El municipio de la operación que pidió el cuerpo (spec ReteICA por empresa §9.4, plan P1): ausente,
     /// <c>null</c> (el de la empresa) o un id.</summary>
     OperationCityChoice OperationCity { get; }
@@ -209,6 +213,10 @@ public abstract class QuotationEditsValidator<TEdits> : AbstractValidator<TEdits
         RuleFor(edits => edits.Shipping!)
             .SetValidator(new ShippingRequestValidator())
             .When(edits => edits.Shipping is not null);
+
+        RuleFor(edits => edits.PaymentMode)
+            .Must(PaymentModeChoice.IsValid)
+            .WithMessage(PaymentModeChoice.InvalidMessage);
 
         // Con SetValidator sobre la propiedad, los errores salen como `Project.…`, que es lo que pinta la pantalla.
         RuleFor(edits => edits.Project!)

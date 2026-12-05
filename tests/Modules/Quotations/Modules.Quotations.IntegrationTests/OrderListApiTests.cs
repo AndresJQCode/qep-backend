@@ -492,8 +492,8 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
                     tenantId, OrderSource.Shopify, "#5001", clientId, advisorId, "Cash on Delivery (COD)", null, null, account,
                     [new ExternalOrderLine(productId, productId, 1m, 11_900m, 0m, 19)],
                     OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow,
-                    new ShippingDetails(null, null, null, 0m, 0, CashOnDelivery: true),
-                    ExternalKey: "shop-1:5001", ExternalShippingTitle: "Envío estándar"),
+                    ShippingDetails.None,
+                    ExternalKey: "shop-1:5001", ExternalShippingTitle: "Envío estándar", PaymentMode: PaymentMode.CashOnDelivery),
                 TestContext.Current.CancellationToken);
         }
 

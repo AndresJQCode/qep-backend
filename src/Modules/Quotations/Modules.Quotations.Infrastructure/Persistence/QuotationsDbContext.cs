@@ -351,8 +351,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
     /// montos, el porcentaje y el recaudo son NOT NULL con default —las filas anteriores quedan "sin
     /// envío" y su total no cambia—; la transportadora y el modo, nulos. `carrier_id` no tiene FK:
     /// el documento guarda además el nombre (`carrier_name`) como foto, y una transportadora puede
-    /// desactivarse sin tocar lo ya emitido. `ProductsTotal` y `ShippingDetails` se derivan y no se
-    /// persisten.
+    /// desactivarse sin tocar lo ya emitido. `ProductsTotal`, `ShippingDetails` y `PaymentMode` se derivan y
+    /// no se persisten.
     /// </summary>
     private static void ConfigureFreight<TDocument>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TDocument> document)
         where TDocument : class
@@ -383,6 +383,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasDefaultValue(false);
         document.Ignore("ProductsTotal");
         document.Ignore("ShippingDetails");
+        // El medio de pago (spec 2026-12-05) se calcula sobre cash_on_delivery (D-3): sin columna propia.
+        document.Ignore("PaymentMode");
     }
 
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";

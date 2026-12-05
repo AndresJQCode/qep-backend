@@ -120,7 +120,7 @@ public sealed class BillingPersonTypeRequirementTests
                 AccountNumber = "7542",
                 Currency = "COP",
             },
-            new ShippingDetails(null, null, null, 0m, 0, false),
+            new ShippingDetails(null, null, null, 0m, 0),
             [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 11_900m, 0m, 19, new QuotationProductSnapshot("ABC", "Aceite"))],
             null, advisor, [], DateTimeOffset.UtcNow, orderDate: DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime));
         order.SetBilling(

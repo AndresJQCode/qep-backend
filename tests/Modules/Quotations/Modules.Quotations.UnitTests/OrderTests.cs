@@ -2297,7 +2297,7 @@ public sealed class OrderTests
     {
         var order = NewBuyerStoreOrder(Guid.CreateVersion7(), notes: "Entregar en portería");
 
-        order.SetShipping(new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false), Advisor, Now);
+        order.SetShipping(new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19), Advisor, Now);
         order.SetBilling(null, true, false, null, Advisor, Now);
 
         Assert.Equal("Entregar en portería", order.BuyerNotes);

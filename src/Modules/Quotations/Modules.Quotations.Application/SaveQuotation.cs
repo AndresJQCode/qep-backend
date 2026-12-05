@@ -30,7 +30,9 @@ public sealed record SaveQuotationCommand(
     OperationCityChoice OperationCity = default,
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
-    ProjectScopeRequest? Project = null) : ICommand<QuotationDto>, IQuotationEdits;
+    ProjectScopeRequest? Project = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : ICommand<QuotationDto>, IQuotationEdits;
 
 public sealed class SaveQuotationValidator : QuotationEditsValidator<SaveQuotationCommand>;
 

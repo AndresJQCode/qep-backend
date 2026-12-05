@@ -135,6 +135,7 @@ public sealed class QuotationDraftBuilder(
         && edits.BillingAccount is null
         && edits.BillingCompanyId is null
         && edits.Shipping is null
+        && edits.PaymentMode is null
         && edits.Items.Count == 0
         && edits.GlobalScaleFloor is null
         && !edits.IsRetail
@@ -164,6 +165,8 @@ public sealed class QuotationDraftBuilder(
         public bool IsRetail => Body.IsRetail;
 
         public ShippingRequest? Shipping => Body.Shipping;
+
+        public string? PaymentMode => Body.PaymentMode;
 
         public OperationCityChoice OperationCity => Body.OperationCity;
 

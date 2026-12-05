@@ -239,13 +239,17 @@ public sealed class Quotation
     /// <summary>Foto de la tasa del envío al fijar el valor; 0 fuera de COP.</summary>
     public int FreightTaxPercentage { get; private set; }
 
-    /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6).</summary>
+    /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6). Es la columna
+    /// <c>cash_on_delivery</c> (D-3 del spec 2026-12-05); el medio de pago se lee en <see cref="PaymentMode"/>.</summary>
     public bool CashOnDelivery { get; private set; }
 
-    /// <summary>Los seis campos del envío juntos. Se llama así, y no <c>Shipping</c>, porque ese nombre ya
-    /// es la parte de entrega (<see cref="Shipping"/>).</summary>
+    /// <summary>El medio de pago (spec 2026-12-05), calculado sobre <see cref="CashOnDelivery"/>: EF no lo mapea.</summary>
+    public PaymentMode PaymentMode => CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid;
+
+    /// <summary>Los cinco campos del envío juntos. Se llama así, y no <c>Shipping</c>, porque ese nombre ya
+    /// es la parte de entrega (<see cref="Shipping"/>). La contraentrega va aparte, en <see cref="PaymentMode"/>.</summary>
     public ShippingDetails ShippingDetails =>
-        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, FreightTaxPercentage, CashOnDelivery);
+        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, FreightTaxPercentage);
 
     public string? Notes { get; private set; }
 
@@ -686,6 +690,30 @@ public sealed class Quotation
         Touch(updatedBy, occurredAt);
     }
 
+    /// <summary>
+    /// Fija el medio de pago (spec 2026-12-05). Como <see cref="SetShipping"/>, valida contra la recogida que la
+    /// cotización ya tiene: con recogida la contraentrega se rechaza, como defensa (Application ya lo resuelve en
+    /// <c>Prepaid</c>). Con <paramref name="fieldKey"/>, el error lleva ese campo en <c>errors</c>. Devuelve <c>false</c>,
+    /// sin tocar la versión, si el medio no cambia.
+    /// </summary>
+    public bool SetPaymentMode(PaymentMode paymentMode, string? fieldKey, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        EnsureEditable();
+        if (paymentMode == PaymentMode)
+        {
+            return false;
+        }
+
+        if (paymentMode == PaymentMode.CashOnDelivery && IsStorePickup)
+        {
+            throw PaymentModeErrors.NotOnPickup("quotation.quotation", fieldKey);
+        }
+
+        CashOnDelivery = paymentMode == PaymentMode.CashOnDelivery;
+        Touch(updatedBy, occurredAt);
+        return true;
+    }
+
     private void AssignShipping(ShippingDetails shipping)
     {
         CarrierId = shipping.CarrierId;
@@ -694,7 +722,6 @@ public sealed class Quotation
         FreightAmount = shipping.FreightAmount;
         // Una empresa sin IVA no cobra IVA en el envío (spec 2026-11-17 §5.2), venga lo que venga.
         FreightTaxPercentage = ChargesVat ? shipping.FreightTaxPercentage : 0;
-        CashOnDelivery = shipping.CashOnDelivery;
     }
 
     /// <summary>

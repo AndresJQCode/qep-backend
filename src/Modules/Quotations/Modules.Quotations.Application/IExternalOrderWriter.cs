@@ -19,8 +19,10 @@ public sealed record ExternalOrderLine(
 /// El pedido que trae una integración. <see cref="Shipping"/> es el envío que cobró la plataforma (flete §10): no
 /// se valida contra el recaudo actual de la transportadora ni contra los modos de quién paga habilitados en el
 /// tenant (D-F18), porque ya se cobró allá. <see cref="ExternalKey"/> hace idempotente la creación (D-S23): con
-/// la misma clave, la segunda llamada devuelve el pedido que ya existe. <see cref="BrowserIp"/> es la IP del navegador tal como
-/// la trae la plataforma: el dominio la guarda canónica o, si no es una IP, como null (spec 2026-12-05 §3.1).
+/// la misma clave, la segunda llamada devuelve el pedido que ya existe. <see cref="PaymentMode"/> es el medio de pago,
+/// aparte del envío (spec 2026-12-05): la contraentrega ya no viaja en <see cref="Shipping"/>. <see cref="BrowserIp"/> es
+/// la IP del navegador tal como la trae la plataforma: el dominio la guarda canónica o, si no es una IP, como null
+/// (spec 2026-12-05 §3.1).
 /// </summary>
 public sealed record ExternalOrderDraft(
     Guid TenantId,
@@ -39,6 +41,7 @@ public sealed record ExternalOrderDraft(
     string? ExternalKey = null,
     string? ExternalShippingTitle = null,
     string? BuyerNotes = null,
+    PaymentMode PaymentMode = PaymentMode.Prepaid,
     string? BrowserIp = null);
 
 /// <summary><see cref="AlreadyExisted"/> dice que la clave externa ya tenía pedido y no se creó otro: el
@@ -119,12 +122,15 @@ public sealed record ExternalOrderEditState(
     string? BuyerNotes,
     string? Notes,
     // Spec 2026-11-17 R7: el IVA congelado del pedido; la integración recalcula sus precios con él.
-    bool ChargesVat = true);
+    bool ChargesVat = true,
+    // Spec 2026-12-05: el medio de pago, aparte de Shipping; la integración lo compara junto con el envío.
+    PaymentMode PaymentMode = PaymentMode.Prepaid);
 
 /// <summary>
 /// Spec 2026-11-14 §4: una edición de la plataforma para aplicar. Cada grupo en <c>null</c> no se toca;
 /// <see cref="BuyerNotes"/> sólo cuenta con <see cref="ReplaceBuyerNotes"/>. <see cref="ExpectedVersion"/> es la versión del
-/// pedido con la que se planeó: si cambió, <c>concurrency.conflict</c>.
+/// pedido con la que se planeó: si cambió, <c>concurrency.conflict</c>. <see cref="PaymentMode"/> es el medio de pago que
+/// trae la plataforma (spec 2026-12-05), aparte del envío; <c>null</c> no lo toca.
 /// </summary>
 public sealed record ExternalOrderEditDraft(
     Guid TenantId,
@@ -137,7 +143,8 @@ public sealed record ExternalOrderEditDraft(
     bool ReplaceBuyerNotes,
     string? BuyerNotes,
     string NotesLinePrefix,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    PaymentMode? PaymentMode = null);
 
 /// <summary>
 /// Spec 2026-11-14 §5: lo que el asesor corrige en un pedido de la plataforma. <see cref="ShippingParty"/> en <c>null</c> no toca la
@@ -327,7 +334,7 @@ public sealed class ExternalOrderService(
                     OrderId.New(), draft.TenantId, orderNumber, header, draft.Parties.ToDomain(), billingAccount, lines,
                     draft.PaymentStatus, draft.Notes, advisor, [], draft.OccurredAt, orderDate, draft.Source, draft.ExternalReference,
                     draft.Shipping ?? ShippingDetails.None, externalKey, draft.ExternalShippingTitle, costs, draft.BuyerNotes,
-                    draft.BrowserIp);
+                    draft.PaymentMode, draft.BrowserIp);
                 // Decisión del owner (spec 2026-10-27 §4): un pedido de una integración se precia siempre con el valor por
                 // defecto de su moneda, no con la regla del tenant. Se fija acá, explícito, y OrderPricingRecalculation
                 // lo mantiene así cuando el pedido se edita.
@@ -503,7 +510,8 @@ public sealed class ExternalOrderService(
                 draft.ShippingParty is null ? null : ToDetails(draft.ShippingParty),
                 draft.ReplaceBuyerNotes,
                 draft.BuyerNotes,
-                draft.NotesLinePrefix),
+                draft.NotesLinePrefix,
+                draft.PaymentMode),
             costs,
             draft.OccurredAt);
         if (!result.Any)
@@ -615,7 +623,8 @@ public sealed class ExternalOrderService(
             order.Shipping?.Country,
             order.BuyerNotes,
             order.Notes,
-            order.ChargesVat);
+            order.ChargesVat,
+            order.PaymentMode);
 
     // Sin auditoría ni historial acá (desvío S9): la entrada la escribe el consumidor, que sabe el sinónimo y el operador.
     // Un código del dominio que no es de los rechazos conocidos se propaga.

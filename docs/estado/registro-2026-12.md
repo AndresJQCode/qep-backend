@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-05 — Decisión del owner: **la suite completa del Mac corre a mano, sin horario** (ya no de noche; siempre antes de
   llevar `develop` a `main`), con Kiri (`-Engine Kiri`); CLAUDE.md, flujo.md y README al día (merge `6e78dc60c`, tarjeta `Z2ITgmYe`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Contraentrega como medio de pago, fase 1**: `paymentMode` en los requests y en las respuestas
+  de cotización y pedido, aditivo junto a `shipping.cashOnDelivery`, sin migración (rama `feature/payment-mode-fase-1`, tarjeta `J9aRScRK`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Fila de pedidos: IP del navegador, tienda, envío y modo de pago**: `GET /orders` suma
   `browserIp`/`browserIpOrderCount`/`storeName`/`externalShippingTitle`/`paymentMode`, purga a 180 días y `customers/redact` borra la IP (merge `02a6e3197`, tarjeta `2rzvUhDq`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: icono de la app (PWA)**: dueño de archivo `FileOwnerType.StoreIcon`, variantes

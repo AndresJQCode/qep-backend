@@ -19,7 +19,9 @@ public sealed record CreateOrderCommand(
     IReadOnlyList<OrderItemAddition> Items,
     IReadOnlyCollection<OrderPaymentProofRequest> PaymentProofs,
     ShippingRequest? Shipping = null,
-    IReadOnlyList<OrderItemAddition>? Gifts = null) : ICommand<OrderDetailDto>, IOrderDraft;
+    IReadOnlyList<OrderItemAddition>? Gifts = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : ICommand<OrderDetailDto>, IOrderDraft;
 
 /// <summary>Lo que comparten crear y previsualizar un pedido: el mismo cuerpo, las mismas reglas.</summary>
 public interface IOrderDraft
@@ -40,6 +42,10 @@ public interface IOrderDraft
 
     /// <summary>La entrega por envío (spec 2026-10-17 §5.4); null es "sin envío".</summary>
     ShippingRequest? Shipping { get; }
+
+    /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
+    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>»; sin envío, <c>Prepaid</c> (D-4).</summary>
+    string? PaymentMode { get; }
 
     /// <summary>Los regalos (spec 2026-11-23): variante y cantidad, a precio de lista con el 100 % de descuento. Null es
     /// «sin regalos». <see cref="Items"/> sigue siendo sólo las líneas pagadas.</summary>
@@ -106,6 +112,10 @@ public abstract class OrderDraftValidator<TDraft> : AbstractValidator<TDraft>
         RuleFor(draft => draft.Shipping!)
             .SetValidator(new ShippingRequestValidator())
             .When(draft => draft.Shipping is not null);
+
+        RuleFor(draft => draft.PaymentMode)
+            .Must(PaymentModeChoice.IsValid)
+            .WithMessage(PaymentModeChoice.InvalidMessage);
     }
 }
 
@@ -176,7 +186,8 @@ public sealed class CreateOrderHandler(
                 new OrderDraftInput(
                     command.TenantId, command.ClientId, advisorId, command.PaymentMethod, command.Notes,
                     command.IsRetail, command.GlobalScaleFloor, command.Parties, command.BillingAccount,
-                    command.Items, proofs, AllowIncompleteCustomer: false, command.Shipping, Gifts: command.Gifts),
+                    command.Items, proofs, AllowIncompleteCustomer: false, command.Shipping, Gifts: command.Gifts,
+                    PaymentMode: command.PaymentMode),
                 orderNumber,
                 now,
                 cancellationToken);

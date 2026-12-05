@@ -26,7 +26,7 @@ public sealed class CompanyVatTests
     };
 
     private static ShippingDetails ChargedFreight(int taxPercentage = 19) =>
-        new(null, null, FreightChargeMode.Charged, 11_900m, taxPercentage, false);
+        new(null, null, FreightChargeMode.Charged, 11_900m, taxPercentage);
 
     private static Quotation NewQuotation(QuotationBillingAccount? account, bool customerVatSurplus = false)
     {

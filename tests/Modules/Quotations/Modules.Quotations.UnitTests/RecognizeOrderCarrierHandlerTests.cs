@@ -16,7 +16,7 @@ public sealed class RecognizeOrderCarrierHandlerTests
     private static readonly DateTimeOffset Now = new(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
 
     private static readonly ShippingDetails ChargedShipping =
-        new(null, null, FreightChargeMode.Charged, 15_000m, 19, false);
+        new(null, null, FreightChargeMode.Charged, 15_000m, 19);
 
     [Fact]
     public async Task RecognizeWithoutSettingsUpdateAndRememberThrows403()
@@ -103,7 +103,8 @@ public sealed class RecognizeOrderCarrierHandlerTests
     public async Task RecognizeCashOnDeliveryWithNonCollectingCarrierThrows()
     {
         var order = NewExternal(
-            new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 19, true), OrderPaymentStatus.PaymentPending);
+            new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 19), OrderPaymentStatus.PaymentPending,
+            paymentMode: PaymentMode.CashOnDelivery);
         var carrier = NewCarrier(supportsCashOnDelivery: false);
 
         await AssertCodeAsync(
@@ -126,7 +127,7 @@ public sealed class RecognizeOrderCarrierHandlerTests
         var detail = await handler.HandleAsync(Command(order, carrier), TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            new ShippingDetails(carrier.Id.Value, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false),
+            new ShippingDetails(carrier.Id.Value, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19),
             order.ShippingDetails);
         Assert.Equal(totalBefore, order.Total);
         Assert.Equal([Title], carrier.ExternalNames);
@@ -155,7 +156,8 @@ public sealed class RecognizeOrderCarrierHandlerTests
     private static Order NewExternal(
         ShippingDetails shipping,
         OrderPaymentStatus paymentStatus = OrderPaymentStatus.FullPaymentReceived,
-        string? title = Title)
+        string? title = Title,
+        PaymentMode paymentMode = PaymentMode.Prepaid)
     {
         var line = new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 10m, 11_900m, 0m, 19);
         return Order.CreateExternal(
@@ -164,7 +166,7 @@ public sealed class RecognizeOrderCarrierHandlerTests
             new QuotationParties(null, null, IsStorePickup: false), OrderBuilders.BillingAccount,
             [line], paymentStatus, null, Advisor, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
             OrderSource.Shopify, "#1001", shipping, "shop-1:1001", title,
-            OrderCostFixtures.WithoutCosts([line]));
+            OrderCostFixtures.WithoutCosts([line]), paymentMode: paymentMode);
     }
 
     private static RecognizeOrderCarrierHandler NewHandler(Order order, Carrier carrier) =>
