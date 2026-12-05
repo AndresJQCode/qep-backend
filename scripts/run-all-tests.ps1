@@ -20,7 +20,7 @@
   Omite la compilación previa.
 
 .PARAMETER Engine
-  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (sólo Windows; en el Mac, Docker).
+  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (Windows y Mac).
 
 .OUTPUTS
   TestResults/report.md (resumen y fallas) y TestResults/progress.log, que se actualizan al empezar y al terminar cada
