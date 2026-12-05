@@ -335,6 +335,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `warehouse_shift_schedules.time_zone` nula = la del tenant (`ITenantClock`), y la efectiva sale calculada en el DTO. No la pases a
   `UpdateWarehouseRequest`: es posicional y obligatorio, y una consola vieja que no la mande la borraría en cada edición de la bodega. Se
   valida como `Tenant.ValidateTimeZone` (IANA, `ShiftTimeZones`, repetido porque el dominio de Wms no ve el de Tenancy).
+- **El país de la bodega se lee del tenant sólo al sembrar la principal** (spec 2026-12-05, D-4): `PrincipalWarehouseProvisioner`
+  consulta `ITenantDirectory` en la rama que crea, y `CO` si no hay ajustes regionales; el alta y la edición nunca lo leen. A
+  diferencia de la zona horaria, `Country` sí va en `UpdateWarehouseRequest`, y por la regla 1 aprobada **un `PUT` sin `country` se lee
+  `CO`**: un cliente viejo que edite una bodega de afuera la vuelve colombiana y le quita `city_name` y `region_id` (spec §9). Fuera de
+  `CO` el DTO nunca muestra la ciudad DIVIPOLA aunque un pod viejo la haya escrito, y `region_id` es referencia blanda a Geography,
+  como `city_id`: si la región desaparece, `Region` sale nula.
 - **Las horas de los turnos son puras y no leen el reloj** (`ShiftScheduleCalculator`): reciben el instante y la zona. Local → UTC con las
   reglas de `TenantCalendar` (hueco → primer instante válido; ambigua → la primera). Los días de un turno son los días en que **empieza**
   (máscara `1 << DayOfWeek`), el turno pertenece al día en que empieza y la ventana de inicio anticipado es la tolerancia (D-3). Los solapes
