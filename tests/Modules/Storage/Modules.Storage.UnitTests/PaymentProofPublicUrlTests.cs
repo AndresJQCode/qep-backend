@@ -48,7 +48,7 @@ public sealed class PaymentProofPublicUrlTests
         // plantilla (dueños de sistema) quedan fuera siempre (fix round 1 del Bloque D).
         Assert.Equal(
             [FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate,
-                FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.StoreIcon],
+                FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
             repository.LastExcludedOwnerTypes!.Order());
     }
 

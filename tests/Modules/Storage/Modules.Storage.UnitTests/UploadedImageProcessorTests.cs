@@ -147,6 +147,7 @@ public sealed class UploadedImageProcessorTests
     [InlineData(FileOwnerType.Product, true)]
     [InlineData(FileOwnerType.Store, true)]
     [InlineData(FileOwnerType.StoreIcon, true)]
+    [InlineData(FileOwnerType.StoreMobileBanner, true)]
     [InlineData(FileOwnerType.Tenant, true)]
     [InlineData(FileOwnerType.MessageTemplate, true)]
     [InlineData(FileOwnerType.ChatbotMedia, false)]
@@ -170,10 +171,12 @@ public sealed class UploadedImageProcessorTests
         }
     }
 
-    // Cada dueño pide su perfil: catálogo a 1600 px, banner a 2400 y comprobante a 2000, los tres en WebP con pérdida.
+    // Cada dueño pide su perfil: catálogo a 1600 px, banner a 2400 y comprobante a 2000, los tres en WebP con pérdida. El banner de
+    // celular usa todavía el perfil del banner (spec 2026-12-05; la rebanada 2 le da el suyo).
     [Theory]
     [InlineData(FileOwnerType.Product, 1600)]
     [InlineData(FileOwnerType.Store, 2400)]
+    [InlineData(FileOwnerType.StoreMobileBanner, 2400)]
     [InlineData(FileOwnerType.PaymentProof, 2000)]
     public async Task EachOwnerShrinksToTheLongSideOfItsProfile(FileOwnerType ownerType, int longSide)
     {

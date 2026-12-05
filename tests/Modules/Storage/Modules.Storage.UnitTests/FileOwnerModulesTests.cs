@@ -53,6 +53,18 @@ public sealed class FileOwnerModulesTests
         Assert.True(ProcessedImageOwners.Includes(FileOwnerType.StoreIcon));
     }
 
+    // Spec 2026-12-05 (banner de escritorio y de celular): la versión de celular del banner es de la tienda, como la de escritorio; la
+    // sube un miembro por POST /files y la lee el adaptador de Store, y se reemplaza por su versión procesada.
+    [Fact]
+    public void TheStoreMobileBannerBelongsToTheStoreAndIsUploadedByMembers()
+    {
+        Assert.Same(TenantModuleKeys.Store, FileOwnerModules.ModuleOf(FileOwnerType.StoreMobileBanner));
+        Assert.False(SystemOwnedFiles.Includes(FileOwnerType.StoreMobileBanner));
+        Assert.False(ServerGeneratedFiles.Includes(FileOwnerType.StoreMobileBanner));
+        Assert.True(FileOwnerModules.IsReferenceableByOtherModules(FileOwnerType.StoreMobileBanner));
+        Assert.True(ProcessedImageOwners.Includes(FileOwnerType.StoreMobileBanner));
+    }
+
     // Spec 2026-11-17 (imagen de encabezado de plantilla): la imagen es de Mensajería.
     [Fact]
     public void AMessageTemplateFileBelongsToMessaging()
@@ -132,7 +144,8 @@ public sealed class FileOwnerModulesTests
         Assert.Equal([FileOwnerType.WmsExport], ServerGeneratedFiles.OwnerTypes);
         Assert.Equal(
             [FileOwnerType.User, FileOwnerType.Entity, FileOwnerType.System, FileOwnerType.Product, FileOwnerType.PaymentProof,
-                FileOwnerType.Tenant, FileOwnerType.Store, FileOwnerType.WmsEvidence, FileOwnerType.StoreIcon],
+                FileOwnerType.Tenant, FileOwnerType.Store, FileOwnerType.WmsEvidence, FileOwnerType.StoreIcon,
+                FileOwnerType.StoreMobileBanner],
             Enum.GetValues<FileOwnerType>().Except(SystemOwnedFiles.OwnerTypes).Except(ServerGeneratedFiles.OwnerTypes).Order());
     }
 
@@ -141,7 +154,8 @@ public sealed class FileOwnerModulesTests
     {
         Assert.Equal(
             [FileOwnerType.User, FileOwnerType.Entity, FileOwnerType.System, FileOwnerType.Product, FileOwnerType.PaymentProof,
-                FileOwnerType.Tenant, FileOwnerType.Store, FileOwnerType.WmsEvidence, FileOwnerType.StoreIcon],
+                FileOwnerType.Tenant, FileOwnerType.Store, FileOwnerType.WmsEvidence, FileOwnerType.StoreIcon,
+                FileOwnerType.StoreMobileBanner],
             Enum.GetValues<FileOwnerType>().Where(FileOwnerModules.IsReferenceableByOtherModules).Order());
     }
 
@@ -150,14 +164,14 @@ public sealed class FileOwnerModulesTests
     {
         // store depende de orders: apagar orders apaga también el banner de la tienda.
         Assert.Equal(
-            [FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.StoreIcon],
+            [FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(
                 TenantModuleKeys.All.Except([TenantModuleKeys.Orders]))).Order());
         // support no tiene dependencias: sólo sale con su propio módulo apagado.
         Assert.Equal(
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.SupportTicket,
                 FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.WmsEvidence,
-                FileOwnerType.WmsExport, FileOwnerType.StoreIcon],
+                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.Empty).Order());
         Assert.Empty(FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(TenantModuleKeys.All)));
     }
@@ -169,7 +183,7 @@ public sealed class FileOwnerModulesTests
     {
         Assert.Equal(
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.WmsEvidence,
-                FileOwnerType.WmsExport, FileOwnerType.StoreIcon],
+                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(
                 TenantModuleKeys.All.Except([TenantModuleKeys.Catalog]))).Order());
     }
@@ -179,6 +193,7 @@ public sealed class FileOwnerModulesTests
     [InlineData(FileOwnerType.PaymentProof, "orders")]
     [InlineData(FileOwnerType.Store, "store")]
     [InlineData(FileOwnerType.StoreIcon, "store")]
+    [InlineData(FileOwnerType.StoreMobileBanner, "store")]
     [InlineData(FileOwnerType.SupportTicket, "support")]
     public async Task AFileWhoseModuleIsOffIsForbidden(FileOwnerType ownerType, string module)
     {
