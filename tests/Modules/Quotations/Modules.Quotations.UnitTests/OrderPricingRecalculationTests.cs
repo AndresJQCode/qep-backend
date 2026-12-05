@@ -64,7 +64,7 @@ public sealed class OrderPricingRecalculationTests
             QuotationParties.Empty, BillingAccount, ShippingDetails.None,
             [new OrderLineInput(productId, productId, 1m, 150_000m, 5m, 19)],
             null, AdvisorId, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
-        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 60_000m, 19, false), AdvisorId, Now);
+        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 60_000m, 19), AdvisorId, Now);
         var settings = QuotationSettings.Create(6, new Dictionary<string, decimal> { ["COP"] = 200_000m });
 
         await OrderPricingRecalculation.ApplyAsync(

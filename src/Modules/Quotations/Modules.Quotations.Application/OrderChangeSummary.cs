@@ -100,13 +100,16 @@ public static class OrderChangeSummary
     public static string BuyerNotesEdited() => "Editó la nota del cliente.";
 
     /// <summary>El cambio de envío de un pedido pendiente (spec 2026-10-17 §5.4), con los textos de la
-    /// cotización. <c>null</c> si nada de lo que se cuenta cambió.</summary>
-    public static string? ShippingChanged(ShippingDetails before, ShippingDetails after, HistoryFormat format)
+    /// cotización. La contraentrega sigue contándose acá aunque ya sea el medio de pago (spec 2026-12-05): el texto no
+    /// cambia. <c>null</c> si nada de lo que se cuenta cambió.</summary>
+    public static string? ShippingChanged(
+        ShippingDetails before, PaymentMode paymentBefore, ShippingDetails after, PaymentMode paymentAfter,
+        HistoryFormat format)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         var changes = new List<string>(4);
-        QuotationChangeSummary.AppendFreight(changes, before, after, format);
+        QuotationChangeSummary.AppendFreight(changes, before, paymentBefore, after, paymentAfter, format);
         return changes.Count == 0 ? null : Trim($"Editó {string.Join(", ", changes)}.");
     }
 

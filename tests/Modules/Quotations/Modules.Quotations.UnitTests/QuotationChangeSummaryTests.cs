@@ -229,7 +229,7 @@ public sealed class QuotationChangeSummaryTests
             CarrierName = "Coordinadora",
             FreightChargeMode = FreightChargeMode.Charged,
             FreightAmount = 15000m,
-            CashOnDelivery = true,
+            PaymentMode = PaymentMode.CashOnDelivery,
         };
 
         Assert.Equal(

@@ -10,6 +10,8 @@ namespace Modules.Quotations.Domain;
 /// las líneas que empiezan por <see cref="NotesLinePrefix"/> (la dirección cruda que se anotó mientras no había parte).</item>
 /// <item><see cref="BuyerNotes"/> sólo se escribe con <see cref="ReplaceBuyerNotes"/>: <c>null</c> también es un valor (la nota
 /// se borró en la plataforma).</item>
+/// <item><see cref="PaymentMode"/> es el medio de pago que trae la plataforma (spec 2026-12-05), aparte del envío. En el
+/// historial cuenta como parte del grupo del envío, como cuando la contraentrega vivía adentro.</item>
 /// </list>
 /// </summary>
 public sealed record ExternalOrderEdit(
@@ -18,7 +20,8 @@ public sealed record ExternalOrderEdit(
     QuotationPartyDetails? ShippingParty,
     bool ReplaceBuyerNotes,
     string? BuyerNotes,
-    string NotesLinePrefix);
+    string NotesLinePrefix,
+    PaymentMode? PaymentMode = null);
 
 /// <summary>Qué grupos cambiaron de verdad: un grupo que llegó igual a lo que el pedido ya tenía no cuenta.</summary>
 public sealed record ExternalOrderEditResult(bool LinesChanged, bool ShippingChanged, bool PartyChanged, bool BuyerNotesChanged)

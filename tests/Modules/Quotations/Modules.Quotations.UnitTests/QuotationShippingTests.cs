@@ -39,7 +39,7 @@ public sealed class QuotationShippingTests
         var quotation = QuotationWithALineOf119000();
 
         quotation.SetShipping(
-            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false),
+            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19),
             Advisor, Now);
 
         Assert.Equal(134_000m, quotation.Total);
@@ -55,7 +55,7 @@ public sealed class QuotationShippingTests
         var quotation = NewQuotation(isStorePickup: true);
 
         var error = Assert.Throws<QuotationsDomainException>(() => quotation.SetShipping(
-            new ShippingDetails(CarrierId, "Coordinadora", null, 0m, 0, false), Advisor, Now));
+            new ShippingDetails(CarrierId, "Coordinadora", null, 0m, 0), Advisor, Now));
 
         Assert.Equal("quotation.quotation.shipping_not_allowed_on_pickup", error.Code);
     }
@@ -76,7 +76,7 @@ public sealed class QuotationShippingTests
         var quotation = NewQuotation();
 
         var error = Assert.Throws<QuotationsDomainException>(() => quotation.SetShipping(
-            new ShippingDetails(null, null, FreightChargeMode.Charged, 0m, 19, false), Advisor, Now));
+            new ShippingDetails(null, null, FreightChargeMode.Charged, 0m, 19), Advisor, Now));
 
         Assert.Equal("quotation.quotation.freight_amount_required", error.Code);
     }
@@ -89,7 +89,7 @@ public sealed class QuotationShippingTests
         var quotation = NewQuotation();
 
         var error = Assert.Throws<QuotationsDomainException>(() => quotation.SetShipping(
-            new ShippingDetails(null, null, mode, 5_000m, 0, false), Advisor, Now));
+            new ShippingDetails(null, null, mode, 5_000m, 0), Advisor, Now));
 
         Assert.Equal("quotation.quotation.freight_amount_not_allowed", error.Code);
     }
@@ -102,7 +102,7 @@ public sealed class QuotationShippingTests
         var quotation = NewQuotation();
 
         var error = Assert.Throws<QuotationsDomainException>(() => quotation.SetShipping(
-            new ShippingDetails(null, null, FreightChargeMode.Charged, amount, 19, false), Advisor, Now));
+            new ShippingDetails(null, null, FreightChargeMode.Charged, amount, 19), Advisor, Now));
 
         Assert.Equal("quotation.quotation.freight_amount_invalid", error.Code);
     }
@@ -114,7 +114,7 @@ public sealed class QuotationShippingTests
         var quotation = QuotationWithALineOf119000();
 
         quotation.SetShipping(
-            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.OnDelivery, 15_000m, 19, false),
+            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.OnDelivery, 15_000m, 19),
             Advisor, Now);
 
         Assert.Equal(119_000m, quotation.Total);
@@ -128,7 +128,7 @@ public sealed class QuotationShippingTests
     {
         var quotation = QuotationWithALineOf119000();
 
-        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false), Advisor, Now);
+        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19), Advisor, Now);
 
         Assert.Null(quotation.CarrierId);
         Assert.Equal(134_000m, quotation.Total);
@@ -140,9 +140,9 @@ public sealed class QuotationShippingTests
     {
         var quotation = NewQuotation();
 
-        quotation.SetShipping(new ShippingDetails(null, null, null, 0m, 0, true), Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
 
-        Assert.True(quotation.CashOnDelivery);
+        Assert.Equal(PaymentMode.CashOnDelivery, quotation.PaymentMode);
     }
 
     [Fact]
@@ -163,8 +163,9 @@ public sealed class QuotationShippingTests
     {
         var quotation = NewQuotation();
         quotation.SetShipping(
-            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, true),
+            new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19),
             Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
 
         quotation.UpdateDetails(
             new DateOnly(2026, 11, 1), null, null, QuotationParties.Empty, Account("USD"), repricing: null,
@@ -175,14 +176,14 @@ public sealed class QuotationShippingTests
         Assert.Equal(0m, quotation.FreightAmount);
         Assert.Equal(0, quotation.FreightTaxPercentage);
         Assert.Equal((0m, 0m), (quotation.FreightSubtotal, quotation.FreightTaxAmount));
-        Assert.Equal((CarrierId, "Coordinadora", true), (quotation.CarrierId, quotation.CarrierName, quotation.CashOnDelivery));
+        Assert.Equal((CarrierId, "Coordinadora", true), (quotation.CarrierId, quotation.CarrierName, quotation.PaymentMode == PaymentMode.CashOnDelivery));
     }
 
     [Fact]
     public void KeepingTheCurrencyKeepsTheFreight()
     {
         var quotation = NewQuotation();
-        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false), Advisor, Now);
+        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19), Advisor, Now);
 
         quotation.UpdateDetails(
             new DateOnly(2026, 11, 1), null, null, QuotationParties.Empty, Account("COP"), repricing: null,
@@ -197,7 +198,7 @@ public sealed class QuotationShippingTests
     {
         var quotation = NewQuotation(currency: "USD");
 
-        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 50.5m, 19, false), Advisor, Now);
+        quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 50.5m, 19), Advisor, Now);
 
         Assert.Equal(0, quotation.FreightTaxPercentage);
         Assert.Equal((50.5m, 0m), (quotation.FreightSubtotal, quotation.FreightTaxAmount));
@@ -208,11 +209,13 @@ public sealed class QuotationShippingTests
     public void ShippingDetailsReflectsTheStoredFields()
     {
         var quotation = NewQuotation();
-        var shipping = new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Free, 0m, 0, true);
+        var shipping = new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Free, 0m, 0);
 
         quotation.SetShipping(shipping, Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
 
         Assert.Equal(shipping, quotation.ShippingDetails);
+        Assert.Equal(PaymentMode.CashOnDelivery, quotation.PaymentMode);
     }
 
     // ---- requiresShipping (spec 2026-11-18 §5) ----

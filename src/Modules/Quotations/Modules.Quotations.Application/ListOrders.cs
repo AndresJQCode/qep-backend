@@ -66,7 +66,9 @@ public sealed record OrderListItemDto(
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
     /// <summary>Ver <see cref="OrderDto.Kind"/>.</summary>
-    string Kind = "Standard");
+    string Kind = "Standard",
+    /// <summary>Ver <see cref="OrderDto.PaymentMode"/>.</summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary><c>PendingWholesaleApprovals</c>: el aviso «N pedidos de distribuidores esperan tu aprobación» (adenda), con los
 /// filtros vigentes salvo el de estado.</summary>

@@ -1446,7 +1446,7 @@ public sealed class OrdersExportProcessorTests
     public async Task CarrierColumnUsesTheOrdersCarrier()
     {
         var writer = new RecordingExportWorkbookWriter();
-        var shipping = new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19, false);
+        var shipping = new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19);
 
         await NewProcessor(
                 new StubOrderListRepository(NewRow("PED-2026-0001", shipping: shipping)),
@@ -1461,7 +1461,7 @@ public sealed class OrdersExportProcessorTests
     public async Task CarrierColumnFallsBackToCoordinadoraWithoutCarrier()
     {
         var writer = new RecordingExportWorkbookWriter();
-        var shipping = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0, false);
+        var shipping = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0);
 
         await NewProcessor(
                 new StubOrderListRepository(NewRow("PED-2026-0001", shipping: shipping)),
@@ -1492,7 +1492,7 @@ public sealed class OrdersExportProcessorTests
     {
         var cells = await FreightCellsAsync(NewRow(
             "PED-2026-0001",
-            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19, false)));
+            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19)));
 
         Assert.Equal(
             [ExportCell.OfNumber(15_000m), ExportCell.OfNumber(12_605.04m), ExportCell.OfNumber(2_394.96m),
@@ -1505,7 +1505,7 @@ public sealed class OrdersExportProcessorTests
     {
         var cells = await FreightCellsAsync(NewRow(
             "PED-2026-0001",
-            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Free, 0m, 0, false)));
+            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Free, 0m, 0)));
 
         Assert.Equal(
             [ExportCell.OfNumber(0m), ExportCell.OfNumber(0m), ExportCell.OfNumber(0m),
@@ -1518,7 +1518,7 @@ public sealed class OrdersExportProcessorTests
     {
         var cells = await FreightCellsAsync(NewRow(
             "PED-2026-0001",
-            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.OnDelivery, 0m, 0, false)));
+            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.OnDelivery, 0m, 0)));
 
         Assert.Equal(
             [ExportCell.OfText(string.Empty), ExportCell.OfNumber(0m), ExportCell.OfNumber(0m),
@@ -1547,7 +1547,8 @@ public sealed class OrdersExportProcessorTests
     {
         var cells = await FreightCellsAsync(NewRow(
             "PED-2026-0001",
-            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Free, 0m, 0, true)));
+            shipping: new ShippingDetails(null, "Servientrega", FreightChargeMode.Free, 0m, 0),
+            paymentMode: PaymentMode.CashOnDelivery));
 
         Assert.Equal(ExportCell.OfText("Sí"), cells[4]);
     }
@@ -3156,7 +3157,9 @@ public sealed class OrdersExportProcessorTests
         // Spec 2026-11-16: la fecha del pedido, si no es el día de `at`.
         DateOnly? orderDate = null,
         // Spec 2026-11-18: el tipo de cada línea de `items`, por índice; ausente, físico.
-        IReadOnlyList<ProductKind>? kinds = null)
+        IReadOnlyList<ProductKind>? kinds = null,
+        // Spec 2026-12-05: la contraentrega es el medio de pago, no un dato del envío.
+        PaymentMode paymentMode = PaymentMode.Prepaid)
     {
         var occurredAt = at ?? Now;
         var proofInputs = (proofs ?? [.. (publicKeys ?? []).Select(publicKey => (10_000m, publicKey))])
@@ -3180,7 +3183,8 @@ public sealed class OrdersExportProcessorTests
             AdvisorId,
             proofInputs,
             occurredAt,
-            orderDate: orderDate ?? DateOnly.FromDateTime(occurredAt.UtcDateTime));
+            orderDate: orderDate ?? DateOnly.FromDateTime(occurredAt.UtcDateTime),
+            paymentMode: paymentMode);
     }
 
     private static OrdersExportProcessor NewProcessor(

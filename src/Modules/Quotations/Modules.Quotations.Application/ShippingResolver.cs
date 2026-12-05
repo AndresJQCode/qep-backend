@@ -24,11 +24,18 @@ public sealed class ShippingResolver(
     /// contraentrega se comprueba sólo si la transportadora es nueva o se prende ahora; el modo se compara con
     /// los activos del tenant sólo si cambió; y la tasa se lee sólo si el envío cobrado en COP cambió de modo o
     /// de valor.
+    ///
+    /// La contraentrega ya no viene en <paramref name="request"/> sino en <paramref name="payment"/>, el medio efectivo
+    /// que eligió <see cref="PaymentModeChoice"/> (spec 2026-12-05), y <paramref name="currentPayment"/> es el que tiene
+    /// el documento. El medio lo fija el handler después, con <c>SetPaymentMode</c>: acá sólo se comprueba que la
+    /// transportadora recaude, y si la contraentrega llegó por <c>paymentMode</c> el error marca ese campo.
     /// </summary>
     public async Task<ShippingDetails?> ResolveAsync(
         Guid tenantId,
         ShippingRequest? request,
         ShippingDetails current,
+        PaymentModeChoice payment,
+        PaymentMode currentPayment,
         bool isStorePickup,
         string currency,
         bool chargesVat,
@@ -43,9 +50,18 @@ public sealed class ShippingResolver(
             return current == ShippingDetails.None ? null : ShippingDetails.None;
         }
 
-        // 2. Un frontend que todavía no manda el envío no lo borra.
+        var cashOnDelivery = (payment.Mode ?? currentPayment) == PaymentMode.CashOnDelivery;
+        var turnedOnNow = cashOnDelivery && currentPayment != PaymentMode.CashOnDelivery;
+
+        // 2. Un frontend que todavía no manda el envío no lo borra. Si prende la contraentrega por paymentMode, la
+        // transportadora guardada tiene que recaudar: es «al prender la contraentrega», como en el paso 4.
         if (request is null)
         {
+            if (turnedOnNow && current.CarrierId is { } storedId)
+            {
+                await EnsureCollectsAsync(tenantId, storedId, chosen: null, payment, errorPrefix, cancellationToken);
+            }
+
             return null;
         }
 
@@ -77,24 +93,9 @@ public sealed class ShippingResolver(
         // 4. La contraentrega con una transportadora que no recauda es una contradicción que se puede
         // detectar. Sólo al elegirla o al prender la contraentrega: si la transportadora deja de recaudar
         // después, el documento conserva lo elegido.
-        if (request.CashOnDelivery && carrierId is { } collectingId)
+        if (cashOnDelivery && carrierId is { } collectingId && (chosen is not null || turnedOnNow))
         {
-            var turnedOnNow = !current.CashOnDelivery;
-            if (chosen is not null || turnedOnNow)
-            {
-                var carrier = chosen
-                    ?? await carriers.FindAsync(tenantId, new CarrierId(collectingId), cancellationToken)
-                    // La guardada ya no se encuentra: no se puede afirmar que recaude.
-                    ?? throw new QuotationsDomainException(
-                        $"{errorPrefix}.carrier_not_available",
-                        "The carrier does not exist or is no longer active.");
-                if (!carrier.SupportsCashOnDelivery)
-                {
-                    throw new QuotationsDomainException(
-                        $"{errorPrefix}.cash_on_delivery_not_supported",
-                        "The carrier does not collect cash on delivery.");
-                }
-            }
+            await EnsureCollectsAsync(tenantId, collectingId, chosen, payment, errorPrefix, cancellationToken);
         }
 
         // 5. El modo: uno que el tenant apagó no se puede elegir (spec §4.4). Como la transportadora, sólo al
@@ -126,7 +127,32 @@ public sealed class ShippingResolver(
                 : await FreightTaxPercentageAsync(tenantId, errorPrefix, cancellationToken);
         }
 
-        return new ShippingDetails(carrierId, carrierName, mode, amount, taxPercentage, request.CashOnDelivery);
+        return new ShippingDetails(carrierId, carrierName, mode, amount, taxPercentage);
+    }
+
+    private async Task EnsureCollectsAsync(
+        Guid tenantId,
+        Guid carrierId,
+        Carrier? chosen,
+        PaymentModeChoice payment,
+        string errorPrefix,
+        CancellationToken cancellationToken)
+    {
+        var carrier = chosen
+            ?? await carriers.FindAsync(tenantId, new CarrierId(carrierId), cancellationToken)
+            // La guardada ya no se encuentra: no se puede afirmar que recaude.
+            ?? throw new QuotationsDomainException(
+                $"{errorPrefix}.carrier_not_available",
+                "The carrier does not exist or is no longer active.");
+        if (!carrier.SupportsCashOnDelivery)
+        {
+            const string message = "The carrier does not collect cash on delivery.";
+            var code = $"{errorPrefix}.cash_on_delivery_not_supported";
+            throw payment.ErrorFieldKey is { } fieldKey
+                ? new QuotationsDomainException(
+                    code, message, new Dictionary<string, string[]>(StringComparer.Ordinal) { [fieldKey] = [message] })
+                : new QuotationsDomainException(code, message);
+        }
     }
 
     /// <summary>

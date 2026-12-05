@@ -356,12 +356,17 @@ public sealed class Order
     public int FreightTaxPercentage { get; private set; }
 
     /// <summary>El pedido se cobra contraentrega (spec 2026-10-17 flete §6): nace
-    /// <see cref="OrderPaymentStatus.PaymentPending"/> y el giro se registra con un comprobante.</summary>
+    /// <see cref="OrderPaymentStatus.PaymentPending"/> y el giro se registra con un comprobante. Es la columna
+    /// <c>cash_on_delivery</c> (D-3 del spec 2026-12-05); el medio de pago se lee en <see cref="PaymentMode"/>.</summary>
     public bool CashOnDelivery { get; private set; }
 
-    /// <summary>Los seis campos del envío juntos, como <see cref="Quotation.ShippingDetails"/>.</summary>
+    /// <summary>El medio de pago (spec 2026-12-05), calculado sobre <see cref="CashOnDelivery"/>: EF no lo mapea.</summary>
+    public PaymentMode PaymentMode => CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid;
+
+    /// <summary>Los cinco campos del envío juntos, como <see cref="Quotation.ShippingDetails"/>. La contraentrega va
+    /// aparte, en <see cref="PaymentMode"/>.</summary>
     public ShippingDetails ShippingDetails =>
-        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, FreightTaxPercentage, CashOnDelivery);
+        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, FreightTaxPercentage);
 
     public OrderStatus Status { get; private set; }
 
@@ -552,10 +557,12 @@ public sealed class Order
         // Copia tal cual, incluida la tasa: la cotización ya validó el envío al fijarlo, y el pedido nace con
         // sus mismos totales.
         order.AssignShipping(quotation.ShippingDetails);
+        // El medio de pago también se copia (spec 2026-12-05): la cotización ya lo validó al fijarlo.
+        order.CashOnDelivery = quotation.CashOnDelivery;
         // La regla de la cotización, antes de copiar las líneas: el pedido tiene los mismos centavos.
         order._priceRoundingDecimals = quotation.PriceRounding.Decimals;
         order._priceRoundingMode = quotation.PriceRounding.Mode;
-        order.EnsureCashOnDeliveryIsPending(proofs);
+        order.EnsureCashOnDeliveryIsPending(proofs, fieldKey: null);
         foreach (var item in quotation.Items.OrderBy(item => item.Position))
         {
             // La tasa del producto y la cuenta (con su IVA) se copian tal cual: no se relee la empresa (R2). El tipo y la
@@ -601,12 +608,15 @@ public sealed class Order
         MemberId createdBy,
         IReadOnlyCollection<OrderPaymentProofInput> proofs,
         DateTimeOffset occurredAt,
-        DateOnly orderDate)
+        DateOnly orderDate,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? paymentModeFieldKey = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
         return Build(
             id, tenantId, orderNumber, OrderSource.Manual, null, header, parties, billingAccount, shipping, lines,
-            paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None);
+            paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None,
+            paymentMode: paymentMode, paymentModeFieldKey: paymentModeFieldKey);
     }
 
     /// <summary>
@@ -630,10 +640,13 @@ public sealed class Order
         MemberId createdBy,
         IReadOnlyCollection<OrderPaymentProofInput> proofs,
         DateTimeOffset occurredAt,
-        DateOnly orderDate) =>
+        DateOnly orderDate,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? paymentModeFieldKey = null) =>
         Build(
             id, tenantId, orderNumber, OrderSource.Manual, null, header, parties, billingAccount, shipping, lines,
-            paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None);
+            paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None,
+            paymentMode: paymentMode, paymentModeFieldKey: paymentModeFieldKey);
 
     /// <summary>Un pedido que trae una integración (Shopify y las que vengan). La elegibilidad del cliente
     /// —completo o incompleto— vive en Application: el dominio sólo exige que haya un id. Si nace
@@ -660,7 +673,8 @@ public sealed class Order
         string? externalKey,
         string? externalShippingTitle,
         OrderLineCosts costs,
-        string? buyerNotes = null)
+        string? buyerNotes = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid)
     {
         if (source is OrderSource.Quotation or OrderSource.Manual or OrderSource.Store or OrderSource.Wholesale)
         {
@@ -682,7 +696,7 @@ public sealed class Order
         // no se valida contra la transportadora ni contra los modos que el tenant tenga habilitados (D-F18).
         var order = Build(
             id, tenantId, orderNumber, source, externalReference, header, parties, billingAccount,
-            shipping, lines, paymentStatus, notes, createdBy, proofs, occurredAt, orderDate, costs);
+            shipping, lines, paymentStatus, notes, createdBy, proofs, occurredAt, orderDate, costs, paymentMode: paymentMode);
         order.ExternalKey = key;
         order.ExternalShippingTitle = NormalizeExternalShippingTitle(externalShippingTitle);
         order.BuyerNotes = NormalizeNotes(buyerNotes);
@@ -806,7 +820,9 @@ public sealed class Order
         DateTimeOffset occurredAt,
         DateOnly orderDate,
         OrderLineCosts costs,
-        bool allowNoClient = false)
+        bool allowNoClient = false,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? paymentModeFieldKey = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(shipping);
@@ -815,7 +831,14 @@ public sealed class Order
             id, tenantId, orderNumber, source, null, externalReference, header, parties, billingAccount,
             paymentStatus, notes, createdBy, occurredAt, orderDate, allowNoClient);
         order.AssignShipping(shipping.Validated(order.IsStorePickup, order.Currency, "order.order"));
-        order.EnsureCashOnDeliveryIsPending(proofs);
+        // El medio de pago entra aparte del envío (spec 2026-12-05), con las mismas reglas que SetPaymentMode.
+        if (paymentMode == PaymentMode.CashOnDelivery && order.IsStorePickup)
+        {
+            throw PaymentModeErrors.NotOnPickup("order.order", paymentModeFieldKey);
+        }
+
+        order.CashOnDelivery = paymentMode == PaymentMode.CashOnDelivery;
+        order.EnsureCashOnDeliveryIsPending(proofs, paymentModeFieldKey);
         foreach (var line in lines)
         {
             var item = order.AddItemCore(
@@ -1032,6 +1055,8 @@ public sealed class Order
         if (isStorePickup)
         {
             AssignShipping(ShippingDetails.None);
+            // La contraentrega se va con el envío: a recoger se paga antes (spec 2026-12-05).
+            CashOnDelivery = false;
         }
 
         Touch(updatedBy, occurredAt);
@@ -1423,23 +1448,53 @@ public sealed class Order
 
     /// <summary>
     /// Cambia el envío de un pedido pendiente (spec 2026-10-17 flete §5.4). No cambia recoger o enviar: eso lo hace
-    /// <see cref="SetDelivery"/>, que va antes en la misma edición. Prender la contraentrega exige un pago que todavía no
-    /// empezó —sin comprobantes y <see cref="OrderPaymentStatus.PaymentPending"/>— (D-F14); ya prendida, se conserva
-    /// aunque llegue el comprobante del giro.
+    /// <see cref="SetDelivery"/>, que va antes en la misma edición. La contraentrega tampoco: es el medio de pago
+    /// (<see cref="SetPaymentMode"/>, spec 2026-12-05).
     /// </summary>
     public void SetShipping(ShippingDetails shipping, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(shipping);
         EnsureEditable("The shipping can only change while the order is editable.");
-        var validated = shipping.Validated(IsStorePickup, Currency, "order.order");
-        if (validated.CashOnDelivery && !CashOnDelivery
-            && (_paymentProofs.Count > 0 || PaymentStatus != OrderPaymentStatus.PaymentPending))
+        AssignShipping(shipping.Validated(IsStorePickup, Currency, "order.order"));
+        Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// Cambia el medio de pago de un pedido editable (spec 2026-12-05). Prender la contraentrega exige un pago que todavía
+    /// no empezó —sin comprobantes y <see cref="OrderPaymentStatus.PaymentPending"/>— (D-F14) y una entrega por envío
+    /// (con recogida es una defensa: Application ya lo resuelve en <c>Prepaid</c>). Ya prendida, se conserva aunque llegue
+    /// el comprobante del giro, y apagarla siempre se puede. Con <paramref name="fieldKey"/>, el error lleva ese campo en
+    /// <c>errors</c>. Devuelve <c>false</c>, sin tocar la versión, si el medio no cambia.
+    /// </summary>
+    public bool SetPaymentMode(PaymentMode paymentMode, string? fieldKey, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        EnsureEditable("The payment mode can only change while the order is editable.");
+        if (paymentMode == PaymentMode)
         {
-            throw CashOnDeliveryPendingOnly();
+            return false;
         }
 
-        AssignShipping(validated);
+        if (paymentMode == PaymentMode.CashOnDelivery)
+        {
+            EnsureCashOnDeliveryCanBeTurnedOn(fieldKey);
+        }
+
+        CashOnDelivery = paymentMode == PaymentMode.CashOnDelivery;
         Touch(updatedBy, occurredAt);
+        return true;
+    }
+
+    private void EnsureCashOnDeliveryCanBeTurnedOn(string? fieldKey)
+    {
+        if (IsStorePickup)
+        {
+            throw PaymentModeErrors.NotOnPickup("order.order", fieldKey);
+        }
+
+        if (_paymentProofs.Count > 0 || PaymentStatus != OrderPaymentStatus.PaymentPending)
+        {
+            throw CashOnDeliveryPendingOnly(fieldKey);
+        }
     }
 
     private void AssignShipping(ShippingDetails shipping)
@@ -1451,23 +1506,23 @@ public sealed class Order
         // Una empresa sin IVA no cobra IVA en el envío (spec 2026-11-17 §5.2): defensa para los pedidos externos y de la
         // tienda, que traen su envío armado.
         FreightTaxPercentage = ChargesVat ? shipping.FreightTaxPercentage : 0;
-        CashOnDelivery = shipping.CashOnDelivery;
     }
 
     // Spec §6: un pedido contraentrega se cobra en la puerta, así que nace sin pago registrado: ni otro estado
-    // de pago ni comprobantes, aunque el estado sea pendiente. Es la misma regla que SetShipping (D-F14, R16).
-    private void EnsureCashOnDeliveryIsPending(IReadOnlyCollection<OrderPaymentProofInput> proofs)
+    // de pago ni comprobantes, aunque el estado sea pendiente. Es la misma regla que SetPaymentMode (D-F14, R16).
+    private void EnsureCashOnDeliveryIsPending(IReadOnlyCollection<OrderPaymentProofInput> proofs, string? fieldKey)
     {
         if (CashOnDelivery && (proofs.Count > 0 || PaymentStatus != OrderPaymentStatus.PaymentPending))
         {
-            throw CashOnDeliveryPendingOnly();
+            throw CashOnDeliveryPendingOnly(fieldKey);
         }
     }
 
-    private static QuotationsDomainException CashOnDeliveryPendingOnly() =>
-        new(
+    private static QuotationsDomainException CashOnDeliveryPendingOnly(string? fieldKey) =>
+        PaymentModeErrors.With(
             "order.order.cash_on_delivery_pending_only",
-            "A cash on delivery order cannot have a payment registered yet.");
+            "A cash on delivery order cannot have a payment registered yet.",
+            fieldKey);
 
     public void ApplyGroupDiscounts(
         IReadOnlyDictionary<OrderItemId, QuotationItemDiscount> discounts,
@@ -2389,17 +2444,18 @@ public sealed class Order
         }
 
         var shipping = edit.Shipping?.Validated(IsStorePickup, Currency, "order.order");
-        if (shipping is { CashOnDelivery: true } && !CashOnDelivery
-            && (_paymentProofs.Count > 0 || PaymentStatus != OrderPaymentStatus.PaymentPending))
+        var paymentModeChanged = edit.PaymentMode is { } paymentMode && paymentMode != PaymentMode;
+        if (paymentModeChanged && edit.PaymentMode == PaymentMode.CashOnDelivery)
         {
-            throw CashOnDeliveryPendingOnly();
+            EnsureCashOnDeliveryCanBeTurnedOn(fieldKey: null);
         }
 
         var lines = edit.Lines is null ? null : CandidateLines(edit.Lines, occurredAt);
         var buyerNotes = NormalizeNotes(edit.BuyerNotes);
+        // La contraentrega cuenta como parte del envío en el historial, como hasta hoy (spec 2026-12-05: la salida no cambia).
         var result = new ExternalOrderEditResult(
             lines is not null && !SameItems(lines),
-            shipping is not null && shipping != ShippingDetails,
+            (shipping is not null && shipping != ShippingDetails) || paymentModeChanged,
             party is not null && Shipping?.ToDetails() != party.ToDetails(),
             edit.ReplaceBuyerNotes && !string.Equals(buyerNotes, BuyerNotes, StringComparison.Ordinal));
         if (!result.Any)
@@ -2414,7 +2470,15 @@ public sealed class Order
 
         if (result.ShippingChanged)
         {
-            AssignShipping(shipping!);
+            if (shipping is not null)
+            {
+                AssignShipping(shipping);
+            }
+
+            if (paymentModeChanged)
+            {
+                CashOnDelivery = edit.PaymentMode == PaymentMode.CashOnDelivery;
+            }
         }
 
         if (result.PartyChanged)

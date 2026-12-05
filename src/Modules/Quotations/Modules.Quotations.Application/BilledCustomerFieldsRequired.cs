@@ -62,8 +62,9 @@ internal static class BilledCustomerFieldsRequired
 
         // La ciudad del cliente sólo importa si el envío va a su dirección: con recogida en tienda, sin flete
         // o con una parte de entrega propia no se usa.
+        // La contraentrega cuenta como envío, como cuando vivía en ShippingDetails (spec 2026-12-05: la regla no cambia).
         var shipsToTheCustomer = !order.IsStorePickup
-            && order.ShippingDetails != ShippingDetails.None
+            && (order.ShippingDetails != ShippingDetails.None || order.PaymentMode == PaymentMode.CashOnDelivery)
             && order.Shipping is null;
         if (policy.City.OnBilling && shipsToTheCustomer && !HasCity(customer))
         {

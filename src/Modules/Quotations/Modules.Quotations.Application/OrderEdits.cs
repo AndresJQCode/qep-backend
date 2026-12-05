@@ -50,6 +50,10 @@ public interface IOrderEdits
     /// </summary>
     ShippingRequest? Shipping { get; }
 
+    /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
+    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>», y sin envío, «consérvalo».</summary>
+    string? PaymentMode { get; }
+
     /// <summary>Recoger o enviar y a dónde (spec 2026-11-24 §10). <b>Null es «no la toques»</b>, como
     /// <see cref="Shipping"/>.</summary>
     OrderDeliveryEditRequest? Delivery { get; }
@@ -593,6 +597,10 @@ public abstract class OrderEditsValidator<TEdits> : AbstractValidator<TEdits>
         RuleFor(edits => edits.Items)
             .Must(items => !HasDuplicates(items.Select(line => line.VariantId)))
             .WithMessage("La misma variante no puede aparecer más de una vez.");
+
+        RuleFor(edits => edits.PaymentMode)
+            .Must(PaymentModeChoice.IsValid)
+            .WithMessage(PaymentModeChoice.InvalidMessage);
         RuleForEach(edits => edits.Gifts).ChildRules(gift =>
         {
             gift.RuleFor(line => line.VariantId).NotEmpty();
