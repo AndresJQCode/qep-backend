@@ -62,7 +62,7 @@ en la tarjeta de estado, en su lista, comparado con la corrida anterior. El Mac 
 
 | Clave | Valor |
 |---|---|
-| Máximo de ramas esperando el gate antes de dejar de tomar tarjetas nuevas | `5` |
+| Máximo de ramas esperando el gate antes de dejar de tomar tarjetas nuevas | `0` (sin tope; decisión del owner, 2026-12-04: «quitar límite de ramas». `topes.ps1 -Max 0` nunca da lleno) |
 | Máximo de implementadores a la vez | `2` |
 
 ## Despachador
