@@ -3,6 +3,7 @@ using System.Text;
 using BuildingBlocks.Application.Imaging;
 using BuildingBlocks.Infrastructure.Imaging;
 using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats;
 using SixLabors.ImageSharp.Formats.Jpeg;
 using SixLabors.ImageSharp.Formats.Png;
 using SixLabors.ImageSharp.Formats.Webp;
@@ -258,6 +259,61 @@ public sealed class ImageSharpImageOptimizerTests
         var image = await OptimizeAsync(Jpeg(source), WidthCapped);
 
         Assert.Equal((1200, 1600), (image.Width, image.Height));
+    }
+
+    // Una foto de 1500×1000 con orientación 6 se ve 1000×1500: cabe en el ancho de 1200, así que sale sin reducir y girada.
+    [Fact]
+    public async Task AnOrientedImageThatFitsTheMaxWidthIsOnlyTurned()
+    {
+        using var source = Solid(1500, 1000);
+        source.Metadata.ExifProfile = new ExifProfile();
+        source.Metadata.ExifProfile.SetValue(ExifTag.Orientation, (ushort)6);
+
+        var image = await OptimizeAsync(Jpeg(source), WidthCapped);
+
+        Assert.Equal((1000, 1500), (image.Width, image.Height));
+    }
+
+    // El decodificador de JPEG sólo reduce al leer si el resultado sigue cubriendo los DOS lados del TargetSize: pedir la caja
+    // (1200×16383) nunca reduce, así que se pide el tamaño final ya ajustado, en los ejes de la fuente.
+    [Theory]
+    [InlineData(3000, 4000, false, 1200, 16383, 1200, 1600)]
+    [InlineData(7744, 5164, false, 1200, 16383, 1200, 800)]
+    [InlineData(4000, 3000, true, 1200, 16383, 1600, 1200)]
+    [InlineData(7744, 5164, false, 2400, 2400, 2400, 1600)]
+    public void TheDecodeTargetIsTheFinalSizeInTheAxesOfTheSource(
+        int width, int height, bool turnsQuarter, int boxWidth, int boxHeight, int expectedWidth, int expectedHeight)
+    {
+        var target = ImageSharpImageOptimizer.DecodeTargetSize(width, height, turnsQuarter, new Size(boxWidth, boxHeight));
+
+        Assert.Equal((expectedWidth, expectedHeight), (target.Width, target.Height));
+    }
+
+    [Fact]
+    public void TheDecodeTargetLetsTheJpegDecoderShrinkWhileTheBoxDoesNot()
+    {
+        var content = Jpeg(Solid(4000, 3000));
+        var box = new Size(1200, 16383);
+        var target = ImageSharpImageOptimizer.DecodeTargetSize(4000, 3000, turnsQuarter: false, box);
+
+        var withBox = DecodedWidth(content, box);
+        var withTarget = DecodedWidth(content, target);
+
+        Assert.Equal(4000, withBox);
+        Assert.True(withTarget < 4000, $"The decoder should shrink with TargetSize {target}, but it decoded {withTarget} px wide.");
+    }
+
+    // IdctOnly mide lo que reduce el decodificador al leer (la escala de la transformada), sin el Resize final que haría el modo
+    // combinado: es lo que decide cuánta memoria se materializa.
+    private static int DecodedWidth(byte[] content, Size targetSize)
+    {
+        var options = new JpegDecoderOptions
+        {
+            GeneralOptions = new DecoderOptions { TargetSize = targetSize },
+            ResizeMode = JpegDecoderResizeMode.IdctOnly,
+        };
+        using var image = JpegDecoder.Instance.Decode<Rgba32>(options, new MemoryStream(content));
+        return image.Width;
     }
 
     [Theory]

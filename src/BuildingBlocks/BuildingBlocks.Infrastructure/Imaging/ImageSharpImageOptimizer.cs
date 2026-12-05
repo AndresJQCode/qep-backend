@@ -170,9 +170,9 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
                 Configuration = Restricted,
                 MaxFrames = MaxFrames,
                 SkipMetadata = readOptions.SkipMetadata,
-                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa de la caja. El decodificador trabaja
-                // en los ejes de la fuente, así que si la orientación gira 90° la caja se intercambia.
-                TargetSize = turnsQuarter ? new Size(box.Height, box.Width) : box,
+                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa de la caja. Se pide el tamaño final
+                // ya ajustado y no la caja: el decodificador de JPEG sólo reduce si el resultado sigue cubriendo los dos lados.
+                TargetSize = DecodeTargetSize(info.Width, info.Height, turnsQuarter, box),
                 Sampler = KnownResamplers.Lanczos3,
             }
             : readOptions;
@@ -185,7 +185,9 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         image.Mutate(context =>
         {
             context.AutoOrient();
-            if (image.Width > box.Width || image.Height > box.Height)
+            // Después de AutoOrient: GetCurrentSize ya mide la imagen orientada, que es la que se compara con la caja.
+            var current = context.GetCurrentSize();
+            if (current.Width > box.Width || current.Height > box.Height)
             {
                 context.Resize(new ResizeOptions
                 {
@@ -250,6 +252,19 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
                 "image/jpeg", ".jpg", ImageInputFormats.Jpeg),
             _ => throw new UnreachableException(),
         };
+
+    // El tamaño que se le pide al decodificador: el final ya ajustado a la caja, en los ejes de la fuente (por eso no depende del giro
+    // más que para medir la imagen orientada contra la caja). ImageSharp 3.1.12 sólo reduce un JPEG al decodificar si el resultado
+    // reducido cubre los DOS lados del TargetSize: con la caja de un banner (1200×16383) nunca reducía y una foto de 40 MP se
+    // materializaba entera.
+    internal static Size DecodeTargetSize(int sourceWidth, int sourceHeight, bool turnsQuarter, Size box)
+    {
+        var (orientedWidth, orientedHeight) = turnsQuarter ? (sourceHeight, sourceWidth) : (sourceWidth, sourceHeight);
+        var scale = Math.Min((double)box.Width / orientedWidth, (double)box.Height / orientedHeight);
+        return new Size(
+            Math.Max(1, (int)Math.Round(sourceWidth * scale)),
+            Math.Max(1, (int)Math.Round(sourceHeight * scale)));
+    }
 
     // La caja de salida (ya orientada): MaxWidth (o el lado largo) de ancho por el lado largo de alto. Nunca más ancha que el lado largo.
     private static Size BoxOf(ImageProfile profile) =>
