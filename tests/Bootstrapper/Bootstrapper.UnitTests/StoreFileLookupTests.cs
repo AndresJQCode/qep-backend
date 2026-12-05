@@ -85,6 +85,25 @@ public sealed class StoreFileLookupTests
     }
 
     [Fact]
+    public async Task AnUnpublishedDesktopBannerIsNull()
+    {
+        var desktop = Icon(FileOwnerType.Store, publish: false);
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(desktop), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindDesktopBannerAsync(TenantId, desktop.Id.Value, Ct));
+    }
+
+    // Un banner de celular cuyo archivo no es PNG, JPEG ni WebP no se sirve (el dominio ya impide publicar un MIME que no sea image/*, así que se prueba con image/gif).
+    [Fact]
+    public async Task AMobileBannerWithAnUnservableImageTypeIsNull()
+    {
+        var mobile = Icon(FileOwnerType.StoreMobileBanner, mimeType: "image/gif");
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(mobile), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindMobileBannerAsync(TenantId, mobile.Id.Value, Ct));
+    }
+
+    [Fact]
     public async Task AnUnpublishedIconIsNull()
     {
         var icon = Icon(publish: false);
@@ -114,11 +133,12 @@ public sealed class StoreFileLookupTests
     }
 
     private static FileResource Icon(
-        FileOwnerType ownerType = FileOwnerType.StoreIcon, bool publish = true, string? skipVariant = null)
+        FileOwnerType ownerType = FileOwnerType.StoreIcon, bool publish = true, string? skipVariant = null,
+        string mimeType = "image/webp")
     {
         var id = FileResourceId.New();
         var icon = FileResource.CreatePendingUpload(
-            id, TenantId, TenantId, ownerType, "icono.webp", "image/webp", 1024, $"staging/{Guid.CreateVersion7():N}", Now);
+            id, TenantId, TenantId, ownerType, "icono.webp", mimeType, 1024, $"staging/{Guid.CreateVersion7():N}", Now);
         icon.CompleteUpload("checksum", 1024, Now);
         icon.AddVariant("thumbnail", $"files/{id.Value:N}/variants/thumbnail.webp", "image/webp", 320, 320, 4096);
         foreach (var (name, side) in new[] { ("icon-192", 192), ("icon-512", 512), ("icon-180", 180) })

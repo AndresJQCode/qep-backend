@@ -414,6 +414,25 @@ public sealed class StoreSettingsHandlerTests
         Assert.Equal(["mobileBannerFileId"], rig.Audit.Entries[^1].ChangedFields);
     }
 
+    // Simétrico: cambiar sólo la versión de escritorio también sube la versión de la tienda y se audita por su nombre.
+    [Fact]
+    public async Task ChangingOnlyTheDesktopBannerBumpsTheVersionAndIsAuditedByName()
+    {
+        var rig = new SettingsRig();
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        rig.Files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+        await rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: desktop, mobileBannerFileId: mobile)), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(mobileBannerFileId: mobile), version: 1), Ct);
+
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(NoImage, saved.Banner.Desktop);
+        Assert.Equal(new StoreBannerImageDto(mobile, "https://cdn.test/mobile.webp"), saved.Banner.Mobile);
+        Assert.Equal(["desktopBannerFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
     // BFF: las dos versiones viajan siempre, aunque vayan vacías, para que la pantalla no adivine cuál falta.
     [Fact]
     public async Task WithoutBannersBothVersionsTravelEmpty()
@@ -459,6 +478,9 @@ public sealed class StoreSettingsHandlerTests
 
         Assert.Equal(new PublicBannerDto(null, "https://cdn.test/desktop.webp", "https://cdn.test/mobile.webp"), both.Banner);
         Assert.Equal(new PublicBannerDto(null, "https://cdn.test/desktop.webp", null), onlyDesktop.Banner);
+
+        var onlyMobile = await PublicStoreAsync(files, Input(mobileBannerFileId: mobile));
+        Assert.Equal(new PublicBannerDto(null, null, "https://cdn.test/mobile.webp"), onlyMobile.Banner);
     }
 
     private static Task<PublicStoreDto> PublicStoreAsync(FakeFiles files, StoreSettingsInput input)
