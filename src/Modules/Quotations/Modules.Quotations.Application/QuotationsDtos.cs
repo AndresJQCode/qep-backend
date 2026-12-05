@@ -153,7 +153,7 @@ public sealed record QuotationDto(
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
-    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default sólo
+    /// el valor por defecto. Con default sólo
     /// porque va después de los opcionales: el mapeo lo escribe siempre.
     /// </summary>
     string PaymentMode = "Prepaid");
@@ -491,9 +491,9 @@ public record CreateQuotationRequest(
 
     /// <summary>
     /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
-    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
-    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, nace <c>Prepaid</c> (D-4). Con recogida en tienda queda
-    /// <c>Prepaid</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, nace
+    /// <c>Prepaid</c> (D-4). Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
     /// </summary>
     public string? PaymentMode { get; init; }
 }
@@ -537,12 +537,10 @@ public sealed record PreviewNewQuotationRequest(
 /// <param name="FreightChargeMode">El nombre del enum: <c>Charged</c>, <c>OnDelivery</c> o <c>Free</c>; null es
 /// "sin envío registrado".</param>
 /// <param name="FreightAmount">El valor con IVA incluido. Con <c>Free</c> se ignora y queda en 0.</param>
-/// <param name="CashOnDelivery">Si el pedido se cobra contraentrega. No exige transportadora.</param>
 public sealed record ShippingRequest(
     Guid? CarrierId,
     string? FreightChargeMode,
-    decimal FreightAmount,
-    bool CashOnDelivery);
+    decimal FreightAmount);
 
 /// <summary>
 /// La entrega por envío de un documento, con forma fija también en recogida (spec 2026-10-17 §7).
@@ -564,8 +562,7 @@ public sealed record ShippingDto(
     decimal FreightAmount,
     int FreightTaxPercentage,
     decimal FreightSubtotal,
-    decimal FreightTaxAmount,
-    bool CashOnDelivery);
+    decimal FreightTaxAmount);
 
 /// <summary>La transportadora elegida: el id y la foto del nombre al elegirla.</summary>
 public sealed record ShippingCarrierDto(Guid Id, string Name);
@@ -580,8 +577,7 @@ public sealed record ShippingResponse(
     decimal FreightAmount,
     int FreightTaxPercentage,
     decimal FreightSubtotal,
-    decimal FreightTaxAmount,
-    bool CashOnDelivery)
+    decimal FreightTaxAmount)
 {
     /// <summary>Copia campo por campo. Pública porque la fila del listado se arma en el proyecto Api.</summary>
     public static ShippingResponse From(ShippingDto shipping) => new(
@@ -591,8 +587,7 @@ public sealed record ShippingResponse(
         shipping.FreightAmount,
         shipping.FreightTaxPercentage,
         shipping.FreightSubtotal,
-        shipping.FreightTaxAmount,
-        shipping.CashOnDelivery);
+        shipping.FreightTaxAmount);
 }
 
 public sealed record ShippingCarrierResponse(Guid Id, string Name);
@@ -674,9 +669,9 @@ public record SaveQuotationRequest(
 
     /// <summary>
     /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
-    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
-    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, se conserva el guardado. Con recogida en tienda queda
-    /// <c>Prepaid</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, se conserva
+    /// el guardado. Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
     /// </summary>
     public string? PaymentMode { get; init; }
 }
@@ -987,7 +982,7 @@ public sealed record QuotationResponse(
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
-    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default para no
+    /// el valor por defecto. Con default para no
     /// tocar las construcciones que ya existen: el compositor lo llena siempre.
     /// </summary>
     string PaymentMode = "Prepaid");

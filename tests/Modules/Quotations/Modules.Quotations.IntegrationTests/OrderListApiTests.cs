@@ -471,7 +471,7 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
     }
 
     // Spec 2026-12-05 §2.1 (CA-9, CA-10): la fila trae el título del envío de la tienda dentro de shipping y el modo de pago, con
-    // los mismos valores que el detalle; shipping.cashOnDelivery sigue viajando. CA-8: un pedido manual responde storeName null.
+    // los mismos valores que el detalle; shipping ya no trae cashOnDelivery (fase 2). CA-8: un pedido manual responde storeName null.
     // El storeName real de un pedido de Shopify lo prueba el adaptador de Bootstrapper (Bloque B).
     [Fact]
     public async Task TheListRowCarriesTheShippingTitleAndThePaymentModeLikeTheDetail()
@@ -511,16 +511,16 @@ public sealed class OrderListApiTests(SharedQuotationsHost sharedHost) : IClassF
 
         var shopifyRow = Assert.Single(page!.Items, row => row.Id == shopify.OrderId);
         Assert.Equal(
-            ("Envío estándar", true, "CashOnDelivery"),
-            (shopifyRow.Shipping.ExternalShippingTitle, shopifyRow.Shipping.CashOnDelivery, shopifyRow.PaymentMode));
+            ("Envío estándar", "CashOnDelivery"),
+            (shopifyRow.Shipping.ExternalShippingTitle, shopifyRow.PaymentMode));
         Assert.Equal(
             (shopifyDetail!.Order.Shipping.ExternalShippingTitle, shopifyDetail.Order.PaymentMode),
             (shopifyRow.Shipping.ExternalShippingTitle, shopifyRow.PaymentMode));
         Assert.Equal("Cash on Delivery (COD)", shopifyRow.PaymentMethod);
         var manualRow = Assert.Single(page.Items, row => row.Id == manual.Order.Id);
         Assert.Equal(
-            ((string?)null, false, "Prepaid", (string?)null),
-            (manualRow.Shipping.ExternalShippingTitle, manualRow.Shipping.CashOnDelivery, manualRow.PaymentMode, manualRow.StoreName));
+            ((string?)null, "Prepaid", (string?)null),
+            (manualRow.Shipping.ExternalShippingTitle, manualRow.PaymentMode, manualRow.StoreName));
         Assert.Equal("Prepaid", manual.Order.PaymentMode);
     }
 

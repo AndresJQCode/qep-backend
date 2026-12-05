@@ -51,7 +51,7 @@ public interface IOrderEdits
     ShippingRequest? Shipping { get; }
 
     /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
-    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>», y sin envío, «consérvalo».</summary>
+    /// <see cref="PaymentModeChoice"/>. Null es «consérvalo»; un <c>shipping.cashOnDelivery</c> que llegue se ignora.</summary>
     string? PaymentMode { get; }
 
     /// <summary>Recoger o enviar y a dónde (spec 2026-11-24 §10). <b>Null es «no la toques»</b>, como

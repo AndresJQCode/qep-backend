@@ -113,8 +113,7 @@ internal static class OrderMapping
         order.FreightAmount,
         order.FreightTaxPercentage,
         order.FreightSubtotal,
-        order.FreightTaxAmount,
-        order.CashOnDelivery);
+        order.FreightTaxAmount);
 
     // requiresShipping llega resuelto por página: la búsqueda del listado no trae las líneas, así que order.Items acá
     // está vacía y order.RequiresShipping diría siempre true. El conteo por IP y el nombre de la tienda también llegan

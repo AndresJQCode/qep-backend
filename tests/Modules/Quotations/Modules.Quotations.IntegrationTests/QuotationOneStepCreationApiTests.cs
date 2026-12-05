@@ -178,7 +178,7 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
         var body = new CreateQuotationRequest(
             clientId, null, null, "Entregar el lunes", null,
             new QuotationBillingAccountRequest(usd.CompanyId, usd.BankName, usd.AccountNumber, usd.Currency),
-            new ShippingRequest(null, "Charged", 10m, false),
+            new ShippingRequest(null, "Charged", 10m),
             Items: [new QuotationEditItemRequest(productId, 2m)]);
 
         using var previewResponse = await PostAsync(client, PreviewUrl(tenantId), body);
@@ -325,7 +325,7 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
             modes.EnsureSuccessStatusCode();
         }
 
-        var body = await BaseBodyAsync(client, tenantId) with { Shipping = new ShippingRequest(null, "Free", 0m, false) };
+        var body = await BaseBodyAsync(client, tenantId) with { Shipping = new ShippingRequest(null, "Free", 0m) };
 
         using var create = await PostAsync(client, QuotationsUrl(tenantId), body);
         using var preview = await PostAsync(client, PreviewUrl(tenantId), body);

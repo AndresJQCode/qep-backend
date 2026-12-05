@@ -37,7 +37,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
-        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "Charged", 15000m, false));
+        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "Charged", 15000m));
 
         using var response = await client.PostAsJsonAsync(OrdersUrl(tenantId), request, TestContext.Current.CancellationToken);
 
@@ -56,7 +56,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         var (tenantId, _, client) = await RegisterTenantAsync(factory, Permissions);
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
-        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "Charged", 15000m, false));
+        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "Charged", 15000m));
 
         using var response = await client.PostAsJsonAsync(OrdersUrl(tenantId), request, TestContext.Current.CancellationToken);
 
@@ -70,7 +70,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         Assert.Equal("Coordinadora", row.Shipping.Carrier?.Name);
         Assert.Equal("Charged", row.Shipping.ChargeMode);
         Assert.Equal(12605.04m, row.Shipping.FreightSubtotal);
-        Assert.False(row.Shipping.CashOnDelivery);
+        Assert.Equal("Prepaid", row.PaymentMode);
 
         // El cálculo previo precia el mismo envío sin guardar.
         using var preview = await client.PostAsJsonAsync(
@@ -100,8 +100,9 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var proofFileId = await CreateAvailablePaymentProofFileAsync(client, factory, tenantId);
-        var request = (await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, null, 0m, true))) with
+        var request = (await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, null, 0m))) with
         {
+            PaymentMode = "CashOnDelivery",
             PaymentProofs = [new OrderPaymentProofRequest(proofFileId, 100_000m)],
         };
 
@@ -116,7 +117,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
             request with { PaymentProofs = [] },
             TestContext.Current.CancellationToken);
         var created = await ReadDetailAsync(pending, HttpStatusCode.Created);
-        Assert.True(created.Order.Shipping.CashOnDelivery);
+        Assert.Equal("CashOnDelivery", created.Order.PaymentMode);
         Assert.Equal("PaymentPending", created.Order.PaymentStatus);
     }
 
@@ -128,7 +129,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var quotation = await QuotationWithShippingAsync(
-            client, factory, tenantId, new ShippingRequest(carrierId, "Charged", 15000m, false));
+            client, factory, tenantId, new ShippingRequest(carrierId, "Charged", 15000m));
         Assert.Equal(115_000m, quotation.Total);
 
         using var response = await client.PostAsJsonAsync(
@@ -159,7 +160,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var quotation = await QuotationWithShippingAsync(
-            client, factory, tenantId, new ShippingRequest(carrierId, "OnDelivery", 20000m, true));
+            client, factory, tenantId, new ShippingRequest(carrierId, "OnDelivery", 20000m), "CashOnDelivery");
         var proofFileId = await CreateAvailablePaymentProofFileAsync(client, factory, tenantId);
 
         using var response = await client.PostAsJsonAsync(
@@ -181,7 +182,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         var paid = await PaidOrderAsync(client, factory, tenantId);
         Assert.Equal("PendingVerification", paid.Order.PaymentStatus);
 
-        var body = EditsFor(paid, new ShippingRequest(carrierId, "Charged", 15000m, false));
+        var body = EditsFor(paid, new ShippingRequest(carrierId, "Charged", 15000m));
 
         // El cálculo previo muestra el mismo efecto sin guardar ni mover la versión.
         using var preview = await client.PostAsJsonAsync(
@@ -204,7 +205,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
 
         // Prender la contraentrega en un pedido que ya tiene comprobantes: el dinero ya llegó (D-F14).
         using var cashOnDelivery = await PutEditsAsync(
-            client, tenantId, saved, EditsFor(paid, new ShippingRequest(carrierId, "Charged", 15000m, true)));
+            client, tenantId, saved, EditsFor(paid, new ShippingRequest(carrierId, "Charged", 15000m)) with { PaymentMode = "CashOnDelivery" });
         await AssertCodeAsync(cashOnDelivery, "order.order.cash_on_delivery_pending_only");
     }
 
@@ -218,7 +219,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         var pending = await PendingOrderAsync(client, factory, tenantId);
 
         using var response = await PutEditsAsync(
-            client, tenantId, pending.Order, EditsFor(pending, new ShippingRequest(carrierId, "Charged", 15000m, false)));
+            client, tenantId, pending.Order, EditsFor(pending, new ShippingRequest(carrierId, "Charged", 15000m)));
         var saved = await ReadDetailAsync(response, HttpStatusCode.OK);
         Assert.True(saved.Order.Version > pending.Order.Version);
 
@@ -255,7 +256,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         Assert.False(order.Shipping.IsStorePickup);
         Assert.Null(order.Shipping.Carrier);
         Assert.Null(order.Shipping.ChargeMode);
-        Assert.False(order.Shipping.CashOnDelivery);
+        Assert.Equal("Prepaid", order.PaymentMode);
     }
 
     // Spec §4.4: el pedido manual y su cálculo previo no pueden elegir un modo apagado.
@@ -267,7 +268,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
         await SetFreightChargeModesAsync(client, tenantId, "Charged", "Free");
-        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "OnDelivery", 20000m, false));
+        var request = await ManualRequestAsync(client, tenantId, new ShippingRequest(carrierId, "OnDelivery", 20000m));
 
         using var response = await client.PostAsJsonAsync(OrdersUrl(tenantId), request, TestContext.Current.CancellationToken);
         using var preview = await client.PostAsJsonAsync(
@@ -287,7 +288,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         using var _ = client;
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var quotation = await QuotationWithShippingAsync(
-            client, factory, tenantId, new ShippingRequest(carrierId, "Charged", 15000m, false));
+            client, factory, tenantId, new ShippingRequest(carrierId, "Charged", 15000m));
         await SetFreightChargeModesAsync(client, tenantId);
 
         using var converted = await client.PostAsJsonAsync(
@@ -300,13 +301,13 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         Assert.Equal(115_000m, detail.Order.Total);
 
         using var kept = await PutEditsAsync(
-            client, tenantId, detail.Order, EditsFor(detail, new ShippingRequest(carrierId, "Charged", 20000m, false)));
+            client, tenantId, detail.Order, EditsFor(detail, new ShippingRequest(carrierId, "Charged", 20000m)));
         var saved = (await ReadDetailAsync(kept, HttpStatusCode.OK)).Order;
         Assert.Equal("Charged", saved.Shipping.ChargeMode);
         Assert.Equal(20000m, saved.Shipping.FreightAmount);
 
         using var changed = await PutEditsAsync(
-            client, tenantId, saved, EditsFor(detail, new ShippingRequest(carrierId, "Free", 0m, false)));
+            client, tenantId, saved, EditsFor(detail, new ShippingRequest(carrierId, "Free", 0m)));
         await AssertCodeAsync(changed, "order.order.freight_charge_mode_disabled");
     }
 
@@ -328,9 +329,9 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
         var detail = await ReadDetailAsync(response, HttpStatusCode.OK);
         Assert.Equal((carrierId, "Coordinadora"), (detail.Order.Shipping.Carrier?.Id, detail.Order.Shipping.Carrier?.Name));
         Assert.Equal(
-            ("Charged", 15_000m, 19, false),
+            ("Charged", 15_000m, 19, "Prepaid"),
             (detail.Order.Shipping.ChargeMode, detail.Order.Shipping.FreightAmount,
-                detail.Order.Shipping.FreightTaxPercentage, detail.Order.Shipping.CashOnDelivery));
+                detail.Order.Shipping.FreightTaxPercentage, detail.Order.PaymentMode));
         Assert.Contains(detail.History, entry => entry.EventType == "PartiesChanged");
         Assert.Equal(["quotation.order.shipping_changed"], await ShippingAuditsAsync(factory));
 
@@ -461,7 +462,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
 
     /// <summary>Una cotización enviada —todavía editable— de un producto de 100.000 COP con el envío dado.</summary>
     private static async Task<QuotationResponse> QuotationWithShippingAsync(
-        HttpClient client, QepApiFactory factory, Guid tenantId, ShippingRequest shipping)
+        HttpClient client, QepApiFactory factory, Guid tenantId, ShippingRequest shipping, string? paymentMode = null)
     {
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
         var productId = await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m);
@@ -477,7 +478,7 @@ public sealed class OrderShippingApiTests(SharedQuotationsHost sharedHost) : ICl
                     ? new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency)
                     : null,
                 [new QuotationEditItemRequest(productId, 1m)],
-                Shipping: shipping)),
+                Shipping: shipping) with { PaymentMode = paymentMode }),
         };
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{quotation.Version}\"");
         using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);

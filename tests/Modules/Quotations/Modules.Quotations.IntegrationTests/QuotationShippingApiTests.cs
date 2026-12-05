@@ -33,7 +33,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
             QuotationsUrl(tenantId),
             new CreateQuotationRequest(
                 clientId, TodayInBogota().AddDays(30), null, null, null, null,
-                new ShippingRequest(carrierId, "Charged", 15000m, false)),
+                new ShippingRequest(carrierId, "Charged", 15000m)),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -62,7 +62,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
             Assert.Equal(19, quotation.Shipping.FreightTaxPercentage);
             Assert.Equal(12605.04m, quotation.Shipping.FreightSubtotal);
             Assert.Equal(2394.96m, quotation.Shipping.FreightTaxAmount);
-            Assert.False(quotation.Shipping.CashOnDelivery);
+            Assert.Equal("Prepaid", quotation.PaymentMode);
         }
     }
 
@@ -77,7 +77,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(100_000m, quotation.Total);
 
         using var onDelivery = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "OnDelivery", 20000m, true)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "OnDelivery", 20000m)) with { PaymentMode = "CashOnDelivery" });
         var withOnDelivery = await ReadQuotationAsync(onDelivery);
 
         Assert.Equal(HttpStatusCode.OK, onDelivery.StatusCode);
@@ -85,10 +85,10 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(0m, withOnDelivery.FreightSubtotal);
         Assert.Equal("OnDelivery", withOnDelivery.Shipping.ChargeMode);
         Assert.Equal(20000m, withOnDelivery.Shipping.FreightAmount);
-        Assert.True(withOnDelivery.Shipping.CashOnDelivery);
+        Assert.Equal("CashOnDelivery", withOnDelivery.PaymentMode);
 
         using var free = await PutAsync(
-            client, tenantId, withOnDelivery, RequestFor(withOnDelivery, productId, new ShippingRequest(carrierId, "Free", 0m, false)));
+            client, tenantId, withOnDelivery, RequestFor(withOnDelivery, productId, new ShippingRequest(carrierId, "Free", 0m)) with { PaymentMode = "Prepaid" });
         var withFree = await ReadQuotationAsync(free);
 
         Assert.Equal(HttpStatusCode.OK, free.StatusCode);
@@ -107,7 +107,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
         using var charged = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m, true)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)) with { PaymentMode = "CashOnDelivery" });
         var withFreight = await ReadQuotationAsync(charged);
         Assert.Equal(115_000m, withFreight.Total);
 
@@ -125,7 +125,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         Assert.Null(cleared.Shipping.Carrier);
         Assert.Null(cleared.Shipping.ChargeMode);
         Assert.Equal(0m, cleared.Shipping.FreightAmount);
-        Assert.False(cleared.Shipping.CashOnDelivery);
+        Assert.Equal("Prepaid", cleared.PaymentMode);
         Assert.Equal(100_000m, cleared.Total);
     }
 
@@ -159,7 +159,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
         using var charged = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m, false)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)));
         var withFreight = await ReadQuotationAsync(charged);
         Assert.Equal($"\"{withFreight.Version}\"", charged.Headers.ETag?.Tag);
 
@@ -194,7 +194,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var productId = await CreateProductWithScalesAsync(
             client, tenantId, prices: new Dictionary<string, decimal> { ["COP"] = 100_000m, ["USD"] = 25m });
         var quotation = await CreateSentQuotationAsync(client, factory, tenantId, clientId, productId);
-        var shipping = new ShippingRequest(carrierId, "Charged", 15000m, false);
+        var shipping = new ShippingRequest(carrierId, "Charged", 15000m);
         using var charged = await PutAsync(client, tenantId, quotation, RequestFor(quotation, productId, shipping));
         var withFreight = await ReadQuotationAsync(charged);
         Assert.Equal(115_000m, withFreight.Total);
@@ -230,7 +230,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
 
         using var response = await client.PostAsJsonAsync(
             $"{QuotationUrl(tenantId, quotation.Id)}/preview",
-            RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m, false)),
+            RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -255,7 +255,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         await ClearFreightTaxRateAsync(factory, tenantId);
 
         using var response = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(null, "Charged", 15000m, false)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(null, "Charged", 15000m)));
 
         await AssertCodeAsync(response, "quotation.quotation.freight_tax_rate_missing");
     }
@@ -271,7 +271,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
 
         using var response = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(null, "Paid", 10.555m, false)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(null, "Paid", 10.555m)));
 
         var errors = await AssertCodeAsync(response, "validation.failed");
         Assert.True(errors.GetProperty("errors").TryGetProperty("Shipping.FreightAmount", out var amountErrors));
@@ -291,7 +291,7 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
         var carrierId = await PrepareFreightAsync(client, tenantId);
         var (quotation, productId) = await CreateEditableQuotationAsync(client, factory, tenantId);
         using var charged = await PutAsync(
-            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m, false)));
+            client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(carrierId, "Charged", 15000m)));
         var withFreight = await ReadQuotationAsync(charged);
 
         await SetFreightChargeModesAsync(client, tenantId, "OnDelivery");
@@ -300,29 +300,29 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
             QuotationsUrl(tenantId),
             new CreateQuotationRequest(
                 await CreateActiveCustomerAsync(client, tenantId), TodayInBogota().AddDays(30), null, null, null, null,
-                new ShippingRequest(null, "Free", 0m, false)),
+                new ShippingRequest(null, "Free", 0m)),
             TestContext.Current.CancellationToken);
         await AssertCodeAsync(created, "quotation.quotation.freight_charge_mode_disabled");
 
         using var kept = await PutAsync(
             client, tenantId, withFreight,
-            RequestFor(withFreight, productId, new ShippingRequest(carrierId, "Charged", 20000m, false)) with { Notes = "Otro valor" });
+            RequestFor(withFreight, productId, new ShippingRequest(carrierId, "Charged", 20000m)) with { Notes = "Otro valor" });
         var stillCharged = await ReadQuotationAsync(kept);
         Assert.Equal("Charged", stillCharged.Shipping.ChargeMode);
         Assert.Equal(20000m, stillCharged.Shipping.FreightAmount);
 
         using var changed = await PutAsync(
-            client, tenantId, stillCharged, RequestFor(stillCharged, productId, new ShippingRequest(carrierId, "Free", 0m, false)));
+            client, tenantId, stillCharged, RequestFor(stillCharged, productId, new ShippingRequest(carrierId, "Free", 0m)));
         await AssertCodeAsync(changed, "quotation.quotation.freight_charge_mode_disabled");
 
         using var preview = await client.PostAsJsonAsync(
             $"{QuotationUrl(tenantId, quotation.Id)}/preview",
-            RequestFor(stillCharged, productId, new ShippingRequest(carrierId, "Free", 0m, false)),
+            RequestFor(stillCharged, productId, new ShippingRequest(carrierId, "Free", 0m)),
             TestContext.Current.CancellationToken);
         await AssertCodeAsync(preview, "quotation.quotation.freight_charge_mode_disabled");
 
         using var cleared = await PutAsync(
-            client, tenantId, stillCharged, RequestFor(stillCharged, productId, new ShippingRequest(carrierId, null, 0m, false)));
+            client, tenantId, stillCharged, RequestFor(stillCharged, productId, new ShippingRequest(carrierId, null, 0m)));
         Assert.Null((await ReadQuotationAsync(cleared)).Shipping.ChargeMode);
     }
 

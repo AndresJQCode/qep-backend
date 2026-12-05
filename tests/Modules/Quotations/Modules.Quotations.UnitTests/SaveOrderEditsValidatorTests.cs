@@ -265,7 +265,7 @@ public sealed class SaveOrderEditsValidatorTests
     [Fact]
     public void TheShippingErrorsCarryTheField()
     {
-        var shipping = new ShippingRequest(null, "Paid", -1m, false);
+        var shipping = new ShippingRequest(null, "Paid", -1m);
 
         foreach (var result in new[]
         {
@@ -280,7 +280,7 @@ public sealed class SaveOrderEditsValidatorTests
 
     [Fact]
     public void AcceptsAValidShipping() =>
-        Assert.True(_save.Validate(Command() with { Shipping = new ShippingRequest(null, "Charged", 15000m, true) }).IsValid);
+        Assert.True(_save.Validate(Command() with { Shipping = new ShippingRequest(null, "Charged", 15000m) }).IsValid);
 
     // Spec 2026-11-27: el país de quien se factura no se asume. Se exige al guardar y no en el cálculo previo.
     [Fact]

@@ -408,7 +408,7 @@ public sealed class OrdersReportSummaryApiTests
         var productId = await CreateProductAsync(client, tenant.TenantId);
         var quotation = await CreateSentQuotationAsync(
             client, factory, tenant.TenantId, customer.Id, productId,
-            shipping: new ShippingRequest(null, "Charged", 15000m, false));
+            shipping: new ShippingRequest(null, "Charged", 15000m));
         await ConvertToOrderAsync(client, factory, tenant.TenantId, quotation);
 
         var summary = await client.GetFromJsonAsync<OrdersReportSummary>(

@@ -63,7 +63,7 @@ public sealed class ShippingResolverTests
         string? paymentMode = null) =>
         resolver.ResolveAsync(
             TenantId, request, current ?? ShippingDetails.None,
-            PaymentModeChoice.Resolve(paymentMode, request, currentPayment, isStorePickup), currentPayment,
+            PaymentModeChoice.Resolve(paymentMode, currentPayment, isStorePickup), currentPayment,
             isStorePickup, currency, chargesVat, Prefix, TestContext.Current.CancellationToken);
 
     // Spec 2026-11-17 §5.2: una empresa sin IVA va al 0 % sin leer la tasa del tenant (nunca freight_tax_rate_missing).
@@ -73,7 +73,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver(taxRateMustNotBeRead: true, configureRate: false);
 
         var shipping = await ResolveAsync(
-            resolver, new ShippingRequest(null, "Charged", 15000m, false), chargesVat: false);
+            resolver, new ShippingRequest(null, "Charged", 15000m), chargesVat: false);
 
         Assert.NotNull(shipping);
         Assert.Equal(0, shipping.FreightTaxPercentage);
@@ -86,7 +86,7 @@ public sealed class ShippingResolverTests
         var current = new ShippingDetails(Guid.CreateVersion7(), "Coordinadora", FreightChargeMode.Charged, 15000m, 19);
 
         var withShipping = await ResolveAsync(
-            resolver, new ShippingRequest(null, "Charged", 15000m, false), current, isStorePickup: true,
+            resolver, new ShippingRequest(null, "Charged", 15000m), current, isStorePickup: true,
             currentPayment: PaymentMode.CashOnDelivery);
         var alreadyClear = await ResolveAsync(resolver, null, ShippingDetails.None, isStorePickup: true);
 
@@ -112,7 +112,7 @@ public sealed class ShippingResolverTests
         var (resolver, carriers) = Resolver([carrier]);
         var current = new ShippingDetails(carrier.Id.Value, "Coordinadora", null, 0m, 0);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m, false), current);
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m), current);
 
         Assert.NotNull(resolved);
         Assert.Equal(carrier.Id.Value, resolved.CarrierId);
@@ -128,7 +128,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver([carrier]);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m, false)));
+            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m)));
 
         Assert.Equal("quotation.quotation.carrier_not_available", error.Code);
     }
@@ -139,7 +139,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver();
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(Guid.CreateVersion7(), null, 0m, false)));
+            ResolveAsync(resolver, new ShippingRequest(Guid.CreateVersion7(), null, 0m)));
 
         Assert.Equal("quotation.quotation.carrier_not_available", error.Code);
     }
@@ -151,11 +151,26 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver([carrier]);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m, true)));
+            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m), paymentMode: "CashOnDelivery"));
 
         Assert.Equal("quotation.quotation.cash_on_delivery_not_supported", error.Code);
-        // Llegó por shipping.cashOnDelivery: la respuesta es la de siempre, sin errors (spec 2026-12-05).
-        Assert.Empty(error.FieldErrors);
+        Assert.Equal([PaymentModeChoice.FieldKey], error.FieldErrors.Keys);
+    }
+
+    // Spec 2026-12-05, fase 2: elegir una transportadora que no recauda con la contraentrega ya guardada marca el mismo
+    // campo, el único control que la deshace es el selector «Cobro».
+    [Fact]
+    public async Task ChoosingACarrierThatDoesNotCollectWithTheStoredCashOnDeliveryNamesThePaymentField()
+    {
+        var carrier = NewCarrier("Servientrega", supportsCashOnDelivery: false);
+        var (resolver, _) = Resolver([carrier]);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            ResolveAsync(
+                resolver, new ShippingRequest(carrier.Id.Value, null, 0m), currentPayment: PaymentMode.CashOnDelivery));
+
+        Assert.Equal("quotation.quotation.cash_on_delivery_not_supported", error.Code);
+        Assert.Equal([PaymentModeChoice.FieldKey], error.FieldErrors.Keys);
     }
 
     // Spec 2026-12-05: la contraentrega que llega por paymentMode marca el campo en errors.
@@ -166,7 +181,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver([carrier]);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m, false), paymentMode: "CashOnDelivery"));
+            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m), paymentMode: "CashOnDelivery"));
 
         Assert.Equal("quotation.quotation.cash_on_delivery_not_supported", error.Code);
         Assert.Equal([PaymentModeChoice.FieldKey], error.FieldErrors.Keys);
@@ -198,15 +213,15 @@ public sealed class ShippingResolverTests
         Assert.Null(await ResolveAsync(resolver, null, current, paymentMode: "CashOnDelivery"));
     }
 
-    // paymentMode manda: con Prepaid, un shipping.cashOnDelivery en true no prende nada ni se comprueba.
+    // Con Prepaid la transportadora no tiene que recaudar: no se comprueba.
     [Fact]
-    public async Task APrepaidPaymentModeIgnoresTheShippingFlag()
+    public async Task APrepaidPaymentModeDoesNotCheckTheCarrierCollects()
     {
         var carrier = NewCarrier("Servientrega", supportsCashOnDelivery: false);
         var (resolver, _) = Resolver([carrier]);
 
         var resolved = await ResolveAsync(
-            resolver, new ShippingRequest(carrier.Id.Value, null, 0m, true), paymentMode: "Prepaid");
+            resolver, new ShippingRequest(carrier.Id.Value, null, 0m), paymentMode: "Prepaid");
 
         Assert.NotNull(resolved);
         Assert.Equal(carrier.Id.Value, resolved.CarrierId);
@@ -221,7 +236,7 @@ public sealed class ShippingResolverTests
         var current = new ShippingDetails(carrier.Id.Value, "Servientrega", null, 0m, 0);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m, true), current));
+            ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, null, 0m), current, paymentMode: "CashOnDelivery"));
 
         Assert.Equal("quotation.quotation.cash_on_delivery_not_supported", error.Code);
     }
@@ -235,7 +250,7 @@ public sealed class ShippingResolverTests
         var current = new ShippingDetails(carrier.Id.Value, "Servientrega", null, 0m, 0);
 
         var resolved = await ResolveAsync(
-            resolver, new ShippingRequest(carrier.Id.Value, null, 0m, true), current,
+            resolver, new ShippingRequest(carrier.Id.Value, null, 0m), current,
             currentPayment: PaymentMode.CashOnDelivery);
 
         Assert.NotNull(resolved);
@@ -248,7 +263,7 @@ public sealed class ShippingResolverTests
     {
         var (resolver, _) = Resolver();
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, null, 0m, true));
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, null, 0m), paymentMode: "CashOnDelivery");
 
         Assert.NotNull(resolved);
         Assert.Null(resolved.CarrierId);
@@ -262,7 +277,7 @@ public sealed class ShippingResolverTests
         var rate = new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, true);
         var (resolver, _) = Resolver([carrier], rate);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, "Charged", 15000m, false));
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(carrier.Id.Value, "Charged", 15000m));
 
         Assert.NotNull(resolved);
         Assert.Equal(FreightChargeMode.Charged, resolved.ChargeMode);
@@ -279,7 +294,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver(rate: null, taxRateMustNotBeRead: true);
         var current = new ShippingDetails(null, null, FreightChargeMode.Charged, 15000m, 16);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m, false), current);
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m), current);
 
         Assert.NotNull(resolved);
         Assert.Equal(16, resolved.FreightTaxPercentage);
@@ -291,7 +306,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver();
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m, false)));
+            ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m)));
 
         Assert.Equal("quotation.quotation.freight_tax_rate_missing", error.Code);
     }
@@ -302,7 +317,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, false));
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m, false)));
+            ResolveAsync(resolver, new ShippingRequest(null, "Charged", 15000m)));
 
         Assert.Equal("quotation.quotation.freight_tax_rate_missing", error.Code);
     }
@@ -313,7 +328,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver(taxRateMustNotBeRead: true);
 
         var resolved = await ResolveAsync(
-            resolver, new ShippingRequest(null, "Charged", 25.50m, false), currency: "USD");
+            resolver, new ShippingRequest(null, "Charged", 25.50m), currency: "USD");
 
         Assert.NotNull(resolved);
         Assert.Equal(25.50m, resolved.FreightAmount);
@@ -325,7 +340,7 @@ public sealed class ShippingResolverTests
     {
         var (resolver, _) = Resolver(taxRateMustNotBeRead: true);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Free", 15000m, false));
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Free", 15000m));
 
         Assert.NotNull(resolved);
         Assert.Equal(FreightChargeMode.Free, resolved.ChargeMode);
@@ -342,7 +357,7 @@ public sealed class ShippingResolverTests
         var current = new ShippingDetails(missingId, "Coordinadora", null, 0m, 0);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(missingId, null, 0m, true), current));
+            ResolveAsync(resolver, new ShippingRequest(missingId, null, 0m), current, paymentMode: "CashOnDelivery"));
 
         Assert.Equal("quotation.quotation.carrier_not_available", error.Code);
     }
@@ -357,7 +372,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver();
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(null, mode, 0m, false)));
+            ResolveAsync(resolver, new ShippingRequest(null, mode, 0m)));
 
         Assert.Equal("quotation.quotation.freight_charge_mode_invalid", error.Code);
     }
@@ -372,7 +387,7 @@ public sealed class ShippingResolverTests
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
             resolver.ResolveAsync(
-                TenantId, new ShippingRequest(null, "Free", 0m, false), ShippingDetails.None, PaymentModeChoice.Keep,
+                TenantId, new ShippingRequest(null, "Free", 0m), ShippingDetails.None, PaymentModeChoice.Keep,
                 PaymentMode.Prepaid, false, "COP", true, prefix, TestContext.Current.CancellationToken));
 
         Assert.Equal($"{prefix}.freight_charge_mode_disabled", error.Code);
@@ -385,7 +400,7 @@ public sealed class ShippingResolverTests
         var current = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0);
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
-            ResolveAsync(resolver, new ShippingRequest(null, "OnDelivery", 20000m, false), current));
+            ResolveAsync(resolver, new ShippingRequest(null, "OnDelivery", 20000m), current));
 
         Assert.Equal("quotation.quotation.freight_charge_mode_disabled", error.Code);
     }
@@ -399,7 +414,7 @@ public sealed class ShippingResolverTests
         var (resolver, _, settings) = ResolverWithSettings(enabledModes: []);
         var current = new ShippingDetails(null, null, FreightChargeMode.OnDelivery, 20000m, 0);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "OnDelivery", 25000m, false), current);
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "OnDelivery", 25000m), current);
 
         Assert.NotNull(resolved);
         Assert.Equal(FreightChargeMode.OnDelivery, resolved.ChargeMode);
@@ -414,7 +429,7 @@ public sealed class ShippingResolverTests
         var (resolver, _) = Resolver(enabledModes: []);
         var current = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, null, 0m, false), current);
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, null, 0m), current);
 
         Assert.NotNull(resolved);
         Assert.Null(resolved.ChargeMode);
@@ -425,7 +440,7 @@ public sealed class ShippingResolverTests
     {
         var (resolver, _, settings) = ResolverWithSettings(enabledModes: [FreightChargeMode.Free]);
 
-        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Free", 0m, false));
+        var resolved = await ResolveAsync(resolver, new ShippingRequest(null, "Free", 0m));
 
         Assert.NotNull(resolved);
         Assert.Equal(FreightChargeMode.Free, resolved.ChargeMode);

@@ -59,7 +59,7 @@ public sealed class OrderResponseComposerTests
 
         var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
 
-        Assert.Equal((expected, cashOnDelivery), (response.PaymentMode, response.Shipping.CashOnDelivery));
+        Assert.Equal(expected, response.PaymentMode);
     }
 
     // Spec retenciones por UVT §9: año igual → false; anterior → true; sin año (sin unidad o legada) → false.

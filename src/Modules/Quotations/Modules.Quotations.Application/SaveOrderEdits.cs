@@ -284,7 +284,7 @@ public sealed class SaveOrderEditsHandler(
             // recaude si se prende la contraentrega, y el agregado lo fija después.
             var payment = keepsProjectLine
                 ? PaymentModeChoice.Keep
-                : PaymentModeChoice.Resolve(command.PaymentMode, command.Shipping, order.PaymentMode, order.IsStorePickup);
+                : PaymentModeChoice.Resolve(command.PaymentMode, order.PaymentMode, order.IsStorePickup);
             var shipping = keepsProjectLine
                 ? null
                 : await shippingResolver.ResolveAsync(

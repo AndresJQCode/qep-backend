@@ -44,7 +44,7 @@ public sealed class CompanyVatApiTests(SharedQuotationsHost sharedHost) : IClass
                 null,
                 fx.WithVat,
                 [new QuotationEditItemRequest(fx.ProductId, 1m)],
-                Shipping: new ShippingRequest(null, "Charged", 15_000m, false))),
+                Shipping: new ShippingRequest(null, "Charged", 15_000m))),
         };
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{quotation.Version}\"");
         using var response = await fx.Client.SendAsync(request, TestContext.Current.CancellationToken);
@@ -143,7 +143,7 @@ public sealed class CompanyVatApiTests(SharedQuotationsHost sharedHost) : IClass
             QuotationsUrl(fx.TenantId),
             new CreateQuotationRequest(
                 fx.ClientId, TodayInBogota().AddDays(30), null, null, null, account,
-                Shipping: new ShippingRequest(null, "Charged", 15_000m, false),
+                Shipping: new ShippingRequest(null, "Charged", 15_000m),
                 Items: [new QuotationEditItemRequest(fx.ProductId, 1m)]),
             TestContext.Current.CancellationToken);
 

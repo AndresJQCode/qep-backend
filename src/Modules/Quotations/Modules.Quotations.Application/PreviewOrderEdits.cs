@@ -162,7 +162,7 @@ public sealed class PreviewOrderEditsHandler(
         // Mismo orden que el guardado: el envío y el medio de pago antes de recalcular el estado de pago.
         var payment = keepsProjectLine
             ? PaymentModeChoice.Keep
-            : PaymentModeChoice.Resolve(query.PaymentMode, query.Shipping, order.PaymentMode, order.IsStorePickup);
+            : PaymentModeChoice.Resolve(query.PaymentMode, order.PaymentMode, order.IsStorePickup);
         var shipping = keepsProjectLine
             ? null
             : await shippingResolver.ResolveAsync(

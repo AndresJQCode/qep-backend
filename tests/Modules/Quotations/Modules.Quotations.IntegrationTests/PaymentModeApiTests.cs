@@ -1,15 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Modules.Quotations.Application;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
-/// La contraentrega como medio de pago (spec 2026-12-05, fase 1): <c>paymentMode</c> en los cuerpos de cotización y pedido,
-/// la tabla del contrato contra <c>shipping.cashOnDelivery</c>, el campo en las respuestas y <c>errors.PaymentMode</c> en
-/// los errores de la contraentrega que llegaron por él, contra Postgres real.
+/// La contraentrega como medio de pago (spec 2026-12-05, fases 1 y 2): <c>paymentMode</c> en los cuerpos de cotización y
+/// pedido, la tabla del contrato, un <c>shipping.cashOnDelivery</c> que se ignora, un <c>shipping</c> de las respuestas
+/// sin <c>cashOnDelivery</c> y <c>errors.PaymentMode</c> en todos los errores de la contraentrega, contra Postgres real.
 /// </summary>
 public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
@@ -51,29 +52,64 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
 
         var quotation = await ReadQuotationAsync(created, HttpStatusCode.Created);
         Assert.Equal(CashOnDelivery, quotation.PaymentMode);
-        // Hasta la fase 2 el campo viejo sigue diciendo lo mismo.
-        Assert.True(quotation.Shipping.CashOnDelivery);
         Assert.Equal(CashOnDelivery, (await GetQuotationAsync(client, tenantId, quotation.Id)).PaymentMode);
     }
 
+    // Fase 2: un shipping.cashOnDelivery que llegue (una pestaña vieja) se ignora, sin error: al crear queda Prepaid y al
+    // editar se conserva el medio guardado.
     [Fact]
-    public async Task QuotationShippingFlagAloneStillDecides()
+    public async Task QuotationShippingCashOnDeliveryInTheJsonIsIgnored()
     {
-        var (_, tenantId, client) = await StartAsync();
+        var (factory, tenantId, client) = await StartAsync();
         using var _ = client;
         var clientId = await CreateActiveCustomerAsync(client, tenantId);
 
         using var created = await client.PostAsJsonAsync(
             QuotationsUrl(tenantId),
-            new CreateQuotationRequest(
-                clientId, TodayInBogota().AddDays(30), null, null, null, null, new ShippingRequest(null, null, 0m, true)),
+            WithLegacyCashOnDelivery(
+                new CreateQuotationRequest(
+                    clientId, TodayInBogota().AddDays(30), null, null, null, null, new ShippingRequest(null, null, 0m)),
+                cashOnDelivery: true),
             TestContext.Current.CancellationToken);
+        var quotation = await ReadQuotationAsync(created, HttpStatusCode.Created);
+        Assert.Equal(Prepaid, quotation.PaymentMode);
 
-        Assert.Equal(CashOnDelivery, (await ReadQuotationAsync(created, HttpStatusCode.Created)).PaymentMode);
+        var (editable, productId) = await EditableQuotationAsync(client, factory, tenantId);
+        using var turnedOn = await PutQuotationAsync(
+            client, tenantId, editable, QuotationBody(editable, productId, shipping: null) with { PaymentMode = CashOnDelivery });
+        var stored = await ReadQuotationAsync(turnedOn, HttpStatusCode.OK);
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, QuotationUrl(tenantId, stored.Id))
+        {
+            Content = JsonContent.Create(
+                WithLegacyCashOnDelivery(QuotationBody(stored, productId, new ShippingRequest(null, null, 0m)), cashOnDelivery: false)),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{stored.Version}\"");
+        using var kept = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(CashOnDelivery, (await ReadQuotationAsync(kept, HttpStatusCode.OK)).PaymentMode);
     }
 
     [Fact]
-    public async Task QuotationPaymentModeWinsOverTheShippingFlag()
+    public async Task QuotationShippingOfTheResponsesHasNoCashOnDelivery()
+    {
+        var (factory, tenantId, client) = await StartAsync();
+        using var _ = client;
+        var (quotation, productId) = await EditableQuotationAsync(client, factory, tenantId);
+        var body = QuotationBody(quotation, productId, new ShippingRequest(null, null, 0m)) with { PaymentMode = CashOnDelivery };
+
+        using var preview = await client.PostAsJsonAsync(
+            $"{QuotationUrl(tenantId, quotation.Id)}/preview", body, TestContext.Current.CancellationToken);
+        AssertShippingWithoutCashOnDelivery(await preview.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        using var saved = await PutQuotationAsync(client, tenantId, quotation, body);
+        AssertShippingWithoutCashOnDelivery(await saved.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        var detail = await client.GetStringAsync(QuotationUrl(tenantId, quotation.Id), TestContext.Current.CancellationToken);
+        AssertShippingWithoutCashOnDelivery(detail);
+    }
+
+    [Fact]
+    public async Task QuotationPaymentModeSwitchesBothWaysWithAShippingBlock()
     {
         var (factory, tenantId, client) = await StartAsync();
         using var _ = client;
@@ -81,13 +117,13 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
 
         using var prepaid = await PutQuotationAsync(
             client, tenantId, quotation,
-            QuotationBody(quotation, productId, new ShippingRequest(null, null, 0m, true)) with { PaymentMode = Prepaid });
+            QuotationBody(quotation, productId, new ShippingRequest(null, null, 0m)) with { PaymentMode = Prepaid });
         var withPrepaid = await ReadQuotationAsync(prepaid, HttpStatusCode.OK);
         Assert.Equal(Prepaid, withPrepaid.PaymentMode);
 
         using var cashOnDelivery = await PutQuotationAsync(
             client, tenantId, withPrepaid,
-            QuotationBody(withPrepaid, productId, new ShippingRequest(null, null, 0m, false)) with { PaymentMode = CashOnDelivery });
+            QuotationBody(withPrepaid, productId, new ShippingRequest(null, null, 0m)) with { PaymentMode = CashOnDelivery });
         Assert.Equal(CashOnDelivery, (await ReadQuotationAsync(cashOnDelivery, HttpStatusCode.OK)).PaymentMode);
     }
 
@@ -140,7 +176,7 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
     }
 
     [Fact]
-    public async Task QuotationCarrierThatDoesNotCollectNamesTheFieldOnlyWhenPaymentModeTurnedItOn()
+    public async Task QuotationCarrierThatDoesNotCollectNamesThePaymentModeField()
     {
         var (factory, tenantId, client) = await StartAsync();
         using var _ = client;
@@ -149,12 +185,17 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
 
         using var viaPaymentMode = await PutQuotationAsync(
             client, tenantId, quotation,
-            QuotationBody(quotation, productId, new ShippingRequest(carrierId, null, 0m, false)) with { PaymentMode = CashOnDelivery });
+            QuotationBody(quotation, productId, new ShippingRequest(carrierId, null, 0m)) with { PaymentMode = CashOnDelivery });
         AssertFieldError(await AssertCodeAsync(viaPaymentMode, "quotation.quotation.cash_on_delivery_not_supported"));
 
-        using var viaShipping = await PutQuotationAsync(
-            client, tenantId, quotation, QuotationBody(quotation, productId, new ShippingRequest(carrierId, null, 0m, true)));
-        AssertNoFieldErrors(await AssertCodeAsync(viaShipping, "quotation.quotation.cash_on_delivery_not_supported"));
+        // Con la contraentrega ya guardada, elegir la transportadora que no recauda marca el mismo campo: el único control
+        // que la deshace es el selector «Cobro».
+        using var turnedOn = await PutQuotationAsync(
+            client, tenantId, quotation, QuotationBody(quotation, productId, shipping: null) with { PaymentMode = CashOnDelivery });
+        var stored = await ReadQuotationAsync(turnedOn, HttpStatusCode.OK);
+        using var viaCarrier = await PutQuotationAsync(
+            client, tenantId, stored, QuotationBody(stored, productId, new ShippingRequest(carrierId, null, 0m)));
+        AssertFieldError(await AssertCodeAsync(viaCarrier, "quotation.quotation.cash_on_delivery_not_supported"));
     }
 
     // ---- Pedido ----
@@ -174,31 +215,69 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
 
         var order = (await ReadOrderAsync(created, HttpStatusCode.Created)).Order;
         Assert.Equal(CashOnDelivery, order.PaymentMode);
-        Assert.True(order.Shipping.CashOnDelivery);
         Assert.Equal("PaymentPending", order.PaymentStatus);
         Assert.Equal(CashOnDelivery, (await GetOrderAsync(client, tenantId, order.Id)).Order.PaymentMode);
         var page = await client.GetFromJsonAsync<OrdersPageResponse>(OrdersUrl(tenantId), TestContext.Current.CancellationToken);
         Assert.Equal(CashOnDelivery, Assert.Single(page!.Items).PaymentMode);
     }
 
+    // Fase 2: un shipping.cashOnDelivery que llegue se ignora, sin error: al crear queda Prepaid y al editar se conserva.
     [Fact]
-    public async Task OrderShippingFlagAloneStillDecides()
+    public async Task OrderShippingCashOnDeliveryInTheJsonIsIgnored()
     {
         var (_, tenantId, client) = await StartAsync();
         using var _ = client;
-        var request = await ManualOrderAsync(client, tenantId, new ShippingRequest(null, null, 0m, true));
+        var request = await ManualOrderAsync(client, tenantId, new ShippingRequest(null, null, 0m));
 
-        using var created = await client.PostAsJsonAsync(OrdersUrl(tenantId), request, TestContext.Current.CancellationToken);
+        using var created = await client.PostAsJsonAsync(
+            OrdersUrl(tenantId), WithLegacyCashOnDelivery(request, cashOnDelivery: true), TestContext.Current.CancellationToken);
+        Assert.Equal(Prepaid, (await ReadOrderAsync(created, HttpStatusCode.Created)).Order.PaymentMode);
 
-        Assert.Equal(CashOnDelivery, (await ReadOrderAsync(created, HttpStatusCode.Created)).Order.PaymentMode);
+        using var withCashOnDelivery = await client.PostAsJsonAsync(
+            OrdersUrl(tenantId), request with { PaymentMode = CashOnDelivery }, TestContext.Current.CancellationToken);
+        var detail = await ReadOrderAsync(withCashOnDelivery, HttpStatusCode.Created);
+
+        using var edit = new HttpRequestMessage(HttpMethod.Put, OrderUrl(tenantId, detail.Order.Id))
+        {
+            Content = JsonContent.Create(
+                WithLegacyCashOnDelivery(OrderEdits(detail, new ShippingRequest(null, null, 0m)), cashOnDelivery: false)),
+        };
+        edit.Headers.TryAddWithoutValidation("If-Match", $"\"{detail.Order.Version}\"");
+        using var kept = await client.SendAsync(edit, TestContext.Current.CancellationToken);
+        Assert.Equal(CashOnDelivery, (await ReadOrderAsync(kept, HttpStatusCode.OK)).Order.PaymentMode);
     }
 
     [Fact]
-    public async Task OrderPaymentModeWinsOverTheShippingFlag()
+    public async Task OrderShippingOfTheDetailTheRowAndThePreviewHasNoCashOnDelivery()
     {
         var (_, tenantId, client) = await StartAsync();
         using var _ = client;
-        var request = await ManualOrderAsync(client, tenantId, new ShippingRequest(null, null, 0m, true)) with
+        var request = await ManualOrderAsync(client, tenantId, new ShippingRequest(null, null, 0m)) with { PaymentMode = CashOnDelivery };
+
+        using var preview = await client.PostAsJsonAsync(
+            $"{OrdersUrl(tenantId)}/preview", request, TestContext.Current.CancellationToken);
+        AssertShippingWithoutCashOnDelivery(await preview.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+
+        using var created = await client.PostAsJsonAsync(OrdersUrl(tenantId), request, TestContext.Current.CancellationToken);
+        var createdText = await created.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        AssertShippingWithoutCashOnDelivery(createdText);
+        var orderId = JsonDocument.Parse(createdText).RootElement.GetProperty("order").GetProperty("id").GetGuid();
+
+        AssertShippingWithoutCashOnDelivery(
+            await client.GetStringAsync(OrderUrl(tenantId, orderId), TestContext.Current.CancellationToken));
+
+        var list = await client.GetStringAsync(OrdersUrl(tenantId), TestContext.Current.CancellationToken);
+        var row = JsonDocument.Parse(list).RootElement.GetProperty("items")[0];
+        Assert.False(row.GetProperty("shipping").TryGetProperty("cashOnDelivery", out var found), list);
+        Assert.Equal(CashOnDelivery, row.GetProperty("paymentMode").GetString());
+    }
+
+    [Fact]
+    public async Task OrderPaymentModeSwitchesBothWaysWithAShippingBlock()
+    {
+        var (_, tenantId, client) = await StartAsync();
+        using var _ = client;
+        var request = await ManualOrderAsync(client, tenantId, new ShippingRequest(null, null, 0m)) with
         {
             PaymentMode = Prepaid,
         };
@@ -209,7 +288,7 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
 
         using var edited = await PutOrderAsync(
             client, tenantId, detail.Order,
-            OrderEdits(detail, new ShippingRequest(null, null, 0m, false)) with { PaymentMode = CashOnDelivery });
+            OrderEdits(detail, new ShippingRequest(null, null, 0m)) with { PaymentMode = CashOnDelivery });
         Assert.Equal(CashOnDelivery, (await ReadOrderAsync(edited, HttpStatusCode.OK)).Order.PaymentMode);
     }
 
@@ -256,13 +335,13 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
     }
 
     [Fact]
-    public async Task OrderCarrierThatDoesNotCollectNamesTheFieldOnlyWhenPaymentModeTurnedItOn()
+    public async Task OrderCarrierThatDoesNotCollectNamesThePaymentModeField()
     {
         var (_, tenantId, client) = await StartAsync();
         using var _ = client;
         var carrierId = await CreateCarrierAsync(client, tenantId, supportsCashOnDelivery: false);
 
-        var viaPaymentModeBody = await ManualOrderAsync(client, tenantId, new ShippingRequest(carrierId, null, 0m, false)) with
+        var viaPaymentModeBody = await ManualOrderAsync(client, tenantId, new ShippingRequest(carrierId, null, 0m)) with
         {
             PaymentMode = CashOnDelivery,
         };
@@ -270,15 +349,17 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
             OrdersUrl(tenantId), viaPaymentModeBody, TestContext.Current.CancellationToken);
         AssertFieldError(await AssertCodeAsync(viaPaymentMode, "order.order.cash_on_delivery_not_supported"));
 
-        using var viaShipping = await client.PostAsJsonAsync(
-            OrdersUrl(tenantId),
-            viaPaymentModeBody with { PaymentMode = null, Shipping = new ShippingRequest(carrierId, null, 0m, true) },
-            TestContext.Current.CancellationToken);
-        AssertNoFieldErrors(await AssertCodeAsync(viaShipping, "order.order.cash_on_delivery_not_supported"));
+        // Con la contraentrega ya guardada, elegir la transportadora que no recauda marca el mismo campo.
+        using var stored = await client.PostAsJsonAsync(
+            OrdersUrl(tenantId), viaPaymentModeBody with { Shipping = null }, TestContext.Current.CancellationToken);
+        var detail = await ReadOrderAsync(stored, HttpStatusCode.Created);
+        using var viaCarrier = await PutOrderAsync(
+            client, tenantId, detail.Order, OrderEdits(detail, new ShippingRequest(carrierId, null, 0m)));
+        AssertFieldError(await AssertCodeAsync(viaCarrier, "order.order.cash_on_delivery_not_supported"));
     }
 
     [Fact]
-    public async Task OrderWithProofsNamesTheFieldOnlyWhenPaymentModeTurnedCashOnDeliveryOn()
+    public async Task OrderWithProofsNamesThePaymentModeField()
     {
         var (factory, tenantId, client) = await StartAsync();
         using var _ = client;
@@ -291,11 +372,6 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
         using var viaPaymentMode = await client.PostAsJsonAsync(
             OrdersUrl(tenantId), withProof with { PaymentMode = CashOnDelivery }, TestContext.Current.CancellationToken);
         AssertFieldError(await AssertCodeAsync(viaPaymentMode, "order.order.cash_on_delivery_pending_only"));
-
-        using var viaShipping = await client.PostAsJsonAsync(
-            OrdersUrl(tenantId), withProof with { Shipping = new ShippingRequest(null, null, 0m, true) },
-            TestContext.Current.CancellationToken);
-        AssertNoFieldErrors(await AssertCodeAsync(viaShipping, "order.order.cash_on_delivery_pending_only"));
 
         // En la edición pasa lo mismo: el pedido ya tiene el comprobante.
         using var paid = await client.PostAsJsonAsync(OrdersUrl(tenantId), withProof, TestContext.Current.CancellationToken);
@@ -458,7 +534,20 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.NotEmpty(messages.EnumerateArray());
     }
 
-    // Llegada por shipping.cashOnDelivery, la respuesta es la de hoy: sin el mapa.
-    private static void AssertNoFieldErrors(JsonElement body) =>
-        Assert.False(body.TryGetProperty("errors", out _), body.ToString());
+    // El cuerpo viejo: el mismo request con el `shipping.cashOnDelivery` que ya no existe en el contrato.
+    private static JsonObject WithLegacyCashOnDelivery<T>(T body, bool cashOnDelivery)
+    {
+        var json = JsonSerializer.SerializeToNode(body, JsonSerializerOptions.Web)!.AsObject();
+        var shipping = json["shipping"]!.AsObject();
+        shipping["cashOnDelivery"] = cashOnDelivery;
+        return json;
+    }
+
+    // Cualquier `shipping` de la respuesta (en la raíz o dentro de `order`) sin la propiedad que quitó la fase 2.
+    private static void AssertShippingWithoutCashOnDelivery(string text)
+    {
+        var root = JsonDocument.Parse(text).RootElement;
+        var shipping = root.TryGetProperty("order", out var order) ? order.GetProperty("shipping") : root.GetProperty("shipping");
+        Assert.False(shipping.TryGetProperty("cashOnDelivery", out var found), text);
+    }
 }

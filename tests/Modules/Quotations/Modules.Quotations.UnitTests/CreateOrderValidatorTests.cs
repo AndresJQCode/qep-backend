@@ -116,7 +116,7 @@ public sealed class CreateOrderValidatorTests
     [Fact]
     public void TheShippingErrorsCarryTheField()
     {
-        var shipping = new ShippingRequest(null, "Paid", 10.555m, false);
+        var shipping = new ShippingRequest(null, "Paid", 10.555m);
         var command = Valid() with { Shipping = shipping };
 
         var saved = new CreateOrderValidator().Validate(command);
