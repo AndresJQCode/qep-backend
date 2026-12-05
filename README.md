@@ -7629,7 +7629,7 @@ dotnet test --no-build
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
 | Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o antes de llevarlo a `main` |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, a mano; siempre antes de llevarlo a `main` |
 
 La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
 PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin

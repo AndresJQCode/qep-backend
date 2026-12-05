@@ -363,12 +363,14 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
   integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
   para esperar turno, `scripts\turno.ps1` del plugin.
-- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, de noche o antes
-  de llevar `develop` a `main` (decisión del owner, 2026-12-01). **No se lanza en el PC de desarrollo en horas de
-  trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la tarjeta de estado de las
-  pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7
-  (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai`
-  (`turno.ps1`, `tablero-pruebas.ps1`).
+- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, **a mano**
+  cuando el owner la pide, sin horario fijo; siempre antes de llevar `develop` a `main` (decisión del owner, 2026-12-01;
+  el 2026-12-05 dejó de ir atada a la noche: «no debería estar sesgado a correr por la noche»). **No se lanza en el PC de
+  desarrollo en horas de trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la
+  tarjeta de estado de las pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El
+  Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, un motor de contenedores con al menos 12 GB
+  de RAM (hoy Kiri, con `run-all-tests.ps1 -Engine Kiri`) y el
+  plugin `qcode-dev-ai` (`turno.ps1`, `tablero-pruebas.ps1`).
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
 
