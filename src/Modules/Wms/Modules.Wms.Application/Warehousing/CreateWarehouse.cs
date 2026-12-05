@@ -136,6 +136,32 @@ internal static class WarehouseRules
             throw new WmsDomainException(WmsErrorCodes.WarehouseCityUnknown, "The city does not exist.");
         }
     }
+
+    /// <summary>
+    /// Spec 2026-12-05 §4.2: la región de una bodega fuera de Colombia tiene que existir en Geography y ser de ese país. Como en
+    /// proveedores (<c>SupplierMapping</c>), un país sin catálogo y el id de un departamento colombiano mandado como región (lo que
+    /// devuelve <c>GET /countries/CO/regions</c>) fallan igual que uno inexistente. Sin región no consulta.
+    /// </summary>
+    public static async Task EnsureRegionAsync(
+        IWmsGeographyReader geography, string country, Guid? regionId, CancellationToken cancellationToken)
+    {
+        if (regionId is not { } id)
+        {
+            return;
+        }
+
+        var regions = await geography.FindRegionsAsync([id], cancellationToken);
+        if (!regions.TryGetValue(id, out var region)
+            || !string.Equals(region.CountryCode, country.Trim().ToUpperInvariant(), StringComparison.Ordinal))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.WarehouseRegionUnknown, "The region does not exist or does not belong to the country.");
+        }
+    }
+
+    /// <summary>El valor del dominio desde el comando; la normalización (mayúsculas, recorte, vacío a nulo) la hace el dominio.</summary>
+    public static WarehouseLocality ToLocality(this IWarehouseLocalityCommand command) =>
+        new(command.Country, command.CityId, command.CityName, command.RegionId);
 }
 
 /// <summary>Crea la bodega con sus cuatro virtuales y la zona de recepción (RF-003), y la audita en la misma transacción.</summary>
@@ -155,9 +181,10 @@ public sealed class CreateWarehouseHandler(
         await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.WarehouseManage, ct: cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         await WarehouseRules.EnsureCityAsync(geography, command.CityId, cancellationToken);
+        await WarehouseRules.EnsureRegionAsync(geography, command.Country, command.RegionId, cancellationToken);
 
         var now = clock.UtcNow;
-        var warehouse = Warehouse.Create(WarehouseId.New(), command.TenantId, command.Code, command.Name, command.CityId, now);
+        var warehouse = Warehouse.Create(WarehouseId.New(), command.TenantId, command.Code, command.Name, command.ToLocality(), now);
         warehouses.Add(warehouse);
 
         auditRecorder.Record(
@@ -172,6 +199,9 @@ public sealed class CreateWarehouseHandler(
                 ["code"] = warehouse.Code,
                 ["name"] = warehouse.Name,
                 ["cityId"] = warehouse.CityId?.ToString(),
+                ["country"] = warehouse.Country,
+                ["cityName"] = warehouse.CityName,
+                ["regionId"] = warehouse.RegionId?.ToString(),
             },
             now);
 

@@ -67,10 +67,11 @@ public sealed class UpdateWarehouseHandler(
             ?? throw WmsNotFound.Warehouse(command.WarehouseId);
         WmsVersions.Ensure(warehouse.Version, command.Version);
         await WarehouseRules.EnsureCityAsync(geography, command.CityId, cancellationToken);
+        await WarehouseRules.EnsureRegionAsync(geography, command.Country, command.RegionId, cancellationToken);
 
-        var before = (warehouse.Name, warehouse.CityId, warehouse.IsActive);
+        var before = (warehouse.Name, warehouse.Country, warehouse.CityId, warehouse.CityName, warehouse.RegionId, warehouse.IsActive);
         var now = clock.UtcNow;
-        warehouse.Update(command.Name, command.CityId, command.IsActive, now);
+        warehouse.Update(command.Name, command.ToLocality(), command.IsActive, now);
 
         // Sólo lo que cambió: el reporte de auditoría pregunta «qué campo», no «cómo quedó la bodega».
         var changed = new Dictionary<string, string?>();
@@ -79,9 +80,24 @@ public sealed class UpdateWarehouseHandler(
             changed["name"] = warehouse.Name;
         }
 
+        if (!string.Equals(before.Country, warehouse.Country, StringComparison.Ordinal))
+        {
+            changed["country"] = warehouse.Country;
+        }
+
         if (before.CityId != warehouse.CityId)
         {
             changed["cityId"] = warehouse.CityId?.ToString();
+        }
+
+        if (!string.Equals(before.CityName, warehouse.CityName, StringComparison.Ordinal))
+        {
+            changed["cityName"] = warehouse.CityName;
+        }
+
+        if (before.RegionId != warehouse.RegionId)
+        {
+            changed["regionId"] = warehouse.RegionId?.ToString();
         }
 
         if (before.IsActive != warehouse.IsActive)

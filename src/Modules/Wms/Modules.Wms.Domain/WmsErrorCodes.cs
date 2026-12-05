@@ -15,6 +15,10 @@ public static class WmsErrorCodes
     public const string WarehouseCodeTaken = "wms.warehouse.code_taken";
     public const string WarehouseCodeInvalid = "wms.warehouse.code_invalid";
     public const string WarehouseCityUnknown = "wms.warehouse.city_unknown";
+
+    /// <summary>422 (spec 2026-12-05, D-5): la región de una bodega fuera de Colombia no existe en Geography o es de otro país. Lo lanza
+    /// Application, como <see cref="WarehouseCityUnknown"/>: el dominio no puede llamar a Geography.</summary>
+    public const string WarehouseRegionUnknown = "wms.warehouse.region_unknown";
     public const string WarehousePrincipalCannotBeDeactivated = "wms.warehouse.principal_cannot_be_deactivated";
     public const string WarehouseInactiveCannotBePrincipal = "wms.warehouse.inactive_cannot_be_principal";
 

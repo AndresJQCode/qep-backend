@@ -7,6 +7,10 @@ namespace Modules.Wms.Application;
 /// pero la crea y la cuida el sistema.
 /// <para><c>CrossDockEnabled</c> y <c>CrossDockMaxWaitHours</c> (spec T8 §6.3) viajan con la bodega porque el formulario que los edita
 /// (<c>PUT …/cross-dock</c>) usa la versión de la bodega: con una lectura aparte la pantalla podría tener dos versiones distintas.</para>
+/// <para>País de la bodega (spec 2026-12-05, BFF): <c>CityName</c> es un solo campo para los dos carriles —el nombre DIVIPOLA resuelto
+/// con <c>CO</c>, el escrito fuera de <c>CO</c>— para que la lista pinte la ciudad sin conocer el país. <c>DepartmentId</c> y
+/// <c>DepartmentName</c> sólo salen con <c>CO</c> (los necesita el selector de municipio) y <c>Region</c> sólo fuera de <c>CO</c>, con
+/// su nombre para pintarla sin otra consulta; si Geography ya no la devuelve sale nula (referencia blanda, como proveedores).</para>
 /// </summary>
 public sealed record WarehouseDto(
     Guid Id,
@@ -22,7 +26,12 @@ public sealed record WarehouseDto(
     bool IsPrincipal,
     Guid? GeneralLocationId,
     bool CrossDockEnabled = false,
-    int CrossDockMaxWaitHours = 24);
+    int CrossDockMaxWaitHours = 24,
+    string Country = "CO",
+    WarehouseRegionDto? Region = null);
+
+/// <summary>La región (provincia) de una bodega fuera de Colombia, con su nombre para pintarla sin otra consulta.</summary>
+public sealed record WarehouseRegionDto(Guid Id, string Name);
 
 public sealed record WarehousesDto(IReadOnlyList<WarehouseDto> Items);
 
