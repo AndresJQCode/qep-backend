@@ -55,6 +55,12 @@ public interface IOrderRepository
     Task<IReadOnlySet<Guid>> FindIdsRequiringShippingAsync(
         Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
 
+    /// <summary>Por cada pedido de los dados que tiene IP, cuántos pedidos del tenant tienen la misma IP con fecha entre 30 días
+    /// antes y la suya, él incluido (spec 2026-12-05 §2.3). Sin filtro de estado. Un id sin IP o de otro tenant no aparece. Una
+    /// sola consulta para toda la página.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountByBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken);
+
     /// <summary>El pedido externo con esta clave de idempotencia (spec de Shopify D-S23), o null. La clave es
     /// única por <c>(tenant, source)</c>: la misma clave en otra plataforma es otro pedido.</summary>
     Task<Order?> FindByExternalKeyAsync(

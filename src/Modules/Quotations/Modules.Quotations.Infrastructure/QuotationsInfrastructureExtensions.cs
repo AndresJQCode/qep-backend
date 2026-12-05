@@ -4,6 +4,7 @@ using BuildingBlocks.Infrastructure.RichText;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
@@ -62,6 +63,9 @@ public static class QuotationsInfrastructureExtensions
         // DbContext del request, igual que los generadores de consecutivo.
         services.AddScoped<IDocumentNumberingFormatLookup, DocumentNumberingFormatLookup>();
         services.AddScoped<IOrderRepository, OrderRepository>();
+        // Spec 2026-12-05 §3.4: el adaptador real lo registra Bootstrapper (después, con AddScoped, y gana); éste es el
+        // respaldo para que la lista de pedidos resuelva su handler sin él.
+        services.TryAddScoped<IOrderStoreNameLookup, UnresolvedOrderStoreNameLookup>();
         services.AddScoped<IOrderNumberGenerator, OrderNumberGenerator>();
         // El layout de columnas del Excel de pedidos (spec 2026-09-24): lo leen el PUT/GET del
         // tenant y el processor, cada uno en su scope.

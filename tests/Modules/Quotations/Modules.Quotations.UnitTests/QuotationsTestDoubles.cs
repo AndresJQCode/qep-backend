@@ -361,6 +361,26 @@ internal sealed class StubQuotationAdvisorLookup(
     }
 }
 
+/// <summary>El nombre de la tienda por clave externa (spec 2026-12-05 §3.4). Devuelve sólo las claves sembradas en
+/// <see cref="Names"/> y anota cada llamada, para fijar que se pide una vez por página y sólo con filas de Shopify.</summary>
+internal sealed class StubOrderStoreNameLookup : IOrderStoreNameLookup
+{
+    public Dictionary<string, string> Names { get; } = new(StringComparer.Ordinal);
+
+    public List<(OrderSource Source, IReadOnlyCollection<string> Keys)> Requests { get; } = [];
+
+    public Task<IReadOnlyDictionary<string, string>> FindAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        Requests.Add((source, externalKeys));
+        return Task.FromResult<IReadOnlyDictionary<string, string>>(
+            externalKeys
+                .Where(Names.ContainsKey)
+                .Distinct()
+                .ToDictionary(key => key, key => Names[key], StringComparer.Ordinal));
+    }
+}
+
 internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationRepository
 {
     /// <summary>La cotizacion que el doble devuelve, para poder mirar en que estado quedo
@@ -1163,6 +1183,27 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
             rows
                 .Where(row => row.TenantId == tenantId && orderIds.Contains(row.Id))
                 .ToDictionary(row => row.Id, row => new OrderNumberAndClient(row.OrderNumber, row.ClientId)));
+
+    /// <summary>Cuántas veces se pidió el conteo por IP y con qué ids (spec 2026-12-05 §2.3: una vez por página).</summary>
+    public List<IReadOnlyCollection<OrderId>> BrowserIpCountRequests { get; } = [];
+
+    // Desde las filas sembradas, con la regla de la consulta real: mismo tenant y misma IP, fecha entre 30 días antes y la del
+    // pedido, él incluido; un id sin IP no aparece.
+    public Task<IReadOnlyDictionary<Guid, int>> CountByBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken)
+    {
+        BrowserIpCountRequests.Add(orderIds);
+        return Task.FromResult<IReadOnlyDictionary<Guid, int>>(
+            rows
+                .Where(row => row.TenantId == tenantId && orderIds.Contains(row.Id) && row.BrowserIp is not null)
+                .ToDictionary(
+                    row => row.Id.Value,
+                    row => rows.Count(other =>
+                        other.TenantId == tenantId
+                        && other.BrowserIp == row.BrowserIp
+                        && other.OrderDate <= row.OrderDate
+                        && other.OrderDate >= row.OrderDate.AddDays(-30))));
+    }
 
     // Desde las filas sembradas, que sí traen líneas: la misma regla que la consulta real.
     public Task<IReadOnlySet<Guid>> FindIdsRequiringShippingAsync(

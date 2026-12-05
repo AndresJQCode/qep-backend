@@ -117,6 +117,35 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         return found.Select(id => id.Value).ToHashSet();
     }
 
+    // Spec 2026-12-05 §2.3: una subconsulta correlacionada, una sola sentencia para la página. El tenant va en las dos puntas
+    // (un pedido de otro tenant nunca cuenta) y la busca IX_orders_tenant_browser_ip_order_date (tenant + IP, rango en la
+    // fecha). Sin filtro de estado: anulados y archivados cuentan.
+    public async Task<IReadOnlyDictionary<Guid, int>> CountByBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<OrderId> orderIds, CancellationToken cancellationToken)
+    {
+        if (orderIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var ids = orderIds.ToArray();
+        var counts = await dbContext.Orders
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId && ids.Contains(order.Id) && order.BrowserIp != null)
+            .Select(order => new
+            {
+                order.Id,
+                Count = dbContext.Orders.Count(peer =>
+                    peer.TenantId == tenantId
+                    && peer.BrowserIp == order.BrowserIp
+                    && peer.OrderDate <= order.OrderDate
+                    && peer.OrderDate >= order.OrderDate.AddDays(-30)),
+            })
+            .ToListAsync(cancellationToken);
+
+        return counts.ToDictionary(row => row.Id.Value, row => row.Count);
+    }
+
     public Task<Order?> FindByIdAsync(
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken) =>
         WithAggregate(dbContext.Orders)
