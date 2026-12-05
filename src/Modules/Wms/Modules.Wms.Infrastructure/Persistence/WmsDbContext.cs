@@ -152,6 +152,15 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         warehouse.Property(value => value.Name).HasColumnName("name").HasMaxLength(Warehouse.NameMaxLength);
         // Referencia blanda a geography.cities: otro esquema, otro contexto.
         warehouse.Property(value => value.CityId).HasColumnName("city_id");
+        // Spec 2026-12-05 (país de la bodega) §4.5. Con default en la base: la fila que inserta un pod viejo (sin conocer la columna)
+        // nace colombiana, y las bodegas que ya existen quedan en CO sin backfill (D-7).
+        warehouse.Property(value => value.Country)
+            .HasColumnName("country")
+            .HasMaxLength(Warehouse.CountryLength)
+            .HasDefaultValue(Warehouse.ColombiaCountryCode);
+        warehouse.Property(value => value.CityName).HasColumnName("city_name").HasMaxLength(Warehouse.CityNameMaxLength);
+        // Referencia blanda a geography.regions, como city_id: otro esquema, otro contexto.
+        warehouse.Property(value => value.RegionId).HasColumnName("region_id");
         warehouse.Property(value => value.IsActive).HasColumnName("is_active");
         warehouse.Property(value => value.IsPrincipal).HasColumnName("is_principal").HasDefaultValue(false);
         // Referencia blanda a locations (la FK circular con FK_locations_warehouse no aporta): EnsureGeneralLocation recrea la que falte.

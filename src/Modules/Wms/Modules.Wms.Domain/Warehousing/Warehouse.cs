@@ -12,6 +12,12 @@ public sealed class Warehouse
     public const int MinCrossDockWaitHours = 1;
     public const int MaxCrossDockWaitHours = 168;
 
+    /// <summary>El país por defecto de una bodega: el de las que existían antes de guardar país (D-7) y el de un cliente que no lo
+    /// manda.</summary>
+    public const string ColombiaCountryCode = "CO";
+    public const int CountryLength = 2;
+    public const int CityNameMaxLength = 120;
+
     private readonly List<Location> _locations = [];
 
     private Warehouse()
@@ -26,7 +32,18 @@ public sealed class Warehouse
 
     public string Name { get; private set; } = string.Empty;
 
+    /// <summary>País ISO de 2 letras, en mayúsculas (spec 2026-12-05). Decide el carril de la ciudad: con <c>CO</c>,
+    /// <see cref="CityId"/> (DIVIPOLA); fuera de <c>CO</c>, <see cref="CityName"/> escrito y <see cref="RegionId"/>.</summary>
+    public string Country { get; private set; } = ColombiaCountryCode;
+
+    /// <summary>Ciudad DIVIPOLA. Sólo con <c>CO</c>; nula fuera de Colombia.</summary>
     public Guid? CityId { get; private set; }
+
+    /// <summary>Ciudad escrita a mano. Sólo fuera de <c>CO</c>: recortada, y vacía se guarda nula.</summary>
+    public string? CityName { get; private set; }
+
+    /// <summary>Región (provincia) de Geography. Sólo fuera de <c>CO</c>. Referencia blanda, sin FK, como <see cref="CityId"/>.</summary>
+    public Guid? RegionId { get; private set; }
 
     public bool IsActive { get; private set; }
 
@@ -68,7 +85,11 @@ public sealed class Warehouse
 
     public IReadOnlyList<Location> Locations => _locations;
 
-    public static Warehouse Create(WarehouseId id, Guid tenantId, string code, string name, Guid? cityId, DateTimeOffset now)
+    /// <summary>Atajo del carril colombiano: la bodega nace en <c>CO</c> con la ciudad DIVIPOLA, si hay.</summary>
+    public static Warehouse Create(WarehouseId id, Guid tenantId, string code, string name, Guid? cityId, DateTimeOffset now) =>
+        Create(id, tenantId, code, name, WarehouseLocality.Colombian(cityId), now);
+
+    public static Warehouse Create(WarehouseId id, Guid tenantId, string code, string name, WarehouseLocality locality, DateTimeOffset now)
     {
         var warehouse = new Warehouse
         {
@@ -76,12 +97,12 @@ public sealed class Warehouse
             TenantId = tenantId,
             Code = LocationCodes.Normalize(code, WmsErrorCodes.WarehouseCodeInvalid),
             Name = NormalizeName(name),
-            CityId = cityId,
             IsActive = true,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
         };
+        warehouse.ApplyLocality(locality);
 
         warehouse.AddVirtual(LocationCodes.Supplier, LocationRole.Supplier, now);
         warehouse.AddVirtual(LocationCodes.Customer, LocationRole.Customer, now);
@@ -101,7 +122,11 @@ public sealed class Warehouse
         return warehouse;
     }
 
-    public void Update(string name, Guid? cityId, bool isActive, DateTimeOffset now)
+    /// <summary>Atajo del carril colombiano: deja la bodega en <c>CO</c> con la ciudad DIVIPOLA, si hay.</summary>
+    public void Update(string name, Guid? cityId, bool isActive, DateTimeOffset now) =>
+        Update(name, WarehouseLocality.Colombian(cityId), isActive, now);
+
+    public void Update(string name, WarehouseLocality locality, bool isActive, DateTimeOffset now)
     {
         // Sin principal activa el inventario básico no tendría dónde asentar: primero se elige otra.
         if (IsPrincipal && !isActive)
@@ -110,8 +135,11 @@ public sealed class Warehouse
                 WmsErrorCodes.WarehousePrincipalCannotBeDeactivated, "The principal warehouse cannot be deactivated; choose another one first.");
         }
 
-        Name = NormalizeName(name);
-        CityId = cityId;
+        // Las dos validaciones antes de tocar nada: si una salta, la bodega queda como estaba.
+        var normalizedName = NormalizeName(name);
+        var valid = EnsureValidLocality(locality);
+        Name = normalizedName;
+        ApplyLocality(valid);
         IsActive = isActive;
         Version++;
         UpdatedAt = now;
@@ -322,6 +350,65 @@ public sealed class Warehouse
         var trimmed = name.Trim();
         ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, NameMaxLength);
         return trimmed;
+    }
+
+    /// <summary>
+    /// Calca <c>Supplier.EnsureValidLocation</c> (spec 2026-12-05 §4.1). Una bodega colombiana se queda sin <c>CityName</c> ni
+    /// región, y una de afuera sin <c>CityId</c>: guardar los dos dejaría dos respuestas a «dónde está». Es la red que nunca debería
+    /// saltar: el validador cubre cada caso con su campo, así que acá sale una <see cref="ArgumentException"/> y no un código nuevo
+    /// (mismo criterio que <see cref="NormalizeName"/>). Que la ciudad o la región existan lo resuelve el handler contra Geography,
+    /// que el dominio no puede llamar.
+    /// </summary>
+    private static WarehouseLocality EnsureValidLocality(WarehouseLocality locality)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(locality.Country, nameof(locality.Country));
+        var country = locality.Country.Trim().ToUpperInvariant();
+        if (country.Length != CountryLength || !country.All(char.IsAsciiLetterUpper))
+        {
+            throw new ArgumentException("The country must be two ASCII letters.", nameof(locality));
+        }
+
+        if (country == ColombiaCountryCode)
+        {
+            if (locality.CityName is not null)
+            {
+                throw new ArgumentException("A Colombian warehouse takes its city from CityId, not from a written name.", nameof(locality));
+            }
+
+            if (locality.RegionId is not null)
+            {
+                throw new ArgumentException("A Colombian warehouse takes its department from the city, not from a region id.", nameof(locality));
+            }
+
+            return new WarehouseLocality(country, locality.CityId, null, null);
+        }
+
+        if (locality.CityId is not null)
+        {
+            throw new ArgumentException("A warehouse outside Colombia has no DIVIPOLA city.", nameof(locality));
+        }
+
+        if (locality.RegionId == Guid.Empty)
+        {
+            throw new ArgumentException("The region id cannot be empty.", nameof(locality));
+        }
+
+        var cityName = string.IsNullOrWhiteSpace(locality.CityName) ? null : locality.CityName.Trim();
+        if (cityName is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(cityName.Length, CityNameMaxLength, nameof(locality.CityName));
+        }
+
+        return new WarehouseLocality(country, null, cityName, locality.RegionId);
+    }
+
+    private void ApplyLocality(WarehouseLocality locality)
+    {
+        var valid = EnsureValidLocality(locality);
+        Country = valid.Country;
+        CityId = valid.CityId;
+        CityName = valid.CityName;
+        RegionId = valid.RegionId;
     }
 
     private static int Rank(LocationKind kind) => kind switch
