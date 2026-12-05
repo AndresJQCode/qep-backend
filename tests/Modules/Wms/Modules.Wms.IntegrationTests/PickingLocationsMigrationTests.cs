@@ -1,3 +1,4 @@
+using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.Infrastructure.Persistence.Migrations;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -22,14 +23,15 @@ public sealed class PickingLocationsMigrationTests
         var med = await CreateWarehouseAsync(manager, "MED");
 
         // Las dos bodegas quedan como antes de la migración: sin HANDLING ni su id. BOG queda inactiva (el backfill también la
-        // cubre: una bodega que se reactiva tiene que poder recoger); en MED el usuario ya tiene un bin llamado HANDLING.
+        // cubre: una bodega que se reactiva tiene que poder recoger); en MED el usuario ya tiene un bin llamado HANDLING. Las
+        // bodegas nuevas nacen con LocationCodes.Handling (EN-MANO), así que el escenario le pone el código que esa migración vio.
         await ExecuteAsync(
             database,
             """
             UPDATE wms.warehouses SET handling_location_id = NULL WHERE id IN (@bog, @med);
             UPDATE wms.warehouses SET is_active = false WHERE id = @bog;
             DELETE FROM wms.locations WHERE warehouse_id = @bog AND role = 'Handling';
-            UPDATE wms.locations SET role = 'Storage', allows_storage = true, allows_picking = true
+            UPDATE wms.locations SET role = 'Storage', allows_storage = true, allows_picking = true, code = 'HANDLING', path = 'MED/HANDLING'
              WHERE warehouse_id = @med AND role = 'Handling';
             """,
             ("bog", bog.Id),
@@ -69,7 +71,7 @@ public sealed class PickingLocationsMigrationTests
 
         Assert.Equal(1L, await HandlingCountAsync(database, warehouse.Id));
         Assert.Equal(
-            "HANDLING|BOG/HANDLING|false|false|false|true",
+            $"{LocationCodes.Handling}|BOG/{LocationCodes.Handling}|false|false|false|true",
             await ScalarAsync<string>(
                 database,
                 """
