@@ -59,7 +59,10 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     private static void ConfigurePushDeliveries(ModelBuilder modelBuilder)
     {
         var delivery = modelBuilder.Entity<PushDelivery>();
-        delivery.ToTable("push_deliveries", "notifications");
+        // Spec 2026-12-04 §2.6: a task (task and warehouse) or a conversation, never neither. Every row written before it had a task.
+        delivery.ToTable("push_deliveries", "notifications", table => table.HasCheckConstraint(
+            "CK_push_deliveries_target",
+            "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL"));
         delivery.HasKey(value => value.Id);
         delivery.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         delivery.Property(value => value.TenantId).HasColumnName("tenant_id");
@@ -67,6 +70,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         delivery.Property(value => value.Kind).HasColumnName("kind").HasMaxLength(PushDelivery.KindMaxLength);
         delivery.Property(value => value.TaskId).HasColumnName("task_id");
         delivery.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
+        delivery.Property(value => value.ConversationId).HasColumnName("conversation_id");
         delivery.Property(value => value.InAppNotificationId).HasColumnName("in_app_notification_id");
         delivery.Property(value => value.DedupeKey).HasColumnName("dedupe_key").HasMaxLength(PushDelivery.DedupeKeyMaxLength);
         delivery.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);

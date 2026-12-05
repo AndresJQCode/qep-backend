@@ -46,6 +46,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aparte (READ COMMITTED ve lo commiteado) y usa esa fila; `EnsureAttachedIsHeld` sigue cuidando que el cliente sea el del candado.
   Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
   el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
+- **El push de un entrante sale de `messaging.message.received.v1`, que la ingesta escribe en su propia transacción** (spec 2026-12-04,
+  push de mensaje entrante). `IngestOnceAsync` lo inserta en `platform.outbox_messages` con `InboundMessageOutbox.InsertAsync` sólo si el
+  mensaje se insertó (un reenvío de Meta no escribe evento), con ids y banderas (`assignedMemberId` después de reabrir, `automationQueued`),
+  nunca el texto. Notifications lo lee por nombre (`ConversationsPushConsumer`). Los ecos, el historial de coexistencia y los salientes no
+  lo escriben, a propósito. **Si abres otro camino de entrante del cliente que no pase por `IngestOnceAsync`, escríbelo también ahí**, en
+  la misma transacción: si no, ese mensaje entra a la bandeja y el celular nunca suena, sin ningún error.
 - **El historial de coexistencia no pasa por `IngestOnceAsync`; `history_managed` decide si la regla de abiertas corre**
   (spec 2026-10-29). La apagan: el entrante en vivo (`InboundIngestion`), `Resolve` y `Reopen`, la respuesta desde QEP
   (`OutboundMessages`), toda asignación (`Conversation.Assign` —tomar, transferir—, el traspaso del bot y

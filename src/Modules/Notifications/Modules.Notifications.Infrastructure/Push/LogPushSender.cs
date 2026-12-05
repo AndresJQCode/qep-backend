@@ -7,12 +7,13 @@ namespace Modules.Notifications.Infrastructure.Push;
 /// nothing; never the token. Production rejects it (<c>NotificationsOptionsValidator</c>).</summary>
 internal sealed partial class LogPushSender(ILogger<LogPushSender> logger) : IPushSender
 {
-    [LoggerMessage(Level = LogLevel.Information, Message = "Push {Kind} for task {TaskId} of tenant {TenantId} would be sent (log provider).")]
-    private static partial void LogPush(ILogger logger, string kind, Guid taskId, Guid tenantId);
+    // Ids only: the contact name of a conversation push is never logged.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Push {Kind} for task {TaskId} / conversation {ConversationId} of tenant {TenantId} would be sent (log provider).")]
+    private static partial void LogPush(ILogger logger, string kind, Guid? taskId, Guid? conversationId, Guid tenantId);
 
     public Task<PushTokenResult> SendAsync(PushMessage message, string token, CancellationToken cancellationToken)
     {
-        LogPush(logger, message.Kind, message.TaskId, message.TenantId);
+        LogPush(logger, message.Kind, message.TaskId, message.ConversationId, message.TenantId);
         return Task.FromResult(PushTokenResult.Accepted);
     }
 }

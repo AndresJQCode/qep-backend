@@ -4,8 +4,20 @@ namespace Modules.Notifications.Application;
 /// Spec WMS 2026-11-28 §4.6: what a push carries. Data only, never business data: ids and the kind (the app asks the API for the rest with
 /// its own authorization). <paramref name="Kind"/> is the bell's (<c>WmsTaskAssigned</c>…); <paramref name="NotificationId"/> is the bell
 /// entry the push duplicates, or <c>null</c> for a push-only notice (the app then dedupes by <c>taskId:kind</c>).
+///
+/// <para>Spec 2026-12-04 (push de mensaje entrante) §2.5: a push names either a task (<paramref name="TaskId"/> and
+/// <paramref name="WarehouseId"/>) or a conversation (<paramref name="ConversationId"/>); the FCM adapter rejects any other shape.
+/// <paramref name="ContactName"/> is the only free text a push carries (the title of an inbound message's notice), resolved when sending
+/// and never stored nor logged.</para>
 /// </summary>
-public sealed record PushMessage(string Kind, Guid TenantId, Guid TaskId, Guid WarehouseId, Guid? NotificationId);
+public sealed record PushMessage(
+    string Kind,
+    Guid TenantId,
+    Guid? TaskId,
+    Guid? WarehouseId,
+    Guid? NotificationId,
+    Guid? ConversationId = null,
+    string? ContactName = null);
 
 /// <summary>What the provider said about one device token.</summary>
 public enum PushTokenResult
@@ -34,9 +46,16 @@ public interface IPushSender
 }
 
 /// <summary>Spec §4.6: the membership and the module behind a delivery, asked right before sending. Implemented in Bootstrapper
-/// (Notifications references neither Tenancy.Infrastructure nor Wms).</summary>
+/// (Notifications references neither Tenancy.Infrastructure nor Wms). Spec 2026-12-04 §2.4: what is checked depends on the push's
+/// <c>kind</c>: a task push needs the <c>wms</c> module; a conversation push needs <c>messaging</c> and <c>messaging.conversation.read</c>.</summary>
 public interface IPushRecipientGate
 {
-    /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c> or <c>module_off</c>).</summary>
-    Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+    /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c>, <c>module_off</c> or
+    /// <c>forbidden</c>). A kind the gate does not know is checked as a task push.</summary>
+    Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, string kind, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-04 §2.3: the active memberships of the tenant that can read conversations (<c>messaging.conversation.read</c>),
+    /// the recipients of an inbound message nobody is assigned to. There are no permissions by connection, so it is every reader of the
+    /// tenant (P-2), the same audience as the live notice of the inbox.</summary>
+    Task<IReadOnlyList<Guid>> ListConversationReadersAsync(Guid tenantId, CancellationToken cancellationToken);
 }

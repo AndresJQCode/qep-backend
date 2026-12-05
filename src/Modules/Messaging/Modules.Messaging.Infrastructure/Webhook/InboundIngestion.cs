@@ -182,6 +182,7 @@ internal static class InboundIngestion
         // el UPDATE de la conversación; la PK por message_id es la red por si aun así se repitiera. «Abrió» incluye la conversación recién
         // creada: nace Open, así que su estado «de antes» no la delata.
         var opened = conversation.Created || before.OldStatus == nameof(ConversationStatus.Resolved);
+        var automationQueued = false;
         if (enqueueAutomation && ShouldEnqueue(message, before)
             && !await IsSupportSurveyTapAsync(dbContext, tenantId, connectionId, message, cancellationToken)
             && await BotKindForAsync(dbContext, connectionId, before, cancellationToken) is { } botKind
@@ -191,12 +192,12 @@ internal static class InboundIngestion
             // movería timestamps que se ven en el hilo y en la auditoría.
             var enqueuedAt = now.AddTicks(position * TimeSpan.TicksPerMicrosecond);
             var kindCode = (short)botKind;
-            await dbContext.Database.ExecuteSqlAsync(
+            automationQueued = await dbContext.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO messaging.automation_inbox (message_id, tenant_id, connection_id, conversation_id, opened, created_at, attempts, next_attempt_at, bot_kind)
                 VALUES ({messageId}, {tenantId}, {connectionId}, {conversationId}, {opened}, {enqueuedAt}, 0, {enqueuedAt}, {kindCode})
                 ON CONFLICT (message_id) DO NOTHING
-                """, cancellationToken);
+                """, cancellationToken) == 1;
         }
 
         // Spec 2026-10-10 §8.7: justo antes del mensaje que los causó, cada uno con su propio milisegundo para que el
@@ -233,6 +234,13 @@ internal static class InboundIngestion
             await ConversationEventRows.InsertAsync(dbContext, tenantId, connectionId, conversationId,
                 new ConversationEvent(ConversationEventType.Inherited, Target: heir), inheritedAt, now, cancellationToken);
         }
+
+        // Spec 2026-12-04 (push de mensaje entrante) §2.1: el aviso durable del entrante, en esta transacción y después del encolado al bot.
+        // Sólo se llega acá si la sentencia 2 insertó: un reenvío de Meta no lo repite. El asesor es el de después de la sentencia 3 (un
+        // entrante que reabre una resuelta ya lo soltó). El eco y el historial de coexistencia no pasan por acá.
+        await InboundMessageOutbox.InsertAsync(
+            dbContext, tenantId, connectionId, conversationId, messageId, before.AssignedMemberId, automationQueued, message.OccurredAt, now,
+            cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return new IngestedInbound(messageId, conversationId, before.AssignedMemberId, before.AutomationStatus, opened);
