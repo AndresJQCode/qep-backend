@@ -149,7 +149,14 @@ public sealed record QuotationDto(
     /// <summary>El tipo de documento, por nombre: <c>Standard</c> o <c>Project</c> (spec 2026-11-26 §6.2).</summary>
     string Kind = "Standard",
     /// <summary>El alcance y el precio de un proyecto; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default sólo
+    /// porque va después de los opcionales: el mapeo lo escribe siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Una retención que aplicó (spec impuestos por tipo §9.3): la tasa congelada, la base sobre la que se
 /// calculó y su monto. <c>Type</c> viaja como texto ("Retefuente", "ReteICA").</summary>
@@ -481,6 +488,14 @@ public record CreateQuotationRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
+    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, nace <c>Prepaid</c> (D-4). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>
@@ -656,6 +671,14 @@ public record SaveQuotationRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
+    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, se conserva el guardado. Con recogida en tienda queda
+    /// <c>Prepaid</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>
@@ -960,7 +983,14 @@ public sealed record QuotationResponse(
     /// del de productos.</summary>
     string Kind = "Standard",
     /// <summary>Ver <see cref="ProjectScopeDto"/>; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default para no
+    /// tocar las construcciones que ya existen: el compositor lo llena siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Una referencia de municipio (spec ReteICA por empresa §9.1): la misma forma en tasas, empresas, clientes y
 /// documentos.</summary>

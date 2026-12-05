@@ -82,7 +82,8 @@ internal static class OrderMapping
         order.InvoiceNumber,
         order.IsEditable,
         order.Kind.ToString(),
-        ProjectScopeDto.From(order.ProjectScope, order.Currency));
+        ProjectScopeDto.From(order.ProjectScope, order.Currency),
+        order.PaymentMode.ToString());
 
     /// <summary>Mayorista fase 3: el vínculo del pedido con la orden del distribuidor; null fuera de un pedido mayorista.</summary>
     public static OrderWholesaleState? WholesaleOf(Order order) =>
@@ -141,7 +142,8 @@ internal static class OrderMapping
         order.OrderDate,
         requiresShipping,
         WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
-        order.Kind.ToString());
+        order.Kind.ToString(),
+        order.PaymentMode.ToString());
 
     private static QuotationPartyDto ToDto(OrderParty party) => new(
         party.Id.Value,

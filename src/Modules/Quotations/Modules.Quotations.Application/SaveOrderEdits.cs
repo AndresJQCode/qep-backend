@@ -29,7 +29,9 @@ public sealed record SaveOrderEditsCommand(
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     DateOnly? OrderDate = null,
     IReadOnlyList<OrderItemAddition>? Gifts = null,
-    OrderDeliveryEditRequest? Delivery = null) : ICommand<OrderDetailDto>, IOrderEdits;
+    OrderDeliveryEditRequest? Delivery = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : ICommand<OrderDetailDto>, IOrderEdits;
 
 public sealed class SaveOrderEditsValidator : OrderEditsValidator<SaveOrderEditsCommand>
 {
@@ -282,7 +284,7 @@ public sealed class SaveOrderEditsHandler(
             // recaude si se prende la contraentrega, y el agregado lo fija después.
             var payment = keepsProjectLine
                 ? PaymentModeChoice.Keep
-                : PaymentModeChoice.Resolve(paymentMode: null, command.Shipping, order.PaymentMode, order.IsStorePickup);
+                : PaymentModeChoice.Resolve(command.PaymentMode, command.Shipping, order.PaymentMode, order.IsStorePickup);
             var shipping = keepsProjectLine
                 ? null
                 : await shippingResolver.ResolveAsync(

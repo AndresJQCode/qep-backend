@@ -25,7 +25,9 @@ public sealed record PreviewOrderEditsQuery(
     DateOnly? OrderDate = null,
     Guid? BillingCompanyId = null,
     IReadOnlyList<OrderItemAddition>? Gifts = null,
-    OrderDeliveryEditRequest? Delivery = null) : IQuery<OrderDetailDto>, IOrderEdits;
+    OrderDeliveryEditRequest? Delivery = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : IQuery<OrderDetailDto>, IOrderEdits;
 
 public sealed class PreviewOrderEditsValidator : OrderEditsValidator<PreviewOrderEditsQuery>
 {
@@ -160,7 +162,7 @@ public sealed class PreviewOrderEditsHandler(
         // Mismo orden que el guardado: el envío y el medio de pago antes de recalcular el estado de pago.
         var payment = keepsProjectLine
             ? PaymentModeChoice.Keep
-            : PaymentModeChoice.Resolve(paymentMode: null, query.Shipping, order.PaymentMode, order.IsStorePickup);
+            : PaymentModeChoice.Resolve(query.PaymentMode, query.Shipping, order.PaymentMode, order.IsStorePickup);
         var shipping = keepsProjectLine
             ? null
             : await shippingResolver.ResolveAsync(

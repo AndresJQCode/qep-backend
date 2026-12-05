@@ -130,7 +130,14 @@ public sealed record OrderDto(
     /// copia de su cotización.</summary>
     string Kind = "Standard",
     /// <summary>El alcance y el precio de un pedido de proyecto; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default sólo
+    /// porque va después de los opcionales: el mapeo lo escribe siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
@@ -215,6 +222,15 @@ public record CreateOrderRequest(
     /// líneas pagadas. Ausente o null es «sin regalos». Una propiedad y no un parámetro posicional, para que
     /// <see cref="PreviewOrderRequest"/> la herede sin tocar su constructor.</summary>
     public IReadOnlyList<OrderGiftLineRequest>? Gifts { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
+    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, nace <c>Prepaid</c> (D-4). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega que llegaron por acá traen <c>errors.PaymentMode</c>. Propiedad y no
+    /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>Un regalo del pedido (spec 2026-11-23): variante y cantidad; el precio es el de lista y el descuento el fijo
@@ -346,6 +362,15 @@ public record SaveOrderEditsRequest(
     /// entrega guardada: un frontend viejo no la toca. Sólo con el pedido sin facturar y sin preparar. Es propiedad y no
     /// parámetro para que el cálculo previo la herede sin tocar su constructor.</summary>
     public OrderDeliveryEditRequest? Delivery { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
+    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, se conserva el guardado. Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega que llegaron por acá traen <c>errors.PaymentMode</c>. Propiedad y no
+    /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>El bloque de entrega de «Editar pedido». BFF: es el mismo selector de «Nuevo pedido» —recoger en tienda o una
@@ -524,7 +549,15 @@ public sealed record OrderResponse(
     /// /cancel… y la vista previa de la conversión.</summary>
     string Kind = "Standard",
     /// <summary>Ver <see cref="ProjectScopeDto"/>; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Viaja acá y no en la raíz de
+    /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default para no
+    /// tocar las construcciones que ya existen: el compositor lo llena siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Fila de la lista de pedidos. <c>QuotationId</c> y <c>QuotationNumber</c> son opcionales
 /// desde el spec 2026-10-15: un pedido manual o externo no tiene cotización. <c>Source</c> y
@@ -561,7 +594,10 @@ public sealed record OrderListItemResponse(
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
     /// <summary>Ver <see cref="OrderDto.Kind"/>. BFF: la insignia y el filtro «Tipo» de la lista.</summary>
-    string Kind = "Standard");
+    string Kind = "Standard",
+    /// <summary>Ver <see cref="OrderResponse.PaymentMode"/>. BFF: la grilla pinta la contraentrega sin pedir el detalle
+    /// (<c>order-table.tsx</c> ya lo lee y cae a <c>shipping.cashOnDelivery</c> si falta).</summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>La cotización de origen del detalle. <c>CreatedAt</c> es el de la cotización (spec 2026-11-16 F-8): el detalle
 /// lo muestra junto a la fecha del pedido.</summary>

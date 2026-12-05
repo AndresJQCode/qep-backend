@@ -26,7 +26,9 @@ public sealed record CreateQuotationCommand(
     IReadOnlyList<WithholdingPercentageRequest>? WithholdingPercentages = null,
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     string? Kind = null,
-    ProjectScopeRequest? Project = null) : ICommand<QuotationDto>, IQuotationEdits
+    ProjectScopeRequest? Project = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : ICommand<QuotationDto>, IQuotationEdits
 {
     IReadOnlyList<QuotationItemAddition> IQuotationEdits.Items => Items ?? [];
 }

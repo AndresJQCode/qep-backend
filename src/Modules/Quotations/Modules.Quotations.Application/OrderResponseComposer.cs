@@ -254,6 +254,7 @@ public static class OrderResponses
             order.InvoiceNumber,
             DeliveryEditable: order.DeliveryEditable,
             Kind: order.Kind,
-            Project: order.Project);
+            Project: order.Project,
+            PaymentMode: order.PaymentMode);
     }
 }
