@@ -1,0 +1,106 @@
+using Modules.Storage.Domain;
+
+namespace Bootstrapper.UnitTests;
+
+/// <summary>
+/// Spec 2026-12-05: qué archivo puede ser el icono de la app de una tienda. La regla vive en el adaptador, como la del banner: un solo
+/// null para «no existe», «es de otro tenant» y «no sirve».
+/// </summary>
+public sealed class StoreFileLookupTests
+{
+    private static readonly Guid TenantId = Guid.CreateVersion7();
+    private static readonly DateTimeOffset Now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task APublishedIconWithItsThreeVariantsResolvesToItsUrls()
+    {
+        var icon = Icon();
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(icon), new RecordingPublicObjectStorage());
+
+        var found = await lookup.FindPublicIconAsync(TenantId, icon.Id.Value, Ct);
+
+        var folder = $"{RecordingPublicObjectStorage.BaseUrl}/tenants/{TenantId:N}/media/{icon.Id.Value:N}";
+        Assert.NotNull(found);
+        Assert.Equal($"{folder}/original.webp", found.ImageUrl);
+        Assert.Equal($"{folder}/variants/icon-192.png", found.Url192);
+        Assert.Equal($"{folder}/variants/icon-512.png", found.Url512);
+        Assert.Equal($"{folder}/variants/icon-180.png", found.Url180);
+    }
+
+    [Fact]
+    public async Task AnIconOfAnotherTenantIsNull()
+    {
+        var icon = Icon();
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(icon), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindPublicIconAsync(Guid.CreateVersion7(), icon.Id.Value, Ct));
+    }
+
+    // Un banner publicado no es un icono, aunque tenga las variantes; y un icono no es un banner.
+    [Fact]
+    public async Task ABannerIsNotAnIconAndAnIconIsNotABanner()
+    {
+        var banner = Icon(FileOwnerType.Store);
+        var icon = Icon();
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(banner, icon), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindPublicIconAsync(TenantId, banner.Id.Value, Ct));
+        Assert.Null(await lookup.FindPublicImageAsync(TenantId, icon.Id.Value, Ct));
+    }
+
+    [Fact]
+    public async Task AnUnpublishedIconIsNull()
+    {
+        var icon = Icon(publish: false);
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(icon), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindPublicIconAsync(TenantId, icon.Id.Value, Ct));
+    }
+
+    [Theory]
+    [InlineData("icon-192")]
+    [InlineData("icon-512")]
+    [InlineData("icon-180")]
+    public async Task AnIconMissingAVariantIsNull(string missing)
+    {
+        var icon = Icon(skipVariant: missing);
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(icon), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindPublicIconAsync(TenantId, icon.Id.Value, Ct));
+    }
+
+    [Fact]
+    public async Task AnUnknownIdIsNull()
+    {
+        var lookup = new StoreFileLookup(new InMemoryFileResourceRepository(), new RecordingPublicObjectStorage());
+
+        Assert.Null(await lookup.FindPublicIconAsync(TenantId, Guid.CreateVersion7(), Ct));
+    }
+
+    private static FileResource Icon(
+        FileOwnerType ownerType = FileOwnerType.StoreIcon, bool publish = true, string? skipVariant = null)
+    {
+        var id = FileResourceId.New();
+        var icon = FileResource.CreatePendingUpload(
+            id, TenantId, TenantId, ownerType, "icono.webp", "image/webp", 1024, $"staging/{Guid.CreateVersion7():N}", Now);
+        icon.CompleteUpload("checksum", 1024, Now);
+        icon.AddVariant("thumbnail", $"files/{id.Value:N}/variants/thumbnail.webp", "image/webp", 320, 320, 4096);
+        foreach (var (name, side) in new[] { ("icon-192", 192), ("icon-512", 512), ("icon-180", 180) })
+        {
+            if (name != skipVariant)
+            {
+                icon.AddVariant(name, $"files/{id.Value:N}/variants/{name}.png", "image/png", side, side, 2048);
+            }
+        }
+
+        icon.MarkClean(Now);
+        if (publish)
+        {
+            icon.Publish($"tenants/{TenantId:N}/media/{id.Value:N}/original.webp", Now);
+        }
+
+        return icon;
+    }
+}

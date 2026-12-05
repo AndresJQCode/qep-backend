@@ -131,6 +131,10 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                         .HasColumnName("featured_category_ids")
                         .HasDefaultValueSql("'{}'");
 
+                    b.Property<Guid?>("IconFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("icon_file_id");
+
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean")
                         .HasColumnName("is_published");
