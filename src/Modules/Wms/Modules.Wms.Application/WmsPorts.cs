@@ -312,9 +312,15 @@ public interface IWmsCatalogReader
 /// <summary>La ciudad de una bodega con su departamento: el formulario necesita los dos para preseleccionar el selector de municipio.</summary>
 public sealed record WmsCityRef(Guid CityId, string Name, Guid DepartmentId, string DepartmentName);
 
+/// <summary>Una región de Geography (provincia) para una bodega fuera de Colombia: el país al que pertenece y su nombre.</summary>
+public sealed record WmsRegionRef(Guid Id, string CountryCode, string Name);
+
 public interface IWmsGeographyReader
 {
     Task<IReadOnlyDictionary<Guid, WmsCityRef>> FindCitiesAsync(IReadOnlyCollection<Guid> cityIds, CancellationToken ct);
+
+    /// <summary>Regiones por id, en lote y con una consulta. Los ids que no existen no salen. Sin ids no consulta.</summary>
+    Task<IReadOnlyDictionary<Guid, WmsRegionRef>> FindRegionsAsync(IReadOnlyCollection<Guid> regionIds, CancellationToken ct);
 }
 
 /// <summary>Lo que una etiqueta imprime de una ubicación: el código que se codifica en Code 128, la ruta legible y la bodega que

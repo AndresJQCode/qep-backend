@@ -7,6 +7,10 @@ namespace Modules.Wms.Application;
 /// pero la crea y la cuida el sistema.
 /// <para><c>CrossDockEnabled</c> y <c>CrossDockMaxWaitHours</c> (spec T8 §6.3) viajan con la bodega porque el formulario que los edita
 /// (<c>PUT …/cross-dock</c>) usa la versión de la bodega: con una lectura aparte la pantalla podría tener dos versiones distintas.</para>
+/// <para>País de la bodega (spec 2026-12-05, BFF): <c>CityName</c> es un solo campo para los dos carriles —el nombre DIVIPOLA resuelto
+/// con <c>CO</c>, el escrito fuera de <c>CO</c>— para que la lista pinte la ciudad sin conocer el país. <c>DepartmentId</c> y
+/// <c>DepartmentName</c> sólo salen con <c>CO</c> (los necesita el selector de municipio) y <c>Region</c> sólo fuera de <c>CO</c>, con
+/// su nombre para pintarla sin otra consulta; si Geography ya no la devuelve sale nula (referencia blanda, como proveedores).</para>
 /// </summary>
 public sealed record WarehouseDto(
     Guid Id,
@@ -22,15 +26,36 @@ public sealed record WarehouseDto(
     bool IsPrincipal,
     Guid? GeneralLocationId,
     bool CrossDockEnabled = false,
-    int CrossDockMaxWaitHours = 24);
+    int CrossDockMaxWaitHours = 24,
+    string Country = "CO",
+    WarehouseRegionDto? Region = null);
+
+/// <summary>La región (provincia) de una bodega fuera de Colombia, con su nombre para pintarla sin otra consulta.</summary>
+public sealed record WarehouseRegionDto(Guid Id, string Name);
 
 public sealed record WarehousesDto(IReadOnlyList<WarehouseDto> Items);
 
-/// <summary>Cuerpo de <c>POST /warehouses</c>. El código lo normaliza el dominio (P-4): «bog» queda «BOG».</summary>
-public sealed record CreateWarehouseRequest(string Code, string Name, Guid? CityId);
+/// <summary>Cuerpo de <c>POST /warehouses</c>. El código lo normaliza el dominio (P-4): «bog» queda «BOG». <c>Country</c> ausente o en
+/// blanco es <c>CO</c>: la SPA vieja y Android no lo mandan. Con <c>CO</c> la ciudad va por <c>CityId</c> (DIVIPOLA); fuera de
+/// <c>CO</c>, por <c>CityName</c> escrito y <c>RegionId</c> de Geography.</summary>
+public sealed record CreateWarehouseRequest(
+    string Code,
+    string Name,
+    Guid? CityId,
+    string? Country = null,
+    string? CityName = null,
+    Guid? RegionId = null);
 
-/// <summary>Cuerpo de <c>PUT /warehouses/{id}</c>. No lleva código: el código es la clave de las etiquetas y no se cambia.</summary>
-public sealed record UpdateWarehouseRequest(string Name, Guid? CityId, bool IsActive, long Version);
+/// <summary>Cuerpo de <c>PUT /warehouses/{id}</c>. No lleva código: el código es la clave de las etiquetas y no se cambia. Los tres
+/// campos de ubicación nuevos van al final y con default para que un cliente viejo siga enlazando.</summary>
+public sealed record UpdateWarehouseRequest(
+    string Name,
+    Guid? CityId,
+    bool IsActive,
+    long Version,
+    string? Country = null,
+    string? CityName = null,
+    Guid? RegionId = null);
 
 /// <summary>Cuerpo de <c>PUT /warehouses/{id}/principal</c>: sólo la versión que la pantalla leyó, como el resto de la API de Wms.</summary>
 public sealed record SetPrincipalWarehouseRequest(long Version);

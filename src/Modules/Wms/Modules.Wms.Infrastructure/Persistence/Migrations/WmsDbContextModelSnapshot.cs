@@ -3246,11 +3246,24 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("city_id");
 
+                    b.Property<string>("CityName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("city_name");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("code");
+
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasDefaultValue("CO")
+                        .HasColumnName("country");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3299,6 +3312,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReceivingZoneId")
                         .HasColumnType("uuid")
                         .HasColumnName("receiving_zone_id");
+
+                    b.Property<Guid?>("RegionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("region_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")

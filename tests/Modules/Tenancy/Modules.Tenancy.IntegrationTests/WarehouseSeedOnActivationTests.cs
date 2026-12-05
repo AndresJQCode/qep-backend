@@ -65,6 +65,27 @@ public sealed class WarehouseSeedOnActivationTests(OwnTenancyHost host) : IClass
                 ("id", warehouse.Id.ToString())));
     }
 
+    // Spec 2026-12-05 (país de la bodega), regla 7 y D-4: la principal sembrada toma el país del tenant.
+    [Fact]
+    public async Task TurningOnWmsSeedsThePrincipalWithTheTenantCountry()
+    {
+        var factory = Factory();
+        var tenant = await RegisterAsync(factory);
+        await ExecuteAsync("UPDATE tenancy.tenants SET country = 'ES' WHERE id = @t", ("t", tenant));
+
+        await ChangeModuleAsync(factory, tenant, "wms", "active");
+
+        Assert.Equal(
+            "ES|true",
+            await ScalarAsync<string>(
+                "SELECT country || '|' || is_principal FROM wms.warehouses WHERE tenant_id = @t", ("t", tenant)));
+        Assert.Equal(
+            "ES",
+            await ScalarAsync<string>(
+                "SELECT changed_fields ->> 'country' FROM audit.entries WHERE tenant_id = @t AND action = 'wms.warehouse.created'",
+                ("t", tenant)));
+    }
+
     [Fact]
     public async Task TurningOnWmsMakesTheExistingActiveWarehousePrincipalWithoutCreatingAnother()
     {
@@ -266,6 +287,19 @@ public sealed class WarehouseSeedOnActivationTests(OwnTenancyHost host) : IClass
         }
 
         return [.. codes];
+    }
+
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(host.Database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
     }
 
     private async Task<T> ScalarAsync<T>(string sql, params (string Name, object Value)[] parameters)

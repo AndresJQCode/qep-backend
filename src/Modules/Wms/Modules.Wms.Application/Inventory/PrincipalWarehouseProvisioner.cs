@@ -1,4 +1,6 @@
 using BuildingBlocks.Application;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
@@ -9,14 +11,16 @@ namespace Modules.Wms.Application;
 /// del consumidor. Exige una transacción abierta y toma el mismo lock por tenant que <see cref="SetPrincipalWarehouseHandler.LockKey"/>:
 /// la activación y el primer evento a la vez, dos eventos del primer uso o un cambio de principal no provisionan dos. Si el tenant tiene
 /// bodegas activas, la más antigua pasa a ser principal; si no tiene ninguna activa, crea una con código libre y nombre
-/// <c>Principal</c>. Nunca elige una bodega inactiva.
+/// <c>Principal</c> en el país del tenant (spec 2026-12-05, D-4), o en <c>CO</c> si el tenant no tiene ajustes regionales. Nunca elige
+/// una bodega inactiva.
 /// </summary>
 public sealed class PrincipalWarehouseProvisioner(
     IWarehouseRepository warehouses,
     IWmsProvisioner provisioner,
     IWmsAuditRecorder auditRecorder,
     IWmsUnitOfWork unitOfWork,
-    IClock clock)
+    IClock clock,
+    ITenantDirectory tenantDirectory)
 {
     private const string BaseCode = "PRINCIPAL";
     private const string DefaultName = "Principal";
@@ -73,13 +77,30 @@ public sealed class PrincipalWarehouseProvisioner(
                 code = $"{BaseCode}-{suffix}";
             }
 
-            principal = Warehouse.Create(WarehouseId.New(), tenantId, code, DefaultName, null, now);
+            // Sólo en la rama que crea: la reparación perezosa del primer evento no paga una lectura a Tenancy cuando la principal ya
+            // existe. Es una fila ya confirmada (la activación corre después del commit de quien prende el módulo), y el país de Tenant
+            // ya viene normalizado, así que el dominio no puede saltar con él.
+            var country = (await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenantId), ct))?.Country
+                ?? Warehouse.ColombiaCountryCode;
+            principal = Warehouse.Create(
+                WarehouseId.New(), tenantId, code, DefaultName, new WarehouseLocality(country, null, null, null), now);
             warehouses.Add(principal);
             action = WmsAuditActions.WarehouseCreated;
         }
 
         principal.MarkPrincipal(now);
         principal.EnsureGeneralLocation(now);
+        var changes = new Dictionary<string, string?>
+        {
+            ["isPrincipal"] = "true",
+            ["generalLocationId"] = principal.GeneralLocationId?.Value.ToString(),
+        };
+        if (action == WmsAuditActions.WarehouseCreated)
+        {
+            // La rama que promueve una bodega existente no le cambia el país y no lo audita.
+            changes["country"] = principal.Country;
+        }
+
         auditRecorder.Record(
             tenantId,
             SystemActorId,
@@ -87,11 +108,7 @@ public sealed class PrincipalWarehouseProvisioner(
             action,
             WmsAuditActions.Resources.Warehouse,
             principal.Id.Value.ToString(),
-            new Dictionary<string, string?>
-            {
-                ["isPrincipal"] = "true",
-                ["generalLocationId"] = principal.GeneralLocationId?.Value.ToString(),
-            },
+            changes,
             now);
 
         // El ledger busca las ubicaciones en la base, no en el rastreador.
