@@ -24,9 +24,10 @@ Decisiones del owner (2026-12-05, `APROBADO` en la tarjeta y por chat), con la r
   `cashOnDelivery`. La fila de la lista (`OrderListItemResponse`) usa `ShippingResponse`.
 - Dominio: `ShippingDetails(…, bool CashOnDelivery)` (`ShippingDetails.cs:12`). `Order.CashOnDelivery` (`Order.cs:360`) y
   `Quotation.CashOnDelivery` (`Quotation.cs:243`) se asignan desde `ShippingDetails` en `AssignShipping`.
-- **Corrección a la tarjeta:** ningún repo tiene el merge `02a6e3197`, y el backend no tiene `PaymentMode` en ninguna
-  parte (`git log --all -S PaymentMode` vacío). El frontend (`order-table.tsx:88-93`) ya lee `paymentMode` de la fila y,
-  si no viene, cae a `shipping.cashOnDelivery`. Esta fase también agrega `paymentMode` a la fila.
+- **El merge `02a6e3197` (fila de pedidos, tarjeta `2rzvUhDq`) sí existía, en el `develop` del Mac**, no en el de este PC.
+  Ya agregaba `paymentMode` a la fila y al detalle, derivado del bool, y este spec se escribió sin verlo. Al juntar los dos
+  `develop` (merge `da0e9cb98`) quedó una sola propiedad por record, leída de `Order.PaymentMode`. El frontend
+  (`order-table.tsx:88-93`) ya lee `paymentMode` de la fila y, si no viene, cae a `shipping.cashOnDelivery`.
 - Los errores de dominio llevan el mapa `errors` sólo si traen `FieldErrors` (`ApiExceptionHandler.cs:78`). Las claves
   van en PascalCase, con ruta (`Shipping.FreightAmount`, `{prefix}.PostalCode`). Hay precedente de que el dominio reciba
   la clave del campo: `QuotationPartyDetails.cs:116-119`.

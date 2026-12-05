@@ -147,16 +147,15 @@ public static class WholesaleApprovals
     public const string Approved = "Approved";
 }
 
-/// <summary>Los dos modos de pago de un pedido (spec 2026-12-05 §2.1, D-4), por nombre en el JSON. Se derivan de
-/// <c>Order.CashOnDelivery</c>; no hay columna propia ni migración, y los lectores internos (Coordinadora, Siigo, Excel, PDF)
-/// siguen leyendo la contraentrega.</summary>
+/// <summary>Los dos modos de pago de un pedido (spec 2026-12-05 §2.1, D-4), por nombre en el JSON: los nombres de
+/// <see cref="Domain.PaymentMode"/>. El mapeo escribe <c>order.PaymentMode.ToString()</c>; estas constantes son el valor por
+/// defecto de los DTO. No hay columna propia ni migración: el dominio lo calcula de <c>Order.CashOnDelivery</c>, y los
+/// lectores internos (Coordinadora, Siigo, Excel, PDF) siguen leyendo la contraentrega.</summary>
 public static class OrderPaymentModes
 {
     public const string CashOnDelivery = "CashOnDelivery";
 
     public const string Prepaid = "Prepaid";
-
-    public static string Of(bool cashOnDelivery) => cashOnDelivery ? CashOnDelivery : Prepaid;
 }
 
 /// <summary>El vínculo de un pedido mayorista tal como lo guarda el pedido; los nombres los resuelve el compositor.</summary>
