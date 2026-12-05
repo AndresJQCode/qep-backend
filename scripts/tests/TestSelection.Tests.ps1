@@ -260,9 +260,13 @@ $kiri = Get-ContainerEngine -Engine Kiri -OnWindows $true
 Assert-Equal "motor kiri: DOCKER_HOST para Testcontainers" "-e,DOCKER_HOST=npipe://./pipe/kiri" ($kiri.TestArguments -join ",")
 Assert-Equal "motor kiri: docker info por su contexto" "--context,kiri" ($kiri.InfoArguments -join ",")
 Assert-Equal "motor kiri: aviso de kiri" $true ($kiri.Unavailable -like "*Kiri*")
-$thrown = $null
-try { Get-ContainerEngine -Engine Kiri -OnWindows $false | Out-Null } catch { $thrown = $_.Exception.Message }
-Assert-Equal "motor kiri fuera de Windows: se niega" $true ($thrown -like "*Windows*")
+# En el Mac Kiri expone un socket Unix bajo ~/.kiri; esa forma la aceptan tanto Testcontainers como el CLI.
+$kiriMac = Get-ContainerEngine -Engine Kiri -OnWindows $false -KiriSocket "/Users/dev/.kiri/run/docker.sock"
+Assert-Equal "motor kiri en el Mac: DOCKER_HOST al socket unix" "-e,DOCKER_HOST=unix:///Users/dev/.kiri/run/docker.sock" ($kiriMac.TestArguments -join ",")
+Assert-Equal "motor kiri en el Mac: docker info por su contexto" "--context,kiri" ($kiriMac.InfoArguments -join ",")
+Assert-Equal "motor kiri en el Mac: nombre" "Kiri" $kiriMac.Name
+$kiriDefault = Get-ContainerEngine -Engine Kiri -OnWindows $false
+Assert-Equal "motor kiri en el Mac: socket por defecto en el home" "-e,DOCKER_HOST=unix://$(Join-Path $HOME '.kiri/run/docker.sock')" ($kiriDefault.TestArguments -join ",")
 
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green
