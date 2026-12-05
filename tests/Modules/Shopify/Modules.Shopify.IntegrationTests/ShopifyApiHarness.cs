@@ -431,24 +431,31 @@ internal static class ShopifyApiHarness
     /// </summary>
     public static async Task<Guid> LinkStoreAsync(
         WebApplicationFactory<Program> factory, Guid tenantId, Guid createdBy, string shop = Shop, string accessToken = "shpat_sentinel_token", string shopId = "954889", string name = "Mi tienda",
-        string scopes = "read_orders,read_customers")
+        string scopes = "read_orders,read_customers", string? shopName = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var protector = services.GetRequiredService<ISecretProtector>();
         var now = services.GetRequiredService<IClock>().UtcNow;
+        var fields = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ShopifyFieldKeys.ShopDomain] = shop,
+            [ShopifyFieldKeys.ShopId] = shopId,
+            [ShopifyFieldKeys.Scopes] = scopes,
+            [ShopifyFieldKeys.TokenExpiresAt] = ShopifyTokenRefresh.Format(now.AddDays(1)),
+            [ShopifyFieldKeys.RefreshTokenExpiresAt] = ShopifyTokenRefresh.Format(now.AddDays(1)),
+        };
+        // El enlace real lo escribe desde ShopifyInstall.ShopName; sin él, la pantalla usa el nombre de la conexión.
+        if (shopName is not null)
+        {
+            fields[ShopifyFieldKeys.ShopName] = shopName;
+        }
+
         var connection = IntegrationConnection.Create(
             IntegrationProviders.Shopify,
             tenantId,
             name,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [ShopifyFieldKeys.ShopDomain] = shop,
-                [ShopifyFieldKeys.ShopId] = shopId,
-                [ShopifyFieldKeys.Scopes] = scopes,
-                [ShopifyFieldKeys.TokenExpiresAt] = ShopifyTokenRefresh.Format(now.AddDays(1)),
-                [ShopifyFieldKeys.RefreshTokenExpiresAt] = ShopifyTokenRefresh.Format(now.AddDays(1)),
-            },
+            fields,
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [ShopifyFieldKeys.AccessToken] = accessToken,
@@ -660,11 +667,12 @@ internal sealed record ShopifyWorld(
     public Guid TenantId => Tenant.TenantId;
 
     public static async Task<ShopifyWorld> ArrangeAsync(
-        WebApplicationFactory<Program> factory, string connectionString, string scopes = "read_orders,read_customers")
+        WebApplicationFactory<Program> factory, string connectionString, string scopes = "read_orders,read_customers", string? shopName = null)
     {
         var tenant = await ShopifyApiHarness.RegisterTenantAsync(factory);
         await ShopifyApiHarness.EnableShopifyAsync(connectionString, tenant.TenantId);
-        var connectionId = await ShopifyApiHarness.LinkStoreAsync(factory, tenant.TenantId, tenant.OwnerUserId, scopes: scopes);
+        var connectionId = await ShopifyApiHarness.LinkStoreAsync(
+            factory, tenant.TenantId, tenant.OwnerUserId, scopes: scopes, shopName: shopName);
         var advisor = await ShopifyApiHarness.InviteActiveAdvisorAsync(factory, connectionString, tenant);
         var company = await ShopifyApiHarness.CreateCompanyAsync(tenant.Seeder, tenant.TenantId);
         var classification = await ShopifyApiHarness.CreateClassificationAsync(tenant.Seeder, tenant.TenantId);
