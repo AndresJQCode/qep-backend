@@ -7638,16 +7638,18 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
-.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop (sólo Windows)
+.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop
 ```
 
 **Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
 scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
 el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
 primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
-ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s), y en el Mac no
-está configurado. Para una corrida a mano, `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`,
-o con la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar.
+ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
+Para una corrida a mano, en Windows `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`, o con
+la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar. En el Mac Kiri expone un socket Unix y
+la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2026-12-04: Geography en verde); sin ella las pruebas van a
+Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
