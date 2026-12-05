@@ -170,9 +170,11 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
                 Configuration = Restricted,
                 MaxFrames = MaxFrames,
                 SkipMetadata = readOptions.SkipMetadata,
-                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa de la caja. Se pide el tamaño final
-                // ya ajustado y no la caja: el decodificador de JPEG sólo reduce si el resultado sigue cubriendo los dos lados.
-                TargetSize = DecodeTargetSize(info.Width, info.Height, turnsQuarter, box),
+                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa de la caja. Dos caminos a propósito:
+                // los perfiles sin tope de ancho piden la caja cuadrada de siempre y conservan la fidelidad medida en la spec 2026-12-03
+                // (SSIM >= 0,98); el perfil con tope de ancho prioriza memoria y pide el tamaño final exacto, porque con la caja alta
+                // (p. ej. 1200×16383) el IDCT del decodificador nunca reduce. La caja sin MaxWidth es cuadrada: no hace falta girarla.
+                TargetSize = profile.MaxWidth is null ? box : DecodeTargetSize(info.Width, info.Height, turnsQuarter, box),
                 Sampler = KnownResamplers.Lanczos3,
             }
             : readOptions;
