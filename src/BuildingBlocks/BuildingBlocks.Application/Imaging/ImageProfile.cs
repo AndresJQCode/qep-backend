@@ -35,6 +35,10 @@ public enum ImageInputFormats
 /// formatos de entrada que acepta. <see cref="Quality"/> es <c>null</c> en un formato sin pérdida. Con
 /// <see cref="SquareMinSide"/>, la imagen de <b>entrada</b> tiene que ser cuadrada y de al menos ese lado (spec 2026-12-05): se mide la
 /// fuente y no la salida, porque reducir redondea y una de 2049×2048 saldría cuadrada.
+/// Con <see cref="MaxWidth"/> (spec 2026-12-05), la salida cabe en una caja de ese ancho por <see cref="MaxLongSide"/> de alto, ya
+/// orientada según el EXIF y sin agrandar nunca: sirve para lo que va a todo el ancho de una pantalla, donde una imagen vertical no
+/// puede quedar angosta. Con <c>null</c> la caja es <see cref="MaxLongSide"/> × <see cref="MaxLongSide"/>, como siempre; un valor
+/// menor o igual a cero es un perfil mal declarado.
 /// </summary>
 public sealed record ImageProfile(
     string Name,
@@ -42,7 +46,8 @@ public sealed record ImageProfile(
     ImageOutputFormat Format,
     int? Quality,
     ImageInputFormats Accepts = ImageInputFormats.All,
-    int? SquareMinSide = null)
+    int? SquareMinSide = null,
+    int? MaxWidth = null)
 {
     /// <summary>JPEG no tiene alfa: un perfil que puede salir en JPEG aplana lo transparente en blanco.</summary>
     public bool FlattensTransparency => Format is ImageOutputFormat.Jpeg;
@@ -59,6 +64,14 @@ public static class ImageProfiles
 
     /// <summary><c>Store</c>.</summary>
     public static readonly ImageProfile Banner = new("banner", 2400, ImageOutputFormat.WebpLossy, 85);
+
+    /// <summary>
+    /// <c>StoreMobileBanner</c> (spec 2026-12-05): el banner va a todo el ancho del celular, así que se limita el ancho a 1200 px y no
+    /// el lado largo. El alto queda en 16383, el lado máximo que admite WebP: con un tope menor se recortaría una imagen vertical alta,
+    /// y con uno mayor una muy alta (posible bajo el tope de 40 MP) fallaría al codificar. No es una decisión de producto.
+    /// </summary>
+    public static readonly ImageProfile BannerMobile = new(
+        "banner-mobile", 16383, ImageOutputFormat.WebpLossy, 80, MaxWidth: 1200);
 
     /// <summary><c>Tenant</c>: se imprime en el PDF de la cotización y en los membretes, donde un borde nítido importa más que unos KB.</summary>
     public static readonly ImageProfile Logo = new("logo", 1024, ImageOutputFormat.WebpLossless, null);

@@ -19,8 +19,7 @@ internal sealed class UploadedImageProcessor(IImageOptimizer optimizer) : IUploa
             [FileOwnerType.Product] = ImageProfiles.CatalogPhoto,
             [FileOwnerType.Store] = ImageProfiles.Banner,
             [FileOwnerType.StoreIcon] = ImageProfiles.StoreIcon,
-            // Spec 2026-12-05: el banner de celular usa todavía el perfil del banner; la rebanada 2 le da el suyo.
-            [FileOwnerType.StoreMobileBanner] = ImageProfiles.Banner,
+            [FileOwnerType.StoreMobileBanner] = ImageProfiles.BannerMobile,
             [FileOwnerType.Tenant] = ImageProfiles.Logo,
             [FileOwnerType.MessageTemplate] = ImageProfiles.MessageTemplateHeader,
         }.ToFrozenDictionary();
