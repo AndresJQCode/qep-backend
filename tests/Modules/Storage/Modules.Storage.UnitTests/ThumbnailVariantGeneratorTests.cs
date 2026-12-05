@@ -20,7 +20,7 @@ public sealed class ThumbnailVariantGeneratorTests
         await source.SaveAsPngAsync(input, TestContext.Current.CancellationToken);
 
         var variants = await _generator.GenerateAsync(
-            input.ToArray(), TestContext.Current.CancellationToken);
+            FileOwnerType.Product, input.ToArray(), TestContext.Current.CancellationToken);
 
         var thumbnail = Assert.Single(variants);
         Assert.Equal("thumbnail", thumbnail.Name);
@@ -48,7 +48,7 @@ public sealed class ThumbnailVariantGeneratorTests
         await using var input = new MemoryStream();
         await source.SaveAsPngAsync(input, TestContext.Current.CancellationToken);
 
-        var thumbnail = Assert.Single(await _generator.GenerateAsync(input.ToArray(), TestContext.Current.CancellationToken));
+        var thumbnail = Assert.Single(await _generator.GenerateAsync(FileOwnerType.Product, input.ToArray(), TestContext.Current.CancellationToken));
 
         Assert.Equal("VP8 ", FirstImageChunkOf(thumbnail.Content));
     }
@@ -63,7 +63,7 @@ public sealed class ThumbnailVariantGeneratorTests
         await source.SaveAsTiffAsync(input, TestContext.Current.CancellationToken);
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _generator.GenerateAsync(input.ToArray(), TestContext.Current.CancellationToken));
+            _generator.GenerateAsync(FileOwnerType.Product, input.ToArray(), TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.invalid", error.Code);
     }
@@ -81,7 +81,7 @@ public sealed class ThumbnailVariantGeneratorTests
         bytes[2] = 0xFF;
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _generator.GenerateAsync(bytes, TestContext.Current.CancellationToken));
+            _generator.GenerateAsync(FileOwnerType.Product, bytes, TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.invalid", error.Code);
     }
@@ -94,9 +94,53 @@ public sealed class ThumbnailVariantGeneratorTests
         await source.SaveAsync(input, new PngEncoder(), TestContext.Current.CancellationToken);
 
         var error = await Assert.ThrowsAsync<StorageDomainException>(() =>
-            _generator.GenerateAsync(input.ToArray(), TestContext.Current.CancellationToken));
+            _generator.GenerateAsync(FileOwnerType.Product, input.ToArray(), TestContext.Current.CancellationToken));
 
         Assert.Equal("storage.image.dimensions_too_large", error.Code);
+    }
+
+    // Spec 2026-12-05: el icono de la tienda suma las tres variantes PNG que piden el manifest (192 y 512) y el apple-touch-icon de iOS
+    // (180), de lado exacto. La entrada ya viene cuadrada (el procesado lo exige), así que ResizeMode.Max da el cuadrado justo.
+    [Fact]
+    public async Task AStoreIconAlsoGetsItsThreePngVariants()
+    {
+        var variants = await _generator.GenerateAsync(
+            FileOwnerType.StoreIcon, await SquarePngAsync(1024), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["thumbnail", "icon-192", "icon-512", "icon-180"], variants.Select(variant => variant.Name));
+        Assert.Equal("image/webp", variants[0].MimeType);
+        foreach (var (name, side) in new[] { ("icon-192", 192), ("icon-512", 512), ("icon-180", 180) })
+        {
+            var variant = Assert.Single(variants, candidate => candidate.Name == name);
+            Assert.Equal(("image/png", "png"), (variant.MimeType, variant.Extension));
+            Assert.Equal((side, side), (variant.Width, variant.Height));
+            var info = Image.Identify(variant.Content);
+            Assert.Equal((side, side), (info.Width, info.Height));
+            Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, variant.Content[..4]);
+        }
+    }
+
+    // Nunca agranda: con un icono de 512 la variante de 512 queda de 512.
+    [Fact]
+    public async Task AStoreIconOf512KeepsItsSideInThe512Variant()
+    {
+        var variants = await _generator.GenerateAsync(
+            FileOwnerType.StoreIcon, await SquarePngAsync(512), TestContext.Current.CancellationToken);
+
+        var icon512 = Assert.Single(variants, candidate => candidate.Name == "icon-512");
+        Assert.Equal((512, 512), (icon512.Width, icon512.Height));
+    }
+
+    // El banner y la foto de producto siguen con sólo la miniatura.
+    [Theory]
+    [InlineData(FileOwnerType.Store)]
+    [InlineData(FileOwnerType.Product)]
+    public async Task OtherOwnersOnlyGetTheThumbnail(FileOwnerType ownerType)
+    {
+        var variants = await _generator.GenerateAsync(
+            ownerType, await SquarePngAsync(1024), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["thumbnail"], variants.Select(variant => variant.Name));
     }
 
     [Theory]
@@ -107,6 +151,14 @@ public sealed class ThumbnailVariantGeneratorTests
     public void SupportsOnlyImages(string mimeType, bool expected)
     {
         Assert.Equal(expected, _generator.Supports(mimeType));
+    }
+
+    private static async Task<byte[]> SquarePngAsync(int side)
+    {
+        using var source = new Image<Rgba32>(side, side, Color.CornflowerBlue);
+        await using var output = new MemoryStream();
+        await source.SaveAsPngAsync(output, TestContext.Current.CancellationToken);
+        return output.ToArray();
     }
 
     private static string FirstImageChunkOf(byte[] webp)

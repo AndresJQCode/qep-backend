@@ -18,6 +18,7 @@ internal sealed class UploadedImageProcessor(IImageOptimizer optimizer) : IUploa
             [FileOwnerType.PaymentProof] = ImageProfiles.PaymentProof,
             [FileOwnerType.Product] = ImageProfiles.CatalogPhoto,
             [FileOwnerType.Store] = ImageProfiles.Banner,
+            [FileOwnerType.StoreIcon] = ImageProfiles.StoreIcon,
             [FileOwnerType.Tenant] = ImageProfiles.Logo,
             [FileOwnerType.MessageTemplate] = ImageProfiles.MessageTemplateHeader,
         }.ToFrozenDictionary();

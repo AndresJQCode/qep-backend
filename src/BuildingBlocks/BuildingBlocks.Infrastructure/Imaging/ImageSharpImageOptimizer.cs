@@ -90,7 +90,8 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             throw new ArgumentOutOfRangeException(nameof(profile), profile.Format, "Unknown image output format.");
         }
 
-        if (profile.Format is not ImageOutputFormat.WebpLossless && profile.Quality is not (>= 1 and <= 100))
+        if (profile.Format is not (ImageOutputFormat.WebpLossless or ImageOutputFormat.Png)
+            && profile.Quality is not (>= 1 and <= 100))
         {
             throw new ArgumentException($"The lossy profile '{profile.Name}' needs a quality between 1 and 100.", nameof(profile));
         }
@@ -141,6 +142,13 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         if ((long)info.Width * info.Height > MaximumSourcePixels)
         {
             return ImageOptimizationResult.TooLarge;
+        }
+
+        // Spec 2026-12-05: la forma se mide en la fuente, antes de decodificar, y no en la salida: reducir a MaxLongSide redondea, y una
+        // de 2049×2048 saldría 1024×1024. La orientación EXIF no importa: girar no cambia «cuadrada» ni el lado.
+        if (profile.SquareMinSide is { } minSide && (info.Width != info.Height || info.Width < minSide))
+        {
+            return ImageOptimizationResult.DimensionsNotAllowed;
         }
 
         var reduce = Math.Max(info.Width, info.Height) > profile.MaxLongSide;
@@ -220,6 +228,9 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             ImageOutputFormat.WebpLossless => (
                 new WebpEncoder { FileFormat = WebpFileFormatType.Lossless, SkipMetadata = true },
                 "image/webp", ".webp", ImageInputFormats.Webp),
+            ImageOutputFormat.Png => (
+                new PngEncoder { SkipMetadata = true },
+                "image/png", ".png", ImageInputFormats.Png),
             ImageOutputFormat.JpegOrPngWhenTransparent when transparent => (
                 new PngEncoder { SkipMetadata = true },
                 "image/png", ".png", ImageInputFormats.Png),

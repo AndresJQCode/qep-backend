@@ -28,7 +28,8 @@ internal static class StoreTestData
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         Guid? advisorMembershipId = null,
-        bool showPrices = true) =>
+        bool showPrices = true,
+        Guid? iconFileId = null) =>
         new(
             slug,
             Name: null,
@@ -37,6 +38,7 @@ internal static class StoreTestData
             AccentTextColor: null,
             BannerFileId: null,
             BannerText: null,
+            IconFileId: iconFileId,
             Contact: new StoreContact(null, null, null, null, null, null),
             DataPolicyUrl: policy,
             PricingMode: StorePricingMode.RetailOnly,

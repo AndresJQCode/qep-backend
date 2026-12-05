@@ -192,8 +192,13 @@ internal sealed class FakeFiles : IStoreFileLookup
 {
     public Dictionary<Guid, string> PublicImages { get; } = [];
 
+    public Dictionary<Guid, StoreIconUrls> PublicIcons { get; } = [];
+
     public Task<string?> FindPublicImageAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
         Task.FromResult(PublicImages.GetValueOrDefault(fileId));
+
+    public Task<StoreIconUrls?> FindPublicIconAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(PublicIcons.GetValueOrDefault(fileId));
 }
 
 internal sealed class FakeTenants : IStoreTenantLookup
@@ -322,7 +327,8 @@ internal sealed class SettingsRig
         string? dataPolicyUrl = "https://acme.test/politica",
         string? instagramUrl = null,
         Guid? advisorMembershipId = null,
-        bool? showPrices = null) =>
+        bool? showPrices = null,
+        Guid? iconFileId = null) =>
         new(
             slug,
             name,
@@ -344,7 +350,8 @@ internal sealed class SettingsRig
             salesCountries ?? ["co", "es"],
             featured ?? [],
             advisorMembershipId,
-            showPrices);
+            showPrices,
+            iconFileId);
 
     public static StoreCurrencyRequest Entry(string currency, string account, string? accountCurrency = null) =>
         new(currency, new StoreBillingAccountRequest(CompanyId, "Bancolombia", account, accountCurrency ?? currency));

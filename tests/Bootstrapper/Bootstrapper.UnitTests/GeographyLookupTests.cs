@@ -119,4 +119,32 @@ public sealed class GeographyLookupTests
 
         Assert.Equal(madrid.Id.Value, Assert.Single(found).Key);
     }
+
+    // Spec 2026-12-05 (país de la bodega) §4.3: la región de una bodega fuera de Colombia, como la de un proveedor.
+    [Fact]
+    public async Task WmsFindRegionsWithoutIdsDoesNotReachGeography()
+    {
+        var regions = new CountingRegionRepository();
+        var reader = new WmsGeographyReader(new CountingCityRepository(), new CountingDepartmentRepository(), regions);
+
+        var found = await reader.FindRegionsAsync([], TestContext.Current.CancellationToken);
+
+        Assert.Empty(found);
+        Assert.Equal(0, regions.Calls);
+    }
+
+    [Fact]
+    public async Task WmsFindRegionsReturnsCountryAndName()
+    {
+        var madrid = Region.Create(RegionId.New(), "ES", "28", "Madrid");
+        var regions = new CountingRegionRepository(madrid);
+        var reader = new WmsGeographyReader(new CountingCityRepository(), new CountingDepartmentRepository(), regions);
+
+        var found = await reader.FindRegionsAsync(
+            [madrid.Id.Value, madrid.Id.Value, Guid.CreateVersion7()], TestContext.Current.CancellationToken);
+
+        var region = Assert.Single(found).Value;
+        Assert.Equal((madrid.Id.Value, "ES", "Madrid"), (region.Id, region.CountryCode, region.Name));
+        Assert.Equal(1, regions.Calls);
+    }
 }

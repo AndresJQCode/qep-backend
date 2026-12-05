@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
+using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Warehousing;
@@ -38,6 +39,34 @@ public sealed class WmsModuleActivationTests
         Assert.Contains(SetPrincipalWarehouseHandler.LockKey(Tenant.Value), world.UnitOfWork.Steps);
         Assert.Equal(["save", "dispose"], world.UnitOfWork.Steps[^2..]);
         Assert.Empty(world.Logger.Errors);
+    }
+
+    // Spec 2026-12-05 (país de la bodega), regla 7 y D-4: la principal nace con el país del tenant.
+    [Fact]
+    public async Task TurningOnWmsSeedsThePrincipalWithTheTenantCountry()
+    {
+        var world = new World(new TenantRegionalSettings("Europe/Madrid", "dd/MM/yyyy", "EUR", "es-ES", Country: "ES"));
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], Ct);
+
+        var principal = Assert.Single(world.Warehouses.All);
+        Assert.Equal("ES", principal.Country);
+        Assert.Null(principal.CityId);
+        Assert.Equal([Tenant], world.Tenants.Asked);
+        var audit = Assert.Single(world.Audit.Entries);
+        Assert.Equal("ES", audit.Changes["country"]);
+    }
+
+    // D-4: sin ajustes regionales (el tenant simulado del stub no tiene fila) la principal es colombiana.
+    [Fact]
+    public async Task WithoutRegionalSettingsThePrincipalIsColombian()
+    {
+        var world = new World(regional: null);
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], Ct);
+
+        Assert.Equal("CO", Assert.Single(world.Warehouses.All).Country);
+        Assert.Equal("CO", Assert.Single(world.Audit.Entries).Changes["country"]);
     }
 
     [Fact]
@@ -96,13 +125,16 @@ public sealed class WmsModuleActivationTests
 
     private sealed class World
     {
-        public World()
+        public World(TenantRegionalSettings? regional = null)
         {
             var clock = new FixedClock(Now);
             UnitOfWork.Warehouses = Warehouses;
+            Tenants = new FakeTenantDirectory(regional);
             Activation = new WmsModuleActivation(
-                new PrincipalWarehouseProvisioner(Warehouses, Provisioner, Audit, UnitOfWork, clock), UnitOfWork, Logger);
+                new PrincipalWarehouseProvisioner(Warehouses, Provisioner, Audit, UnitOfWork, clock, Tenants), UnitOfWork, Logger);
         }
+
+        public FakeTenantDirectory Tenants { get; }
 
         public FakeWarehouses Warehouses { get; } = new();
         public FakeProvisioner Provisioner { get; } = new();
@@ -134,7 +166,8 @@ public sealed class WmsModuleActivationTests
         }
     }
 
-    private sealed record AuditEntry(Guid TenantId, Guid ActorId, WmsActorType ActorType, string Action, string ResourceId);
+    private sealed record AuditEntry(
+        Guid TenantId, Guid ActorId, WmsActorType ActorType, string Action, string ResourceId, IReadOnlyDictionary<string, string?> Changes);
 
     private sealed class FakeAudit : IWmsAuditRecorder
     {
@@ -149,7 +182,32 @@ public sealed class WmsModuleActivationTests
             string resourceId,
             IReadOnlyDictionary<string, string?> changedFields,
             DateTimeOffset occurredAt) =>
-            Entries.Add(new AuditEntry(tenantId, actorId, actorType, action, resourceId));
+            Entries.Add(new AuditEntry(tenantId, actorId, actorType, action, resourceId, changedFields));
+    }
+
+    /// <summary>Sólo los ajustes regionales: es lo único que el aprovisionador lee de Tenancy.</summary>
+    private sealed class FakeTenantDirectory(TenantRegionalSettings? regional) : ITenantDirectory
+    {
+        public List<TenantId> Asked { get; } = [];
+
+        public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken)
+        {
+            Asked.Add(tenantId);
+            return Task.FromResult(regional);
+        }
+
+        public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>Lo guardado sólo cuenta después de <c>SaveChangesAsync</c>: lo agregado y no guardado se pierde al descartar.</summary>

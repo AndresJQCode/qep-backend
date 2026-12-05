@@ -807,7 +807,8 @@ public sealed class StorageSystemUploadsTests
     {
         public bool Supports(string mimeType) => false;
 
-        public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(byte[] content, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(
+        FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 

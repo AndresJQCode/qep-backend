@@ -89,6 +89,8 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         store.Property(value => value.AccentTextColor).HasColumnName("accent_text_color").HasMaxLength(7);
         store.Property(value => value.BannerFileId).HasColumnName("banner_file_id");
         store.Property(value => value.BannerText).HasColumnName("banner_text").HasMaxLength(200);
+        // Spec 2026-12-05: sin FK hacia Storage (otro esquema, como el banner).
+        store.Property(value => value.IconFileId).HasColumnName("icon_file_id");
 
         // Required: con todas las columnas en null EF devolvería un Contact nulo, y el dominio nunca lo es.
         store.OwnsOne(value => value.Contact, contact =>

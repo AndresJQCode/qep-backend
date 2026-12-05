@@ -107,7 +107,7 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
 
 /// <summary>
 /// Orden de las comprobaciones: autorizar; forma del cuerpo; las puras (slug, URLs, monedas, países), que no tocan nada; la versión;
-/// las que consultan (slug ajeno, monedas con precio, cada cuenta, banner, categorías); y sólo entonces el dominio arma la tienda.
+/// las que consultan (slug ajeno, monedas con precio, cada cuenta, banner, icono, categorías); y sólo entonces el dominio arma la tienda.
 /// El subdominio se reemplaza en la misma unidad de trabajo que la tienda: no hay restricción en la base que garantice una sola
 /// fila <c>Subdomain</c> por tenant, así que dos guardados separados podrían dejar un hostname viejo apuntando a la tienda.
 /// </summary>
@@ -173,6 +173,7 @@ public sealed class UpdateStoreSettingsHandler(
 
         var resolvedEntries = await ResolveCurrenciesAsync(command.TenantId, entries, cancellationToken);
         await EnsureBannerAsync(command.TenantId, body.BannerFileId, cancellationToken);
+        await EnsureIconAsync(command.TenantId, body.IconFileId, cancellationToken);
         await EnsureCategoriesAsync(command.TenantId, body.FeaturedCategoryIds!, cancellationToken);
         // Sólo un asesor nuevo se valida: si el guardado se desactivó, el checkout ya cae al owner y conservarlo no debe trabar
         // cualquier otro cambio de los ajustes.
@@ -192,6 +193,7 @@ public sealed class UpdateStoreSettingsHandler(
             body.AccentTextColor,
             body.BannerFileId,
             body.BannerText,
+            body.IconFileId,
             new StoreContact(body.WhatsApp, body.Address, body.Schedule, body.InstagramUrl, body.FacebookUrl, body.TiktokUrl),
             body.DataPolicyUrl,
             StorePricingModeNames.TryParse(body.PricingMode, out var pricingMode) ? pricingMode : default,
@@ -301,6 +303,16 @@ public sealed class UpdateStoreSettingsHandler(
         }
     }
 
+    // Spec 2026-12-05: se valida en cada guardado, igual que el banner. El null único del puerto no distingue «no existe» de «no es tuyo».
+    private async Task EnsureIconAsync(Guid tenantId, Guid? fileId, CancellationToken cancellationToken)
+    {
+        if (fileId is { } id && await files.FindPublicIconAsync(tenantId, id, cancellationToken) is null)
+        {
+            throw new StoreDomainException(
+                StoreErrorCodes.IconInvalid, "El icono debe ser una imagen pública de la tienda.");
+        }
+    }
+
     private async Task EnsureCategoriesAsync(
         Guid tenantId, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
     {
@@ -327,6 +339,7 @@ public sealed class UpdateStoreSettingsHandler(
         ["accentTextColor"] = store.AccentTextColor,
         ["bannerFileId"] = store.BannerFileId?.ToString(),
         ["bannerText"] = store.BannerText,
+        ["iconFileId"] = store.IconFileId?.ToString(),
         ["whatsApp"] = store.Contact.WhatsApp,
         ["address"] = store.Contact.Address,
         ["schedule"] = store.Contact.Schedule,

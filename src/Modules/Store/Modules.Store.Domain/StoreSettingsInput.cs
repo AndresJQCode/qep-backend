@@ -12,6 +12,7 @@ public sealed record StoreSettingsInput(
     string? AccentTextColor,
     Guid? BannerFileId,
     string? BannerText,
+    Guid? IconFileId,
     StoreContact Contact,
     string? DataPolicyUrl,
     StorePricingMode PricingMode,

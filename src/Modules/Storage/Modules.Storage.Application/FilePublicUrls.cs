@@ -16,6 +16,18 @@ public static class FilePublicUrls
     public const string ThumbnailVariant = "thumbnail";
 
     /// <summary>
+    /// Variantes PNG del icono de la tienda (spec 2026-12-05): 192 y 512 px para el manifest, 180 px para el <c>apple-touch-icon</c>.
+    /// Las crea el generador sólo para <c>StoreIcon</c> y las lee el adaptador de Store: una sola constante por variante.
+    /// </summary>
+    public const string StoreIcon192Variant = "icon-192";
+
+    /// <inheritdoc cref="StoreIcon192Variant"/>
+    public const string StoreIcon512Variant = "icon-512";
+
+    /// <inheritdoc cref="StoreIcon192Variant"/>
+    public const string StoreIcon180Variant = "icon-180";
+
+    /// <summary>
     /// La URL pública de la variante <paramref name="variantName"/>, o <c>null</c> si el archivo no está
     /// publicado, si el almacenamiento público no está configurado o si el archivo no tiene esa
     /// variante. No inventa una URL: una publicación anterior a las miniaturas no la tiene.

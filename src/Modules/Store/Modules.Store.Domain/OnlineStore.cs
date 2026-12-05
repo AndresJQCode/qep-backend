@@ -41,6 +41,9 @@ public sealed class OnlineStore
 
     public string? BannerText { get; private set; }
 
+    // Spec 2026-12-05: el icono de la app (PWA). Un archivo StoreIcon de Storage; qué archivo sirve lo decide el adaptador.
+    public Guid? IconFileId { get; private set; }
+
     public StoreContact Contact { get; private set; }
 
     public string? DataPolicyUrl { get; private set; }
@@ -139,6 +142,7 @@ public sealed class OnlineStore
         AccentTextColor = accentTextColor?.ToHex();
         BannerFileId = input.BannerFileId;
         BannerText = StoreText.Clean(input.BannerText);
+        IconFileId = input.IconFileId;
         Contact = new StoreContact(
             StoreText.Clean(input.Contact.WhatsApp),
             StoreText.Clean(input.Contact.Address),
@@ -171,7 +175,7 @@ public sealed class OnlineStore
     // Los records componen su ToString con todos sus campos, así que la clave cambia si cambia cualquiera.
     private string StateKey() => string.Join(
         '',
-        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, BannerFileId, BannerText, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
+        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, BannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
         PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>
