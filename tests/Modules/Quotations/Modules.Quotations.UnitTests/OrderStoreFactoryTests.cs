@@ -61,6 +61,11 @@ public sealed class OrderStoreFactoryTests
         Assert.Equal(buyer, order.BuyerAccountId);
     }
 
+    // Spec 2026-12-05 §3.5 (D-8): la tienda pública no guarda la IP del navegador.
+    [Fact]
+    public void CreateFromStoreLeavesTheBrowserIpEmpty() =>
+        Assert.Null(NewStoreOrder(Parties()).BrowserIp);
+
     [Fact]
     public void CreateFromStoreWithoutABuyerLeavesItNull() =>
         Assert.Null(NewStoreOrder(Parties()).BuyerAccountId);

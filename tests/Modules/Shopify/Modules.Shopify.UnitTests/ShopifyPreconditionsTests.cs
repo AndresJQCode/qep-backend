@@ -259,6 +259,23 @@ public sealed class ShopifyPreconditionsTests
         Assert.Equal((ShopifyImportState.Imported, (string?)null), (row.ImportState, row.WaitReason));
     }
 
+    // Spec 2026-12-05 §3.2: la IP del snapshot llega al borrador tal cual; la normaliza Quotations al crear el pedido.
+    [Theory]
+    [InlineData("203.0.113.7")]
+    [InlineData("no-es-ip")]
+    [InlineData(null)]
+    public async Task TheDraftCarriesTheBrowserIpOfTheSnapshot(string? browserIp)
+    {
+        var world = new ImporterWorld();
+        var snapshot = Order() with { BrowserIp = browserIp };
+        var row = world.RowFor(snapshot);
+
+        var outcome = await world.ImportAsync(row, snapshot);
+
+        Assert.Equal(ShopifyImportState.Imported, outcome.State);
+        Assert.Equal(browserIp, Assert.Single(world.Writer.Creates).Draft.BrowserIp);
+    }
+
     [Fact]
     public async Task RejectedByTheOrderWaitsOrderRejectedWithItsCode()
     {

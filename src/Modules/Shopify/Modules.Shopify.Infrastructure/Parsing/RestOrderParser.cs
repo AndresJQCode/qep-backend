@@ -38,8 +38,18 @@ public static class RestOrderParser
             Attributes(order, "note_attributes", "name", "note_attributes"),
             Lines(order),
             ShippingLines(order),
-            Find(order, "billing_address") is { } billing ? Address(billing, "billing_address") : null);
+            Find(order, "billing_address") is { } billing ? Address(billing, "billing_address") : null)
+        {
+            BrowserIp = BrowserIp(order),
+        };
     }
+
+    // Spec 2026-12-05 §3.2: browser_ip y, si falta, client_details.browser_ip. Sin normalizar: lo hace el dominio de Quotations.
+    private static string? BrowserIp(JsonElement order) =>
+        OptionalString(order, "browser_ip", "browser_ip")
+            ?? (Find(order, "client_details") is { } details
+                ? OptionalString(details, "browser_ip", "client_details.browser_ip")
+                : null);
 
     private static ShopifyBuyer Buyer(JsonElement order, JsonElement? customer) => new(
         customer is { } c ? OptionalString(c, "first_name", "customer.first_name") : null,

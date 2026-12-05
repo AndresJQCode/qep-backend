@@ -36,6 +36,15 @@ public sealed record ShopifyOrderSnapshot(
     IReadOnlyList<ShopifyShippingLine> ShippingLines,
     ShopifyAddress? BillingAddress = null)
 {
+    /// <summary>Spec 2026-12-05 §3.2: la IP del navegador del comprador tal como la trae Shopify (REST <c>browser_ip</c> o
+    /// <c>client_details.browser_ip</c>; GraphQL <c>clientIp</c>), sin normalizar: eso lo hace el pedido de Quotations, que deja en
+    /// <c>null</c> lo que no es IP. Viaja del parser al importador <b>en memoria</b> y no entra al payload del espejo
+    /// (<see cref="JsonIgnoreAttribute"/>): la IP vive sólo en <c>quotations.orders.browser_ip</c>, que es lo que cubren la purga de
+    /// 180 días y <c>customers/redact</c>, y no entra en las comparaciones de payload. Es propiedad y no parámetro posicional para
+    /// que leer un payload (que no la trae) no exija el parámetro del constructor. Un snapshot releído del espejo sale sin IP.</summary>
+    [JsonIgnore]
+    public string? BrowserIp { get; init; }
+
     /// <summary>El único lugar donde el snapshot se vuelve la cabecera del espejo (§5.4). No valida: si un valor no cabe,
     /// <c>ShopifyOrderMirror.Create</c>/<c>ApplySnapshot</c> lanza <see cref="ArgumentException"/>, que es el fallo
     /// permanente.</summary>

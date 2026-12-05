@@ -20,7 +20,9 @@ public sealed record ExternalOrderLine(
 /// se valida contra el recaudo actual de la transportadora ni contra los modos de quién paga habilitados en el
 /// tenant (D-F18), porque ya se cobró allá. <see cref="ExternalKey"/> hace idempotente la creación (D-S23): con
 /// la misma clave, la segunda llamada devuelve el pedido que ya existe. <see cref="PaymentMode"/> es el medio de pago,
-/// aparte del envío (spec 2026-12-05): la contraentrega ya no viaja en <see cref="Shipping"/>.
+/// aparte del envío (spec 2026-12-05): la contraentrega ya no viaja en <see cref="Shipping"/>. <see cref="BrowserIp"/> es
+/// la IP del navegador tal como la trae la plataforma: el dominio la guarda canónica o, si no es una IP, como null
+/// (spec 2026-12-05 §3.1).
 /// </summary>
 public sealed record ExternalOrderDraft(
     Guid TenantId,
@@ -39,7 +41,8 @@ public sealed record ExternalOrderDraft(
     string? ExternalKey = null,
     string? ExternalShippingTitle = null,
     string? BuyerNotes = null,
-    PaymentMode PaymentMode = PaymentMode.Prepaid);
+    PaymentMode PaymentMode = PaymentMode.Prepaid,
+    string? BrowserIp = null);
 
 /// <summary><see cref="AlreadyExisted"/> dice que la clave externa ya tenía pedido y no se creó otro: el
 /// consumidor marca su espejo igual, sin volver a publicar nada. <see cref="ClientId"/> es el cliente del pedido
@@ -187,6 +190,12 @@ public interface IExternalOrderWriter
     Task<ExternalOrderResult?> FindByExternalKeyAsync(
         Guid tenantId, OrderSource source, string externalKey, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-12-05 §6: borra la IP del navegador de los pedidos de ese tenant y ese origen con esas claves externas
+    /// (<c>customers/redact</c> de Shopify). Sin historial ni auditoría y sin subir la versión: la auditoría de la solicitud la
+    /// guarda el consumidor. Idempotente; una clave sin pedido no hace nada. Devuelve cuántos pedidos tenían IP.</summary>
+    Task<int> RedactBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken);
+
     /// <summary>Spec 2026-10-26 §4.4: pone la parte de envío que el pedido no tenía y quita de las notas las líneas
     /// que empiezan por <paramref name="notesLinePrefix"/>. <paramref name="requestedCityIds"/> son las ciudades que el consumidor
     /// pidió hasta ahora, la de esta llamada incluida: la misma parte en una de ellas es su reintento
@@ -325,7 +334,7 @@ public sealed class ExternalOrderService(
                     OrderId.New(), draft.TenantId, orderNumber, header, draft.Parties.ToDomain(), billingAccount, lines,
                     draft.PaymentStatus, draft.Notes, advisor, [], draft.OccurredAt, orderDate, draft.Source, draft.ExternalReference,
                     draft.Shipping ?? ShippingDetails.None, externalKey, draft.ExternalShippingTitle, costs, draft.BuyerNotes,
-                    draft.PaymentMode);
+                    draft.PaymentMode, draft.BrowserIp);
                 // Decisión del owner (spec 2026-10-27 §4): un pedido de una integración se precia siempre con el valor por
                 // defecto de su moneda, no con la regla del tenant. Se fija acá, explícito, y OrderPricingRecalculation
                 // lo mantiene así cuando el pedido se edita.
@@ -365,6 +374,19 @@ public sealed class ExternalOrderService(
             && await orderRepository.FindByExternalKeyAsync(tenantId, source, key, cancellationToken) is { } order
                 ? Existing(order)
                 : null;
+    }
+
+    public Task<int> RedactBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(externalKeys);
+        // Las claves se guardan recortadas (CreateAsync): se buscan igual, como FindByExternalKeyAsync.
+        var keys = externalKeys
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Select(key => key.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return orderRepository.ClearBrowserIpAsync(tenantId, source, keys, cancellationToken);
     }
 
     private static ExternalOrderResult Existing(Order order) =>

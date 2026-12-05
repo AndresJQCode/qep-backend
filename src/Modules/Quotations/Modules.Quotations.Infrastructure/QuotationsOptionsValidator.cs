@@ -16,6 +16,11 @@ internal sealed class QuotationsOptionsValidator(IHostEnvironment environment)
             failures.Add("Quotations:ExpirationSweepMinutes must be greater than zero.");
         }
 
+        if (options.BrowserIpPurgeIntervalHours <= 0)
+        {
+            failures.Add("Quotations:BrowserIpPurgeIntervalHours must be greater than zero.");
+        }
+
         // WhatsApp no se exige: la cuenta de Zenvia es de cada tenant y vive en su conexión (plan
         // 2026-10-21). Un tenant sin ella recibe `quotation.whatsapp.no_channel`, que es ruidoso.
         if (environment.IsProduction())

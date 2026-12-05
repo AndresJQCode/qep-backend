@@ -175,6 +175,11 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("bills_to_final_consumer");
 
+                    b.Property<string>("BrowserIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("character varying(45)")
+                        .HasColumnName("browser_ip");
+
                     b.Property<Guid?>("BuyerAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("buyer_account_id");
@@ -524,6 +529,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TenantId", "Source")
                         .HasDatabaseName("IX_orders_tenant_source");
+
+                    b.HasIndex("TenantId", "BrowserIp", "OrderDate")
+                        .HasDatabaseName("IX_orders_tenant_browser_ip_order_date")
+                        .HasFilter("browser_ip IS NOT NULL");
 
                     b.HasIndex("TenantId", "BuyerAccountId", "CreatedAt")
                         .HasDatabaseName("IX_orders_tenant_buyer_created")

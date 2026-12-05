@@ -3373,6 +3373,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<IQuotationGeographyLookup, QuotationGeographyLookup>();
         // Spec 2026-11-15 §4: el correo de la cuenta de comprador del pedido, sobre el repositorio de Buyers.
         services.AddScoped<IQuotationBuyerAccountLookup, QuotationBuyerAccountLookup>();
+        // Spec 2026-12-05 §3.4: el nombre de la tienda de Shopify de la fila de pedidos, sobre las conexiones de Integrations.
+        // AddQuotationsInfrastructure ya corrió y dejó con TryAdd el respaldo que no resuelve nada: este registro va después y gana.
+        services.AddScoped<IOrderStoreNameLookup, OrderStoreNameLookup>();
         // Plan 2026-10-21: la cotización y el pedido salen por la conexión de Zenvia del tenant, que vive en Integrations.
         services.AddScoped<IWhatsAppChannelDirectory, QuotationsWhatsAppChannelDirectory>();
         // Spec 2026-10-21 D16/D17: la cotización por la conexión de Meta cruza a Mensajería; scoped por su DbContext.
