@@ -50,4 +50,35 @@ internal sealed class PushRecipientGate(
 
         return null;
     }
+
+    /// <summary>Spec 2026-12-04 §2.3: the same algorithm as <see cref="WmsMemberDirectory.ListWithPermissionAsync"/> (active memberships of
+    /// this tenant, and the permission asked once per combination of roles). Only by the tenant it is given: a member of another tenant is
+    /// never listed.</summary>
+    public async Task<IReadOnlyList<Guid>> ListConversationReadersAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var tenant = new TenantId(tenantId);
+        var active = await tenancy.Memberships.AsNoTracking()
+            .Where(candidate => candidate.TenantId == tenant && candidate.State == MembershipState.Active)
+            .ToListAsync(cancellationToken);
+
+        // The advisors of a tenant share few combinations of roles: each one is asked once.
+        var granted = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var readers = new List<Guid>();
+        foreach (var membership in active)
+        {
+            var roles = string.Join('\n', membership.Roles.Order(StringComparer.Ordinal));
+            if (!granted.TryGetValue(roles, out var grants))
+            {
+                grants = await permissions.AnyGrantsAsync(tenant, membership.Roles, MessagingPermissions.ConversationRead, cancellationToken);
+                granted[roles] = grants;
+            }
+
+            if (grants)
+            {
+                readers.Add(membership.Id.Value);
+            }
+        }
+
+        return readers;
+    }
 }

@@ -53,4 +53,9 @@ public interface IPushRecipientGate
     /// <summary><c>null</c> when the push may go; otherwise the skip reason (<c>member_inactive</c>, <c>module_off</c> or
     /// <c>forbidden</c>). A kind the gate does not know is checked as a task push.</summary>
     Task<string?> SkipReasonAsync(Guid tenantId, Guid memberId, string kind, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-04 §2.3: the active memberships of the tenant that can read conversations (<c>messaging.conversation.read</c>),
+    /// the recipients of an inbound message nobody is assigned to. There are no permissions by connection, so it is every reader of the
+    /// tenant (P-2), the same audience as the live notice of the inbox.</summary>
+    Task<IReadOnlyList<Guid>> ListConversationReadersAsync(Guid tenantId, CancellationToken cancellationToken);
 }

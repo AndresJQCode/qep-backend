@@ -85,6 +85,59 @@ public sealed class NotificationsMigrationTests
         Assert.Equal(1L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM notifications.push_deliveries"));
     }
 
+    // §2.6: the Down (a manual rollback only) deletes the conversation rows, which have no task to keep, before the two NOT NULL come back;
+    // without that DELETE the SET NOT NULL would fail. The task rows stay as they were, and the Up applies again on top.
+    [Fact]
+    public async Task TheDownWithConversationDeliveriesKeepsTheTaskOnes()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var migrations = context.Database.GetMigrations().ToList();
+        var target = migrations.Single(id => id.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+        var previous = migrations[migrations.IndexOf(target) - 1];
+        var taskRow = Guid.CreateVersion7();
+        var tenant = Guid.CreateVersion7();
+        var member = Guid.CreateVersion7();
+        var task = Guid.CreateVersion7();
+        var warehouse = Guid.CreateVersion7();
+        await ExecuteAsync(connectionString, $"""
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, task_id, warehouse_id, in_app_notification_id, dedupe_key, status, attempts, created_at)
+            VALUES ('{taskRow}', '{tenant}', '{member}', 'WmsTaskUrgent', '{task}', '{warehouse}', NULL, 'wms-urgent-free:kept', 'Sent', 1,
+                    '2026-12-01T12:00:00Z');
+            INSERT INTO notifications.push_deliveries
+                (id, tenant_id, member_id, kind, conversation_id, dedupe_key, status, attempts, created_at)
+            VALUES ('{Guid.CreateVersion7()}', '{tenant}', '{member}', 'ConversationMessageReceived', '{Guid.CreateVersion7()}',
+                    'messaging-inbound:a', 'Pending', 0, now()),
+                   ('{Guid.CreateVersion7()}', '{tenant}', '{member}', 'ConversationMessageReceived', '{Guid.CreateVersion7()}',
+                    'messaging-inbound:b', 'Sent', 1, now());
+            """);
+
+        await migrator.MigrateAsync(previous, Ct);
+
+        Assert.Equal(
+            $"{taskRow}|{tenant}|{member}|WmsTaskUrgent|{task}|{warehouse}|wms-urgent-free:kept|Sent|1",
+            await ScalarAsync<string>(connectionString, """
+                SELECT string_agg(id || '|' || tenant_id || '|' || member_id || '|' || kind || '|' || task_id || '|' || warehouse_id || '|'
+                                  || dedupe_key || '|' || status || '|' || attempts, ',')
+                FROM notifications.push_deliveries
+                """));
+        Assert.Equal(
+            "task_id:NO,warehouse_id:NO",
+            await ScalarAsync<string>(connectionString, """
+                SELECT string_agg(column_name || ':' || is_nullable, ',' ORDER BY column_name)
+                FROM information_schema.columns
+                WHERE table_schema = 'notifications' AND table_name = 'push_deliveries'
+                  AND column_name IN ('task_id', 'warehouse_id', 'conversation_id')
+                """));
+
+        await migrator.MigrateAsync(null, Ct);
+
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM notifications.push_deliveries"));
+    }
+
     private static NotificationsDbContext NewContext(string connectionString) =>
         new(new DbContextOptionsBuilder<NotificationsDbContext>()
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "notifications"))
