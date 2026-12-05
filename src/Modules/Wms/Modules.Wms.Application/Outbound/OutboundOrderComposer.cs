@@ -18,7 +18,8 @@ public sealed class OutboundOrderComposer(
     IHandlingUnitRepository handlingUnits,
     HandlingUnitDtoComposer handlingUnitComposer,
     IWarehouseTaskRepository tasks,
-    IClock clock)
+    IClock clock,
+    ISerialUnitRepository serialUnits)
 {
     public async Task<OutboundOrderDto> ComposeAsync(OutboundOrder order, CancellationToken cancellationToken)
     {
@@ -38,6 +39,13 @@ public sealed class OutboundOrderComposer(
 
         var waiting = await reservations.ListAwaitingReplenishmentAsync(
             order.TenantId, [.. located.Select(reservation => reservation.Id)], cancellationToken);
+
+        // Spec serie §7: las series despachadas, sólo si alguna línea es por serie (la consulta no corre en los demás pedidos).
+        var shipped = stored.Values.Any(profile => profile.Tracking == TrackingPolicy.Serial)
+            ? (await serialUnits.ListShippedAsync(order.TenantId, order.Id, cancellationToken))
+                .Where(serial => serial.LineId is not null)
+                .ToLookup(serial => serial.LineId!.Value, serial => serial.Serial)
+            : Enumerable.Empty<string>().ToLookup(_ => Guid.Empty);
 
         var lines = order.Lines
             .OrderBy(line => line.Position)
@@ -81,7 +89,8 @@ public sealed class OutboundOrderComposer(
                     inHand,
                     PickedOf(order, line),
                     PackedOf(order, line),
-                    line.QuantityWaived);
+                    line.QuantityWaived,
+                    [.. shipped[line.Id]]);
             })
             .ToList();
         var people = new[] { order.PackedBy, order.ShippedBy }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();

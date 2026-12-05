@@ -3,6 +3,14 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS serie de punta a punta**: una variante por serie entra, se mueve, se aparta, se empaca y sale
+  serie por serie, con candado en el ledger; `GET /serials`; dos migraciones aditivas (rama `feature/wms-serie-punta-a-punta`, tarjeta `0tXQT3jO`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **Sin tope de ramas**: el perfil `.claude/flujo.md` pone `0` en ramas esperando el gate
+  (`topes.ps1` nunca da lleno), por pedido del owner en el chat (merge `d3a471e78`, sin tarjeta).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS semilla inicial**: prender `wms` siembra «Principal», códigos en español y migración que borra las bodegas
+  existentes de todas las empresas (autorizada por el owner) (merge `ded24a34e`, tarjeta `j1RN7r4S`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **`-Engine Kiri` también en el Mac**, por el socket Unix `~/.kiri/run/docker.sock`; verificado con
+  el gate y Geography en Kiri (merge `59c4cbf86`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Pruebas en Kiri, opcional**: `test-feature.ps1` y `run-all-tests.ps1` aceptan `-Engine Kiri` (sólo
   Windows; Docker sigue por defecto, Kiri midió más lento) (rama `feature/kiri-tests`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Push FCM en producción**: manifiestos k8s con `Push:Provider` `fcm` y las dos variables nuevas de

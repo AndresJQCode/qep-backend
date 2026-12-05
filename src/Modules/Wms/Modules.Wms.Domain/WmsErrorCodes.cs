@@ -87,6 +87,28 @@ public static class WmsErrorCodes
     public const string LotCodeInvalid = "wms.lot.code_invalid";
     public const string LotNotFound = "wms.lot.not_found";
     public const string SerialRequired = "wms.serial.required";
+
+    /// <summary>422 (spec serie §7): series en una variante que no se controla por serie.</summary>
+    public const string SerialNotAllowed = "wms.serial.not_allowed";
+
+    /// <summary>422: recepción o alta de una serie que ya está en una ubicación física del tenant (también el 23505 de
+    /// <c>IX_serial_units_variant_serial</c>).</summary>
+    public const string SerialAlreadyInStock = "wms.serial.already_in_stock";
+
+    /// <summary>422: la serie no existe para esa variante en el tenant.</summary>
+    public const string SerialUnknown = "wms.serial.unknown";
+
+    /// <summary>422: la serie existe pero no está en el origen (ubicación, estado, placa o dueño).</summary>
+    public const string SerialNotAtLocation = "wms.serial.not_at_location";
+
+    /// <summary>422: el número de series no es la cantidad.</summary>
+    public const string SerialCountMismatch = "wms.serial.count_mismatch";
+
+    /// <summary>422: la misma serie dos veces en la petición o en el lote.</summary>
+    public const string SerialDuplicate = "wms.serial.duplicate";
+
+    /// <summary>422 (T3b §7): la serie ya está contada en esa recepción.</summary>
+    public const string ReceiptSerialDuplicate = "wms.receipt.serial_duplicate";
     public const string UomFactorMismatch = "wms.uom.factor_mismatch";
 
     public const string LocationBlocked = "wms.location.blocked";

@@ -54,7 +54,6 @@ internal sealed class InventoryLedger(
 
         var carried = await LoadCarriedReservationsAsync(batch, locations, cancellationToken);
         var lotsById = await LoadLotsAsync(batch, cancellationToken);
-        var serialUnits = await LoadSerialUnitsAsync(batch, cancellationToken);
 
         // Un lote recién creado en esta transacción sigue sólo en el rastreador, y la FK del saldo lo busca en la base.
         if (dbContext.ChangeTracker.Entries<Lot>().Any(entry => entry.State == EntityState.Added))
@@ -64,6 +63,10 @@ internal sealed class InventoryLedger(
 
         // Spec T7 §5.3.2 (§7): las placas del lote, por id, antes que cualquier saldo.
         var units = await LockHandlingUnitsAsync(batch, cancellationToken);
+
+        // Spec serie §5.3 y §5.4: las series del lote, por id, después de las placas y antes que reservas y saldos; verificadas contra el
+        // origen de su entrada, con las de una placa que viaja entera ya asignadas. Sin series en el lote no se toca serial_units.
+        var serials = await LockAndResolveSerialsAsync(batch, variants, locations, cancellationToken);
 
         if (carried.Count > 0)
         {
@@ -92,11 +95,21 @@ internal sealed class InventoryLedger(
 
         var rests = MoveCarriedReservations(batch, carried, locations);
 
-        var movements = batch.Entries.Select(entry => ToMovement(batch, entry, now)).ToArray();
+        // §5.1: un movimiento de cantidad 1 por serie, contiguos y en el orden de las series de su entrada; sin series, uno por entrada.
+        var movements = batch.Entries
+            .SelectMany((entry, index) => serials.ByEntry[index].Count == 0
+                ? [ToMovement(batch, entry, entry.Quantity, entry.Captured, null, now)]
+                : serials.ByEntry[index].Select(serial => ToMovement(
+                    batch, entry, 1m, serials.ByEntry[index].Count == 1 ? entry.Captured : null, serial.Id, now)))
+            .ToArray();
         dbContext.Set<StockMovement>().AddRange(movements);
-        foreach (var entry in batch.Entries.Where(entry => entry.SerialUnitId is not null))
+        for (var index = 0; index < batch.Entries.Count; index++)
         {
-            serialUnits[entry.SerialUnitId!.Value].MoveTo(entry.To.LocationId, entry.To.Status);
+            var entry = batch.Entries[index];
+            foreach (var serial in serials.ByEntry[index])
+            {
+                serial.MoveTo(entry.To.LocationId, entry.To.Status, entry.To.HandlingUnitId);
+            }
         }
 
         // Se anotan y no se encolan acá: la cola es el último bloqueo de la transacción y la toma la unidad de trabajo al guardar, en un
@@ -294,24 +307,161 @@ internal sealed class InventoryLedger(
         return found;
     }
 
-    private async Task<Dictionary<Guid, SerialUnit>> LoadSerialUnitsAsync(LedgerBatch batch, CancellationToken ct)
+    // Spec serie §5.3: el candado. Las series nuevas se envían (la FK del movimiento y el FOR UPDATE las buscan en la base), se bloquean por
+    // id ascendente las nombradas y las de cada placa que viaja entera, y se releen ya bloqueadas: una fila que quien llama leyó antes (para
+    // resolver los textos) se suelta del rastreador para no quedarse con su foto vieja. Sólo el ledger bloquea series, así que ningún camino
+    // las toma en otro orden.
+    private async Task<SerialResolution> LockAndResolveSerialsAsync(
+        LedgerBatch batch,
+        Dictionary<Guid, LedgerVariantRules> variants,
+        Dictionary<Guid, LedgerLocationInfo> locations,
+        CancellationToken ct)
     {
-        var ids = batch.Entries.Where(entry => entry.SerialUnitId is not null).Select(entry => entry.SerialUnitId!.Value).ToArray();
-        if (ids.Length == 0)
+        var named = batch.Entries.SelectMany(entry => entry.SerialUnitIds).ToArray();
+        var expanding = batch.Entries
+            .Where(entry => entry.SerialUnitIds.Count == 0 && variants[entry.From.VariantId].Tracking == TrackingPolicy.Serial)
+            .ToArray();
+        if (named.Length == 0 && expanding.Length == 0)
         {
-            return [];
+            return SerialResolution.None(batch.Entries.Count);
         }
 
+        if (dbContext.ChangeTracker.Entries<SerialUnit>().Any(entry => entry.State == EntityState.Added))
+        {
+            await unitOfWork.FlushAsync(ct);
+        }
+
+        foreach (var stale in dbContext.ChangeTracker.Entries<SerialUnit>().Where(entry => entry.State == EntityState.Unchanged).ToArray())
+        {
+            stale.State = EntityState.Detached;
+        }
+
+        var tenantId = batch.TenantId;
+        var ids = named.Distinct().ToArray();
+        // EnsureSerials ya exige placa en el origen de una entrada sin series.
+        var placas = expanding.Select(entry => entry.From.HandlingUnitId!.Value).Distinct().ToArray();
+        await dbContext.Database.SqlQuery<Guid>(
+            $"""
+            SELECT id AS "Value" FROM wms.serial_units
+            WHERE tenant_id = {tenantId} AND (id = ANY({ids}) OR handling_unit_id = ANY({placas}))
+            ORDER BY id FOR UPDATE
+            """).ToListAsync(ct);
         var units = await dbContext.Set<SerialUnit>()
-            .Where(unit => unit.TenantId == batch.TenantId && ids.Contains(unit.Id))
+            .Where(unit => unit.TenantId == tenantId
+                && (ids.Contains(unit.Id) || (unit.HandlingUnitId != null && placas.Contains(unit.HandlingUnitId.Value))))
             .ToDictionaryAsync(unit => unit.Id, ct);
         if (ids.Any(id => !units.ContainsKey(id)))
         {
-            throw new WmsDomainException(WmsErrorCodes.SerialRequired, "La serie del movimiento no existe.");
+            throw new WmsDomainException(WmsErrorCodes.SerialUnknown, "Esa serie no existe en el inventario.");
         }
 
-        return units;
+        if (ids.Length != named.Length)
+        {
+            var repeated = named.GroupBy(id => id).Where(group => group.Count() > 1).Select(group => units[group.Key].Serial).ToArray();
+            throw new SerialException(WmsErrorCodes.SerialDuplicate, "La misma serie va dos veces en la operación.", repeated);
+        }
+
+        var byEntry = new IReadOnlyList<SerialUnit>[batch.Entries.Count];
+        await VerifyNamedAsync(batch, units, locations, byEntry, ct);
+        ExpandWholePlacas(batch, units, byEntry, variants);
+        return new SerialResolution(byEntry);
     }
+
+    // §5.3.2 y §5.3.3: cada serie nombrada es de la variante de su entrada y está en su origen (dueño, ubicación, estado y placa). La única
+    // excepción es la re-entrada: una entrada Receipt o Adjustment desde una ubicación virtual acepta una serie que está en una ubicación de
+    // re-entrada (SUPPLIER, CUSTOMER o ADJUSTMENT de cualquier bodega) y le da el dueño de la entrada; si está en una física, ya está en stock.
+    private async Task VerifyNamedAsync(
+        LedgerBatch batch,
+        Dictionary<Guid, SerialUnit> units,
+        Dictionary<Guid, LedgerLocationInfo> locations,
+        IReadOnlyList<SerialUnit>[] byEntry,
+        CancellationToken ct)
+    {
+        var reentry = await new SerialUnitRepository(dbContext).ReentryLocationsAsync(
+            batch.TenantId, [.. units.Values.Select(unit => unit.CurrentLocationId).Distinct()], ct);
+        var failures = new List<(string Code, string Serial)>();
+        for (var index = 0; index < batch.Entries.Count; index++)
+        {
+            var entry = batch.Entries[index];
+            var entered = entry.Reason is MovementReason.Receipt or MovementReason.Adjustment && locations[entry.From.LocationId].AllowsNegative;
+            byEntry[index] = [.. entry.SerialUnitIds.Select(id => units[id])];
+            foreach (var unit in byEntry[index])
+            {
+                if (unit.VariantId != entry.From.VariantId)
+                {
+                    failures.Add((WmsErrorCodes.SerialNotAtLocation, unit.Serial));
+                }
+                else if (IsAt(unit, entry.From))
+                {
+                    continue;
+                }
+                else if (entered && reentry.Contains(unit.CurrentLocationId))
+                {
+                    unit.Reenter(entry.To.OwnerId);
+                }
+                else
+                {
+                    failures.Add((entered ? WmsErrorCodes.SerialAlreadyInStock : WmsErrorCodes.SerialNotAtLocation, unit.Serial));
+                }
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            var code = failures[0].Code;
+            var message = code == WmsErrorCodes.SerialAlreadyInStock
+                ? "Esa serie ya está en el inventario: revisa el número."
+                : "Esa serie no está donde dice el movimiento: revisa de dónde la sacas.";
+            throw new SerialException(code, message, [.. failures.Where(failure => failure.Code == code).Select(failure => failure.Serial)]);
+        }
+    }
+
+    // §5.4: las entradas sin series de una variante por serie salen de una placa. Las de un mismo origen tienen que sumar exactamente las series
+    // que la placa tiene en esa clave (fuera de las que el lote nombra); se les asignan en orden de id. Lo suelto nunca se expande.
+    private static void ExpandWholePlacas(
+        LedgerBatch batch,
+        Dictionary<Guid, SerialUnit> units,
+        IReadOnlyList<SerialUnit>[] byEntry,
+        Dictionary<Guid, LedgerVariantRules> variants)
+    {
+        var named = batch.Entries.SelectMany(entry => entry.SerialUnitIds).ToHashSet();
+        var groups = batch.Entries
+            .Select((entry, index) => (entry, index))
+            .Where(item => item.entry.SerialUnitIds.Count == 0 && variants[item.entry.From.VariantId].Tracking == TrackingPolicy.Serial)
+            .GroupBy(item => item.entry.From);
+        foreach (var group in groups)
+        {
+            var key = group.Key;
+            var inKey = units.Values
+                .Where(unit => !named.Contains(unit.Id) && unit.VariantId == key.VariantId && IsAt(unit, key))
+                .OrderBy(unit => unit.Id)
+                .ToArray();
+            if (group.Sum(item => item.entry.Quantity) != inKey.Length)
+            {
+                throw new WmsDomainException(
+                    WmsErrorCodes.SerialRequired, "Este producto se controla por serie: escanea las series que sacas de la placa.");
+            }
+
+            var next = 0;
+            foreach (var (entry, index) in group)
+            {
+                var count = (int)entry.Quantity;
+                byEntry[index] = inKey[next..(next + count)];
+                next += count;
+            }
+        }
+
+        for (var index = 0; index < byEntry.Length; index++)
+        {
+            byEntry[index] ??= [];
+        }
+    }
+
+    private static bool IsAt(SerialUnit unit, StockKey key) =>
+        unit.OwnerId == key.OwnerId
+        && unit.CurrentLocationId == key.LocationId
+        && unit.Status == key.Status
+        && unit.HandlingUnitId == key.HandlingUnitId;
 
     private async Task ApplyDeltaAsync(
         Guid tenantId,
@@ -626,16 +776,17 @@ internal sealed class InventoryLedger(
             """,
             ct);
 
-    private static StockMovement ToMovement(LedgerBatch batch, LedgerEntry entry, DateTimeOffset recordedAt) =>
+    private static StockMovement ToMovement(
+        LedgerBatch batch, LedgerEntry entry, decimal quantity, LedgerCapture? captured, Guid? serialUnitId, DateTimeOffset recordedAt) =>
         StockMovement.Record(
             Guid.CreateVersion7(),
             batch.TenantId,
             entry.From,
             entry.To,
-            entry.Quantity,
-            entry.Captured?.Uom,
-            entry.Captured?.Quantity,
-            entry.Captured?.Factor,
+            quantity,
+            captured?.Uom,
+            captured?.Quantity,
+            captured?.Factor,
             entry.Reason,
             entry.Document?.Type,
             entry.Document?.Id,
@@ -650,7 +801,7 @@ internal sealed class InventoryLedger(
             entry.ReversesMovementId,
             entry.ReversesOccurredAt,
             entry.OverrideReason,
-            entry.SerialUnitId);
+            serialUnitId);
 
     private static WmsDomainException TranslateCheck(PostgresException exception) =>
         CheckViolation.Is(exception, WmsDbContext.StockBalanceNonNegativeCheck)
@@ -661,4 +812,11 @@ internal sealed class InventoryLedger(
     internal sealed record BalanceRow(decimal OnHand, decimal Reserved);
 
     internal sealed record UnitLocationRow(Guid HandlingUnitId, Guid LocationId);
+
+    /// <summary>Las series de cada entrada, en el orden de <c>LedgerBatch.Entries</c>: las nombradas, o las de la placa que viaja entera.</summary>
+    private sealed record SerialResolution(IReadOnlyList<SerialUnit>[] ByEntry)
+    {
+        public static SerialResolution None(int entries) =>
+            new([.. Enumerable.Range(0, entries).Select(_ => (IReadOnlyList<SerialUnit>)[])]);
+    }
 }

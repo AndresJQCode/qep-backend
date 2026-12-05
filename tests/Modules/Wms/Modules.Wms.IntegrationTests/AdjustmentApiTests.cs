@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -263,9 +264,9 @@ public sealed class AdjustmentApiTests
     }
 
     [Theory]
-    [InlineData("ADJUSTMENT")]
-    [InlineData("TRANSIT")]
-    [InlineData("SUPPLIER")]
+    [InlineData(LocationCodes.Adjustment)]
+    [InlineData(LocationCodes.Transit)]
+    [InlineData(LocationCodes.Supplier)]
     public async Task ALineOnAVirtualLocationIs422(string virtualCode)
     {
         var (database, factory) = await OpenAsync();

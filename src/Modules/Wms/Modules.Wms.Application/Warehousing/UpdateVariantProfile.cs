@@ -70,6 +70,15 @@ public sealed class UpdateVariantProfileValidator : AbstractValidator<UpdateVari
         RuleFor(command => command.BaseUomPrecision)
             .InclusiveBetween(UnitOfMeasure.MinPrecision, UnitOfMeasure.MaxPrecision)
             .WithMessage($"The precision must be between {UnitOfMeasure.MinPrecision} and {UnitOfMeasure.MaxPrecision}.");
+        // Spec serie §14: una serie es una unidad entera, sin lote ni vencimiento (TrackingPolicy es una sola).
+        RuleFor(command => command.BaseUomPrecision)
+            .Equal(0)
+            .When(command => command.Tracking == nameof(TrackingPolicy.Serial))
+            .WithMessage("A serial-tracked variant counts whole units: the precision must be 0.");
+        RuleFor(command => command.TracksExpiry)
+            .Equal(false)
+            .When(command => command.Tracking == nameof(TrackingPolicy.Serial))
+            .WithMessage("A serial-tracked variant has no lot, so it cannot track expiry.");
         RuleFor(command => command.BaseUom)
             .Must(code => !string.IsNullOrWhiteSpace(code) && code.Trim().Length <= UomCode.MaxLength)
             .WithMessage($"The base unit is required and has at most {UomCode.MaxLength} characters.");

@@ -66,6 +66,7 @@ public sealed class ProposeAdjustmentValidator : AbstractValidator<ProposeAdjust
             line.RuleFor(item => item.QuantityDelta).NotEqual(0m).WithMessage("The quantity cannot be zero.");
             line.RuleFor(item => item.LotCode).MaximumLength(Lot.CodeMaxLength);
             line.RuleFor(item => item.CapturedUom).MaximumLength(AdjustmentLine.CapturedUomMaxLength);
+            line.RuleFor(item => item.Serials).MustBeSerials();
         });
     }
 }
@@ -87,7 +88,8 @@ public sealed class ProposeAdjustmentHandler(
     AdjustmentDtoComposer composer,
     WmsNumberingDay numberingDay,
     WmsCaller caller,
-    IValidator<ProposeAdjustmentCommand> validator)
+    IValidator<ProposeAdjustmentCommand> validator,
+    AdjustmentSerials serials)
     : ICommandHandler<ProposeAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(ProposeAdjustmentCommand command, CancellationToken cancellationToken)
@@ -125,6 +127,8 @@ public sealed class ProposeAdjustmentHandler(
 
         await EnsureVariantsExistAsync(command, cancellationToken);
         var lines = await BuildLinesAsync(command, warehouse, ownerId, now, cancellationToken);
+        // Spec serie §6.7: el aviso temprano, con el texto que falló; la autoridad es el ledger al contabilizar.
+        await serials.CheckAsync(command.TenantId, ownerId, lines, cancellationToken);
 
         var number = await adjustments.NextNumberAsync(command.TenantId, await numberingDay.OfAsync(command.TenantId, now, cancellationToken), cancellationToken);
         var adjustment = Adjustment.Propose(
@@ -230,7 +234,8 @@ public sealed class ProposeAdjustmentHandler(
                 Enum.Parse<StockStatus>(request.Status),
                 request.QuantityDelta,
                 request.CapturedUom,
-                request.CapturedQty));
+                request.CapturedQty,
+                request.Serials));
         }
 
         // La FK de la línea al lote no está en el modelo de EF, así que el orden de los INSERT no lo da el grafo: los lotes nuevos

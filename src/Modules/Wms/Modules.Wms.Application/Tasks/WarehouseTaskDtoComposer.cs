@@ -21,7 +21,8 @@ public sealed class WarehouseTaskDtoComposer(
     IOutboundOrderRepository outboundOrders,
     IHandlingUnitRepository handlingUnits,
     HandlingUnitDtoComposer handlingUnitComposer,
-    PackFinishReader packFinish)
+    PackFinishReader packFinish,
+    ISerialUnitRepository serialUnits)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -39,9 +40,18 @@ public sealed class WarehouseTaskDtoComposer(
             .ToDictionary(variant => variant.VariantId);
         var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
         var baseUoms = profileList.ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var trackings = profileList.ToDictionary(profile => profile.VariantId, profile => profile.Tracking.ToString());
         var suggestions = await SuggestionsAsync(task, profileList, codes, cancellationToken);
         var lotIds = task.Lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var lotsById = await lots.GetManyAsync(task.TenantId, lotIds, cancellationToken);
+        // Spec serie §6.4: sólo un Pick con algo en la mano tiene series en la mano (la consulta no corre en los demás).
+        var serialsInHand = task.Type == WarehouseTaskType.Pick && task.QuantityInHand > 0m
+                && trackings.ContainsValue(nameof(Domain.Inventory.TrackingPolicy.Serial))
+            ? (await serialUnits.ListInHandAsync(task.TenantId, task.Id, cancellationToken))
+                .Where(serial => serial.LineId is not null)
+                .GroupBy(serial => serial.LineId!.Value)
+                .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(serial => serial.Serial)])
+            : new Dictionary<Guid, IReadOnlyList<string>>();
 
         // La historia sigue el orden del servidor (RecordedAt); cada evento conserva su OccurredAt. Los hechos de una transacción
         // comparten fecha y un UUID v7 no ordena dentro del mismo milisegundo: dentro de una fecha manda el tipo, que el enum declara
@@ -111,7 +121,10 @@ public sealed class WarehouseTaskDtoComposer(
                     line.InHand,
                     task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m,
                     line.HandlingUnitId,
-                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null);
+                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null,
+                    (line.VariantId is { } trackedVariant ? trackings.GetValueOrDefault(trackedVariant) : null)
+                        ?? nameof(Domain.Inventory.TrackingPolicy.None),
+                    serialsInHand.GetValueOrDefault(line.Id) ?? []);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),

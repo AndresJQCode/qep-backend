@@ -595,6 +595,12 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The lot was created by another request.", exception);
         }
+        // Spec serie §5.3.4: dos recepciones (o altas) registraron la misma serie a la vez. La otra ya la puso en stock.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SerialUnitIndex))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.SerialAlreadyInStock, "Esa serie ya está en el inventario: revisa el número.", exception);
+        }
         // Último recurso: el lock bloqueante de la numeración serializa las propuestas, así que sólo llega si algo numeró por fuera.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AdjustmentNumberIndex))
         {

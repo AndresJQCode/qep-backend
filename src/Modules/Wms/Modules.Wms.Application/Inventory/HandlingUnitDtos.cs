@@ -4,9 +4,15 @@ using Modules.Wms.Domain.Warehousing;
 namespace Modules.Wms.Application;
 
 /// <summary>Una línea del contenido de una placa: variante, lote, estado y cantidad en unidad base. <c>Status</c> llega con T3b: una placa
-/// de recepción puede tener <c>Received</c> y <c>Quarantine</c> a la vez, así que la misma variante y lote pueden venir en dos renglones.</summary>
+/// de recepción puede tener <c>Received</c> y <c>Quarantine</c> a la vez, así que la misma variante y lote pueden venir en dos renglones.
+/// <para>Spec serie §7: <c>Serials</c> son las series de ese renglón dentro de la placa, en orden de texto (vacía si la variante no es por serie):
+/// la pantalla de empaque, la de despacho y la etiqueta dibujan qué series lleva la caja sin otra lectura.</para></summary>
 public sealed record HandlingUnitContentDto(
-    Guid VariantId, string Code, string Name, Guid? LotId, string? LotCode, decimal Quantity, string Status);
+    Guid VariantId, string Code, string Name, Guid? LotId, string? LotCode, decimal Quantity, string Status, IReadOnlyList<string>? Serials = null)
+{
+    /// <summary>Siempre presente: vacía, nunca nula (spec serie §7).</summary>
+    public IReadOnlyList<string> Serials { get; init; } = Serials ?? [];
+}
 
 /// <summary>
 /// La placa (spec T7 §6.3; «Placa» para la persona, <c>HandlingUnit</c> en el contrato). BFF: <c>Contents</c> viaja completo porque la etiqueta,
@@ -50,7 +56,8 @@ public sealed class HandlingUnitDtoComposer(
     IWmsCatalogReader catalog,
     ILotRepository lots,
     IWarehouseTaskRepository tasks,
-    IIncidentRepository incidents)
+    IIncidentRepository incidents,
+    ISerialUnitRepository serialUnits)
 {
     /// <param name="orderNumber">El número del pedido de salida, para las placas de empaque.</param>
     /// <param name="receiptOrigin">La recepción, para las placas de recepción (T3b).</param>
@@ -78,6 +85,8 @@ public sealed class HandlingUnitDtoComposer(
         var unitIds = handlingUnits.Select(unit => unit.Id).ToList();
         var putaways = await tasks.FindOpenHandlingUnitPutawaysAsync(tenantId, unitIds, cancellationToken);
         var openIncidents = await incidents.ListOpenReceivingIdsByHandlingUnitAsync(tenantId, unitIds, cancellationToken);
+        var serials = (await serialUnits.ListInHandlingUnitsAsync(tenantId, unitIds, cancellationToken))
+            .ToLookup(serial => (serial.HandlingUnitId, serial.VariantId, serial.Status));
 
         return
         [
@@ -110,7 +119,13 @@ public sealed class HandlingUnitDtoComposer(
                                 content.LotId,
                                 content.LotId is { } lotId ? lotRows.GetValueOrDefault(lotId)?.Code : null,
                                 content.Quantity,
-                                content.Status.ToString())),
+                                content.Status.ToString(),
+                                // Serie y lote no se combinan: las series de un renglón con lote no existen.
+                                content.LotId is null
+                                    ? [.. serials[((Guid?)unit.Id, content.VariantId, content.Status)]
+                                        .Select(serial => serial.Serial)
+                                        .Order(StringComparer.Ordinal)]
+                                    : [])),
                     ],
                     unit.Version,
                     unit.SourceType,

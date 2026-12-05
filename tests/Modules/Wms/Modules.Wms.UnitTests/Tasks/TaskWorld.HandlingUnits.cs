@@ -21,7 +21,7 @@ internal sealed partial class TaskWorld
     public ExchangeCancellationReleaser ExchangeReleaser() => new(new FakeOutbound(this), null!, null!, null!, null!, null!, null!, null!, null!);
 
     private HandlingUnitDtoComposer HandlingUnitComposer() =>
-        new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeTasks(this), new FakeIncidents(this));
+        new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeTasks(this), new FakeIncidents(this), SerialUnits());
 
     private sealed class FakeHandlingUnits(TaskWorld world) : IHandlingUnitRepository
     {

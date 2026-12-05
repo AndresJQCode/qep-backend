@@ -40,10 +40,13 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
         services.AddScoped<ILotRepository, LotRepository>();
+        services.AddScoped<ISerialUnitRepository, SerialUnitRepository>();
         services.AddScoped<IBalanceChangeQueue, BalanceChangeQueue>();
         services.AddScoped<IDemandReservations, DemandReservations>();
         services.AddScoped<IDocumentStockStates, DocumentStockStates>();
         services.AddScoped<PrincipalWarehouseProvisioner>();
+        // Spec 2026-12-04 (semilla inicial): prender wms en un tenant le siembra la bodega principal.
+        services.AddScoped<Modules.Tenancy.Application.ITenantModulesActivated, WmsModuleActivation>();
         services.AddScoped<IInventoryEventApplier, InventoryEventApplier>();
         services.AddSingleton<IInventoryEventTelemetry, InventoryEventTelemetry>();
         services.AddScoped<IBalanceReconciliation, BalanceReconciliation>();
@@ -162,6 +165,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<CrossDockReceiving>();
         services.AddScoped<ReceivingStockPoster>();
         services.AddScoped<ReceivingCountRules>();
+        services.AddScoped<SerialResolver>();
+        // Spec serie §6.7: las series del ajuste manual, al proponer (aviso) y al contabilizar (alta de las desconocidas).
+        services.AddScoped<AdjustmentSerials>();
         services.AddScoped<ReceivingIncidentResolver>();
         services.AddScoped<IImportPreviewStore, ImportPreviewStore>();
         services.AddSingleton<IInitialBalanceSheetReader, ClosedXmlInitialBalanceSheetReader>();

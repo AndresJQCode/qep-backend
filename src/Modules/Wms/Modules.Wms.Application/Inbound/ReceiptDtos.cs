@@ -15,7 +15,8 @@ public sealed record RecordReceiptCountRequest(
     DateTimeOffset CountedAt,
     bool UnreadableLabel,
     bool LotUnknown,
-    Guid? HandlingUnitId = null) : IIdempotentRequest;
+    Guid? HandlingUnitId = null,
+    string? Serial = null) : IIdempotentRequest;
 
 /// <summary>Lo que la app del operario necesita tras contar: el total de la clave que acaba de tocar (para repintar sin releer la
 /// recepción) y los ids de lo que el conteo disparó. <c>CountId</c> es nulo cuando el conteo llegó tarde y quedó en una novedad
@@ -24,7 +25,9 @@ public sealed record ReceiptCountResultDto(Guid? CountId, Guid? LateCountInciden
 
 /// <summary>Lo contado de una clave (variante, línea, lote, vencimiento, condición y placa). <c>Mine</c> son sólo los deltas de quien
 /// pregunta: la app del operario muestra lo suyo junto al total de todos (spec T3a §12 I11). <c>HandlingUnitCode</c> viaja con el id (T3b
-/// §7, BFF) para que la app dibuje «Palet HU:…» sin cruzarlo con <see cref="ReceiptDto.HandlingUnits"/>; ambos nulos es suelto.</summary>
+/// §7, BFF) para que la app dibuje «Palet HU:…» sin cruzarlo con <see cref="ReceiptDto.HandlingUnits"/>; ambos nulos es suelto.
+/// <c>Serials</c> (spec serie §7, T3b §7) son las series netas de la clave en el orden en que se contaron, vacío si la variante no es por serie:
+/// agrupadas por clave y no una clave por serie, para no mandarle 500 filas a la app en una recepción de 500 celulares.</summary>
 public sealed record ReceiptKeyDto(
     Guid VariantId,
     Guid? SourceLineId,
@@ -35,7 +38,8 @@ public sealed record ReceiptKeyDto(
     decimal Total,
     decimal Mine,
     Guid? HandlingUnitId,
-    string? HandlingUnitCode);
+    string? HandlingUnitCode,
+    IReadOnlyList<string> Serials);
 
 /// <summary>Una placa de la recepción (T3b §6.3 y §7): lo justo para que la app sepa qué cajas y palets hay y cuáles siguen vigentes.</summary>
 public sealed record ReceiptHandlingUnitDto(Guid Id, string Code, string Kind, string Status);

@@ -7,7 +7,8 @@ using Modules.Wms.Domain.Warehousing;
 namespace Modules.Wms.Application;
 
 /// <summary>Una línea del cuerpo de <c>POST /adjustments</c>. <c>Status</c> es el nombre del enum de saldo y <c>QuantityDelta</c>
-/// viaja con signo: positivo sube el saldo, negativo lo baja.</summary>
+/// viaja con signo: positivo sube el saldo, negativo lo baja. <c>Serials</c> (spec serie §6.7) son los textos escaneados, obligatorios en una
+/// variante por serie y uno por unidad de <c>|QuantityDelta|</c>.</summary>
 public sealed record AdjustmentLineRequest(
     Guid LocationId,
     Guid VariantId,
@@ -16,7 +17,8 @@ public sealed record AdjustmentLineRequest(
     string Status,
     decimal QuantityDelta,
     string? CapturedUom,
-    decimal? CapturedQty);
+    decimal? CapturedQty,
+    IReadOnlyList<string>? Serials = null);
 
 /// <summary><c>AutoApprove</c> sólo se respeta si quien propone también puede aprobar: si no, el ajuste queda <c>Proposed</c> sin
 /// error (un permiso que falta no es un cuerpo inválido).</summary>
@@ -34,6 +36,8 @@ public sealed record AdjustmentVersionRequest(long Version) : IVersionedRequest;
 
 public sealed record RejectAdjustmentRequest(long Version, string Note);
 
+/// <summary><c>Serials</c> (spec serie §7): las series que la línea da de baja o de alta, para que la consola muestre qué se ajustó sin leer
+/// los movimientos (antes de contabilizar todavía no hay movimientos). Siempre presente, vacía si la línea no es por serie.</summary>
 public sealed record AdjustmentLineDto(
     Guid Id,
     Guid LocationId,
@@ -47,7 +51,8 @@ public sealed record AdjustmentLineDto(
     decimal QuantityDelta,
     string BaseUom,
     string? CapturedUom,
-    decimal? CapturedQty);
+    decimal? CapturedQty,
+    IReadOnlyList<string> Serials);
 
 /// <summary><c>ProposedBy</c>, <c>ApprovedBy</c> y <c>RejectedBy</c> son <b>membresías</b> (G-5), como en el ledger; <c>Guid.Empty</c> es
 /// el sistema (el rechazo automático de un conteo vencido) y los nombres salen de <see cref="MovementActorNamer"/>, con sus mismos
@@ -225,6 +230,7 @@ public sealed class AdjustmentDtoComposer(
             line.QuantityDelta,
             context.BaseUoms.GetValueOrDefault(line.VariantId) ?? WmsDefaults.BaseUom,
             line.CapturedUom,
-            line.CapturedQty);
+            line.CapturedQty,
+            line.Serials);
     }
 }

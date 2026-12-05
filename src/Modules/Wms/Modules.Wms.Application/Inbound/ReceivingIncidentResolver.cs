@@ -29,7 +29,8 @@ public sealed class ReceivingIncidentResolver(
     ReceivingStockPoster poster,
     PutawayTaskGenerator putaway,
     IHandlingUnitRepository units,
-    HandlingUnitPutawayPlanner handlingUnitPutaway)
+    HandlingUnitPutawayPlanner handlingUnitPutaway,
+    ISerialUnitRepository serialUnits)
 {
     /// <summary>Devuelve el lote del ledger si la resolución movió stock; <c>null</c> si sólo cambió el estado de la novedad.</summary>
     public async Task<Guid?> ApplyAsync(
@@ -245,8 +246,13 @@ public sealed class ReceivingIncidentResolver(
                 ?? throw new InvalidOperationException($"The warehouse has no {role} location.");
         }
 
-        // T3b §5.5: sale de la placa de la novedad; se queda en ella si no sale del muelle, y llega suelta a una ubicación virtual.
+        // T3b §5.5: sale de la placa de la novedad; se queda en ella si no sale del muelle, y llega suelta a una ubicación virtual. Las series
+        // de la parte (spec serie §6.1) viajan en el payload: cada una se mueve con su unidad.
         var unit = incident.HandlingUnitId;
+        var serials = ReceivingSerialsPayload.SerialsOf(incident.RawPayload);
+        IReadOnlyList<Guid> serialUnitIds = serials.Count == 0
+            ? []
+            : [.. (await serialUnits.FindAsync(document.TenantId, variant, serials, cancellationToken)).Select(found => found.Id)];
         var entry = new LedgerEntry(
             new StockKey(owner, dock, variant, lot, fromStatus, unit),
             new StockKey(owner, to, variant, lot, toStatus, virtualRole is null ? unit : null),
@@ -254,7 +260,8 @@ public sealed class ReceivingIncidentResolver(
             null,
             reason,
             new LedgerDocument(InventoryDocumentTypes.InboundDocument, receiptId, incident.InboundSourceLineId),
-            now);
+            now,
+            serialUnitIds: serialUnitIds);
         return (await ledger.PostAsync(
             new LedgerBatch(document.TenantId, Guid.CreateVersion7(), key, actor, [entry]), cancellationToken)).BatchId;
     }
@@ -336,7 +343,8 @@ public sealed class ReceivingIncidentResolver(
         // contra el lote que ya exista, decimales) antes de tocar el ledger. Si fallan, la novedad sigue abierta y nada se movió.
         await countRules.EnsureValidAsync(
             document.TenantId, document.OwnerId, payload.VariantId, payload.Delta, payload.LotCode, payload.ExpiresOn, payload.LotUnknown,
-            cancellationToken);
+            cancellationToken,
+            payload.Serial);
         var live = payload with { HandlingUnitId = await LiveHandlingUnitAsync(incident, payload, cancellationToken) };
         var posting = await poster.PostAsync(
             document,

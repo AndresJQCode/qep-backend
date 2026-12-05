@@ -40,6 +40,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     public const string OutboundRulePrimaryKey = "PK_outbound_rules";
     public const string LotCodeIndex = "IX_lots_owner_variant_code";
     public const string SerialUnitIndex = "IX_serial_units_variant_serial";
+    public const string SerialUnitKeyIndex = "IX_serial_units_key";
     public const string ReservationOpenIndex = "IX_reservations_open_key";
     public const string ReservationOpenDemandIndex = "IX_reservations_open_demand";
     public const string WarehousePrincipalIndex = "IX_warehouses_tenant_principal";

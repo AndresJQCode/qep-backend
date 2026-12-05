@@ -4,6 +4,7 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -17,7 +18,7 @@ public sealed class SaleDebitTests
     private static readonly Guid SaleId = Guid.CreateVersion7();
 
     private static async Task<Guid> CustomerAsync(LedgerSetup s) =>
-        (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "CUSTOMER").Id;
+        (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == LocationCodes.Customer).Id;
 
     private static LedgerEntry SaleEntry(LedgerSetup s, Guid customer, decimal quantity, string documentType = "PosSale") =>
         new(
