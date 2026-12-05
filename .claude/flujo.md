@@ -78,10 +78,13 @@ en la tarjeta de estado, en su lista, comparado con la corrida anterior. El Mac 
 |---|---|
 | Modelo de la sesión de la ronda (se elige en la tarea, en la app) | `sonnet` |
 | Modelo del spec | `opus` |
-| Modelo para implementar una tarjeta simple | `haiku` |
+| Modelo para implementar una tarjeta simple | `sonnet` |
 | Modelo para implementar una tarjeta normal | `sonnet` |
-| Modelo para implementar una tarjeta compleja | `opus` |
+| Modelo para implementar una tarjeta compleja | `sonnet` |
 | Modelo de la revisión antes del merge | `opus` |
+
+El código lo implementa siempre Sonnet 5.5, sea cual sea la clase de la tarjeta (decisión del owner, 2026-12-05:
+«implementación de código es con sonnet 5.5»). La clase sigue anotándose en la tarjeta.
 
 ## Estado
 
