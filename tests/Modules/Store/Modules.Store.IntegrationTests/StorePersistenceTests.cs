@@ -36,10 +36,11 @@ public sealed class StorePersistenceTests
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         IReadOnlyList<Guid>? featured = null,
-        bool showPrices = true)
+        bool showPrices = true,
+        Guid? iconFileId = null)
     {
         var store = OnlineStore.CreateEmpty(tenant, Now);
-        Configure(store, slug, currencies, primaryCurrency, countries, featured, showPrices);
+        Configure(store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId);
         return store;
     }
 
@@ -50,7 +51,8 @@ public sealed class StorePersistenceTests
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         IReadOnlyList<Guid>? featured = null,
-        bool showPrices = true) =>
+        bool showPrices = true,
+        Guid? iconFileId = null) =>
         store.Configure(
             new StoreSettingsInput(
                 slug,
@@ -60,6 +62,7 @@ public sealed class StorePersistenceTests
                 AccentTextColor: null,
                 BannerFileId: null,
                 BannerText: null,
+                IconFileId: iconFileId,
                 Contact: new StoreContact(null, null, null, null, null, null),
                 DataPolicyUrl: "https://acme.test/politica",
                 PricingMode: StorePricingMode.RetailOnly,
@@ -179,6 +182,25 @@ public sealed class StorePersistenceTests
         Assert.Equal(
             "true",
             await ScalarTextAsync(factory, $"SELECT show_prices::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+    }
+
+    // Spec 2026-12-05: el icono de la app vive en store.stores.icon_file_id (migración AddStoreIconFileId, sólo agrega la columna).
+    [Fact]
+    public async Task TheIconFileIdRoundTripsAndANullOneStaysNull()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var icon = Guid.NewGuid();
+
+        await SaveStoreAsync(factory, ConfiguredStore(Tenant, iconFileId: icon));
+        await SaveStoreAsync(factory, ConfiguredStore(OtherTenant, slug: "otra"));
+
+        Assert.Equal(icon, (await ReloadStoreAsync(factory, Tenant)).IconFileId);
+        Assert.Equal(
+            icon.ToString(),
+            await ScalarTextAsync(factory, $"SELECT icon_file_id::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+        Assert.Null((await ReloadStoreAsync(factory, OtherTenant)).IconFileId);
     }
 
     [Fact]

@@ -17,6 +17,7 @@ public static class StoreErrorCodes
     public const string PrimaryCurrencyInvalid = "store.settings.primary_currency_invalid";
     public const string CategoryNotFound = "store.settings.category_not_found";
     public const string BannerInvalid = "store.settings.banner_invalid";
+    public const string IconInvalid = "store.settings.icon_invalid";
     public const string SalesCountryInvalid = "store.settings.sales_country_invalid";
     public const string SalesCountryDuplicate = "store.settings.sales_country_duplicate";
     public const string SlugRequired = "store.settings.slug_required";

@@ -17,6 +17,9 @@ public sealed class GetPublicStoreHandler(
         var bannerUrl = store.BannerFileId is { } bannerId
             ? await files.FindPublicImageAsync(store.TenantId, bannerId, cancellationToken)
             : null;
+        var icon = store.IconFileId is { } iconId
+            ? await files.FindPublicIconAsync(store.TenantId, iconId, cancellationToken)
+            : null;
         var regional = tenant.Regional;
 
         return new PublicStoreDto(
@@ -24,6 +27,7 @@ public sealed class GetPublicStoreHandler(
             tenant.LogoUrl,
             store.ResolveColors() is { } colors ? StoreColorMapping.ToDto(colors) : null,
             new PublicBannerDto(bannerUrl, store.BannerText),
+            icon is null ? null : new PublicStoreIconDto(icon.Url192, icon.Url512, icon.Url180),
             PublicStoreContactDto.From(store.Contact),
             store.DataPolicyUrl,
             store.PricingMode.ToString(),

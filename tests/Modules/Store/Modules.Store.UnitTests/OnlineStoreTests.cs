@@ -69,6 +69,22 @@ public sealed class OnlineStoreTests
         Assert.Equal(2, store.Version);
     }
 
+    // Spec 2026-12-05: un PUT que sólo cambia el icono sube la versión (y por eso se audita).
+    [Fact]
+    public void ChangingOnlyTheIconBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var icon = Guid.NewGuid();
+
+        Assert.True(store.Configure(Input(iconFileId: icon), KnowsCoAndEs, Member, Now));
+
+        Assert.Equal(icon, store.IconFileId);
+        Assert.Equal(2, store.Version);
+        Assert.False(store.Configure(Input(iconFileId: icon), KnowsCoAndEs, Member, Now));
+        Assert.True(store.Configure(Input(iconFileId: null), KnowsCoAndEs, Member, Now));
+        Assert.Null(store.IconFileId);
+    }
+
     [Fact]
     public void ReconfiguringWithShowPricesFalseAgainChangesNothing()
     {

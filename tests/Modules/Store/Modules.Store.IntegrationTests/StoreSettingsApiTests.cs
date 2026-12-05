@@ -529,6 +529,56 @@ public sealed class StoreSettingsApiTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    // Spec 2026-12-05: el icono publicado se guarda, el GET de settings trae su URL y el público sus tres variantes; null lo quita y un
+    // cuerpo sin iconFileId (el backoffice desplegado no conoce el campo) es 200, no 422.
+    [Fact]
+    public async Task AnIconRoundTripsToSettingsAndThePublicStoreAndNullRemovesIt()
+    {
+        await using var fixture = await PublicStoreFixture.OpenAsync();
+        var settings = fixture.Settings;
+        var icon = await settings.SeedIconAsync(published: true);
+        Assert.Null((await fixture.GetJsonAsync("/"))["icon"]);
+
+        var saved = await settings.SaveAsync(settings.Body(b => b["iconFileId"] = icon), ifMatch: "2");
+
+        var folder = $"{InMemoryPublicStorage.BaseUrl}/tenants/{Tenant:N}/media/{icon:N}";
+        Assert.Equal(icon, (Guid)saved["icon"]!["imageFileId"]!);
+        Assert.Equal($"{folder}/original.webp", (string)saved["icon"]!["imageUrl"]!);
+        var read = await StoreSettingsFixture.JsonAsync(await settings.GetAsync());
+        Assert.Equal(icon, (Guid)read["icon"]!["imageFileId"]!);
+        Assert.Equal($"{folder}/original.webp", (string)read["icon"]!["imageUrl"]!);
+        var publicIcon = (await fixture.GetJsonAsync("/"))["icon"]!;
+        Assert.Equal($"{folder}/variants/icon-192.png", (string)publicIcon["url192"]!);
+        Assert.Equal($"{folder}/variants/icon-512.png", (string)publicIcon["url512"]!);
+        Assert.Equal($"{folder}/variants/icon-180.png", (string)publicIcon["url180"]!);
+
+        var removed = await settings.SaveAsync(settings.Body(b => b["iconFileId"] = null), ifMatch: "3");
+
+        Assert.Null(removed["icon"]!["imageFileId"]);
+        Assert.Null(removed["icon"]!["imageUrl"]);
+        Assert.Null((await fixture.GetJsonAsync("/"))["icon"]);
+        var absent = await settings.PutAsync(settings.Body(), ifMatch: "4");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+    }
+
+    // Un solo código para «otro tenant», «es un banner» y «no está publicado»: no se distingue «no existe» de «no es tuyo».
+    [Fact]
+    public async Task AnIconThatIsNotAPublishedIconOfTheTenantIs422()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var otherTenant = await fixture.SeedIconAsync(published: true, tenant: Guid.CreateVersion7());
+        var banner = await fixture.SeedIconAsync(published: true, owner: FileOwnerType.Store);
+        var unpublished = await fixture.SeedIconAsync(published: false);
+
+        foreach (var invalid in new[] { otherTenant, banner, unpublished })
+        {
+            var response = await fixture.PutAsync(fixture.Body(b => b["iconFileId"] = invalid));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("store.settings.icon_invalid", await StoreSettingsFixture.CodeAsync(response));
+        }
+    }
+
     [Fact]
     public async Task ABannerWithAnotherOwnerTypeIs422()
     {

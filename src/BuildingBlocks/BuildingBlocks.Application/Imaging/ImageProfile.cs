@@ -14,6 +14,9 @@ public enum ImageOutputFormat
 
     /// <summary>JPEG, o PNG si la imagen tiene algún píxel transparente (Meta no acepta WebP en el encabezado de una plantilla).</summary>
     JpegOrPngWhenTransparent,
+
+    /// <summary>PNG sin pérdida: conserva la transparencia. Las variantes del icono de la tienda (manifest y apple-touch-icon).</summary>
+    Png,
 }
 
 /// <summary>Formatos de entrada que un perfil acepta. La <c>Configuration</c> del adaptador nunca decodifica otros.</summary>
@@ -29,14 +32,17 @@ public enum ImageInputFormats
 
 /// <summary>
 /// Cómo optimiza un uso concreto: lado mayor (nunca se agranda), formato de salida, calidad del codificador con pérdida y
-/// formatos de entrada que acepta. <see cref="Quality"/> es <c>null</c> en un formato sin pérdida.
+/// formatos de entrada que acepta. <see cref="Quality"/> es <c>null</c> en un formato sin pérdida. Con
+/// <see cref="SquareMinSide"/>, la imagen de <b>entrada</b> tiene que ser cuadrada y de al menos ese lado (spec 2026-12-05): se mide la
+/// fuente y no la salida, porque reducir redondea y una de 2049×2048 saldría cuadrada.
 /// </summary>
 public sealed record ImageProfile(
     string Name,
     int MaxLongSide,
     ImageOutputFormat Format,
     int? Quality,
-    ImageInputFormats Accepts = ImageInputFormats.All)
+    ImageInputFormats Accepts = ImageInputFormats.All,
+    int? SquareMinSide = null)
 {
     /// <summary>JPEG no tiene alfa: un perfil que puede salir en JPEG aplana lo transparente en blanco.</summary>
     public bool FlattensTransparency => Format is ImageOutputFormat.Jpeg;
@@ -71,6 +77,22 @@ public static class ImageProfiles
     /// <summary><c>MessageTemplate</c>: Meta no acepta WebP en el encabezado de una plantilla.</summary>
     public static readonly ImageProfile MessageTemplateHeader = new(
         "message-template-header", 1600, ImageOutputFormat.JpegOrPngWhenTransparent, 85);
+
+    /// <summary>
+    /// <c>StoreIcon</c> (spec 2026-12-05): el icono procesado que muestra la vista previa del backoffice. Sin pérdida, como el logo:
+    /// un icono tiene bordes y texto chico. La entrada tiene que ser cuadrada y de al menos 512 px.
+    /// </summary>
+    public static readonly ImageProfile StoreIcon = new(
+        "store-icon", 1024, ImageOutputFormat.WebpLossless, null, SquareMinSide: 512);
+
+    /// <summary>Variante <c>icon-192</c> del icono de la tienda: el tamaño chico que Chrome/Android piden en el manifest.</summary>
+    public static readonly ImageProfile StoreIcon192 = new("store-icon-192", 192, ImageOutputFormat.Png, null);
+
+    /// <summary>Variante <c>icon-512</c> del icono de la tienda: el tamaño grande del manifest.</summary>
+    public static readonly ImageProfile StoreIcon512 = new("store-icon-512", 512, ImageOutputFormat.Png, null);
+
+    /// <summary>Variante <c>icon-180</c> del icono de la tienda: el <c>apple-touch-icon</c> de Safari/iOS.</summary>
+    public static readonly ImageProfile StoreIcon180 = new("store-icon-180", 180, ImageOutputFormat.Png, null);
 
     /// <summary>Variante <c>thumbnail</c> de toda imagen (spec 2026-12-03, R2: con pérdida también desde un PNG).</summary>
     public static readonly ImageProfile Thumbnail = new("thumbnail", 320, ImageOutputFormat.WebpLossy, 80);

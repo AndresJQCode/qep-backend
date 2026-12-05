@@ -15,7 +15,7 @@ public interface IUploadedImageProcessor
 
     /// <summary>La imagen optimizada con el perfil del dueño. Lanza <c>StorageDomainException</c> con
     /// <c>storage.image.invalid</c> o <c>storage.image.dimensions_too_large</c> cuando no se puede
-    /// procesar.</summary>
+    /// procesar, y con <c>storage.image.icon_dimensions</c> cuando el icono de la tienda no es un cuadrado de al menos 512 px.</summary>
     Task<ProcessedImage> ProcessAsync(FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken);
 }
 

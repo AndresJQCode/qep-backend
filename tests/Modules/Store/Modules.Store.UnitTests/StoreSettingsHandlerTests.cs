@@ -351,6 +351,75 @@ public sealed class StoreSettingsHandlerTests
         Assert.Equal(new StoreBannerDto(banner, "https://cdn.test/banner.png", null), saved.Banner);
     }
 
+    // Spec 2026-12-05: el icono de la app pasa por FindPublicIconAsync, que devuelve null para todo lo que no sea un icono publicado del
+    // tenant con sus tres variantes (otro tenant, un banner, uno sin publicar). Rechazado, no se guarda nada.
+    [Fact]
+    public async Task AnIconThatIsNotAPublicStoreIconIsRejectedWithoutSaving()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        // Un banner publicado no sirve de icono: la regla la decide el puerto de iconos, no el de imágenes.
+        rig.Files.PublicImages[icon] = "https://cdn.test/banner.png";
+
+        Assert.Equal(
+            StoreErrorCodes.IconInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct)));
+
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task APublicIconSavesAndIsAuditedAsIconFileId()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body()), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon), version: 1), Ct);
+
+        Assert.Equal(new StoreIconDto(icon, "https://cdn.test/a/original.webp"), saved.Icon);
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(["iconFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // null o ausente es «sin icono»: a diferencia de showPrices, no conserva lo guardado (lo fija el contrato).
+    [Fact]
+    public async Task ANullIconRemovesTheSavedOne()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: null), version: 1), Ct);
+
+        Assert.Equal(new StoreIconDto(null, null), saved.Icon);
+        Assert.Equal(["iconFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // Un icono guardado que dejó de ser un icono publicado viaja con su id y sin URL, como el banner.
+    [Fact]
+    public async Task ASavedIconThatIsNoLongerPublicComesWithoutUrl()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct);
+        rig.Files.PublicIcons.Clear();
+
+        var read = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.Equal(new StoreIconDto(icon, null), read.Icon);
+    }
+
+    private static StoreIconUrls Icon(string folder) => new(
+        $"https://cdn.test/{folder}/original.webp",
+        $"https://cdn.test/{folder}/variants/icon-192.png",
+        $"https://cdn.test/{folder}/variants/icon-512.png",
+        $"https://cdn.test/{folder}/variants/icon-180.png");
+
     [Fact]
     public async Task AFeaturedCategoryThatDoesNotExistIsRejectedAndDeletedOnesDropOnRead()
     {

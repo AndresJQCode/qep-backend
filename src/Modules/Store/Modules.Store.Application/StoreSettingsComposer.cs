@@ -19,6 +19,9 @@ public sealed class StoreSettingsComposer(
         var bannerUrl = store.BannerFileId is { } bannerId
             ? await files.FindPublicImageAsync(store.TenantId, bannerId, cancellationToken)
             : null;
+        var icon = store.IconFileId is { } iconId
+            ? await files.FindPublicIconAsync(store.TenantId, iconId, cancellationToken)
+            : null;
 
         // Las categorías borradas se descartan sin avisar (contrato); el orden guardado manda sobre el del catálogo.
         var names = store.FeaturedCategoryIds.Count == 0
@@ -54,6 +57,7 @@ public sealed class StoreSettingsComposer(
             resolved is null ? null : StoreColorMapping.ToDto(resolved),
             resolved is null ? null : StoreColorMapping.ToDto(resolved.Checks),
             new StoreBannerDto(store.BannerFileId, bannerUrl, store.BannerText),
+            new StoreIconDto(store.IconFileId, icon?.ImageUrl),
             new StoreContactDto(
                 store.Contact.WhatsApp,
                 store.Contact.Address,
