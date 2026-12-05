@@ -4,8 +4,20 @@ namespace Modules.Notifications.Application;
 /// Spec WMS 2026-11-28 §4.6: what a push carries. Data only, never business data: ids and the kind (the app asks the API for the rest with
 /// its own authorization). <paramref name="Kind"/> is the bell's (<c>WmsTaskAssigned</c>…); <paramref name="NotificationId"/> is the bell
 /// entry the push duplicates, or <c>null</c> for a push-only notice (the app then dedupes by <c>taskId:kind</c>).
+///
+/// <para>Spec 2026-12-04 (push de mensaje entrante) §2.5: a push names either a task (<paramref name="TaskId"/> and
+/// <paramref name="WarehouseId"/>) or a conversation (<paramref name="ConversationId"/>); the FCM adapter rejects any other shape.
+/// <paramref name="ContactName"/> is the only free text a push carries (the title of an inbound message's notice), resolved when sending
+/// and never stored nor logged.</para>
 /// </summary>
-public sealed record PushMessage(string Kind, Guid TenantId, Guid TaskId, Guid WarehouseId, Guid? NotificationId);
+public sealed record PushMessage(
+    string Kind,
+    Guid TenantId,
+    Guid? TaskId,
+    Guid? WarehouseId,
+    Guid? NotificationId,
+    Guid? ConversationId = null,
+    string? ContactName = null);
 
 /// <summary>What the provider said about one device token.</summary>
 public enum PushTokenResult
