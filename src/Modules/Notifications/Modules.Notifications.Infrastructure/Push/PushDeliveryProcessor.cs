@@ -193,7 +193,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
 
         var sender = services.GetRequiredService<IPushSender>();
-        var message = new PushMessage(delivery.Kind, delivery.TenantId, delivery.TaskId, delivery.WarehouseId, delivery.InAppNotificationId);
+        var message = new PushMessage(delivery.Kind, delivery.TenantId, delivery.TaskId!.Value, delivery.WarehouseId!.Value, delivery.InAppNotificationId);
         var accepted = 0;
         var retry = 0;
         var failed = 0;

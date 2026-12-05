@@ -256,6 +256,10 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
 
+                    b.Property<Guid?>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -291,7 +295,7 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("status");
 
-                    b.Property<Guid>("TaskId")
+                    b.Property<Guid?>("TaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("task_id");
 
@@ -299,7 +303,7 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
-                    b.Property<Guid>("WarehouseId")
+                    b.Property<Guid?>("WarehouseId")
                         .HasColumnType("uuid")
                         .HasColumnName("warehouse_id");
 
@@ -315,7 +319,10 @@ namespace Modules.Notifications.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_push_deliveries_dedupe");
 
-                    b.ToTable("push_deliveries", "notifications");
+                    b.ToTable("push_deliveries", "notifications", t =>
+                        {
+                            t.HasCheckConstraint("CK_push_deliveries_target", "(task_id IS NOT NULL AND warehouse_id IS NOT NULL) OR conversation_id IS NOT NULL");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Notifications.Domain.PushDevice", b =>
