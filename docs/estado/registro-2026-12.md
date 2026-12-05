@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-05 — Mergeado a `develop`, sin push: las pruebas de los scripts (`TestSelection.Tests.ps1`) corren en el Mac sin fijar
+  `TEMP`, con `GetTempPath` (merge `cbd7204a3`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS serie de punta a punta**: una variante por serie entra, se mueve, se aparta, se empaca y sale
   serie por serie, con candado en el ledger; `GET /serials`; dos migraciones aditivas (rama `feature/wms-serie-punta-a-punta`, tarjeta `0tXQT3jO`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Push FCM de mensaje entrante**: el celular avisa cada mensaje nuevo del cliente (asignado o lectores, no si
