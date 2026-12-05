@@ -107,4 +107,15 @@ public sealed class MigratedDatabaseTests
             directory.Delete(recursive: true);
         }
     }
+
+    // Testcontainers lee `npipe://./pipe/kiri`; el CLI de docker, sólo `npipe:////./pipe/kiri`. Lo demás se hereda tal cual.
+    [Theory]
+    [InlineData("npipe://./pipe/kiri", "npipe:////./pipe/kiri")]
+    [InlineData("npipe:////./pipe/kiri", null)]
+    [InlineData("tcp://localhost:2375", null)]
+    [InlineData(null, null)]
+    public void TheDockerCliGetsTheNamedPipeInItsOwnForm(string? dockerHost, string? expected)
+    {
+        Assert.Equal(expected, MigratedPostgres.CliDockerHost(dockerHost));
+    }
 }

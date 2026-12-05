@@ -44,9 +44,13 @@ Import-Module (Join-Path $PSScriptRoot "SuiteProgress.psm1") -Force
 
 # Pre-requisitos: sin motor de contenedores las pruebas de integración fallan todas por conexión.
 $containers = Get-ContainerEngine -Engine $Engine
-docker @($containers.InfoArguments) info *> $null
-if ($LASTEXITCODE -ne 0 -and $Kind -ne "Unit") {
-    throw $containers.Unavailable
+if ($Kind -ne "Unit") {
+    # Con Stop, el stderr redirigido de un ejecutable lanza en PowerShell 5.1 aunque salga en 0.
+    $ErrorActionPreference = "Continue"
+    docker @($containers.InfoArguments) info *> $null
+    $dockerExit = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($dockerExit -ne 0) { throw $containers.Unavailable }
 }
 if (Get-Process testhost -ErrorAction SilentlyContinue) {
     throw "Hay un testhost corriendo (otra sesión). Espera a que termine; no lo detengas."
@@ -63,7 +67,8 @@ if (-not $NoBuild) {
 }
 
 # Antes de compilar: es el árbol que se va a probar.
-$stamp = Get-GitStamp
+# El motor va en el encabezado: Kiri es más lento que Docker Desktop, y sin el dato la diferencia se le atribuye al código.
+$stamp = "$(Get-GitStamp) · motor $($containers.Name)"
 $started = Get-Date
 
 $out = Join-Path $root "TestResults"
