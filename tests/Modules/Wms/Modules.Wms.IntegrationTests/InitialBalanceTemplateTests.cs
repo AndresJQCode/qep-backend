@@ -1,5 +1,6 @@
 using System.Net;
 using ClosedXML.Excel;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -68,7 +69,7 @@ public sealed class InitialBalanceTemplateTests
             Assert.DoesNotContain(("BOG", excluded.Code), listed);
         }
 
-        foreach (var code in new[] { "SUPPLIER", "CUSTOMER", "ADJUSTMENT", "TRANSIT", "RECEIVING" })
+        foreach (var code in new[] { LocationCodes.Supplier, LocationCodes.Customer, LocationCodes.Adjustment, LocationCodes.Transit, LocationCodes.ReceivingZone })
         {
             Assert.DoesNotContain(listed, pair => pair.Location == code);
         }

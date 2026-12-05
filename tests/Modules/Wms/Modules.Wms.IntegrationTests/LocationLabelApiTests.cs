@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -68,7 +69,7 @@ public sealed class LocationLabelApiTests
         var ids = await LocationIdsAsync(client, warehouseId);
 
         var response = await client.SendAsync(
-            Write(LabelsUrl(warehouseId), new { locationIds = new[] { ids["RECEIVING"], ids["REC-01"] } }), Ct);
+            Write(LabelsUrl(warehouseId), new { locationIds = new[] { ids[LocationCodes.ReceivingZone], ids["REC-01"] } }), Ct);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
@@ -76,7 +77,7 @@ public sealed class LocationLabelApiTests
         Assert.Equal("etiquetas-BOG.pdf", response.Content.Headers.ContentDisposition?.FileName);
         Assert.NotNull(renderer.Received);
         Assert.Equal(
-            ["BOG/RECEIVING", "BOG/RECEIVING/REC-01"],
+            [$"BOG/{LocationCodes.ReceivingZone}", $"BOG/{LocationCodes.ReceivingZone}/{LocationCodes.ReceivingDock}"],
             renderer.Received.Select(label => label.Path).Order(StringComparer.Ordinal).ToArray());
         Assert.All(renderer.Received, label => Assert.Equal("BOG", label.WarehouseCode));
     }
@@ -121,7 +122,7 @@ public sealed class LocationLabelApiTests
 
         // Una virtual no se escanea (ToScannable la excluye): su etiqueta impresa nunca resolvería en la app.
         var response = await client.SendAsync(
-            Write(LabelsUrl(warehouseId), new { locationIds = new[] { ids["REC-01"], ids["SUPPLIER"] } }), Ct);
+            Write(LabelsUrl(warehouseId), new { locationIds = new[] { ids["REC-01"], ids[LocationCodes.Supplier] } }), Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("wms.location.virtual_immutable", await CodeOfAsync(response));

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -117,12 +118,12 @@ public sealed class LocationApiTests
         Assert.Equal(7, items.Count);
         var paths = items.Select(item => item.GetProperty("path").GetString()!).ToList();
         Assert.Equal(paths.Order(StringComparer.Ordinal), paths);
-        Assert.Equal("BOG/RECEIVING/REC-01", ByCode(items, "REC-01").GetProperty("path").GetString());
+        Assert.Equal($"BOG/{LocationCodes.ReceivingZone}/{LocationCodes.ReceivingDock}", ByCode(items, "REC-01").GetProperty("path").GetString());
         Assert.Equal(
-            ByCode(items, "RECEIVING").GetProperty("id").GetGuid(),
+            ByCode(items, LocationCodes.ReceivingZone).GetProperty("id").GetGuid(),
             ByCode(items, "REC-01").GetProperty("parentId").GetGuid());
-        Assert.Equal("BOG/SUPPLIER", ByCode(items, "SUPPLIER").GetProperty("path").GetString());
-        Assert.True(ByCode(items, "SUPPLIER").GetProperty("isVirtual").GetBoolean());
+        Assert.Equal($"BOG/{LocationCodes.Supplier}", ByCode(items, LocationCodes.Supplier).GetProperty("path").GetString());
+        Assert.True(ByCode(items, LocationCodes.Supplier).GetProperty("isVirtual").GetBoolean());
     }
 
     [Fact]
@@ -278,7 +279,7 @@ public sealed class LocationApiTests
         using var __ = factory;
         using var client = CreateManager(factory);
         var warehouseId = await CreateWarehouseAsync(client);
-        var transit = ByCode(await ListAsync(client, warehouseId), "TRANSIT");
+        var transit = ByCode(await ListAsync(client, warehouseId), LocationCodes.Transit);
         var url = $"{LocationsUrl(warehouseId)}/{transit.GetProperty("id").GetGuid()}";
 
         // Cuerpo idéntico al GET: también se rechaza (S22).
@@ -289,7 +290,7 @@ public sealed class LocationApiTests
         Assert.Equal("wms.location.virtual_immutable", await CodeOfAsync(identical));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
         Assert.Equal("wms.location.virtual_immutable", await CodeOfAsync(blocked));
-        Assert.Equal(transit.GetProperty("version").GetInt64(), ByCode(await ListAsync(client, warehouseId), "TRANSIT").GetProperty("version").GetInt64());
+        Assert.Equal(transit.GetProperty("version").GetInt64(), ByCode(await ListAsync(client, warehouseId), LocationCodes.Transit).GetProperty("version").GetInt64());
     }
 
     [Fact]
@@ -338,7 +339,7 @@ public sealed class LocationApiTests
         var warehouseId = await CreateWarehouseAsync(client);
         var zone = await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
         var bin = await PostLocationAsync(client, warehouseId, NewBody("A-01", "Bin", "Storage", zone.GetProperty("id").GetGuid()));
-        var supplier = ByCode(await ListAsync(client, warehouseId), "SUPPLIER");
+        var supplier = ByCode(await ListAsync(client, warehouseId), LocationCodes.Supplier);
 
         var virtualDelete = await client.SendAsync(
             Write(HttpMethod.Delete, $"{LocationsUrl(warehouseId)}/{supplier.GetProperty("id").GetGuid()}"), Ct);
@@ -389,7 +390,7 @@ public sealed class LocationApiTests
     }
 
     [Theory]
-    [InlineData("RECEIVING")]
+    [InlineData(LocationCodes.ReceivingZone)]
     [InlineData("REC-01")]
     public async Task TheReceivingZoneAndItsDockCannotBeDeleted(string code)
     {
@@ -472,7 +473,7 @@ public sealed class LocationApiTests
         using var document = JsonDocument.Parse(await BodyAsync(response));
         var items = document.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
         // HANDLING (T6) es física pero nadie la escanea: el operario nunca la pisa, la mercancía llega ahí por la toma (V-24).
-        Assert.Equal(["RECEIVING", "REC-01"], items);
+        Assert.Equal([LocationCodes.ReceivingZone, LocationCodes.ReceivingDock], items);
         var etag = document.RootElement.GetProperty("etag").GetString();
         Assert.False(string.IsNullOrEmpty(etag));
         Assert.Equal(etag, response.Headers.ETag?.ToString());

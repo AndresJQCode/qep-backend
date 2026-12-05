@@ -11,19 +11,24 @@
 .PARAMETER NoBuild
   Omite la compilación.
 
+.PARAMETER Engine
+  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (Windows y Mac).
+
 .OUTPUTS
   TestResults/feature/report.md y un .trx por paso. Sale con 1 si algún paso no queda en verde.
 #>
 param(
     [string]$Base = "develop",
     [switch]$DryRun,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker"
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 Import-Module (Join-Path $PSScriptRoot "TestSelection.psm1") -Force
+$containers = Get-ContainerEngine -Engine $Engine
 
 function ConvertTo-RepoPath([string]$FullName) { $FullName.Substring($root.Length + 1) -replace '\\', '/' }
 
@@ -71,10 +76,11 @@ if (Get-Process testhost -ErrorAction SilentlyContinue) {
 if ($plan.Steps | Where-Object { $_.Project -match 'IntegrationTests|Bootstrapper' }) {
     # Con Stop, el stderr redirigido de un ejecutable lanza en PowerShell 5.1 aunque salga en 0.
     $ErrorActionPreference = "Continue"
-    docker info *> $null
+    docker @($containers.InfoArguments) info *> $null
     $dockerExit = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
-    if ($dockerExit -ne 0) { throw "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo." }
+    if ($dockerExit -ne 0) { throw $containers.Unavailable }
+    Write-Host "Motor de contenedores: $($containers.Name)" -ForegroundColor Cyan
 }
 
 $stamp = Get-GitStamp
@@ -102,7 +108,7 @@ foreach ($step in $plan.Steps) {
     $name = [IO.Path]::GetFileNameWithoutExtension($step.Project)
     $dir = Join-Path $out $name
     New-Item -ItemType Directory $dir -Force | Out-Null
-    $arguments = @("test", $step.Project, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir)
+    $arguments = @("test", $step.Project, "--no-build", "-nologo", "--logger", "trx;LogFileName=$name.trx", "--results-directory", $dir) + $containers.TestArguments
     if ($step.Filter) { $arguments += @("--filter", $step.Filter) }
     $runs[$step.Project] = [pscustomobject]@{ Name = $name; Arguments = $arguments; LogPath = Join-Path $dir "output.log"; Dir = $dir }
 }
@@ -137,7 +143,7 @@ foreach ($step in $plan.Steps) {
     Write-Host "   $status (total, pasan, fallan: $counts)" -ForegroundColor $color
 }
 
-$lines = @("# Pruebas de la rama, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "", $stamp, "", "Base: $Base. Duración: $([int]$total.Elapsed.TotalSeconds) s.", "",
+$lines = @("# Pruebas de la rama, $(Get-Date -Format 'yyyy-MM-dd HH:mm')", "", $stamp, "", "Base: $Base. Motor: $($containers.Name). Duración: $([int]$total.Elapsed.TotalSeconds) s.", "",
     "| Proyecto | Estado | Total | Pasan | Fallan | Seg |", "| --- | --- | ---: | ---: | ---: | ---: |") + $rows
 if ($failures) { $lines += @("", "## Fallas", "") + $failures }
 if ($plan.Warnings) { $lines += @("", "## Avisos", "") + @($plan.Warnings | ForEach-Object { "- $_" }) }
