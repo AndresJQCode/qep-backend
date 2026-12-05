@@ -89,7 +89,8 @@ Assert-Equal "cero pruebas" $false (Test-StepPassed -Result ([pscustomobject]@{ 
 Assert-Equal "con fallas" $false (Test-StepPassed -Result ([pscustomobject]@{ Total = 3; Passed = 2; Failed = 1 }) -ExitCode 1)
 Assert-Equal "exit distinto de cero" $false (Test-StepPassed -Result $ok -ExitCode 1)
 
-$tmp = Join-Path $env:TEMP ("trx-" + [guid]::NewGuid())
+# GetTempPath y no $env:TEMP: en el Mac TEMP no existe (allá es TMPDIR) y Join-Path falla con la ruta nula.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("trx-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null
 Assert-Equal "directorio sin trx" $true ($null -eq (Read-TrxResult -Directory $tmp))
 @'
