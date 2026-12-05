@@ -489,9 +489,10 @@ public sealed class QuotationPdfDocumentMapperTests
         {
             Shipping = new ShippingResponse(
                 false, new ShippingCarrierResponse(Guid.CreateVersion7(), "Servientrega"), "Charged",
-                15000m, 19, 12605.04m, 2394.96m, true),
+                15000m, 19, 12605.04m, 2394.96m),
             FreightSubtotal = 12605.04m,
             FreightTaxAmount = 2394.96m,
+            PaymentMode = "CashOnDelivery",
         };
 
         var document = Map(response);
@@ -817,7 +818,7 @@ public sealed class QuotationPdfDocumentMapperTests
         false,
         [],
         // Sin envío registrado: el PDF del envío lo cubre su propia tarea.
-        new ShippingResponse(false, null, null, 0m, 0, 0m, 0m, false),
+        new ShippingResponse(false, null, null, 0m, 0, 0m, 0m),
         0m,
         0m,
         // Sin retenciones: la fila por retención del PDF es la Tarea 16.

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-05 — Mergeado a `develop`, sin push: **contraentrega fase 2**, sale `shipping.cashOnDelivery` del contrato y el medio llega sólo por
+  `paymentMode`; no desplegar antes del frontend `LQVSACtj` (rama `feature/payment-mode-fase-2`, tarjeta `WgV0XqIX`).
 - 2026-12-05 — `paymentMode` tras juntar los dos `develop` (`da0e9cb98`): `estado.md` y el spec de la fase 1 al día, y sale
   `OrderPaymentModes.Of`, que ya nadie usaba (rama `docs/payment-mode-textos`, tarjeta `J9aRScRK`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Banner de celular más liviano**: `MaxWidth` en `ImageProfile` y perfil `banner-mobile`

@@ -64,7 +64,7 @@ public interface IQuotationEdits : IQuotationHeaderEdits
     ShippingRequest? Shipping { get; }
 
     /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
-    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>», y sin envío, «consérvalo» (al crear, <c>Prepaid</c>).</summary>
+    /// <see cref="PaymentModeChoice"/>. Null es «consérvalo» (al crear, <c>Prepaid</c>); un <c>shipping.cashOnDelivery</c> que llegue se ignora.</summary>
     string? PaymentMode { get; }
 
     /// <summary>El municipio de la operación que pidió el cuerpo (spec ReteICA por empresa §9.4, plan P1): ausente,

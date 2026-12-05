@@ -181,7 +181,7 @@ internal static class QuotationEditsApplication
         // Se elige antes del envío porque el resolver comprueba que la transportadora recaude, y se fija después.
         var payment = isProject
             ? PaymentModeChoice.Keep
-            : PaymentModeChoice.Resolve(edits.PaymentMode, edits.Shipping, quotation.PaymentMode, quotation.IsStorePickup);
+            : PaymentModeChoice.Resolve(edits.PaymentMode, quotation.PaymentMode, quotation.IsStorePickup);
         var shipping = isProject
             ? null
             : await shippingResolver.ResolveAsync(

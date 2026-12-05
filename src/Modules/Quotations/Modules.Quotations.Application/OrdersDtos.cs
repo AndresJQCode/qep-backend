@@ -134,7 +134,7 @@ public sealed record OrderDto(
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
-    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Con default sólo
+    /// el valor por defecto. Con default sólo
     /// porque va después de los opcionales: el mapeo lo escribe siempre.
     /// </summary>
     string PaymentMode = "Prepaid");
@@ -236,9 +236,9 @@ public record CreateOrderRequest(
 
     /// <summary>
     /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
-    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
-    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, nace <c>Prepaid</c> (D-4). Con recogida en tienda queda
-    /// <c>Prepaid</c>. Los errores de la contraentrega que llegaron por acá traen <c>errors.PaymentMode</c>. Propiedad y no
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, nace
+    /// <c>Prepaid</c> (D-4). Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no
     /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
     /// </summary>
     public string? PaymentMode { get; init; }
@@ -376,9 +376,9 @@ public record SaveOrderEditsRequest(
 
     /// <summary>
     /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
-    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda y <c>shipping.cashOnDelivery</c>
-    /// se ignora; ausente decide <c>shipping.cashOnDelivery</c>, como antes; sin ninguno, se conserva el guardado. Con recogida en tienda queda
-    /// <c>Prepaid</c>. Los errores de la contraentrega que llegaron por acá traen <c>errors.PaymentMode</c>. Propiedad y no
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, se conserva
+    /// el guardado. Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no
     /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
     /// </summary>
     public string? PaymentMode { get; init; }
@@ -444,7 +444,6 @@ public sealed record OrderShippingResponse(
     int FreightTaxPercentage,
     decimal FreightSubtotal,
     decimal FreightTaxAmount,
-    bool CashOnDelivery,
     string? ExternalShippingTitle)
 {
     public static OrderShippingResponse From(ShippingDto shipping, string? externalShippingTitle)
@@ -453,7 +452,7 @@ public sealed record OrderShippingResponse(
         var common = ShippingResponse.From(shipping);
         return new(
             common.IsStorePickup, common.Carrier, common.ChargeMode, common.FreightAmount, common.FreightTaxPercentage,
-            common.FreightSubtotal, common.FreightTaxAmount, common.CashOnDelivery, externalShippingTitle);
+            common.FreightSubtotal, common.FreightTaxAmount, externalShippingTitle);
     }
 }
 
@@ -565,7 +564,7 @@ public sealed record OrderResponse(
     /// <summary>
     /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
     /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
-    /// el valor por defecto. Mientras dure la fase 1 <c>shipping.cashOnDelivery</c> dice lo mismo; la fase 2 lo quita. Viaja acá y no en la raíz de
+    /// el valor por defecto. Viaja acá y no en la raíz de
     /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default para no
     /// tocar las construcciones que ya existen: el compositor lo llena siempre.
     /// </summary>
@@ -622,7 +621,7 @@ public sealed record OrderListItemResponse(
     /// (spec 2026-12-05 §3.4). BFF: viaja resuelto para que la pantalla no consulte Integrations.</summary>
     string? StoreName = null,
     /// <summary>Ver <see cref="OrderResponse.PaymentMode"/>. BFF: la grilla pinta la contraentrega sin pedir el detalle
-    /// (<c>order-table.tsx</c> ya lo lee y cae a <c>shipping.cashOnDelivery</c> si falta).</summary>
+    /// (<c>order-table.tsx</c> ya lo lee).</summary>
     string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary>La cotización de origen del detalle. <c>CreatedAt</c> es el de la cotización (spec 2026-11-16 F-8): el detalle

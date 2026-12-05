@@ -340,7 +340,7 @@ public sealed class QuotationsReportSummaryApiTests
         var productId = await CreateProductAsync(client, tenant.TenantId);
         var quotation = await CreateSentQuotationAsync(
             client, factory, tenant.TenantId, customer.Id, productId,
-            shipping: new ShippingRequest(null, "Charged", 15000m, false));
+            shipping: new ShippingRequest(null, "Charged", 15000m));
 
         var summary = await client.GetFromJsonAsync<QuotationsReportSummary>(
             $"{ReportsUrl(tenant.TenantId)}/quotations/summary", TestContext.Current.CancellationToken);

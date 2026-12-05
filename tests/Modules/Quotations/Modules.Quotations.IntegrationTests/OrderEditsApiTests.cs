@@ -1367,7 +1367,7 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
             new SaveOrderEditsRequest(
                 [new OrderEditItemRequest(productId, 1m)],
                 new OrderEditProofsRequest([new OrderEditProofAddRequest(proofFileId, 100_000m)], null, null), null,
-                Shipping: new ShippingRequest(null, "Charged", 15_000m, false))));
+                Shipping: new ShippingRequest(null, "Charged", 15_000m))));
         Assert.Equal(("PartialPaymentReceived", 115_000m), (charged.Order.PaymentStatus, charged.Order.Total));
         var body = DeliveryBody(productId, new OrderDeliveryEditRequest(true, null));
 
@@ -1579,7 +1579,7 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
         var response = await PutEditsAsync(
             client, tenantId, order.Id, withProof.Order.Version,
             DeliveryBody(
-                productId, new OrderDeliveryEditRequest(false, null), new ShippingRequest(null, null, 0m, true)));
+                productId, new OrderDeliveryEditRequest(false, null), new ShippingRequest(null, null, 0m)) with { PaymentMode = "CashOnDelivery" });
 
         await AssertProblemAsync(response, "order.order.cash_on_delivery_pending_only");
         Assert.True((await GetDetailAsync(client, tenantId, order.Id)).Order.IsStorePickup);

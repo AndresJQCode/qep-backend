@@ -48,7 +48,6 @@ internal static class CopilotDocumentTools
         shipping.IsStorePickup,
         carrier = shipping.Carrier?.Name,
         shipping.ChargeMode,
-        shipping.CashOnDelivery,
         shipping.FreightSubtotal,
         shipping.FreightTaxAmount,
     };
@@ -166,6 +165,8 @@ internal sealed class GetOrderTool : ICopilotTool
                 order.ArchivedAt,
                 order.CancelledAt,
                 items = CopilotDocumentTools.Items(order.Items),
+                // La contraentrega es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fase 2).
+                order.PaymentMode,
                 shipping = CopilotDocumentTools.Shipping(order.Shipping),
                 history = detail.History.Select(entry => new { entry.EventType, entry.EventAt }).ToList(),
             },
@@ -259,6 +260,7 @@ internal sealed class GetQuotationTool : ICopilotTool
                 quotation.Notes,
                 quotation.CanBeConvertedToOrder,
                 items = CopilotDocumentTools.Items(quotation.Items),
+                quotation.PaymentMode,
                 shipping = CopilotDocumentTools.Shipping(quotation.Shipping),
             },
             [reference]);

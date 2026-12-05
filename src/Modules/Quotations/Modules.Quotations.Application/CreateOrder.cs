@@ -44,7 +44,7 @@ public interface IOrderDraft
     ShippingRequest? Shipping { get; }
 
     /// <summary>El medio de pago del cuerpo (spec 2026-12-05), tal cual llegó: lo validan los validadores y lo resuelve
-    /// <see cref="PaymentModeChoice"/> contra <see cref="Shipping"/>. Null es «decide <c>shipping.cashOnDelivery</c>»; sin envío, <c>Prepaid</c> (D-4).</summary>
+    /// <see cref="PaymentModeChoice"/>. Null es <c>Prepaid</c> (D-4); un <c>shipping.cashOnDelivery</c> que llegue se ignora.</summary>
     string? PaymentMode { get; }
 
     /// <summary>Los regalos (spec 2026-11-23): variante y cantidad, a precio de lista con el 100 % de descuento. Null es

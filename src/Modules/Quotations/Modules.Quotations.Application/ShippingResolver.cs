@@ -28,7 +28,8 @@ public sealed class ShippingResolver(
     /// La contraentrega ya no viene en <paramref name="request"/> sino en <paramref name="payment"/>, el medio efectivo
     /// que eligió <see cref="PaymentModeChoice"/> (spec 2026-12-05), y <paramref name="currentPayment"/> es el que tiene
     /// el documento. El medio lo fija el handler después, con <c>SetPaymentMode</c>: acá sólo se comprueba que la
-    /// transportadora recaude, y si la contraentrega llegó por <c>paymentMode</c> el error marca ese campo.
+    /// transportadora recaude; el error marca siempre <c>errors.PaymentMode</c> (fase 2), también al elegir una transportadora
+    /// que no recauda con la contraentrega ya guardada.
     /// </summary>
     public async Task<ShippingDetails?> ResolveAsync(
         Guid tenantId,

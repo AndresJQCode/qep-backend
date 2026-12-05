@@ -435,9 +435,9 @@ public sealed class ListOrdersHandlerTests
         var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            [("PED-2026-0001", "Envío estándar", true, "CashOnDelivery"), ("PED-2026-0002", null, false, "Prepaid")],
+            [("PED-2026-0001", "Envío estándar", "CashOnDelivery"), ("PED-2026-0002", null, "Prepaid")],
             page.Items.Select(item =>
-                (item.OrderNumber, item.ExternalShippingTitle, item.Shipping.CashOnDelivery, item.PaymentMode)));
+                (item.OrderNumber, item.ExternalShippingTitle, item.PaymentMode)));
     }
 
     private static ListOrdersQuery NewQuery() =>

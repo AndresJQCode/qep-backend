@@ -25,7 +25,7 @@ public sealed record OrderDraftInput(
     Guid? BillingCompanyId = null,
     // Spec 2026-11-23: los regalos, aparte de Items (que son las líneas pagadas); null es «sin regalos».
     IReadOnlyList<OrderItemAddition>? Gifts = null,
-    // Spec 2026-12-05: el medio de pago del cuerpo, que manda sobre Shipping.CashOnDelivery.
+    // Spec 2026-12-05: el medio de pago del cuerpo; sin él, el pedido nace Prepaid.
     string? PaymentMode = null);
 
 /// <summary>
@@ -126,7 +126,7 @@ public sealed class OrderDraftBuilder(
 
     // Al crear no hay medio que conservar: sin paymentMode ni envío es Prepaid (D-4), así que Mode nunca es null.
     private static PaymentModeChoice PaymentOf(OrderDraftInput input, QuotationParties parties) =>
-        PaymentModeChoice.Resolve(input.PaymentMode, input.Shipping, current: null, parties.IsStorePickup);
+        PaymentModeChoice.Resolve(input.PaymentMode, current: null, parties.IsStorePickup);
 
     // El cliente se valida antes que la cuenta, el mismo orden de errores que antes de separar guardar y
     // previsualizar. Sólo la vista previa acepta la empresa suelta (BillingCompanyId); guardar la pide en la cuenta.

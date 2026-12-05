@@ -121,8 +121,7 @@ internal static class QuotationMapping
         quotation.FreightAmount,
         quotation.FreightTaxPercentage,
         quotation.FreightSubtotal,
-        quotation.FreightTaxAmount,
-        quotation.CashOnDelivery);
+        quotation.FreightTaxAmount);
 
     private static QuotationBillingAccountDto? ToDto(QuotationBillingAccount? account) =>
         account is null

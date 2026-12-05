@@ -2399,7 +2399,8 @@ tiene, si no hay foto o si la variante ya no existe. El backend no rellena el `n
 ### Transportadoras, envío y contraentrega
 
 Spec 2026-10-17 (`docs/superpowers/specs/2026-10-17-flete-design.md`). Una cotización y un pedido pueden
-llevar la transportadora, el valor del envío y la marca de contraentrega. **Nada de eso es obligatorio**:
+llevar la transportadora y el valor del envío, y el pedido o la cotización se marca como contraentrega con su medio de pago
+(`paymentMode`, más abajo). **Nada de eso es obligatorio**:
 ni para enviar la cotización, ni para crear o convertir un pedido, ni la transportadora para la
 contraentrega.
 
@@ -2453,9 +2454,9 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   estaba no audita.
 
 **El objeto `shipping`.** Los cuerpos de crear, guardar y previsualizar cotización y pedido aceptan
-`shipping: { carrierId, freightChargeMode, freightAmount, cashOnDelivery }`, y las respuestas devuelven
+`shipping: { carrierId, freightChargeMode, freightAmount }`, y las respuestas devuelven
 `shipping` con forma fija, también en recogida:
-`{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount, cashOnDelivery }`.
+`{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount }`.
 
 - `freightChargeMode` viaja con el nombre del enum: `Charged` (se cobra al cliente y suma al total),
   `OnDelivery` (lo paga el cliente a la transportadora: el valor es informativo y **no suma**) o `Free`
@@ -2469,11 +2470,16 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   (`freightTaxPercentage`): cambiarla después no re-precia documentos ya cotizados.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
-- **Contraentrega.** Convertir copia el envío tal cual. Crear o convertir un pedido con contraentrega, o
-  prenderla en uno, exige que no tenga comprobantes y que el pago siga en `PaymentPending`
-  (`order.order.cash_on_delivery_pending_only`), y si
-  hay transportadora elegida, que recaude (`cash_on_delivery_not_supported`). Con contraentrega, el PDF
-  imprime «Forma de pago: Contraentrega» en lugar de la forma de pago escrita.
+- **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
+  crear, guardar y previsualizar cotización y pedido trae `paymentMode` (`Prepaid` o `CashOnDelivery`, mayúsculas
+  exactas; otro valor es 422 `validation.failed` con `errors.PaymentMode`), y las respuestas (detalle, fila de la lista
+  y vistas previas) lo devuelven siempre, nunca null. Sin `paymentMode`, al crear nace `Prepaid` y al editar se conserva
+  el guardado; con recogida en tienda queda `Prepaid`. Un `shipping.cashOnDelivery` que llegue en el cuerpo se ignora.
+  Convertir copia el medio de la cotización. Crear o convertir un pedido con contraentrega, o prenderla en uno, exige
+  que no tenga comprobantes y que el pago siga en `PaymentPending` (`order.order.cash_on_delivery_pending_only`), y si
+  hay transportadora elegida, que recaude (`cash_on_delivery_not_supported`); los dos errores traen
+  `errors.PaymentMode`. Con contraentrega, el PDF imprime «Forma de pago: Contraentrega» en lugar de la forma de pago
+  escrita.
 - Cambiar el envío de un pedido pendiente se audita como `quotation.order.shipping_changed`.
 - Cambiar la facturación de un pedido pendiente se audita como `quotation.order.billing_changed`.
 

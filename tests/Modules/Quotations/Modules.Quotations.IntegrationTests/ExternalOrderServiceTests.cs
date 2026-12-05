@@ -344,9 +344,9 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
             $"{OrdersUrl(setup.TenantId)}/{result.OrderId}", TestContext.Current.CancellationToken);
         Assert.NotNull(detail);
         Assert.Equal(
-            ("Charged", 15_000m, 19, false),
+            ("Charged", 15_000m, 19, "Prepaid"),
             (detail.Order.Shipping.ChargeMode, detail.Order.Shipping.FreightAmount,
-                detail.Order.Shipping.FreightTaxPercentage, detail.Order.Shipping.CashOnDelivery));
+                detail.Order.Shipping.FreightTaxPercentage, detail.Order.PaymentMode));
         Assert.Equal((12_605.04m, 2_394.96m), (detail.Order.FreightSubtotal, detail.Order.FreightTaxAmount));
         Assert.Equal(38_800m, detail.Order.Total);
     }
