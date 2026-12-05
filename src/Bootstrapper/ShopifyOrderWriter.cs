@@ -118,6 +118,16 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
             : ShopifyOrderWriteResult.Written(result.OrderId, result.OrderNumber, result.Total, alreadyExisted: true, result.ClientId);
     }
 
+    /// <summary>Spec 2026-12-05 §6 (customers/redact): sólo pedidos de origen Shopify. Los errores se propagan: la entrega vuelve
+    /// con su lease y el reintento es idempotente.</summary>
+    public async Task<int> RedactBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>();
+        return await writer.RedactBrowserIpAsync(tenantId, OrderSource.Shopify, externalKeys, cancellationToken);
+    }
+
     public async Task<ShopifyOrderState?> ReadStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -241,7 +251,9 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
             draft.ExternalShippingTitle,
             draft.BuyerNotes,
             // Spec 2026-12-05: el medio de pago aparte del envío, con la misma regla de recogida (D-S28).
-            cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid);
+            cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
+            // Spec 2026-12-05 §3.2: tal cual; Order.CreateExternal la guarda canónica o null.
+            draft.BrowserIp);
     }
 
     // Con recogida no hay contraentrega, como no hay envío (D-S28).

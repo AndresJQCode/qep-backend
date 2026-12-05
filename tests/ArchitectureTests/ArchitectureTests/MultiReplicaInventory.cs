@@ -180,6 +180,8 @@ public static class MultiReplicaInventory
             "Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofOrphanCleanupProcessor.cs:105-143 — borrado de huérfanos por corte de edad, cada 24 h"),
         new("Modules.Messaging.Infrastructure.Webhook.WebhookPurgeWorker", WorkerClassification.Idempotent,
             "Modules/Messaging/Modules.Messaging.Infrastructure/Webhook/WebhookPurgeWorker.cs:62 — DELETE por corte"),
+        new("Modules.Quotations.Infrastructure.Retention.OrderBrowserIpPurgeWorker", WorkerClassification.Idempotent,
+            "Modules/Quotations/Modules.Quotations.Infrastructure/Retention/OrderBrowserIpPurgeProcessor.cs:51 — UPDATE … SET browser_ip = NULL por corte de edad; repetirlo no cambia nada (spec 2026-12-05 §5)"),
         new("Modules.Buyers.Infrastructure.BuyerHousekeepingWorker", WorkerClassification.Idempotent,
             "Modules/Buyers/Modules.Buyers.Infrastructure/BuyerHousekeepingWorker.cs:134-180 — DELETE por corte"),
         new("Modules.Integrations.Infrastructure.Shopify.ShopifyInstallSweeper", WorkerClassification.Idempotent,

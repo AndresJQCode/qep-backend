@@ -306,11 +306,14 @@ public static class OrderEndpoints
         order.Total,
         order.Source,
         order.ExternalReference,
-        ShippingResponse.From(order.Shipping),
+        OrderShippingResponse.From(order.Shipping, order.ExternalShippingTitle),
         order.OrderDate,
         order.RequiresShipping,
         order.Wholesale,
         order.Kind,
+        order.BrowserIp,
+        order.BrowserIpOrderCount,
+        order.StoreName,
         order.PaymentMode);
 
     private static async Task<IResult> GetOrderAsync(

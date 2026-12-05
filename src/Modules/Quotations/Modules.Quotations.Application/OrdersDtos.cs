@@ -147,6 +147,18 @@ public static class WholesaleApprovals
     public const string Approved = "Approved";
 }
 
+/// <summary>Los dos modos de pago de un pedido (spec 2026-12-05 §2.1, D-4), por nombre en el JSON. Se derivan de
+/// <c>Order.CashOnDelivery</c>; no hay columna propia ni migración, y los lectores internos (Coordinadora, Siigo, Excel, PDF)
+/// siguen leyendo la contraentrega.</summary>
+public static class OrderPaymentModes
+{
+    public const string CashOnDelivery = "CashOnDelivery";
+
+    public const string Prepaid = "Prepaid";
+
+    public static string Of(bool cashOnDelivery) => cashOnDelivery ? CashOnDelivery : Prepaid;
+}
+
 /// <summary>El vínculo de un pedido mayorista tal como lo guarda el pedido; los nombres los resuelve el compositor.</summary>
 public sealed record OrderWholesaleState(
     Guid BuyerTenantId,
@@ -421,8 +433,9 @@ public sealed record OrderBillingEditRequest(
 /// <see cref="ExternalShippingTitle"/>, el nombre con el que la tienda llamó al envío cuando QEP no reconoció la
 /// transportadora (spec de Shopify §6.2.5). BFF: viaja dentro de <c>shipping</c> para que la pantalla ofrezca
 /// «Reconocer este nombre» al lado de «Elegir transportadora» sin leer el espejo de Shopify. Es un tipo aparte y
-/// no un campo nuevo de <see cref="ShippingResponse"/> porque las rutas de cotizaciones no cambian, y la fila de
-/// la lista no lo necesita.
+/// no un campo nuevo de <see cref="ShippingResponse"/> porque las rutas de cotizaciones no cambian. Desde el spec
+/// 2026-12-05 §2.1 también lo usa la fila de la lista (<see cref="OrderListItemResponse.Shipping"/>): la celda de
+/// transportadora dice el nombre que usó la tienda sin pedir el detalle.
 /// </summary>
 public sealed record OrderShippingResponse(
     bool IsStorePickup,
@@ -557,7 +570,7 @@ public sealed record OrderResponse(
     /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default para no
     /// tocar las construcciones que ya existen: el compositor lo llena siempre.
     /// </summary>
-    string PaymentMode = "Prepaid");
+    string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary>Fila de la lista de pedidos. <c>QuotationId</c> y <c>QuotationNumber</c> son opcionales
 /// desde el spec 2026-10-15: un pedido manual o externo no tiene cotización. <c>Source</c> y
@@ -584,8 +597,10 @@ public sealed record OrderListItemResponse(
     string Source,
     string? ExternalReference,
     /// <summary>La entrega por envío de la fila, misma forma que en el detalle (con el subtotal y el IVA del
-    /// envío adentro): la grilla muestra transportadora y contraentrega sin pedir el pedido entero.</summary>
-    ShippingResponse Shipping,
+    /// envío adentro): la grilla muestra transportadora y contraentrega sin pedir el pedido entero. Desde el spec 2026-12-05
+    /// §2.1 es <see cref="OrderShippingResponse"/>, superconjunto aditivo en el JSON: suma <c>externalShippingTitle</c> para que
+    /// la celda de transportadora diga el nombre que usó la tienda sin pedir el detalle.</summary>
+    OrderShippingResponse Shipping,
     /// <summary>La fecha del pedido (spec 2026-11-16 §4): la que filtra y ordena la lista.</summary>
     DateOnly OrderDate,
     /// <summary>Mismo campo y mismo significado que en <see cref="OrderResponse"/> (spec 2026-11-18 §5): la grilla dice
@@ -595,9 +610,21 @@ public sealed record OrderListItemResponse(
     OrderListWholesaleDto? Wholesale = null,
     /// <summary>Ver <see cref="OrderDto.Kind"/>. BFF: la insignia y el filtro «Tipo» de la lista.</summary>
     string Kind = "Standard",
+    /// <summary>La IP del navegador con que se hizo el pedido en la tienda, en forma canónica; null fuera de Shopify, en pedidos
+    /// importados antes de esto, sin IP válida, purgada a los 180 días o borrada por <c>customers/redact</c> (spec 2026-12-05
+    /// §2.1). No entra al Excel.</summary>
+    string? BrowserIp = null,
+    /// <summary>Cuántos pedidos del tenant tienen la misma IP con fecha entre 30 días antes y la de éste, él incluido (1 = sólo
+    /// éste), sin filtro de estado; null sin IP, nunca 0 (spec 2026-12-05 §2.3). BFF: lo calcula el backend porque la pantalla
+    /// sólo ve una página de la lista y el resultado dependería de la página mirada (mismo motivo que
+    /// <c>/reports/orders/summary</c>). La pantalla marca la fila con <c>&gt;= 2</c>.</summary>
+    int? BrowserIpOrderCount = null,
+    /// <summary>El nombre de la tienda de Shopify de la que vino el pedido; null en otro origen o si la conexión ya no existe
+    /// (spec 2026-12-05 §3.4). BFF: viaja resuelto para que la pantalla no consulte Integrations.</summary>
+    string? StoreName = null,
     /// <summary>Ver <see cref="OrderResponse.PaymentMode"/>. BFF: la grilla pinta la contraentrega sin pedir el detalle
     /// (<c>order-table.tsx</c> ya lo lee y cae a <c>shipping.cashOnDelivery</c> si falta).</summary>
-    string PaymentMode = "Prepaid");
+    string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary>La cotización de origen del detalle. <c>CreatedAt</c> es el de la cotización (spec 2026-11-16 F-8): el detalle
 /// lo muestra junto a la fecha del pedido.</summary>

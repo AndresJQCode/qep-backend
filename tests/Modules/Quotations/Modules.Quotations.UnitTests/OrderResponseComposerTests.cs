@@ -41,6 +41,27 @@ public sealed class OrderResponseComposerTests
         Assert.Equal("Sin cebolla", OrderResponses.ToResponse(dto, TaxUnitContext.None).BuyerNotes);
     }
 
+    // Spec 2026-12-05 §2.2 (CA-10): el detalle trae el modo de pago derivado de la contraentrega, y la conserva.
+    [Theory]
+    [InlineData(true, "CashOnDelivery")]
+    [InlineData(false, "Prepaid")]
+    public void TheOrderResponseCarriesThePaymentMode(bool cashOnDelivery, string expected)
+    {
+        var order = Order.CreateExternal(
+            OrderId.New(), TenantId, "PED-2026-0004",
+            new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty, OrderBuilders.BillingAccount,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 119_000m, 0m, 19)],
+            OrderPaymentStatus.PaymentPending, null, AdvisorId, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1004",
+            ShippingDetails.None, null, null, OrderLineCosts.None,
+            paymentMode: cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid);
+
+        var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
+
+        Assert.Equal((expected, cashOnDelivery), (response.PaymentMode, response.Shipping.CashOnDelivery));
+    }
+
     // Spec retenciones por UVT §9: año igual → false; anterior → true; sin año (sin unidad o legada) → false.
     [Theory]
     [InlineData(2026, 2026, false)]

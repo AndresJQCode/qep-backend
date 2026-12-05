@@ -39,6 +39,10 @@ public sealed class Order
     /// <summary>El nombre del método de envío en la tienda; informativo, así que se trunca sin error.</summary>
     public const int ExternalShippingTitleMaxLength = 120;
 
+    /// <summary>Spec 2026-12-05 §3.1: el largo de la columna <c>browser_ip</c>. Ninguna forma canónica de una dirección
+    /// (IPv4 o IPv6, sin <c>ScopeId</c>) pasa de 45 caracteres.</summary>
+    public const int BrowserIpMaxLength = 45;
+
     public const int PaymentMethodMaxLength = Quotation.PaymentMethodMaxLength;
 
     private readonly List<OrderPaymentProof> _paymentProofs = [];
@@ -189,6 +193,12 @@ public sealed class Order
 
     /// <summary>Cómo llamó la tienda al envío (<c>Envío estándar</c>). Sólo se muestra: no decide nada.</summary>
     public string? ExternalShippingTitle { get; private set; }
+
+    /// <summary>Spec 2026-12-05 §3.1: la IP del navegador con que se hizo el pedido en la plataforma, en forma canónica
+    /// (<see cref="System.Net.IPAddress.ToString"/>; IPv4 mapeada en IPv6 pasa a IPv4). Sólo la escribe
+    /// <see cref="CreateExternal"/>: ninguna edición, sincronización ni alta repetida la toca, así que una IP purgada a los
+    /// 180 días o borrada por <c>customers/redact</c> no vuelve. Null en los demás orígenes (D-8).</summary>
+    public string? BrowserIp { get; private set; }
 
     public Guid ClientId { get; private set; }
 
@@ -652,7 +662,9 @@ public sealed class Order
     /// —completo o incompleto— vive en Application: el dominio sólo exige que haya un id. Si nace
     /// <see cref="OrderPaymentStatus.FullPaymentReceived"/>, congela el costo de sus líneas con
     /// <paramref name="costs"/> al crearse (spec costo de producto §4.3). <paramref name="buyerNotes"/> es la nota del
-    /// comprador en la plataforma, que va a <see cref="BuyerNotes"/> y no a <see cref="Notes"/> (spec 2026-11-14).</summary>
+    /// comprador en la plataforma, que va a <see cref="BuyerNotes"/> y no a <see cref="Notes"/> (spec 2026-11-14).
+    /// <paramref name="browserIp"/> se guarda en forma canónica o, si no es una IP válida, como null, sin rechazar el pedido
+    /// (spec 2026-12-05 §3.1).</summary>
     public static Order CreateExternal(
         OrderId id,
         Guid tenantId,
@@ -674,7 +686,8 @@ public sealed class Order
         string? externalShippingTitle,
         OrderLineCosts costs,
         string? buyerNotes = null,
-        PaymentMode paymentMode = PaymentMode.Prepaid)
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? browserIp = null)
     {
         if (source is OrderSource.Quotation or OrderSource.Manual or OrderSource.Store or OrderSource.Wholesale)
         {
@@ -700,6 +713,7 @@ public sealed class Order
         order.ExternalKey = key;
         order.ExternalShippingTitle = NormalizeExternalShippingTitle(externalShippingTitle);
         order.BuyerNotes = NormalizeNotes(buyerNotes);
+        order.BrowserIp = NormalizeBrowserIp(browserIp);
         return order;
     }
 
@@ -2828,6 +2842,29 @@ public sealed class Order
         return trimmed.Length > ExternalShippingTitleMaxLength
             ? trimmed[..ExternalShippingTitleMaxLength].TrimEnd()
             : trimmed;
+    }
+
+    // Spec 2026-12-05 §3.1: con la forma canónica, la igualdad de texto del conteo por IP es igualdad de dirección. Una IP
+    // que no parsea entra como null: un dato de alerta no puede tumbar la importación de un pedido ya cobrado.
+    private static string? NormalizeBrowserIp(string? browserIp)
+    {
+        if (string.IsNullOrWhiteSpace(browserIp)
+            || !System.Net.IPAddress.TryParse(browserIp.Trim(), out var address))
+        {
+            return null;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+        else if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            address.ScopeId = 0;
+        }
+
+        var canonical = address.ToString();
+        return canonical.Length > BrowserIpMaxLength ? null : canonical;
     }
 
     private static string? NormalizePaymentMethod(string? paymentMethod)

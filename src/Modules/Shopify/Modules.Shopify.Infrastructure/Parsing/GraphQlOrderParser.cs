@@ -40,7 +40,11 @@ public static class GraphQlOrderParser
             Attributes(node, "customAttributes", "key", "customAttributes"),
             Lines(node),
             ShippingLines(node),
-            Find(node, "billingAddress") is { } billing ? Address(billing, "billingAddress") : null);
+            Find(node, "billingAddress") is { } billing ? Address(billing, "billingAddress") : null)
+        {
+            // Spec 2026-12-05 §3.2 y §3.3: Order.clientIp (2026-10). Sin normalizar: lo hace el dominio de Quotations.
+            BrowserIp = OptionalString(node, "clientIp", "clientIp"),
+        };
     }
 
     // Customer.email y Customer.phone están deprecados en la 2026-10 (D-S29): el contacto del cliente viene en

@@ -123,8 +123,9 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
         Assert.Equal(new DateTimeOffset(2026, 10, 1, 16, 0, 0, TimeSpan.Zero), row.ShopifyUpdatedAt);
     }
 
+    // La auditoría de la solicitud no cambia de forma con el borrado de la IP (spec 2026-12-05 §6): ya guarda qué se pidió borrar.
     [Fact]
-    public async Task CustomersRedactAuditsOnly()
+    public async Task CustomersRedactAuditsTheRequestWithoutPersonalData()
     {
         var world = new World().WithConnection(operational: true);
         var body = """
@@ -150,6 +151,58 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
         Assert.DoesNotContain("555-625-1199", entry.Fields, StringComparison.Ordinal);
         Assert.Empty(world.Database.DeletedOrdersOf);
         Assert.Empty(world.Database.DeletedDeliveriesOf);
+    }
+
+    // Spec 2026-12-05 §6 (CA-13): customers/redact borra la IP de los pedidos de QEP que nombra, con la clave "{shopId}:{id}" y el
+    // tenant de la conexión, y lo hace antes de auditar: si el borrado falla, nada quedó auditado.
+    [Fact]
+    public async Task CustomersRedactClearsTheBrowserIpOfTheNamedOrdersBeforeAuditing()
+    {
+        var world = new World().WithConnection(operational: true);
+        var auditsAtRedact = -1;
+        world.Writer.BeforeRedact = () => auditsAtRedact = world.Database.Audit.Count + world.Database.PendingAudit.Count;
+        var body = """{"shop_id":954889,"shop_domain":"mi-tienda.myshopify.com","customer":{"id":191167},"orders_to_redact":[1,2]}""";
+
+        var result = await world.Processor.ProcessAsync(Delivery("customers/redact", body), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Processed, result);
+        var redaction = Assert.Single(world.Writer.Redactions);
+        Assert.Equal(TenantId, redaction.TenantId);
+        Assert.Equal(["954889:1", "954889:2"], redaction.Keys);
+        Assert.Equal((0, 0), (auditsAtRedact, redaction.SavesSoFar));
+        Assert.Equal(ShopifyAuditActions.ComplianceCustomersRedact, Assert.Single(world.Database.Audit).Action);
+    }
+
+    // Sin orders_to_redact (o vacío) no hay pedidos que borrar: no llama al escritor y audita igual.
+    [Theory]
+    [InlineData("""{"shop_id":954889,"shop_domain":"mi-tienda.myshopify.com","customer":{"id":191167}}""")]
+    [InlineData("""{"shop_id":954889,"shop_domain":"mi-tienda.myshopify.com","customer":{"id":191167},"orders_to_redact":[]}""")]
+    public async Task CustomersRedactWithoutOrdersAuditsWithoutCallingTheWriter(string body)
+    {
+        var world = new World().WithConnection(operational: true);
+
+        var result = await world.Processor.ProcessAsync(Delivery("customers/redact", body), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Processed, result);
+        Assert.Empty(world.Writer.Redactions);
+        Assert.Equal(ShopifyAuditActions.ComplianceCustomersRedact, Assert.Single(world.Database.Audit).Action);
+    }
+
+    // Si el borrado falla, la excepción sale (la entrega vuelve con su lease) y no queda auditoría: el reintento audita una sola vez.
+    [Fact]
+    public async Task CustomersRedactThatFailsToClearDoesNotAudit()
+    {
+        var world = new World().WithConnection(operational: true);
+        world.Writer.OnRedact = () => new InvalidOperationException("Quotations is down.");
+        var body = """{"shop_id":954889,"shop_domain":"mi-tienda.myshopify.com","customer":{"id":191167},"orders_to_redact":[1]}""";
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => world.Processor.ProcessAsync(Delivery("customers/redact", body), Ct));
+
+        Assert.Single(world.Writer.Redactions);
+        Assert.Empty(world.Database.Audit);
+        Assert.Empty(world.Database.PendingAudit);
+        Assert.Equal(0, world.UnitOfWork.Saves);
     }
 
     [Fact]
@@ -665,9 +718,13 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
             Reaction = new FakeOrderChangeReaction(UnitOfWork);
             Ingestion = new ShopifyOrderIngestion(
                 new FakeStoreRepository(Database), new FakeOrderMirrorRepository(Database), Importer, Reaction, new NoShopifyOrderEditDetector(), UnitOfWork, Clock);
+            Writer = new FakeOrderWriter(UnitOfWork);
         }
 
         public FakeShopifyDatabase Database { get; } = new();
+
+        /// <summary>El escritor de pedidos de QEP que ve <c>customers/redact</c> (spec 2026-12-05 §6).</summary>
+        public FakeOrderWriter Writer { get; }
 
         public FakeConnectionDirectory Directory { get; } = new();
 
@@ -700,6 +757,7 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
             Ingestion,
             new FakeStoreRepository(Database),
             new FakeOrderMirrorRepository(Database),
+            Writer,
             new FakeWebhookDeliveries(Database),
             new FakeAuditRecorder(Database),
             UnitOfWork,

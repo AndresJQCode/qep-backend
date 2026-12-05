@@ -5554,7 +5554,9 @@ existían **no** lo reciben (sin backfill, D-S20): se prende desde la consola de
    `Shopify:App:WebhookCallbackUrl`. Una tienda ya enlazada a otro tenant da 422 `integrations.shopify.shop_already_linked`;
    si Shopify rechaza el registro, la conexión queda `NeedsAttention` con `webhooks_not_registered` y el probador lo
    reintenta. Los tres webhooks de cumplimiento (`customers/data_request`, `customers/redact`, `shop/redact`) no se
-   registran por API: van en la configuración de la app.
+   registran por API: van en la configuración de la app. `customers/data_request` sólo se audita; `customers/redact` borra
+   la IP del navegador de los pedidos de QEP que nombra en `orders_to_redact` y después audita la solicitud (spec
+   `2026-12-05-orders-list-browser-ip-store-shipping-payment-design.md` §6); los demás datos personales se quedan.
 
 **Tokens que expiran** (spec `2026-11-12-shopify-tokens-que-expiran-design.md`). Desde el 2027-01-01 Shopify exige tokens
 offline que expiran, así que el canje pide `expiring=1` y rechaza la respuesta sin `refresh_token` ni `expires_in`
