@@ -131,9 +131,10 @@ public sealed class ThumbnailVariantGeneratorTests
         Assert.Equal((512, 512), (icon512.Width, icon512.Height));
     }
 
-    // El banner y la foto de producto siguen con sólo la miniatura.
+    // El banner (de escritorio y de celular) y la foto de producto siguen con sólo la miniatura.
     [Theory]
     [InlineData(FileOwnerType.Store)]
+    [InlineData(FileOwnerType.StoreMobileBanner)]
     [InlineData(FileOwnerType.Product)]
     public async Task OtherOwnersOnlyGetTheThumbnail(FileOwnerType ownerType)
     {

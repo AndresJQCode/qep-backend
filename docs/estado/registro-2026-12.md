@@ -3,6 +3,9 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: banner de escritorio y de celular** (contrato cambia, aprobado en la necesidad);
+  migración que renombra `banner_file_id`, pide corte al desplegar (rama `feature/banner-escritorio-celular`, tarjeta `A8Ksyx1u`).
+- 2026-12-05 — Decisión del owner: **el código lo implementa siempre Sonnet 5.5**, sea cual sea la clase de la tarjeta (`.claude/flujo.md`, merge `47378a90a`).
 - 2026-12-05 — Decisión del owner: **la suite completa del Mac corre a mano, sin horario** (ya no de noche; siempre antes de
   llevar `develop` a `main`), con Kiri (`-Engine Kiri`); CLAUDE.md, flujo.md y README al día (merge `6e78dc60c`, tarjeta `Z2ITgmYe`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Contraentrega como medio de pago, fase 1**: `paymentMode` en los requests y en las respuestas

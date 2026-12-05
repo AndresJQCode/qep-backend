@@ -579,44 +579,101 @@ public sealed class StoreSettingsApiTests
         }
     }
 
+    // Spec 2026-12-05 (banner de escritorio y de celular): cada versión exige su dueño (Store para escritorio, StoreMobileBanner para
+    // celular) y responde su propio código. Un solo código por versión para «otro dueño», «otro tenant» y «no publicado».
     [Fact]
-    public async Task ABannerWithAnotherOwnerTypeIs422()
+    public async Task ABannerVersionThatIsNotAPublicImageOfItsOwnerIs422WithItsOwnCode()
     {
         await using var fixture = await StoreSettingsFixture.OpenAsync();
-        var productImage = await fixture.SeedImageAsync(FileOwnerType.Product, published: true);
-
-        var response = await fixture.PutAsync(fixture.Body(b => b["bannerFileId"] = productImage));
-
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal("store.settings.banner_invalid", await StoreSettingsFixture.CodeAsync(response));
-    }
-
-    [Fact]
-    public async Task ABannerThatIsNotPublicIs422()
-    {
-        await using var fixture = await StoreSettingsFixture.OpenAsync();
-        var unpublished = await fixture.SeedImageAsync(FileOwnerType.Store, published: false);
-
-        var response = await fixture.PutAsync(fixture.Body(b => b["bannerFileId"] = unpublished));
-
-        Assert.Equal("store.settings.banner_invalid", await StoreSettingsFixture.CodeAsync(response));
-    }
-
-    [Fact]
-    public async Task APublicStoreBannerSavesWithItsUrl()
-    {
-        await using var fixture = await StoreSettingsFixture.OpenAsync();
-        var banner = await fixture.SeedImageAsync(FileOwnerType.Store, published: true);
-
-        var saved = await fixture.SaveAsync(fixture.Body(b =>
+        var otherTenant = Guid.CreateVersion7();
+        var product = await fixture.SeedImageAsync(FileOwnerType.Product, published: true);
+        var desktop = await fixture.SeedImageAsync(FileOwnerType.Store, published: true);
+        var mobile = await fixture.SeedImageAsync(FileOwnerType.StoreMobileBanner, published: true);
+        var invalidDesktops = new[]
         {
-            b["bannerFileId"] = banner;
-            b["bannerText"] = "Envíos a todo el país";
-        }));
+            product,
+            mobile,
+            await fixture.SeedImageAsync(FileOwnerType.Store, published: false),
+            await fixture.SeedImageAsync(FileOwnerType.Store, published: true, tenant: otherTenant),
+        };
+        var invalidMobiles = new[]
+        {
+            product,
+            desktop,
+            await fixture.SeedImageAsync(FileOwnerType.StoreMobileBanner, published: false),
+            await fixture.SeedImageAsync(FileOwnerType.StoreMobileBanner, published: true, tenant: otherTenant),
+        };
 
-        Assert.Equal(banner, (Guid)saved["banner"]!["imageFileId"]!);
-        Assert.StartsWith(InMemoryPublicStorage.BaseUrl, (string)saved["banner"]!["imageUrl"]!, StringComparison.Ordinal);
-        Assert.Equal("Envíos a todo el país", (string)saved["banner"]!["text"]!);
+        foreach (var invalid in invalidDesktops)
+        {
+            var response = await fixture.PutAsync(fixture.Body(b => b["desktopBannerFileId"] = invalid));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("store.settings.desktop_banner_invalid", await StoreSettingsFixture.CodeAsync(response));
+        }
+
+        foreach (var invalid in invalidMobiles)
+        {
+            var response = await fixture.PutAsync(fixture.Body(b => b["mobileBannerFileId"] = invalid));
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("store.settings.mobile_banner_invalid", await StoreSettingsFixture.CodeAsync(response));
+        }
+    }
+
+    // Las dos versiones se guardan, el GET de settings las trae siempre (aunque vayan vacías) y el público trae las dos URL; null en una
+    // la quita y conserva la otra.
+    [Fact]
+    public async Task BothBannerVersionsRoundTripToSettingsAndThePublicStore()
+    {
+        await using var fixture = await PublicStoreFixture.OpenAsync();
+        var settings = fixture.Settings;
+        var desktop = await settings.SeedImageAsync(FileOwnerType.Store, published: true);
+        var mobile = await settings.SeedImageAsync(FileOwnerType.StoreMobileBanner, published: true);
+        var desktopUrl = $"{InMemoryPublicStorage.BaseUrl}/{StoreSettingsFixture.PublicKeyOf(desktop)}";
+        var mobileUrl = $"{InMemoryPublicStorage.BaseUrl}/{StoreSettingsFixture.PublicKeyOf(mobile)}";
+        var empty = (await StoreSettingsFixture.JsonAsync(await settings.GetAsync()))["banner"]!;
+        foreach (var version in new[] { "desktop", "mobile" })
+        {
+            Assert.NotNull(empty[version]);
+            Assert.Null(empty[version]!["imageFileId"]);
+            Assert.Null(empty[version]!["imageUrl"]);
+        }
+
+        var saved = await settings.SaveAsync(
+            settings.Body(b =>
+            {
+                b["desktopBannerFileId"] = desktop;
+                b["mobileBannerFileId"] = mobile;
+                b["bannerText"] = "Envíos a todo el país";
+            }),
+            ifMatch: "2");
+
+        foreach (var banner in new[] { saved["banner"]!, (await StoreSettingsFixture.JsonAsync(await settings.GetAsync()))["banner"]! })
+        {
+            Assert.Equal("Envíos a todo el país", (string)banner["text"]!);
+            Assert.Equal(desktop, (Guid)banner["desktop"]!["imageFileId"]!);
+            Assert.Equal(desktopUrl, (string)banner["desktop"]!["imageUrl"]!);
+            Assert.Equal(mobile, (Guid)banner["mobile"]!["imageFileId"]!);
+            Assert.Equal(mobileUrl, (string)banner["mobile"]!["imageUrl"]!);
+            Assert.False(banner.AsObject().ContainsKey("imageFileId"));
+        }
+
+        var publicBanner = (await fixture.GetJsonAsync("/"))["banner"]!.AsObject();
+        Assert.Equal("Envíos a todo el país", (string)publicBanner["text"]!);
+        Assert.Equal(desktopUrl, (string)publicBanner["desktopImageUrl"]!);
+        Assert.Equal(mobileUrl, (string)publicBanner["mobileImageUrl"]!);
+        Assert.False(publicBanner.ContainsKey("imageUrl"));
+
+        var withoutMobile = await settings.SaveAsync(settings.Body(b => b["desktopBannerFileId"] = desktop), ifMatch: "3");
+
+        Assert.Equal(desktop, (Guid)withoutMobile["banner"]!["desktop"]!["imageFileId"]!);
+        Assert.Null(withoutMobile["banner"]!["mobile"]!["imageFileId"]);
+        Assert.Null(withoutMobile["banner"]!["mobile"]!["imageUrl"]);
+        var publicWithoutMobile = (await fixture.GetJsonAsync("/"))["banner"]!.AsObject();
+        Assert.Equal(desktopUrl, (string)publicWithoutMobile["desktopImageUrl"]!);
+        Assert.True(publicWithoutMobile.ContainsKey("mobileImageUrl"));
+        Assert.Null(publicWithoutMobile["mobileImageUrl"]);
     }
 
     [Fact]

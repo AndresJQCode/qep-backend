@@ -63,6 +63,7 @@ public sealed class PaymentProofFileResourceTests
     [InlineData(FileOwnerType.ChatbotMedia)]
     [InlineData(FileOwnerType.Product)]
     [InlineData(FileOwnerType.Store)]
+    [InlineData(FileOwnerType.StoreMobileBanner)]
     [InlineData(FileOwnerType.Tenant)]
     [InlineData(FileOwnerType.MessageTemplate)]
     public void AnOwnerWithAnImageProfileCanBeReplaced(FileOwnerType ownerType)

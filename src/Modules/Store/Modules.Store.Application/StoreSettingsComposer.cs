@@ -16,8 +16,11 @@ public sealed class StoreSettingsComposer(
     public async Task<StoreSettingsDto> ComposeAsync(OnlineStore store, CancellationToken cancellationToken)
     {
         var tenant = await tenants.GetAsync(store.TenantId, cancellationToken);
-        var bannerUrl = store.BannerFileId is { } bannerId
-            ? await files.FindPublicImageAsync(store.TenantId, bannerId, cancellationToken)
+        var desktopBannerUrl = store.DesktopBannerFileId is { } desktopId
+            ? await files.FindDesktopBannerAsync(store.TenantId, desktopId, cancellationToken)
+            : null;
+        var mobileBannerUrl = store.MobileBannerFileId is { } mobileId
+            ? await files.FindMobileBannerAsync(store.TenantId, mobileId, cancellationToken)
             : null;
         var icon = store.IconFileId is { } iconId
             ? await files.FindPublicIconAsync(store.TenantId, iconId, cancellationToken)
@@ -56,7 +59,10 @@ public sealed class StoreSettingsComposer(
             store.AccentTextColor,
             resolved is null ? null : StoreColorMapping.ToDto(resolved),
             resolved is null ? null : StoreColorMapping.ToDto(resolved.Checks),
-            new StoreBannerDto(store.BannerFileId, bannerUrl, store.BannerText),
+            new StoreBannerDto(
+                store.BannerText,
+                new StoreBannerImageDto(store.DesktopBannerFileId, desktopBannerUrl),
+                new StoreBannerImageDto(store.MobileBannerFileId, mobileBannerUrl)),
             new StoreIconDto(store.IconFileId, icon?.ImageUrl),
             new StoreContactDto(
                 store.Contact.WhatsApp,

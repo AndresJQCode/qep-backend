@@ -9,7 +9,11 @@ namespace Modules.Store.Application;
 public sealed record PublicRegionalFormatDto(
     string TimeZone, string DateFormat, string NumberFormat, string DefaultCurrency, string Country);
 
-public sealed record PublicBannerDto(string? ImageUrl, string? Text);
+/// <summary>
+/// El banner de la tienda con la URL de cada versión (spec 2026-12-05). Si falta la de un dispositivo, ahí no se muestra imagen: el
+/// storefront elige por el tamaño de pantalla sin conocer las reglas de Storage (BFF). Las dos claves viajan siempre, en null si no hay.
+/// </summary>
+public sealed record PublicBannerDto(string? Text, string? DesktopImageUrl, string? MobileImageUrl);
 
 /// <summary>
 /// El icono de la app (PWA), con las tres variantes ya resueltas: el manifest pide 192×192 y 512×512 (Chrome/Android) y Safari/iOS usa
