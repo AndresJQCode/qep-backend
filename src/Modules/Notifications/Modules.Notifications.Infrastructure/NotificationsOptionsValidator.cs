@@ -36,16 +36,40 @@ internal sealed class NotificationsOptionsValidator(IHostEnvironment environment
 
         if (string.Equals(provider, PushOptions.FcmProvider, StringComparison.OrdinalIgnoreCase))
         {
+            // Spec 2026-12-04 (push FCM en producción): una variable que falta en Backend-prod llega como #{NOMBRE}# literal, no
+            // vacía. En Production cuenta como ausente: el pod no arranca, en vez de arrancar con el push roto.
             if (string.IsNullOrWhiteSpace(push.Fcm.ProjectId))
             {
                 failures.Add("Notifications:Push:Fcm:ProjectId is required when Push:Provider is 'fcm'.");
+            }
+            else if (environment.IsProduction() && IsUnresolvedPipelineToken(push.Fcm.ProjectId))
+            {
+                failures.Add(
+                    "Notifications:Push:Fcm:ProjectId is an unresolved pipeline token in Production: add "
+                    + "NOTIFICATIONS_PUSH_FCM_PROJECT_ID to the Backend-prod group.");
             }
 
             if (string.IsNullOrWhiteSpace(push.Fcm.ServiceAccountJson))
             {
                 failures.Add("Notifications:Push:Fcm:ServiceAccountJson is required when Push:Provider is 'fcm'.");
             }
+            else if (environment.IsProduction() && IsUnresolvedPipelineToken(push.Fcm.ServiceAccountJson))
+            {
+                failures.Add(
+                    "Notifications:Push:Fcm:ServiceAccountJson is an unresolved pipeline token in Production: add "
+                    + "NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON to the Backend-prod group.");
+            }
         }
+    }
+
+    /// <summary>Lo que deja el pipeline cuando la variable no existe: <c>#{NOMBRE}#</c> literal (mismo criterio que
+    /// <c>SeedOptions.IsUnreplacedPipelineToken</c>, que vive en Bootstrapper y este módulo no ve).</summary>
+    private static bool IsUnresolvedPipelineToken(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length > 4
+            && trimmed.StartsWith("#{", StringComparison.Ordinal)
+            && trimmed.EndsWith("}#", StringComparison.Ordinal);
     }
 
     public ValidateOptionsResult Validate(string? name, NotificationsOptions options)

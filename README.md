@@ -264,8 +264,28 @@ dotnet user-secrets set "Notifications:Push:Fcm:ServiceAccountJson" (Get-Content
 
 > `ServiceAccountJson` es un secreto: se verifica contando, sin imprimirlo
 > (`dotnet user-secrets list --project src/Api | Select-String -Pattern "Push:Fcm:ServiceAccountJson" | Measure-Object`, `Count 1`).
-> En producción es el secreto del despliegue (repo `migracion-k8s`), nunca el repo. Con más de una réplica,
-> `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod recibe un push de más.
+> Con más de una réplica, `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod
+> recibe un push de más.
+
+En producción (spec 2026-12-04, push FCM en producción) `Notifications:Push:Provider` va fijo en `"fcm"` en
+`k8s/prod-configMap.yaml`, y las credenciales salen de dos variables del grupo `Backend-prod` de Azure DevOps, que el pipeline de
+este repo escribe en los manifiestos de `k8s/` (proyecto Firebase de producción, aparte del de desarrollo):
+
+| Variable de `Backend-prod` | Tipo | Va a | Clave de configuración |
+| --- | --- | --- | --- |
+| `NOTIFICATIONS_PUSH_FCM_PROJECT_ID` | normal | `k8s/prod-configMap.yaml` | `Notifications:Push:Fcm:ProjectId` |
+| `NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON` | **secreta** | `k8s/prod-secret.yaml` | `Notifications:Push:Fcm:ServiceAccountJson` |
+
+- **El JSON va minificado en una sola línea.** El reemplazo de tokens no escapa nada en un `.yaml`: el JSON entra crudo. Por eso
+  la clave del Secret va entre **comillas simples** (`'#{NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON}#'`): entre comillas dobles,
+  la primera `"` del JSON cerraría el escalar y YAML convertiría los `\n` del `private_key` en saltos de línea reales. Entre comillas
+  simples YAML no interpreta `\` ni `"`, y el valor llega idéntico. Pegado con saltos de línea, el apply puede fallar o el valor
+  quedar plegado. Si algún día el JSON trajera un `'`, se guarda como `''` en la variable.
+- **Un token sin resolver deja el pod en crash-loop, a propósito.** Si una de las dos variables falta, el pipeline deja
+  `#{NOMBRE}#` literal, y en `Production` `NotificationsOptionsValidator` lo trata como ausente y nombra la variable que falta.
+  Las dos tienen que existir en `Backend-prod` **antes** del despliegue.
+- **Verificar sin imprimir:** `kubectl -n prod-qep-backend describe secret qep-backend-secret` muestra el nombre de la clave y su
+  tamaño en bytes, nunca el valor.
 
 Zenvia (envío de la cotización y del pedido por WhatsApp) **no va en user-secrets**: no hay cuenta
 global. Cada tenant configura la suya como conexión de Zenvia en Integraciones —token, número emisor,
