@@ -10,6 +10,7 @@ using Modules.Wms.Domain.Availability;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.Availability.AvailabilityApiSupport;
 using static Modules.Wms.IntegrationTests.Shifts.OperatorShiftApiTests;
 using static Modules.Wms.IntegrationTests.Shifts.ShiftExtensionApiTests;
@@ -238,7 +239,7 @@ public sealed class MyProductivityApiTests
         await using var _ = f.Database;
         using var __ = f.Factory;
         var other = await CreateWarehouseAsync(f.Setup.Manager, "MED");
-        var supplier = (await ListLocationsAsync(f.Setup.Manager, other.Id)).Single(location => location.Code == "SUPPLIER").Id;
+        var supplier = (await ListLocationsAsync(f.Setup.Manager, other.Id)).Single(location => location.Code == LocationCodes.Supplier).Id;
         var bin = (await CreateBinAsync(f.Setup.Manager, other.Id, "A", "A-01-02")).Id;
         var destination = (await CreateBinAsync(f.Setup.Manager, other.Id, "B", "B-01-01")).Id;
         await PostAsync(

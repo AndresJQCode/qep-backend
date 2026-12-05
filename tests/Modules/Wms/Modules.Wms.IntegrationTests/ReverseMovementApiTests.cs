@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -80,7 +81,7 @@ public sealed class ReverseMovementApiTests
         Assert.Equal(posted.BatchId, reversal.BatchId);
         Assert.Equal(10m, reversal.Quantity);
         Assert.Equal("A-01-02", reversal.From.LocationCode);
-        Assert.Equal("ADJUSTMENT", reversal.To.LocationCode);
+        Assert.Equal(LocationCodes.Adjustment, reversal.To.LocationCode);
         Assert.Equal(0m, await OnHandAsync(database, s.BinA, s.VariantId, StockStatus.Available));
         Assert.Equal(0m, await OnHandAsync(database, s.Adjustment, s.VariantId, StockStatus.Available));
 
@@ -140,7 +141,7 @@ public sealed class ReverseMovementApiTests
         using var __ = factory;
         var s = await ArrangeAsync(database, factory);
         await StockAsync(factory, s, s.BinA, 10);
-        var customer = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "CUSTOMER").Id;
+        var customer = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == LocationCodes.Customer).Id;
         var posting = await PostAsync(factory, Batch(s, new LedgerEntry(
             new StockKey(s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Available),
             new StockKey(s.OwnerId, customer, s.VariantId, null, StockStatus.Available),
