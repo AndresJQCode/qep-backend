@@ -154,6 +154,50 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal(0, decoded[10, 10].A);
     }
 
+    // Spec 2026-12-05 (icono de la tienda): las variantes del icono salen PNG, sin calidad que declarar, y conservan la
+    // transparencia (la de 180 de iOS también: aplanarla sería otra decisión de producto, § 8).
+    [Fact]
+    public async Task APngProfileGivesAPngThatKeepsTransparency()
+    {
+        using var source = new Image<Rgba32>(400, 400, new Rgba32(0, 0, 0, 0));
+        for (var x = 200; x < 400; x++)
+        {
+            for (var y = 0; y < 400; y++)
+            {
+                source[x, y] = new Rgba32(200, 30, 30, 255);
+            }
+        }
+
+        var image = await OptimizeAsync(Png(source), ImageProfiles.StoreIcon192);
+
+        Assert.Null(ImageProfiles.StoreIcon192.Quality);
+        Assert.Equal(("image/png", ".png"), (image.MimeType, image.Extension));
+        Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47 }, image.Content[..4]);
+        Assert.Equal((192, 192), (image.Width, image.Height));
+        using var decoded = Image.Load<Rgba32>(image.Content);
+        Assert.True(decoded[20, 96].A < 10, $"esperaba transparente y salió {decoded[20, 96]}");
+        Assert.True(decoded[180, 96].A > 245, $"esperaba opaco y salió {decoded[180, 96]}");
+    }
+
+    // Spec 2026-12-05, § 4.1: el perfil con SquareMinSide mide la fuente antes de decodificar. Una de 2049×2048 saldría 1024×1024
+    // al reducir, y por eso se mide lo que entra y no lo que sale. El tope de 40 MP se mide primero (6400² = 40,96 MP).
+    [Theory]
+    [InlineData(400, 400, ImageOptimizationStatus.DimensionsNotAllowed)]
+    [InlineData(800, 600, ImageOptimizationStatus.DimensionsNotAllowed)]
+    [InlineData(2049, 2048, ImageOptimizationStatus.DimensionsNotAllowed)]
+    [InlineData(512, 512, ImageOptimizationStatus.Optimized)]
+    [InlineData(2000, 2000, ImageOptimizationStatus.Optimized)]
+    [InlineData(6400, 6400, ImageOptimizationStatus.TooLarge)]
+    public async Task TheStoreIconMustBeASquareOfAtLeast512(int width, int height, ImageOptimizationStatus expected)
+    {
+        var png = Encode(new Image<L8>(width, height, new L8(128)), new PngEncoder());
+
+        var result = await _optimizer.OptimizeAsync(png, ImageProfiles.StoreIcon, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(expected is ImageOptimizationStatus.Optimized, result.Succeeded);
+    }
+
     // Una foto de celular trae la ubicación en el EXIF y termina en una URL pública.
     [Theory]
     [InlineData(4000)]
