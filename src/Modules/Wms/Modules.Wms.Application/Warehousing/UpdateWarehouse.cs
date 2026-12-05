@@ -7,14 +7,33 @@ using static Modules.Wms.Application.WmsAuditActions;
 namespace Modules.Wms.Application;
 
 /// <summary>Aplanado como <see cref="CreateWarehouseCommand"/> (S25).</summary>
-public sealed record UpdateWarehouseCommand(Guid TenantId, Guid WarehouseId, string Name, Guid? CityId, bool IsActive, long Version)
-    : ICommand<WarehouseDto>
+public sealed record UpdateWarehouseCommand(
+    Guid TenantId,
+    Guid WarehouseId,
+    string Name,
+    Guid? CityId,
+    bool IsActive,
+    long Version,
+    string Country,
+    string? CityName,
+    Guid? RegionId)
+    : ICommand<WarehouseDto>, IWarehouseLocalityCommand
 {
     public static UpdateWarehouseCommand From(Guid tenantId, Guid warehouseId, UpdateWarehouseRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return new(tenantId, warehouseId, request.Name ?? string.Empty, request.CityId, request.IsActive, request.Version);
+        // Regla 1 también en la edición: un PUT sin país deja la bodega en CO (spec 2026-12-05 §9, riesgo aceptado).
+        return new(
+            tenantId,
+            warehouseId,
+            request.Name ?? string.Empty,
+            request.CityId,
+            request.IsActive,
+            request.Version,
+            WarehouseLocalityRules.CountryOrColombia(request.Country),
+            request.CityName,
+            request.RegionId);
     }
 }
 
@@ -23,6 +42,7 @@ public sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehouse
     public UpdateWarehouseValidator()
     {
         RuleFor(command => command.Name).MustBeAWarehouseName();
+        Include(new WarehouseLocalityRules());
     }
 }
 

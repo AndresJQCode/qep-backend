@@ -9,14 +9,29 @@ namespace Modules.Wms.Application;
 
 /// <summary>Aplanado (S25): el request no se anida en el comando, así la clave del mapa <c>errors</c> es <c>Code</c> y no
 /// <c>Request.Code</c>, que es el campo que el formulario sabe marcar.</summary>
-public sealed record CreateWarehouseCommand(Guid TenantId, string Code, string Name, Guid? CityId) : ICommand<WarehouseDto>
+public sealed record CreateWarehouseCommand(
+    Guid TenantId,
+    string Code,
+    string Name,
+    Guid? CityId,
+    string Country,
+    string? CityName,
+    Guid? RegionId) : ICommand<WarehouseDto>, IWarehouseLocalityCommand
 {
     public static CreateWarehouseCommand From(Guid tenantId, CreateWarehouseRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         // Un campo ausente llega null aunque el record lo declare no nulo: se vuelve vacío para que lo atrape el validador.
-        return new(tenantId, request.Code ?? string.Empty, request.Name ?? string.Empty, request.CityId);
+        // CityName y RegionId pasan crudos: el validador tiene que ver el valor que llegó.
+        return new(
+            tenantId,
+            request.Code ?? string.Empty,
+            request.Name ?? string.Empty,
+            request.CityId,
+            WarehouseLocalityRules.CountryOrColombia(request.Country),
+            request.CityName,
+            request.RegionId);
     }
 }
 
@@ -29,7 +44,72 @@ public sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehouse
     {
         RuleFor(command => command.Code).MustBeAWarehouseCode();
         RuleFor(command => command.Name).MustBeAWarehouseName();
+        Include(new WarehouseLocalityRules());
     }
+}
+
+/// <summary>Lo que el alta y la edición de una bodega tienen en común para ubicarla (spec 2026-12-05, país de la bodega), con
+/// propiedades planas: las claves del mapa <c>errors</c> quedan <c>Country</c>, <c>CityId</c>, <c>CityName</c> y <c>RegionId</c>.</summary>
+public interface IWarehouseLocalityCommand
+{
+    string Country { get; }
+
+    Guid? CityId { get; }
+
+    string? CityName { get; }
+
+    Guid? RegionId { get; }
+}
+
+/// <summary>
+/// Los carriles por país, escritos una vez y compartidos por <c>Include()</c> en el alta y la edición, como
+/// <c>SupplierWriteRules</c>. El dominio hace cumplir las mismas reglas con una <see cref="ArgumentException"/> (sería un 500); el
+/// validador existe para que la respuesta sea 422 <c>validation.failed</c> con el campo que el formulario marca. Que la ciudad o la
+/// región existan lo resuelve el handler contra Geography.
+/// </summary>
+internal sealed class WarehouseLocalityRules : AbstractValidator<IWarehouseLocalityCommand>
+{
+    public WarehouseLocalityRules()
+    {
+        // Dos RuleFor: el When() gobierna toda la cadena que lo precede, y un NotEmpty() delante del Length quedaría apagado con
+        // el país vacío.
+        RuleFor(command => command.Country).NotEmpty();
+        RuleFor(command => command.Country)
+            .Must(country => country.Trim() is { Length: Warehouse.CountryLength } trimmed && trimmed.All(char.IsAsciiLetter))
+            .WithMessage($"The country must be an ISO-3166-1 alpha-2 code ({Warehouse.CountryLength} letters).")
+            .When(command => !string.IsNullOrWhiteSpace(command.Country));
+
+        // Colombia: la ciudad va por CityId (DIVIPOLA) y el departamento sale de ella.
+        RuleFor(command => command.CityName)
+            .Null()
+            .WithMessage("A Colombian warehouse takes its city from cityId, not from a written name.")
+            .When(IsColombian);
+        RuleFor(command => command.RegionId)
+            .Null()
+            .WithMessage("A Colombian warehouse takes its department from the city, not from a region id.")
+            .When(IsColombian);
+
+        // Fuera de Colombia: ciudad escrita y región de Geography, las dos opcionales (D-2).
+        RuleFor(command => command.CityId)
+            .Null()
+            .WithMessage("A warehouse outside Colombia has no DIVIPOLA city: write the city name.")
+            .When(command => !IsColombian(command));
+        RuleFor(command => command.CityName)
+            .Must(cityName => cityName is null || cityName.Trim().Length <= Warehouse.CityNameMaxLength)
+            .WithMessage($"The city name has at most {Warehouse.CityNameMaxLength} characters.")
+            .When(command => !IsColombian(command));
+        RuleFor(command => command.RegionId)
+            .NotEqual(Guid.Empty)
+            .When(command => !IsColombian(command));
+    }
+
+    /// <summary>Regla 1: un país ausente o en blanco es <c>CO</c> (la SPA vieja y Android no lo mandan); si viene, se recorta y el
+    /// validador decide si sirve.</summary>
+    public static string CountryOrColombia(string? country) =>
+        string.IsNullOrWhiteSpace(country) ? Warehouse.ColombiaCountryCode : country.Trim();
+
+    private static bool IsColombian(IWarehouseLocalityCommand command) =>
+        string.Equals(command.Country?.Trim(), Warehouse.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
 }
 
 internal static class WarehouseRules

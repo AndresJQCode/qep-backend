@@ -26,11 +26,27 @@ public sealed record WarehouseDto(
 
 public sealed record WarehousesDto(IReadOnlyList<WarehouseDto> Items);
 
-/// <summary>Cuerpo de <c>POST /warehouses</c>. El código lo normaliza el dominio (P-4): «bog» queda «BOG».</summary>
-public sealed record CreateWarehouseRequest(string Code, string Name, Guid? CityId);
+/// <summary>Cuerpo de <c>POST /warehouses</c>. El código lo normaliza el dominio (P-4): «bog» queda «BOG». <c>Country</c> ausente o en
+/// blanco es <c>CO</c>: la SPA vieja y Android no lo mandan. Con <c>CO</c> la ciudad va por <c>CityId</c> (DIVIPOLA); fuera de
+/// <c>CO</c>, por <c>CityName</c> escrito y <c>RegionId</c> de Geography.</summary>
+public sealed record CreateWarehouseRequest(
+    string Code,
+    string Name,
+    Guid? CityId,
+    string? Country = null,
+    string? CityName = null,
+    Guid? RegionId = null);
 
-/// <summary>Cuerpo de <c>PUT /warehouses/{id}</c>. No lleva código: el código es la clave de las etiquetas y no se cambia.</summary>
-public sealed record UpdateWarehouseRequest(string Name, Guid? CityId, bool IsActive, long Version);
+/// <summary>Cuerpo de <c>PUT /warehouses/{id}</c>. No lleva código: el código es la clave de las etiquetas y no se cambia. Los tres
+/// campos de ubicación nuevos van al final y con default para que un cliente viejo siga enlazando.</summary>
+public sealed record UpdateWarehouseRequest(
+    string Name,
+    Guid? CityId,
+    bool IsActive,
+    long Version,
+    string? Country = null,
+    string? CityName = null,
+    Guid? RegionId = null);
 
 /// <summary>Cuerpo de <c>PUT /warehouses/{id}/principal</c>: sólo la versión que la pantalla leyó, como el resto de la API de Wms.</summary>
 public sealed record SetPrincipalWarehouseRequest(long Version);
