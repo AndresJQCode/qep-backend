@@ -4,10 +4,12 @@ using Modules.Wms.Domain.Warehousing;
 namespace Modules.Wms.Application;
 
 /// <summary>
-/// Da la bodega principal del tenant en el primer evento que la necesita (spec §5.3). Corre en la transacción del consumidor y toma el
-/// mismo lock por tenant que <see cref="SetPrincipalWarehouseHandler.LockKey"/>: dos eventos del primer uso a la vez, o un cambio de
-/// principal, no provisionan dos. Si el tenant tiene bodegas activas, la más antigua pasa a ser principal; si no tiene ninguna activa,
-/// crea una con código libre. Nunca elige una bodega inactiva. Encender el módulo no provisiona nada.
+/// Da la bodega principal del tenant. Lo llaman dos caminos: encender el módulo <c>wms</c> (<c>WmsModuleActivation</c>, spec
+/// 2026-12-04, semilla inicial) y, como reparación, el primer evento de inventario que la necesita (spec §5.3), dentro de la transacción
+/// del consumidor. Exige una transacción abierta y toma el mismo lock por tenant que <see cref="SetPrincipalWarehouseHandler.LockKey"/>:
+/// la activación y el primer evento a la vez, dos eventos del primer uso o un cambio de principal no provisionan dos. Si el tenant tiene
+/// bodegas activas, la más antigua pasa a ser principal; si no tiene ninguna activa, crea una con código libre y nombre
+/// <c>Principal</c>. Nunca elige una bodega inactiva.
 /// </summary>
 public sealed class PrincipalWarehouseProvisioner(
     IWarehouseRepository warehouses,
@@ -17,7 +19,7 @@ public sealed class PrincipalWarehouseProvisioner(
     IClock clock)
 {
     private const string BaseCode = "PRINCIPAL";
-    private const string DefaultName = "Bodega principal";
+    private const string DefaultName = "Principal";
     private static readonly Guid SystemActorId = Guid.Empty;
 
     public async Task<(Guid WarehouseId, Guid LocationId)> EnsureAsync(Guid tenantId, CancellationToken ct)

@@ -7,8 +7,10 @@ using Modules.Wms.Domain.Warehousing;
 namespace Modules.Wms.Infrastructure.Persistence;
 
 /// <summary>
-/// El único escritor del Self y de las seis unidades de sistema (S5). Tenancy no avisa cuando se activa un módulo, así que se
-/// provisiona en el primer acceso: una transacción propia con <c>INSERT … ON CONFLICT DO NOTHING</c>, y dos peticiones a la vez
+/// El único escritor del Self y de las seis unidades de sistema (S5). Encender <c>wms</c> los provisiona con la bodega principal
+/// (<c>WmsModuleActivation</c>, spec 2026-12-04), pero ese aviso llega después del commit de Tenancy y puede fallar, y un tenant que ya
+/// tenía el módulo no lo recibe; por eso también se provisiona en el primer acceso: una transacción propia (o la del llamador, si hay
+/// una abierta) con <c>INSERT … ON CONFLICT DO NOTHING</c>, y dos peticiones a la vez
 /// esperan el índice, una inserta y la otra no hace nada. SQL crudo y no <c>SaveChanges</c> para no arrastrar cambios ajenos que
 /// el contexto ya tuviera rastreados. Copia de <c>PipelineProvisioner</c>.
 /// </summary>
