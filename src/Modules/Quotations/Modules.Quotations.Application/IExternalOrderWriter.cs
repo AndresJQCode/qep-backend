@@ -183,6 +183,12 @@ public interface IExternalOrderWriter
     Task<ExternalOrderResult?> FindByExternalKeyAsync(
         Guid tenantId, OrderSource source, string externalKey, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-12-05 §6: borra la IP del navegador de los pedidos de ese tenant y ese origen con esas claves externas
+    /// (<c>customers/redact</c> de Shopify). Sin historial ni auditoría y sin subir la versión: la auditoría de la solicitud la
+    /// guarda el consumidor. Idempotente; una clave sin pedido no hace nada. Devuelve cuántos pedidos tenían IP.</summary>
+    Task<int> RedactBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken);
+
     /// <summary>Spec 2026-10-26 §4.4: pone la parte de envío que el pedido no tenía y quita de las notas las líneas
     /// que empiezan por <paramref name="notesLinePrefix"/>. <paramref name="requestedCityIds"/> son las ciudades que el consumidor
     /// pidió hasta ahora, la de esta llamada incluida: la misma parte en una de ellas es su reintento
@@ -361,6 +367,19 @@ public sealed class ExternalOrderService(
             && await orderRepository.FindByExternalKeyAsync(tenantId, source, key, cancellationToken) is { } order
                 ? Existing(order)
                 : null;
+    }
+
+    public Task<int> RedactBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(externalKeys);
+        // Las claves se guardan recortadas (CreateAsync): se buscan igual, como FindByExternalKeyAsync.
+        var keys = externalKeys
+            .Where(key => !string.IsNullOrWhiteSpace(key))
+            .Select(key => key.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return orderRepository.ClearBrowserIpAsync(tenantId, source, keys, cancellationToken);
     }
 
     private static ExternalOrderResult Existing(Order order) =>

@@ -1300,6 +1300,11 @@ internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepos
         Guid tenantId, Guid buyerAccountId, string normalizedEmail, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    // Spec 2026-12-05 §6: un UPDATE directo; lo cubre ExternalOrderServiceTests (integración).
+    public Task<int> ClearBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public void ForceBuyerAccountWrite(Order order) => throw new NotSupportedException();
 
     public Task<Order?> FindByBuyerAsync(

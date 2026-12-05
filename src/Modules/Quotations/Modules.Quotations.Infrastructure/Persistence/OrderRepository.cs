@@ -146,6 +146,26 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
         return counts.ToDictionary(row => row.Id.Value, row => row.Count);
     }
 
+    // Spec 2026-12-05 §6: un UPDATE directo, fuera del tracker, que no toca version ni updated_at; la busca
+    // IX_orders_tenant_external_key. Sólo las filas que todavía tienen IP, para que el conteo diga cuántas se borraron.
+    public Task<int> ClearBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        if (externalKeys.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        var keys = externalKeys.ToArray();
+        return dbContext.Orders
+            .Where(order => order.TenantId == tenantId
+                && order.Source == source
+                && order.ExternalKey != null
+                && keys.Contains(order.ExternalKey)
+                && order.BrowserIp != null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(order => order.BrowserIp, (string?)null), cancellationToken);
+    }
+
     public Task<Order?> FindByIdAsync(
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken) =>
         WithAggregate(dbContext.Orders)
