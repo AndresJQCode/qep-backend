@@ -7,6 +7,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   (`topes.ps1` nunca da lleno), por pedido del owner en el chat (merge `d3a471e78`, sin tarjeta).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS semilla inicial**: prender `wms` siembra «Principal», códigos en español y migración que borra las bodegas
   existentes de todas las empresas (autorizada por el owner) (merge `ded24a34e`, tarjeta `j1RN7r4S`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **`-Engine Kiri` también en el Mac**, por el socket Unix `~/.kiri/run/docker.sock`; verificado con
+  el gate y Geography en Kiri (merge `59c4cbf86`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Pruebas en Kiri, opcional**: `test-feature.ps1` y `run-all-tests.ps1` aceptan `-Engine Kiri` (sólo
   Windows; Docker sigue por defecto, Kiri midió más lento) (rama `feature/kiri-tests`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Push FCM en producción**: manifiestos k8s con `Push:Provider` `fcm` y las dos variables nuevas de
