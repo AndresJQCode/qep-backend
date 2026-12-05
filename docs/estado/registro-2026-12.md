@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS serie de punta a punta**: una variante por serie entra, se mueve, se aparta, se empaca y sale
+  serie por serie, con candado en el ledger; `GET /serials`; dos migraciones aditivas (rama `feature/wms-serie-punta-a-punta`, tarjeta `0tXQT3jO`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Sin tope de ramas**: el perfil `.claude/flujo.md` pone `0` en ramas esperando el gate
   (`topes.ps1` nunca da lleno), por pedido del owner en el chat (merge `d3a471e78`, sin tarjeta).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS semilla inicial**: prender `wms` siembra «Principal», códigos en español y migración que borra las bodegas

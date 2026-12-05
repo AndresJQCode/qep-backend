@@ -1,7 +1,7 @@
 # WMS: serie de punta a punta (recepción, almacenamiento, asignación, picking, empaque y despacho por serie)
 
-Fecha: 2026-12-04. Repo: `qep-backend`. Rama: `feature/wms-serie-punta-a-punta` (desde `develop` `5a3508c65`). Estado: **borrador, pendiente
-de aprobación del owner** (cambia contrato y migración; decisiones en §13).
+Fecha: 2026-12-04. Repo: `qep-backend`. Rama: `feature/wms-serie-punta-a-punta` (desde `develop` `5a3508c65`). Estado: **aprobado por el owner**
+(2026-12-04, en la tarjeta `0tXQT3jO`, con las recomendaciones D-1 a D-8; D-9 y D-10 aprobadas después). Cambia contrato y migración.
 
 Fuentes: T3b `docs/superpowers/specs/2026-12-04-wms-t3b-recepcion-unidades-design.md` (§5.4, §5.5, §6.4, §7, §8, R4–R6, D-1, D-9, D-10,
 riesgos 2 y 4), T4 `2026-11-28-wms-t4-almacenamiento-dirigido-design.md`, T5 `2026-11-28-wms-t5-pedidos-de-salida-design.md`, T6
