@@ -65,7 +65,12 @@ public enum FileOwnerType
     // FileOwnerModules, para que con el módulo apagado esos archivos tampoco se listen ni se descarguen. Se persiste por nombre en
     // character varying(20), así que no hay migración.
     WmsEvidence = 12,
-    WmsExport = 13
+    WmsExport = 13,
+
+    // Spec 2026-12-05: el icono de la app de la tienda (PWA). Sube por el mismo pipeline que el banner (POST /files, PUT prefirmado,
+    // complete) con su propio perfil (cuadrado, de al menos 512 px) y las variantes icon-192, icon-512 e icon-180; se publica con
+    // PUT /files/{fileId}/publication. OwnerId es el tenantId. Se persiste por nombre en character varying(20), así que no hay migración.
+    StoreIcon = 14
 }
 
 /// <summary>
@@ -106,7 +111,7 @@ public static class ProcessedImageOwners
         System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
         {
             FileOwnerType.PaymentProof, FileOwnerType.ChatbotMedia, FileOwnerType.Product, FileOwnerType.Store,
-            FileOwnerType.Tenant, FileOwnerType.MessageTemplate,
+            FileOwnerType.Tenant, FileOwnerType.MessageTemplate, FileOwnerType.StoreIcon,
         });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);

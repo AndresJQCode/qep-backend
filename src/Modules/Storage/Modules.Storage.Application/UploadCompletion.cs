@@ -114,7 +114,7 @@ internal sealed class UploadCompletion(
             try
             {
                 variants = imageVariantGenerator.Supports(resource.MimeType)
-                    ? await imageVariantGenerator.GenerateAsync(content, cancellationToken)
+                    ? await imageVariantGenerator.GenerateAsync(resource.OwnerType, content, cancellationToken)
                     : [];
             }
             catch (StorageDomainException)

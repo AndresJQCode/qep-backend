@@ -146,6 +146,7 @@ public sealed class UploadedImageProcessorTests
     [InlineData(FileOwnerType.PaymentProof, true)]
     [InlineData(FileOwnerType.Product, true)]
     [InlineData(FileOwnerType.Store, true)]
+    [InlineData(FileOwnerType.StoreIcon, true)]
     [InlineData(FileOwnerType.Tenant, true)]
     [InlineData(FileOwnerType.MessageTemplate, true)]
     [InlineData(FileOwnerType.ChatbotMedia, false)]
@@ -192,6 +193,31 @@ public sealed class UploadedImageProcessorTests
             FileOwnerType.Tenant, await PngAsync(2048, 1024), TestContext.Current.CancellationToken);
 
         Assert.Equal((1024, 512), (processed.Width, processed.Height));
+        Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
+        Assert.Equal("VP8L"u8.ToArray(), FirstImageChunk(processed.Content));
+    }
+
+    // Spec 2026-12-05: el icono de la tienda tiene que ser cuadrado y de al menos 512 px. El rechazo lleva código propio para que el
+    // backoffice lo muestre en el campo, no el genérico storage.image.invalid.
+    [Theory]
+    [InlineData(400, 400)]
+    [InlineData(800, 600)]
+    public async Task AStoreIconThatIsNotASquareOfAtLeast512IsRefused(int width, int height)
+    {
+        var error = await Assert.ThrowsAsync<StorageDomainException>(async () => await _processor.ProcessAsync(
+            FileOwnerType.StoreIcon, await PngAsync(width, height), TestContext.Current.CancellationToken));
+
+        Assert.Equal("storage.image.icon_dimensions", error.Code);
+    }
+
+    // El icono procesado (la vista previa del backoffice) sale WebP sin pérdida y hasta 1024 px, como el logo.
+    [Fact]
+    public async Task AStoreIconIsLosslessWebpUpTo1024()
+    {
+        var processed = await _processor.ProcessAsync(
+            FileOwnerType.StoreIcon, await PngAsync(2000, 2000), TestContext.Current.CancellationToken);
+
+        Assert.Equal((1024, 1024), (processed.Width, processed.Height));
         Assert.Equal(("image/webp", ".webp"), (processed.MimeType, processed.Extension));
         Assert.Equal("VP8L"u8.ToArray(), FirstImageChunk(processed.Content));
     }

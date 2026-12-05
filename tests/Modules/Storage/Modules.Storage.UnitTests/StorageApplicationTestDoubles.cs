@@ -311,7 +311,8 @@ internal sealed class UntouchableVariantGenerator : IImageVariantGenerator
 {
     public bool Supports(string mimeType) => throw new InvalidOperationException("No variants must be generated.");
 
-    public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(byte[] content, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(
+        FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No variants must be generated.");
 }
 
