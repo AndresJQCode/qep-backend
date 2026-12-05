@@ -19,7 +19,8 @@ public sealed record ExternalOrderLine(
 /// El pedido que trae una integración. <see cref="Shipping"/> es el envío que cobró la plataforma (flete §10): no
 /// se valida contra el recaudo actual de la transportadora ni contra los modos de quién paga habilitados en el
 /// tenant (D-F18), porque ya se cobró allá. <see cref="ExternalKey"/> hace idempotente la creación (D-S23): con
-/// la misma clave, la segunda llamada devuelve el pedido que ya existe.
+/// la misma clave, la segunda llamada devuelve el pedido que ya existe. <see cref="BrowserIp"/> es la IP del navegador tal como
+/// la trae la plataforma: el dominio la guarda canónica o, si no es una IP, como null (spec 2026-12-05 §3.1).
 /// </summary>
 public sealed record ExternalOrderDraft(
     Guid TenantId,
@@ -37,7 +38,8 @@ public sealed record ExternalOrderDraft(
     ShippingDetails? Shipping = null,
     string? ExternalKey = null,
     string? ExternalShippingTitle = null,
-    string? BuyerNotes = null);
+    string? BuyerNotes = null,
+    string? BrowserIp = null);
 
 /// <summary><see cref="AlreadyExisted"/> dice que la clave externa ya tenía pedido y no se creó otro: el
 /// consumidor marca su espejo igual, sin volver a publicar nada. <see cref="ClientId"/> es el cliente del pedido
@@ -318,7 +320,8 @@ public sealed class ExternalOrderService(
                 var order = Order.CreateExternal(
                     OrderId.New(), draft.TenantId, orderNumber, header, draft.Parties.ToDomain(), billingAccount, lines,
                     draft.PaymentStatus, draft.Notes, advisor, [], draft.OccurredAt, orderDate, draft.Source, draft.ExternalReference,
-                    draft.Shipping ?? ShippingDetails.None, externalKey, draft.ExternalShippingTitle, costs, draft.BuyerNotes);
+                    draft.Shipping ?? ShippingDetails.None, externalKey, draft.ExternalShippingTitle, costs, draft.BuyerNotes,
+                    draft.BrowserIp);
                 // Decisión del owner (spec 2026-10-27 §4): un pedido de una integración se precia siempre con el valor por
                 // defecto de su moneda, no con la regla del tenant. Se fija acá, explícito, y OrderPricingRecalculation
                 // lo mantiene así cuando el pedido se edita.
