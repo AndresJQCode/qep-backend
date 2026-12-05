@@ -8,7 +8,8 @@
 - **Arquitectura:** no cambia. Ninguna referencia nueva entre módulos y ninguna prueba de `tests/ArchitectureTests/` tocada (§ 2.7).
 - **Migración:** sí, en Notifications. El `Up` sólo **afloja** dos `NOT NULL`, **agrega** una columna nullable y **agrega** un `CHECK` que
   todas las filas actuales cumplen. No borra ni pisa datos (§ 2.6).
-- **Decisiones abiertas del owner:** dos (P-1 y P-2, al final). Ninguna cambia el contrato FCM.
+- **Decisiones del owner:** P-1 y P-2 aprobadas con la recomendación el 2026-12-04 (comentario «Aprobado» en la tarjeta). Spec
+  aprobado.
 
 ## Pedido (literal)
 
@@ -406,7 +407,10 @@ Tres bloques, un implementador por bloque, un commit por tarea. El gate (`.\scri
 
 Al terminar: tarjeta `[android]` con el contrato de § 3 (skill `qcode-dev-ai:entregar-al-otro-repo`).
 
-## 7. Decisiones pendientes del owner
+## 7. Decisiones del owner
+
+**Aprobadas el 2026-12-04** con la recomendación de cada una (respuesta «Aprobado» en la tarjeta): P-1, sin push si el entrante quedó
+encolado para el bot; P-2, sin asignado, a todos los miembros activos del tenant con `messaging.conversation.read`.
 
 - **P-1. ¿Push mientras el bot atiende la conversación?** El pedido dice «no salientes ni del bot», pero no dice qué pasa con el entrante
   del cliente que el bot va a contestar. Hoy, con bot, casi todas las conversaciones están sin asesor, así que cada mensaje sonaría en el
