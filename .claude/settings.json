@@ -103,6 +103,7 @@
       "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloReadChecklist",
       "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloSearch",
       "mcp__6c7a40cc-0aac-444c-9796-208f20601a75__trelloWriteCard",
+      "PowerShell(& \"/Users/andresjaramillo/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*)",
       "PowerShell($env:COMPUTERNAME)"
     ],
     "deny": [
@@ -172,7 +173,8 @@
     "ask": [
       "Bash(*tablero-pruebas*)",
       "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)",
-      "PowerShell(*tablero-pruebas*-*)"
+      "PowerShell(*tablero-pruebas*-*)",
+      "PowerShell(& \"/Users/andresjaramillo/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)"
     ]
   }
 }

@@ -264,8 +264,28 @@ dotnet user-secrets set "Notifications:Push:Fcm:ServiceAccountJson" (Get-Content
 
 > `ServiceAccountJson` es un secreto: se verifica contando, sin imprimirlo
 > (`dotnet user-secrets list --project src/Api | Select-String -Pattern "Push:Fcm:ServiceAccountJson" | Measure-Object`, `Count 1`).
-> En producción es el secreto del despliegue (repo `migracion-k8s`), nunca el repo. Con más de una réplica,
-> `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod recibe un push de más.
+> Con más de una réplica, `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod
+> recibe un push de más.
+
+En producción (spec 2026-12-04, push FCM en producción) `Notifications:Push:Provider` va fijo en `"fcm"` en
+`k8s/prod-configMap.yaml`, y las credenciales salen de dos variables del grupo `Backend-prod` de Azure DevOps, que el pipeline de
+este repo escribe en los manifiestos de `k8s/` (proyecto Firebase de producción, aparte del de desarrollo):
+
+| Variable de `Backend-prod` | Tipo | Va a | Clave de configuración |
+| --- | --- | --- | --- |
+| `NOTIFICATIONS_PUSH_FCM_PROJECT_ID` | normal | `k8s/prod-configMap.yaml` | `Notifications:Push:Fcm:ProjectId` |
+| `NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON` | **secreta** | `k8s/prod-secret.yaml` | `Notifications:Push:Fcm:ServiceAccountJson` |
+
+- **El JSON va minificado en una sola línea.** El reemplazo de tokens no escapa nada en un `.yaml`: el JSON entra crudo. Por eso
+  la clave del Secret va entre **comillas simples** (`'#{NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON}#'`): entre comillas dobles,
+  la primera `"` del JSON cerraría el escalar y YAML convertiría los `\n` del `private_key` en saltos de línea reales. Entre comillas
+  simples YAML no interpreta `\` ni `"`, y el valor llega idéntico. Pegado con saltos de línea, el apply puede fallar o el valor
+  quedar plegado. Si algún día el JSON trajera un `'`, se guarda como `''` en la variable.
+- **Un token sin resolver deja el pod en crash-loop, a propósito.** Si una de las dos variables falta, el pipeline deja
+  `#{NOMBRE}#` literal, y en `Production` `NotificationsOptionsValidator` lo trata como ausente y nombra la variable que falta.
+  Las dos tienen que existir en `Backend-prod` **antes** del despliegue.
+- **Verificar sin imprimir:** `kubectl -n prod-qep-backend describe secret qep-backend-secret` muestra el nombre de la clave y su
+  tamaño en bytes, nunca el valor.
 
 Zenvia (envío de la cotización y del pedido por WhatsApp) **no va en user-secrets**: no hay cuenta
 global. Cada tenant configura la suya como conexión de Zenvia en Integraciones —token, número emisor,
@@ -7618,7 +7638,16 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
+.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop (sólo Windows)
 ```
+
+**Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
+scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
+el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
+primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
+ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s), y en el Mac no
+está configurado. Para una corrida a mano, `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`,
+o con la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
@@ -7664,6 +7693,7 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 .\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita Docker)
 .\scripts\run-all-tests.ps1 -Filter Quotations       # sólo los proyectos cuya ruta contenga el texto
 .\scripts\run-all-tests.ps1 -Filter Quotations -NoBuild -MaxThreads 2
+.\scripts\run-all-tests.ps1 -Engine Kiri             # integración en Kiri (ver «Motor de contenedores»)
 ```
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
@@ -7681,7 +7711,7 @@ docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach
 
 Antes de correrlo:
 
-- **Docker Desktop debe estar corriendo** (`docker info` responde). Sin daemon, todas las pruebas de integración
+- **Docker Desktop debe estar corriendo** (`docker info` responde), o Kiri con `-Engine Kiri`. Sin daemon, todas las pruebas de integración
   fallan por conexión y el resumen de `dotnet test` muestra miles de "errores" aunque el build esté limpio.
 - No debe haber `Api.exe` ni `testhost` vivos; el script se detiene si los encuentra. El build host de C# Dev Kit
   (`dotnet.exe` de VS Code) no estorba.

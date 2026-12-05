@@ -275,6 +275,11 @@ internal static class MigratedPostgres
             start.ArgumentList.Add(argument);
         }
 
+        if (CliDockerHost(Environment.GetEnvironmentVariable("DOCKER_HOST")) is { } cliHost)
+        {
+            start.Environment["DOCKER_HOST"] = cliHost;
+        }
+
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException($"Building {Repository}: could not start the docker CLI.");
         var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
@@ -287,5 +292,16 @@ internal static class MigratedPostgres
         }
 
         return (process.ExitCode, mergeError ? await output + await error : await output);
+    }
+
+    // Un named pipe en DOCKER_HOST se escribe distinto para cada cliente: Testcontainers (Docker.DotNet) sólo acepta
+    // `npipe://./pipe/<nombre>` y el CLI de docker sólo `npipe:////./pipe/<nombre>`. `scripts/test-feature.ps1 -Engine Kiri`
+    // pone la forma de Testcontainers; el CLI que llama esta clase recibe la suya. Null: el CLI hereda el entorno tal cual.
+    internal static string? CliDockerHost(string? dockerHost)
+    {
+        const string testcontainersForm = "npipe://./";
+        return dockerHost is not null && dockerHost.StartsWith(testcontainersForm, StringComparison.OrdinalIgnoreCase)
+            ? "npipe:////./" + dockerHost[testcontainersForm.Length..]
+            : null;
     }
 }

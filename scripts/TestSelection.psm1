@@ -338,4 +338,34 @@ function Invoke-ParallelRuns {
     return $results
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns
+# El motor de contenedores de las pruebas de integración. Docker (por defecto) es el que esté activo, Docker Desktop
+# en el PC y en el Mac. Kiri es opcional y sólo se probó en Windows (2026-12-04, Kiri 0.3.0): la dirección de su
+# socket en el Mac no está verificada.
+# - TestArguments van a `dotnet test`: `-e` le pasa DOCKER_HOST al host de pruebas sin tocar la sesión de quien corre
+#   el script. Testcontainers sólo acepta `npipe://./pipe/kiri`; con DOCKER_CONTEXT=kiri, o con la forma de cuatro
+#   barras, cae a Docker Desktop sin avisar.
+# - InfoArguments van a `docker info`: el CLI sólo acepta la forma de cuatro barras, que trae el contexto `kiri`.
+function Get-ContainerEngine {
+    param(
+        [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker",
+        [bool]$OnWindows = ($PSVersionTable.PSEdition -eq "Desktop" -or $IsWindows)
+    )
+
+    if ($Engine -eq "Docker") {
+        return [pscustomobject]@{
+            Name          = "Docker"
+            TestArguments = @()
+            InfoArguments = @()
+            Unavailable   = "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo."
+        }
+    }
+    if (-not $OnWindows) { throw "-Engine Kiri sólo está configurado para Windows; en este equipo usa -Engine Docker." }
+    return [pscustomobject]@{
+        Name          = "Kiri"
+        TestArguments = @("-e", "DOCKER_HOST=npipe://./pipe/kiri")
+        InfoArguments = @("--context", "kiri")
+        Unavailable   = "Kiri no responde. Ábrelo (o corre ``kiri start``) y revisa ``kiri doctor``."
+    }
+}
+
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine

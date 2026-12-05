@@ -447,6 +447,9 @@ Pasos que vienen después de un despliegue ya registrado; git no dice si se hici
   `k8s/prod-secret.yaml` ya la mapea a `ConnectionStrings__QepDatabaseListener`). Después: el log de arranque debe decir
   `using connection string key QepDatabaseListener` y los WebSocket del ingress deben dejar de ser sólo saludo y pings.
 - **Por confirmar:** `SHOPIFY_APP_CLIENT_ID` / `SHOPIFY_APP_CLIENT_SECRET` en el grupo `Backend-prod`.
+- **Antes de llevar a `main` el push FCM** (tarjeta `1CNrhUgf`): cargar en `Backend-prod` `NOTIFICATIONS_PUSH_FCM_PROJECT_ID` y
+  `NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON` (secreta, JSON minificado en una línea). Con `Push:Provider` fijo en `fcm`,
+  si falta una el pod no arranca. Ver README.
 - **Por confirmar:** monitoreo de webhooks: aplicar `feat/qep-webhook-alerts` de `migracion-k8s`, crear un silencio de
   7 días para `QepWebhookDiscarding` y confirmar en Explore `qep_webhook_last_received_seconds` y
   `qep_webhook_discarded_total`.

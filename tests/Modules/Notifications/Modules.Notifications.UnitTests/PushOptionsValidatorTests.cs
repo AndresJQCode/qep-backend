@@ -69,6 +69,68 @@ public sealed class PushOptionsValidatorTests
         Assert.True(new NotificationsOptionsValidator(new StubHostEnvironment(Environments.Production)).Validate(null, options).Succeeded);
     }
 
+    // Spec 2026-12-04 (push FCM en producción): a pipeline variable missing from Backend-prod reaches the pod as a literal #{NAME}#,
+    // not empty. In Production that literal counts as absent, so the pod crash-loops instead of starting with push broken. The
+    // message names the variable to add and never echoes the configured value.
+    [Fact]
+    public void FcmProjectIdAsUnresolvedPipelineTokenFailsInProduction()
+    {
+        const string token = "#{NOTIFICATIONS_PUSH_FCM_PROJECT_ID}#";
+        var options = ProductionOptions(new PushOptions
+        {
+            Provider = PushOptions.FcmProvider,
+            Fcm = new FcmOptions { ProjectId = token, ServiceAccountJson = "{}" },
+        });
+
+        var result = new NotificationsOptionsValidator(new StubHostEnvironment(Environments.Production)).Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            result.Failures!,
+            failure => failure.Contains("Notifications:Push:Fcm:ProjectId", StringComparison.Ordinal)
+                && failure.Contains("NOTIFICATIONS_PUSH_FCM_PROJECT_ID", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Failures!, failure => failure.Contains(token, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FcmServiceAccountJsonAsUnresolvedPipelineTokenFailsInProduction()
+    {
+        const string token = "#{NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON}#";
+        var options = ProductionOptions(new PushOptions
+        {
+            Provider = PushOptions.FcmProvider,
+            Fcm = new FcmOptions { ProjectId = "qep-prod", ServiceAccountJson = token },
+        });
+
+        var result = new NotificationsOptionsValidator(new StubHostEnvironment(Environments.Production)).Validate(null, options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(
+            result.Failures!,
+            failure => failure.Contains("Notifications:Push:Fcm:ServiceAccountJson", StringComparison.Ordinal)
+                && failure.Contains("NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Failures!, failure => failure.Contains(token, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FcmUnresolvedPipelineTokensAreAcceptedOutsideProduction()
+    {
+        var options = new NotificationsOptions
+        {
+            Push = new PushOptions
+            {
+                Provider = PushOptions.FcmProvider,
+                Fcm = new FcmOptions
+                {
+                    ProjectId = "#{NOTIFICATIONS_PUSH_FCM_PROJECT_ID}#",
+                    ServiceAccountJson = "#{NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON}#",
+                },
+            },
+        };
+
+        Assert.True(new NotificationsOptionsValidator(new StubHostEnvironment(Environments.Development)).Validate(null, options).Succeeded);
+    }
+
     [Fact]
     public void AnUnknownPushProviderFails()
     {

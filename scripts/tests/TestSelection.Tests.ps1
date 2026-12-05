@@ -250,5 +250,19 @@ Assert-Equal "procesos portables: el actual aparece" $true ($null -ne $me)
 Assert-Equal "procesos portables: nombre con .exe como en Windows" $true ([string]$me.Name -like '*.exe')
 Assert-Equal "procesos portables: ruta y fecha" $true ([bool]$me.ExecutablePath -and $me.CreationDate -is [datetime])
 
+$docker = Get-ContainerEngine -Engine Docker -OnWindows $true
+Assert-Equal "motor docker: dotnet test sin variables" "" ($docker.TestArguments -join ",")
+Assert-Equal "motor docker: docker info sin contexto" "" ($docker.InfoArguments -join ",")
+Assert-Equal "motor docker: aviso de Docker Desktop" $true ($docker.Unavailable -like "*Docker Desktop*")
+$kiri = Get-ContainerEngine -Engine Kiri -OnWindows $true
+# Testcontainers (Docker.DotNet) sólo acepta la forma corta del npipe; el CLI de docker, sólo la de cuatro barras, que
+# viaja en su contexto `kiri`.
+Assert-Equal "motor kiri: DOCKER_HOST para Testcontainers" "-e,DOCKER_HOST=npipe://./pipe/kiri" ($kiri.TestArguments -join ",")
+Assert-Equal "motor kiri: docker info por su contexto" "--context,kiri" ($kiri.InfoArguments -join ",")
+Assert-Equal "motor kiri: aviso de kiri" $true ($kiri.Unavailable -like "*Kiri*")
+$thrown = $null
+try { Get-ContainerEngine -Engine Kiri -OnWindows $false | Out-Null } catch { $thrown = $_.Exception.Message }
+Assert-Equal "motor kiri fuera de Windows: se niega" $true ($thrown -like "*Windows*")
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green
