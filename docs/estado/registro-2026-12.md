@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-05 — `paymentMode` tras juntar los dos `develop` (`da0e9cb98`): `estado.md` y el spec de la fase 1 al día, y sale
   `OrderPaymentModes.Of`, que ya nadie usaba (rama `docs/payment-mode-textos`, tarjeta `J9aRScRK`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Banner de celular más liviano**: `MaxWidth` en `ImageProfile` y perfil `banner-mobile`
+  (1200 de ancho, WebP 80) para `StoreMobileBanner`; perfiles existentes sin cambio (rama `feature/banner-mobile-profile`, tarjeta `zuW0wSXE`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: banner de escritorio y de celular** (contrato cambia, aprobado en la necesidad);
   migración que renombra `banner_file_id`; el owner acepta 500 durante el rollout, sin corte (merge `f5db09c75`, rama `feature/banner-escritorio-celular`, tarjeta `A8Ksyx1u`).
 - 2026-12-05 — Decisión del owner: **el código lo implementa siempre Sonnet 5.5**, sea cual sea la clase de la tarjeta (`.claude/flujo.md`, merge `47378a90a`).
