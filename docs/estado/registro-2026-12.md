@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS semilla inicial**: prender `wms` siembra «Principal», códigos en español y migración que borra las bodegas
+  existentes de todas las empresas (autorizada por el owner) (merge `ded24a34e`, tarjeta `j1RN7r4S`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Pruebas en Kiri, opcional**: `test-feature.ps1` y `run-all-tests.ps1` aceptan `-Engine Kiri` (sólo
   Windows; Docker sigue por defecto, Kiri midió más lento) (rama `feature/kiri-tests`, sin tarjeta: pedido del owner en el chat).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Push FCM en producción**: manifiestos k8s con `Push:Provider` `fcm` y las dos variables nuevas de
