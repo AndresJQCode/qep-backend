@@ -10,9 +10,11 @@ namespace Modules.Shopify.Application;
 /// <item>La tienda por su dominio. Sin ruta → <c>unknown_shop</c>, sin efecto. El webhook ya respondió 200: no revela si la tienda
 /// existe (§12).</item>
 /// <item><c>app/uninstalled</c> → la conexión queda <c>NeedsAttention</c> con <c>app_uninstalled</c> (por <see cref="IShopifyConnectionHealth"/>, con adaptador en Bootstrapper).</item>
-/// <item>Cumplimiento: <c>customers/data_request</c> y <c>customers/redact</c> sólo se auditan (D-S9), con el dominio, el id del
-/// cliente en Shopify y los ids de pedidos, nunca su email ni su teléfono; <c>shop/redact</c> borra el espejo y las entregas de la
-/// tienda (no la tienda, la conexión, ni los pedidos o clientes de QEP), resuelta por su dominio y no por la ruta.</item>
+/// <item>Cumplimiento: <c>customers/data_request</c> y <c>customers/redact</c> se auditan (D-S9), con el dominio, el id del
+/// cliente en Shopify y los ids de pedidos, nunca su email ni su teléfono. <c>customers/redact</c> además borra, antes de auditar, la
+/// IP del navegador de los pedidos de QEP que nombra en <c>orders_to_redact</c> (spec 2026-12-05 §6); los demás datos personales del
+/// espejo y de los pedidos se quedan. <c>shop/redact</c> borra el espejo y las entregas de la tienda (no la tienda, la conexión, ni
+/// los pedidos o clientes de QEP), resuelta por su dominio y no por la ruta.</item>
 /// <item><c>orders/*</c> → <see cref="ShopifyOrderIngestion"/>: espejo siempre, importación si la conexión es operativa.</item>
 /// <item><c>products/*</c> (spec 2026-11-17 §6) → <see cref="ShopifyProductWebhooks"/>.</item>
 /// </list>
@@ -27,6 +29,7 @@ public sealed class ShopifyWebhookDeliveryProcessor(
     ShopifyOrderIngestion ingestion,
     IShopifyStoreRepository stores,
     IShopifyOrderMirrorRepository mirrors,
+    IShopifyOrderWriter orders,
     IShopifyWebhookDeliveries deliveries,
     IShopifyAuditRecorder auditRecorder,
     IShopifyUnitOfWork unitOfWork,
@@ -65,6 +68,7 @@ public sealed class ShopifyWebhookDeliveryProcessor(
                         connection, delivery, ShopifyAuditActions.ComplianceDataRequest, "orders_requested", cancellationToken);
                     return ShopifyDeliveryResult.Processed;
                 case ShopifyWebhookTopics.CustomersRedact:
+                    await RedactBrowserIpAsync(connection, delivery, cancellationToken);
                     await AuditComplianceAsync(
                         connection, delivery, ShopifyAuditActions.ComplianceCustomersRedact, "orders_to_redact", cancellationToken);
                     return ShopifyDeliveryResult.Processed;
@@ -106,6 +110,24 @@ public sealed class ShopifyWebhookDeliveryProcessor(
         {
             await deliveries.DeleteByShopDomainAsync(delivery.ShopDomain, delivery.Id, cancellationToken);
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-05 §6 (D-10): la IP del navegador de los pedidos que nombra <c>orders_to_redact</c> (no todos los del cliente),
+    /// por su clave externa en el tenant de la conexión. Va antes de la auditoría: si el borrado lanza, la entrega vuelve con su
+    /// lease sin nada auditado, y el reintento borra (idempotente) y audita una sola vez.
+    /// </summary>
+    private async Task RedactBrowserIpAsync(
+        ShopifyConnectionRef connection, ShopifyWebhookDelivery delivery, CancellationToken cancellationToken)
+    {
+        var (_, orderIds) = ReadCompliance(delivery.Payload, "orders_to_redact");
+        if (orderIds.Length == 0)
+        {
+            return;
+        }
+
+        var keys = orderIds.Select(id => ShopifyOrderImporter.ExternalKey(connection, id)).ToArray();
+        await orders.RedactBrowserIpAsync(connection.TenantId, keys, cancellationToken);
     }
 
     private static string Describe(ShopifyPayloadException exception)

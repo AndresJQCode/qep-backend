@@ -670,6 +670,10 @@ public interface IShopifyOrderWriter
     /// <see cref="ShopifyOrderEditOutcome.RejectedCode"/>; <c>concurrency.conflict</c> (el pedido cambió desde que se planeó) se
     /// propaga.</summary>
     Task<ShopifyOrderEditOutcome> ApplyEditAsync(ShopifyOrderEditDraft draft, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-05 §6: borra la IP del navegador de los pedidos de QEP con esas claves externas (customers/redact). Idempotente;
+    /// una clave sin pedido no hace nada. Devuelve cuántos pedidos tenían IP.</summary>
+    Task<int> RedactBrowserIpAsync(Guid tenantId, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken);
 }
 
 /// <summary>Spec 2026-11-14 §5: lo que el asesor corrige en el pedido de QEP de una fila del espejo. <see cref="ShippingParty"/> en

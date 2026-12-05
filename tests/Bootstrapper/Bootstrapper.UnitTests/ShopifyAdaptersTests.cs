@@ -224,6 +224,20 @@ public sealed class ShopifyAdaptersTests
         Assert.Null(missing);
     }
 
+    // Spec 2026-12-05 §6: customers/redact llega a Quotations con el origen Shopify, el tenant y las claves tal cual.
+    [Fact]
+    public async Task OrderWriterRedactBrowserIpGoesToQuotationsAsShopify()
+    {
+        var writer = new FakeExternalOrderWriter();
+
+        var cleared = await OrderWriter(writer).RedactBrowserIpAsync(TenantId, ["954889:1", "954889:2"], Ct);
+
+        var call = Assert.Single(writer.Redacted);
+        Assert.Equal((TenantId, OrderSource.Shopify), (call.TenantId, call.Source));
+        Assert.Equal(["954889:1", "954889:2"], call.Keys);
+        Assert.Equal(2, cleared);
+    }
+
     [Fact]
     public async Task OrderWriterDomainExceptionReturnsRejectedWithCode()
     {
