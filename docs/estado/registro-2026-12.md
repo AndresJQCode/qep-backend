@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-04 — Mergeado a `develop`, sin push: **Push FCM en producción**: manifiestos k8s con `Push:Provider` `fcm` y las dos variables nuevas de
+  `Backend-prod`; un token sin resolver frena el arranque (rama `feature/push-fcm-prod`, tarjeta `1CNrhUgf`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4b**: la placa lista en el muelle llega al bin con un solo `Putaway` y se desarma ahí, así lo recibido en
   placas deja de quedarse atascado (rama `feature/wms-t4b-putaway-placa`, tarjeta `WIx94cLf`).
 - 2026-12-04 — Mergeado a `develop`, sin push: **Nómina, `inputsTotal`**: cada fila del período trae el neto de novedades (ingresos menos deducciones, también
