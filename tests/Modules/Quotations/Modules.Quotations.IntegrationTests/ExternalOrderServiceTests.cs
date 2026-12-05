@@ -3,6 +3,7 @@ using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Quotations.Application;
@@ -1203,11 +1204,117 @@ public sealed class ExternalOrderServiceTests(SharedQuotationsHost sharedHost) :
         string? externalKey = null,
         string? externalShippingTitle = null,
         string? notes = null,
-        QuotationPartiesRequest? parties = null) =>
+        QuotationPartiesRequest? parties = null,
+        string? browserIp = null) =>
         new(
             setup.TenantId, OrderSource.Shopify, reference, setup.ClientId, setup.AdvisorId, null, notes, parties,
             setup.Billing, [new ExternalOrderLine(setup.ProductId, setup.ProductId, 2m, 11_900m, 0m, 19)],
-            OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow, shipping, externalKey, externalShippingTitle);
+            OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow, shipping, externalKey, externalShippingTitle,
+            BrowserIp: browserIp);
+
+    // Spec 2026-12-05 §3.1: el borrador trae la IP tal como la leyó el parser y el dominio la guarda canónica.
+    [Fact]
+    public async Task CreateAsyncKeepsTheBrowserIpOfTheDraft()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await ArrangeAsync(factory);
+        using var _ = setup.Client;
+
+        var result = await CreateAsync(factory, Draft(setup, "#9201", browserIp: " ::ffff:203.0.113.7 "));
+
+        Assert.Equal("203.0.113.7", await BrowserIpAsync(factory, result.OrderId));
+    }
+
+    // Spec 2026-12-05 §3.1: un alta repetida con la misma clave no escribe nada, tampoco la IP (sin relleno).
+    [Fact]
+    public async Task CreateAsyncWithSameExternalKeyKeepsTheBrowserIpOfTheExisting()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await ArrangeAsync(factory);
+        using var _ = setup.Client;
+
+        var first = await CreateAsync(factory, Draft(setup, "#9202", externalKey: "shop-1:order-9202"));
+        var second = await CreateAsync(
+            factory, Draft(setup, "#9202", externalKey: "shop-1:order-9202", browserIp: "203.0.113.9"));
+
+        Assert.True(second.AlreadyExisted);
+        Assert.Null(await BrowserIpAsync(factory, first.OrderId));
+    }
+
+    // Spec 2026-12-05 §6 (CA-13): customers/redact borra la IP de los pedidos con esas claves, y sólo de ésos: otra clave del
+    // mismo tenant, la misma clave en otro origen y la misma clave en otro tenant quedan intactas. No sube la versión ni la fecha
+    // de actualización (no es una edición del pedido), y repetirlo no encuentra nada.
+    [Fact]
+    public async Task RedactBrowserIpClearsOnlyTheGivenKeysOfThatTenantAndSource()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var setup = await ArrangeAsync(factory);
+        using var _ = setup.Client;
+        var other = await ArrangeAsync(factory);
+        using var __ = other.Client;
+        const string Key = "shop-1:order-9301";
+        var named = await CreateAsync(factory, Draft(setup, "#9301", externalKey: Key, browserIp: "203.0.113.7"));
+        var notNamed = await CreateAsync(factory, Draft(setup, "#9302", externalKey: "shop-1:order-9302", browserIp: "203.0.113.8"));
+        var otherSource = await CreateAsync(factory, Draft(setup, "#9303", externalKey: "shop-1:order-9303", browserIp: "203.0.113.9"));
+        await MoveToAnotherSourceAsync(factory, otherSource.OrderId, OrderSource.Wholesale, Key);
+        var otherTenant = await CreateAsync(factory, Draft(other, "#9301", externalKey: Key, browserIp: "203.0.113.10"));
+        var before = await VersionAndUpdatedAtAsync(factory, named.OrderId);
+
+        var cleared = await RedactAsync(factory, setup.TenantId, [Key, "shop-1:order-sin-pedido"]);
+        var again = await RedactAsync(factory, setup.TenantId, [Key]);
+
+        Assert.Equal((1, 0), (cleared, again));
+        Assert.Null(await BrowserIpAsync(factory, named.OrderId));
+        Assert.Equal(before, await VersionAndUpdatedAtAsync(factory, named.OrderId));
+        Assert.Equal("203.0.113.8", await BrowserIpAsync(factory, notNamed.OrderId));
+        Assert.Equal("203.0.113.9", await BrowserIpAsync(factory, otherSource.OrderId));
+        Assert.Equal("203.0.113.10", await BrowserIpAsync(factory, otherTenant.OrderId));
+    }
+
+    private static async Task<int> RedactAsync(QepApiFactory factory, Guid tenantId, IReadOnlyCollection<string> keys)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>().RedactBrowserIpAsync(
+            tenantId, OrderSource.Shopify, keys, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Hoy sólo Shopify entra por el puerto externo: el pedido de «otro origen» con la misma clave se arma moviéndolo por
+    /// SQL.</summary>
+    private static async Task MoveToAnotherSourceAsync(QepApiFactory factory, Guid orderId, OrderSource source, string externalKey)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var id = new OrderId(orderId);
+        await scope.ServiceProvider.GetRequiredService<Modules.Quotations.Infrastructure.Persistence.QuotationsDbContext>().Orders
+            .Where(order => order.Id == id)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(order => order.Source, source)
+                    .SetProperty(order => order.ExternalKey, externalKey),
+                TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<(long Version, DateTimeOffset UpdatedAt)> VersionAndUpdatedAtAsync(QepApiFactory factory, Guid orderId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var id = new OrderId(orderId);
+        var row = await scope.ServiceProvider.GetRequiredService<Modules.Quotations.Infrastructure.Persistence.QuotationsDbContext>().Orders
+            .AsNoTracking()
+            .Where(order => order.Id == id)
+            .Select(order => new { order.Version, order.UpdatedAt })
+            .SingleAsync(TestContext.Current.CancellationToken);
+        return (row.Version, row.UpdatedAt);
+    }
+
+    private static async Task<string?> BrowserIpAsync(QepApiFactory factory, Guid orderId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<Modules.Quotations.Infrastructure.Persistence.QuotationsDbContext>();
+        var id = new OrderId(orderId);
+        return await dbContext.Orders
+            .Where(order => order.Id == id)
+            .Select(order => order.BrowserIp)
+            .SingleAsync(TestContext.Current.CancellationToken);
+    }
 
     // Review Focus 3 (baseline D22): el webhook de Shopify nunca falla por la resolución municipal. La empresa tiene su
     // ReteICA en otro municipio y la de su municipio inactiva; el cliente es agente en el municipio de la empresa.

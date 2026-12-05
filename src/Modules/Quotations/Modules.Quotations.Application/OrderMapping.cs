@@ -116,9 +116,16 @@ internal static class OrderMapping
         order.CashOnDelivery);
 
     // requiresShipping llega resuelto por página: la búsqueda del listado no trae las líneas, así que order.Items acá
-    // está vacía y order.RequiresShipping diría siempre true.
+    // está vacía y order.RequiresShipping diría siempre true. El conteo por IP y el nombre de la tienda también llegan
+    // resueltos por página (spec 2026-12-05 §2.3 y §3.4).
     public static OrderListItemDto ToListItemDto(
-        this Order order, string? quotationNumber, string? clientName, string? advisorName, bool requiresShipping) => new(
+        this Order order,
+        string? quotationNumber,
+        string? clientName,
+        string? advisorName,
+        bool requiresShipping,
+        int? browserIpOrderCount = null,
+        string? storeName = null) => new(
         order.Id.Value,
         order.OrderNumber,
         order.QuotationId?.Value,
@@ -141,7 +148,12 @@ internal static class OrderMapping
         order.OrderDate,
         requiresShipping,
         WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
-        order.Kind.ToString());
+        order.Kind.ToString(),
+        order.ExternalShippingTitle,
+        order.BrowserIp,
+        order.BrowserIp is null ? null : browserIpOrderCount,
+        storeName,
+        OrderPaymentModes.Of(order.CashOnDelivery));
 
     private static QuotationPartyDto ToDto(OrderParty party) => new(
         party.Id.Value,

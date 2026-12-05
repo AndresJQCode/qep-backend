@@ -484,6 +484,19 @@ public sealed class ShopifyGraphQlQueryContractTests
         Assert.DoesNotContain("customer { id firstName lastName email", ShopifyGraphQlClient.OrderQuery, StringComparison.Ordinal);
     }
 
+    // Spec 2026-12-05 §3.2 y §3.3: la conciliación pide Order.clientIp y el parser la lee. Va aparte porque BrowserIp es
+    // JsonIgnore y AssertPopulated no la mira.
+    [Fact]
+    public void OrderQueryRequestsTheClientIpTheParserReads()
+    {
+        var order = Selection.Parse(ShopifyGraphQlClient.OrderQuery).Children.Single(child => child.Name == "order");
+        Assert.Contains(order.Children, field => field.Name == "clientIp" && field.Children.Count == 0);
+
+        var snapshot = GraphQlOrderParser.Parse(JsonSerializer.SerializeToElement(SampleOrder()));
+
+        Assert.Equal("203.0.113.7", snapshot.BrowserIp);
+    }
+
     private static JsonObject SampleOrder()
     {
         var root = Selection.Parse(ShopifyGraphQlClient.OrderQuery);
@@ -511,6 +524,7 @@ public sealed class ShopifyGraphQlQueryContractTests
         ("name", "billingAddress") => "Laura Gómez",
         ("email", "order") => "pedido@example.co",
         ("phone", "order") => "+573001112233",
+        ("clientIp", "order") => "203.0.113.7",
         ("phone", "shippingAddress") => "+573001112244",
         ("phone", "billingAddress") => "+573001112255",
         ("emailAddress", "defaultEmailAddress") => "cliente@example.co",

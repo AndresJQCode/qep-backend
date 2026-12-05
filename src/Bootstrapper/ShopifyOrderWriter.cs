@@ -118,6 +118,16 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
             : ShopifyOrderWriteResult.Written(result.OrderId, result.OrderNumber, result.Total, alreadyExisted: true, result.ClientId);
     }
 
+    /// <summary>Spec 2026-12-05 §6 (customers/redact): sólo pedidos de origen Shopify. Los errores se propagan: la entrega vuelve
+    /// con su lease y el reintento es idempotente.</summary>
+    public async Task<int> RedactBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>();
+        return await writer.RedactBrowserIpAsync(tenantId, OrderSource.Shopify, externalKeys, cancellationToken);
+    }
+
     public async Task<ShopifyOrderState?> ReadStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -237,7 +247,9 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
                     shipping.FreightTaxPercentage, shipping.CashOnDelivery),
             draft.ExternalKey,
             draft.ExternalShippingTitle,
-            draft.BuyerNotes);
+            draft.BuyerNotes,
+            // Spec 2026-12-05 §3.2: tal cual; Order.CreateExternal la guarda canónica o null.
+            draft.BrowserIp);
     }
 
     /// <summary>El borrador de la parte como lo recibe Quotations. Lo usan los tres adaptadores que la escriben: un campo que no

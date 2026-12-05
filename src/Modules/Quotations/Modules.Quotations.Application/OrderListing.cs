@@ -175,12 +175,14 @@ internal static class OrderListing
     }
 
     /// <summary>Las filas de la lista: cliente y asesor del pedido resueltos en una consulta cada uno,
-    /// y el número de la cotización de origen para las que la tienen.</summary>
+    /// y el número de la cotización de origen para las que la tienen. El conteo por IP y el nombre de la tienda (spec
+    /// 2026-12-05 §2.3 y §3.4) también van una vez por página, y sólo si alguna fila los necesita.</summary>
     public static async Task<IReadOnlyList<OrderListItemDto>> ToListItemsAsync(
         IQuotationCustomerLookup customerLookup,
         IQuotationAdvisorLookup advisorLookup,
         IQuotationRepository quotationRepository,
         IOrderRepository orderRepository,
+        IOrderStoreNameLookup storeNameLookup,
         Guid tenantId,
         IReadOnlyList<Order> rows,
         CancellationToken cancellationToken)
@@ -205,12 +207,31 @@ internal static class OrderListing
         // Spec 2026-11-18 §5: la búsqueda no trae las líneas, así que se pregunta por toda la página de una vez.
         var requiringShipping = await orderRepository.FindIdsRequiringShippingAsync(
             tenantId, rows.Select(row => row.Id).ToArray(), cancellationToken);
+        // Spec 2026-12-05 §2.3: al leer y por página, sólo con las filas que tienen IP. Nunca se guarda en el pedido: la fecha
+        // se edita y la historia de Shopify entra desordenada.
+        var idsWithIp = rows.Where(row => row.BrowserIp is not null).Select(row => row.Id).ToArray();
+        var ipCounts = idsWithIp.Length == 0
+            ? new Dictionary<Guid, int>()
+            : await orderRepository.CountByBrowserIpAsync(tenantId, idsWithIp, cancellationToken);
+        // Spec 2026-12-05 §3.4: el nombre de la tienda sale del prefijo de la clave externa, sólo en los pedidos de Shopify.
+        var shopifyKeys = rows
+            .Where(row => row.Source == OrderSource.Shopify && row.ExternalKey is not null)
+            .Select(row => row.ExternalKey!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var storeNames = shopifyKeys.Length == 0
+            ? new Dictionary<string, string>()
+            : await storeNameLookup.FindAsync(tenantId, OrderSource.Shopify, shopifyKeys, cancellationToken);
         return rows
             .Select(row => row.ToListItemDto(
                 row.QuotationId is { } quotationId ? quotationNumbers.GetValueOrDefault(quotationId) : null,
                 clientNames.GetValueOrDefault(row.ClientId),
                 advisors.GetValueOrDefault(row.AdvisorId.Value)?.Label,
-                requiringShipping.Contains(row.Id.Value)))
+                requiringShipping.Contains(row.Id.Value),
+                // Con IP, el conteo la incluye a ella misma: nunca 0. Sin fila en el conteo (la IP se purgó entre la búsqueda y
+                // el conteo) viaja null, que la pantalla ya lee como «sin dato».
+                row.BrowserIp is not null && ipCounts.TryGetValue(row.Id.Value, out var count) ? count : null,
+                row.Source == OrderSource.Shopify && row.ExternalKey is { } key ? storeNames.GetValueOrDefault(key) : null))
             .ToArray();
     }
 }

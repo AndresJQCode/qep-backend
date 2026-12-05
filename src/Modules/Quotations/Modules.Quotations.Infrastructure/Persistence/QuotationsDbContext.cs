@@ -720,6 +720,10 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         order.Property(value => value.ExternalShippingTitle)
             .HasColumnName("external_shipping_title")
             .HasMaxLength(Order.ExternalShippingTitleMaxLength);
+        // Spec 2026-12-05 §3.1: nullable; sólo la escribe la creación de un pedido externo, en forma canónica.
+        order.Property(value => value.BrowserIp)
+            .HasColumnName("browser_ip")
+            .HasMaxLength(Order.BrowserIpMaxLength);
         order.Property(value => value.ClientId).HasColumnName("client_id");
         order.Property(value => value.AdvisorId)
             .HasColumnName("advisor_id")
@@ -939,6 +943,11 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasDatabaseName("IX_orders_tenant_order_date_converted_at_number");
         // El período del reporte de margen (spec costo de producto §6.3) filtra por paid_at detrás del tenant.
         order.HasIndex(value => new { value.TenantId, value.PaidAt }).HasDatabaseName("IX_orders_tenant_paid_at");
+        // Spec 2026-12-05 §2.3 y §4: el conteo de pedidos por IP de la lista (prefijo tenant + IP, rango en la fecha) y la
+        // purga de 180 días. Parcial: sólo las filas con IP, que son las únicas que esos dos caminos miran.
+        order.HasIndex(value => new { value.TenantId, value.BrowserIp, value.OrderDate })
+            .HasFilter("browser_ip IS NOT NULL")
+            .HasDatabaseName("IX_orders_tenant_browser_ip_order_date");
 
         // RESTRICT, no CASCADE: el pedido es el registro que sobrevive -- borrar la cotizacion de
         // origen (si algun dia existiera un borrado duro) no deberia poder llevarse el pedido
