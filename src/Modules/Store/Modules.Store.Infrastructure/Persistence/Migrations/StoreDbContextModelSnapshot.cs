@@ -106,10 +106,6 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("advisor_membership_id");
 
-                    b.Property<Guid?>("BannerFileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("banner_file_id");
-
                     b.Property<string>("BannerText")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -123,6 +119,10 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("data_policy_url");
+
+                    b.Property<Guid?>("DesktopBannerFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("desktop_banner_file_id");
 
                     b.PrimitiveCollection<Guid[]>("FeaturedCategoryIds")
                         .IsRequired()
@@ -138,6 +138,10 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsPublished")
                         .HasColumnType("boolean")
                         .HasColumnName("is_published");
+
+                    b.Property<Guid?>("MobileBannerFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mobile_banner_file_id");
 
                     b.Property<string>("Name")
                         .HasMaxLength(80)
