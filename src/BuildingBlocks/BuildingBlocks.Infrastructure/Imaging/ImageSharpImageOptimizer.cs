@@ -96,6 +96,11 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             throw new ArgumentException($"The lossy profile '{profile.Name}' needs a quality between 1 and 100.", nameof(profile));
         }
 
+        if (profile.MaxWidth is <= 0)
+        {
+            throw new ArgumentException($"The profile '{profile.Name}' needs a positive MaxWidth.", nameof(profile));
+        }
+
         await _gate.WaitAsync(cancellationToken);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeout);
@@ -151,17 +156,23 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
             return ImageOptimizationResult.DimensionsNotAllowed;
         }
 
-        var reduce = Math.Max(info.Width, info.Height) > profile.MaxLongSide;
         // 0 = sin orientación, 1 = arriba a la izquierda: cualquier otra hace que AutoOrient gire o refleje los píxeles.
-        var reoriented = OrientationOf(info) is not (0 or 1);
+        var orientation = OrientationOf(info);
+        var reoriented = orientation is not (0 or 1);
+        // De 5 a 8 la orientación gira 90°: lo que se ve de ancho es el alto de la fuente. La caja se mide ya orientada.
+        var turnsQuarter = orientation is >= 5 and <= 8;
+        var (orientedWidth, orientedHeight) = turnsQuarter ? (info.Height, info.Width) : (info.Width, info.Height);
+        var box = BoxOf(profile);
+        var reduce = orientedWidth > box.Width || orientedHeight > box.Height;
         var decodeOptions = reduce
             ? new DecoderOptions
             {
                 Configuration = Restricted,
                 MaxFrames = MaxFrames,
                 SkipMetadata = readOptions.SkipMetadata,
-                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa del lado máximo.
-                TargetSize = new Size(profile.MaxLongSide, profile.MaxLongSide),
+                // TargetSize también amplía lo chico: sólo se pide cuando la imagen realmente pasa de la caja. El decodificador trabaja
+                // en los ejes de la fuente, así que si la orientación gira 90° la caja se intercambia.
+                TargetSize = turnsQuarter ? new Size(box.Height, box.Width) : box,
                 Sampler = KnownResamplers.Lanczos3,
             }
             : readOptions;
@@ -174,12 +185,12 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
         image.Mutate(context =>
         {
             context.AutoOrient();
-            if (Math.Max(image.Width, image.Height) > profile.MaxLongSide)
+            if (image.Width > box.Width || image.Height > box.Height)
             {
                 context.Resize(new ResizeOptions
                 {
                     Mode = ResizeMode.Max,
-                    Size = new Size(profile.MaxLongSide, profile.MaxLongSide),
+                    Size = box,
                     Sampler = KnownResamplers.Lanczos3,
                 });
             }
@@ -239,6 +250,10 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
                 "image/jpeg", ".jpg", ImageInputFormats.Jpeg),
             _ => throw new UnreachableException(),
         };
+
+    // La caja de salida (ya orientada): MaxWidth (o el lado largo) de ancho por el lado largo de alto. Nunca más ancha que el lado largo.
+    private static Size BoxOf(ImageProfile profile) =>
+        new(Math.Min(profile.MaxWidth ?? profile.MaxLongSide, profile.MaxLongSide), profile.MaxLongSide);
 
     // Validado en OptimizeAsync, antes de entrar al filtro de excepciones.
     private static int QualityOf(ImageProfile profile) => profile.Quality!.Value;

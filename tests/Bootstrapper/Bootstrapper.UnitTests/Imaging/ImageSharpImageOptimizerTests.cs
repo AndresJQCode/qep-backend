@@ -229,6 +229,48 @@ public sealed class ImageSharpImageOptimizerTests
         Assert.Equal((200, 300), (image.Width, image.Height));
     }
 
+    // Spec 2026-12-05 (banner de celular): con MaxWidth la salida cabe en una caja de ancho MaxWidth y alto MaxLongSide, sin agrandar.
+    private static readonly ImageProfile WidthCapped = new(
+        "width-capped", 16383, ImageOutputFormat.WebpLossy, 80, MaxWidth: 1200);
+
+    [Theory]
+    [InlineData(3000, 4000, 1200, 1600)]
+    [InlineData(4000, 3000, 1200, 900)]
+    [InlineData(800, 800, 800, 800)]
+    public async Task AMaxWidthCapsTheWidthAndKeepsTheProportionWithoutEnlarging(
+        int width, int height, int expectedWidth, int expectedHeight)
+    {
+        var image = await OptimizeAsync(Png(Solid(width, height)), WidthCapped);
+
+        Assert.Equal((expectedWidth, expectedHeight), (image.Width, image.Height));
+        var info = Image.Identify(image.Content);
+        Assert.Equal((expectedWidth, expectedHeight), (info.Width, info.Height));
+    }
+
+    // Una foto de celular guardada a 4000×3000 con orientación 6 se ve 3000×4000: el ancho se mide ya orientado.
+    [Fact]
+    public async Task AMaxWidthIsMeasuredAfterTheExifOrientation()
+    {
+        using var source = Solid(4000, 3000);
+        source.Metadata.ExifProfile = new ExifProfile();
+        source.Metadata.ExifProfile.SetValue(ExifTag.Orientation, (ushort)6);
+
+        var image = await OptimizeAsync(Jpeg(source), WidthCapped);
+
+        Assert.Equal((1200, 1600), (image.Width, image.Height));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public async Task AMaxWidthThatIsNotPositiveIsAMisdeclaredProfile(int maxWidth)
+    {
+        var profile = WidthCapped with { MaxWidth = maxWidth };
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            _optimizer.OptimizeAsync(Png(Solid(64, 64)), profile, TestContext.Current.CancellationToken));
+    }
+
     // GHSA-44ch-5xxf-8g8f: el decodificador de PNG de 3.1.12 se cuelga o agota la memoria con perfiles heredados en los bloques de
     // texto. Con SkipMetadata no los lee: el perfil EXIF heredado de esta imagen (orientación 6) no gira el resultado.
     [Fact]
