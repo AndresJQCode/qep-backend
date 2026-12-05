@@ -159,7 +159,7 @@ internal static class SiigoInvoicingHarness
                 billingAccount = new { companyId = company.Id, bankName = company.BankName, accountNumber = company.AccountNumber, currency = "COP" },
                 items = new[] { new { variantId, quantity = 3m } },
                 paymentProofs = Array.Empty<object>(),
-                shipping = freight ? new { carrierId = (Guid?)null, freightChargeMode = "Charged", freightAmount = 11_900m, cashOnDelivery = false } : null,
+                shipping = freight ? new { carrierId = (Guid?)null, freightChargeMode = "Charged", freightAmount = 11_900m } : null,
             },
             ct);
         await EnsureSuccessAsync(created);
