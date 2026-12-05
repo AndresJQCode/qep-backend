@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-05 — Mergeado a `develop`, sin push: **Contraentrega como medio de pago, fase 1**: `paymentMode` en los requests y en las respuestas
+  de cotización y pedido, aditivo junto a `shipping.cashOnDelivery`, sin migración (rama `feature/payment-mode-fase-1`, tarjeta `J9aRScRK`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: icono de la app (PWA)**: dueño de archivo `FileOwnerType.StoreIcon`, variantes
   `icon-192`/`icon-512`/`icon-180` y campo `icon`/`iconFileId` en settings y API pública; migración aditiva `AddStoreIconFileId` (merge `8f033ff96`, tarjeta `xHgsufTA`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **WMS país/ciudad/región en la bodega**: país ISO-2 (`CO` por defecto), ciudad de texto libre
