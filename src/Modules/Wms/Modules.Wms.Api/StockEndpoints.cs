@@ -31,6 +31,13 @@ internal static class StockEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec serie §7: dónde está cada serie. Exige al menos un filtro (422 validation.failed con el mapa errors).
+        group.MapGet("/serials", ListSerialsAsync)
+            .RequireAuthorization(WmsPermissions.StockRead)
+            .Produces<SerialUnitPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Como la exportación de Suppliers: 202 y el archivo llega por correo (RF-030). Los filtros son los de GET /stock, en el cuerpo (§24.3); sin cuerpo no hay filtro.
         group.MapPost("/stock/export", ExportStockAsync)
             .RequireAuthorization(WmsPermissions.StockExport)
@@ -93,6 +100,22 @@ internal static class StockEndpoints
                 search,
                 page ?? 1,
                 pageSize ?? WmsPaging.DefaultPageSize),
+            cancellationToken));
+
+    private static async Task<IResult> ListSerialsAsync(
+        Guid tenantId,
+        Guid? warehouseId,
+        Guid? variantId,
+        Guid? locationId,
+        Guid? handlingUnitId,
+        string? serial,
+        int? page,
+        int? pageSize,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListSerialsQuery(
+                tenantId, warehouseId, variantId, locationId, handlingUnitId, serial, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize),
             cancellationToken));
 
     private static async Task<IResult> GetSummaryAsync(

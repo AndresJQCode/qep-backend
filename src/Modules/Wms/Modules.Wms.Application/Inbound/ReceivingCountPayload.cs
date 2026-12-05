@@ -20,7 +20,8 @@ public sealed record ReceivingCountPayload(
     IReadOnlyList<Guid> PhotoFileIds,
     DateTimeOffset CountedAt,
     Guid CountedBy,
-    Guid? HandlingUnitId = null)
+    Guid? HandlingUnitId = null,
+    string? Serial = null)
 {
     public ReceiptCondition ConditionValue => Enum.Parse<ReceiptCondition>(Condition);
 
@@ -45,7 +46,34 @@ public sealed record ReceivingCountPayload(
     }
 
     public CountedQuantity ToCounted() =>
-        new(null, CountedBy, new ReceiptCountKey(VariantId, SourceLineId, LotCode, ExpiresOn, ConditionValue, LotUnknown, HandlingUnitId), Delta, PhotoFileIds ?? []);
+        new(null, CountedBy, new ReceiptCountKey(VariantId, SourceLineId, LotCode, ExpiresOn, ConditionValue, LotUnknown, HandlingUnitId), Delta, PhotoFileIds ?? [], Serial);
+}
+
+/// <summary>
+/// Spec serie §6.1 (T3b §5.5): las series de una parte del reparto que abrió novedad (<c>OverReceipt</c>, <c>UnexpectedItem</c>,
+/// <c>DamagedOnReceipt</c>), en su <c>raw_payload</c>. Resolverla mueve cada serie: el ledger exige la serie de cada unidad.
+/// </summary>
+public sealed record ReceivingSerialsPayload(IReadOnlyList<string> Serials)
+{
+    public string ToJson() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
+
+    /// <summary>Las series del payload, o vacío si la novedad no las trae (una variante sin serie, o un payload de otra forma).</summary>
+    public static IReadOnlyList<string> SerialsOf(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ReceivingSerialsPayload>(json, JsonSerializerOptions.Web)?.Serials ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 }
 
 /// <summary>A qué línea del documento cuenta un conteo (spec T3a, decisión 1 del plan): la que nombra, o, si no nombra ninguna, la

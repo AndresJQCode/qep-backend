@@ -19,7 +19,8 @@ public sealed record ConfirmTaskLineCommand(
     decimal Quantity,
     string? OverrideReason,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static ConfirmTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, ConfirmTaskLineRequest request)
     {
@@ -36,7 +37,8 @@ public sealed record ConfirmTaskLineCommand(
             request.Quantity,
             request.OverrideReason,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.Serials);
     }
 }
 
@@ -53,6 +55,7 @@ public sealed class ConfirmTaskLineValidator : AbstractValidator<ConfirmTaskLine
             .Must(reason => reason is null || reason.Trim().Length <= OverrideReasonMaxLength)
             .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.");
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -71,6 +74,7 @@ public sealed class ConfirmTaskLineHandler(
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
     HandlingUnitPutawayMover mover,
+    SerialResolver serials,
     IValidator<ConfirmTaskLineCommand> validator)
     : ICommandHandler<ConfirmTaskLineCommand, TaskDto>
 {
@@ -134,9 +138,16 @@ public sealed class ConfirmTaskLineHandler(
             member, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, clock.UtcNow, occurredAt, context.MemberIsBusy);
 
         var owner = task.OwnerId.Value;
+        // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
+        var from = new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId);
+        // Spec serie §6.2: las series escaneadas, una por unidad, desde el origen de la línea (obligatorias en una variante por serie). La línea
+        // que sale de una placa (la devolución de un pedido cancelado, §6.6) no las pide: sin series, el ledger le da todas las de la placa en
+        // esa clave (§5.4), y si la cantidad no las cubre todas responde wms.serial.required (quien mueve una parte escanea).
+        IReadOnlyList<Guid> serialUnitIds = line.HandlingUnitId is not null && command.Serials is not { Count: > 0 }
+            ? []
+            : await serials.ResolveAsync(command.TenantId, from, command.Quantity, command.Serials, cancellationToken);
         var entry = new LedgerEntry(
-            // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
+            from,
             new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.Quantity,
             null,
@@ -149,7 +160,8 @@ public sealed class ConfirmTaskLineHandler(
             // muelle a la estación.
             carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock
                 ? line.ReservationId
-                : null);
+                : null,
+            serialUnitIds: serialUnitIds);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(

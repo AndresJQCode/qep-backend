@@ -26,7 +26,8 @@ public sealed record RecordReceiptCountCommand(
     DateTimeOffset CountedAt,
     bool UnreadableLabel,
     bool LotUnknown,
-    Guid? HandlingUnitId = null) : ICommand<ReceiptCountResultDto>
+    Guid? HandlingUnitId = null,
+    string? Serial = null) : ICommand<ReceiptCountResultDto>
 {
     public static RecordReceiptCountCommand From(Guid tenantId, Guid receiptId, RecordReceiptCountRequest request)
     {
@@ -48,7 +49,8 @@ public sealed record RecordReceiptCountCommand(
             request.CountedAt,
             request.UnreadableLabel,
             request.LotUnknown,
-            request.HandlingUnitId);
+            request.HandlingUnitId,
+            string.IsNullOrEmpty(request.Serial) ? request.Serial : request.Serial.Trim());
     }
 }
 
@@ -81,6 +83,10 @@ public sealed class RecordReceiptCountValidator : AbstractValidator<RecordReceip
             .WithName("LotUnknown")
             .WithMessage("An unknown lot excludes the lot code and the expiry date.");
         RuleFor(command => command.CountedAt).NotEmpty();
+        // Spec serie §5.5: una serie vacía o más larga que la columna es del campo, no del dominio.
+        RuleFor(command => command.Serial)
+            .Must(serial => serial is null || (serial.Length > 0 && serial.Length <= SerialUnit.MaxLength))
+            .WithMessage($"The serial is not empty and has at most {SerialUnit.MaxLength} characters.");
     }
 }
 
@@ -193,7 +199,8 @@ public sealed class RecordReceiptCountHandler(
 
         await rules.EnsureValidAsync(
             command.TenantId, document.OwnerId, command.VariantId, command.Delta, command.LotCode, command.ExpiresOn, command.LotUnknown,
-            cancellationToken);
+            cancellationToken,
+            command.Serial);
         if (command.SourceLineId is { } named && document.Lines.SingleOrDefault(line => line.SourceLineId == named) is { VariantId: null })
         {
             throw new WmsDomainException(WmsErrorCodes.InboundLineWithoutVariant, "Esa línea de la orden no tiene producto: no se puede contar.");
@@ -217,12 +224,14 @@ public sealed class RecordReceiptCountHandler(
             command.RawCode,
             command.DeviceId,
             command.CountedAt,
-            command.HandlingUnitId);
+            command.HandlingUnitId,
+            command.Serial);
         var count = ReceiptCount.Record(command.TenantId, receipt.Id, input, member, key);
 
         // La regla de suma no negativa se revisa bajo el candado de la recepción.
         var existing = await receipts.ListCountsAsync(command.TenantId, receipt.Id, cancellationToken);
         ReceiptTally.EnsureNotNegative(existing.Select(item => item.ToCounted()), count.ToCounted());
+        EnsureSerialCountedOnce(existing, count);
         receipts.AddCount(count);
         var keyTotal = existing.Where(item => item.Key == count.Key).Sum(item => item.Delta) + count.Delta;
 
@@ -279,7 +288,8 @@ public sealed class RecordReceiptCountHandler(
             command.PhotoFileIds,
             command.CountedAt.ToUniversalTime(),
             member,
-            command.HandlingUnitId);
+            command.HandlingUnitId,
+            command.Serial);
         var subject = new IncidentSubject(
             null,
             null,
@@ -309,6 +319,29 @@ public sealed class RecordReceiptCountHandler(
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
+    }
+
+    // T3b §5.4: por recepción, una (variante, serie) suma 0 o 1, en cualquier clave. Contarla otra vez es duplicada; deshacer una que no está
+    // contada, negativa. Bajo el candado de la recepción, como la suma por clave.
+    private static void EnsureSerialCountedOnce(IReadOnlyList<ReceiptCount> existing, ReceiptCount count)
+    {
+        if (count.Serial is not { } serial)
+        {
+            return;
+        }
+
+        var total = existing
+            .Where(item => item.VariantId == count.VariantId && string.Equals(item.Serial, serial, StringComparison.Ordinal))
+            .Sum(item => item.Delta) + count.Delta;
+        if (total > 1m)
+        {
+            throw new SerialException(WmsErrorCodes.ReceiptSerialDuplicate, "Esa serie ya está contada en esta recepción.", [serial]);
+        }
+
+        if (total < 0m)
+        {
+            throw new WmsDomainException(WmsErrorCodes.ReceiptCountNegative, "Esa serie no está contada: no hay nada que deshacer.");
+        }
     }
 
     // T3b §5.2 y D-3. Lo dañado se aparta: no entra en una placa. Una placa que no existe en el tenant, que no salió de esta recepción o
