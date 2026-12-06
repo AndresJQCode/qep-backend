@@ -53,7 +53,8 @@ Tabla propia, no columnas en `Location`: el plano es de la bodega y `Location` y
   `rotation_deg numeric(6,2)`, `levels int null`, `positions int null` (`> 0` si vienen). Índices: `(warehouse_id)` y único parcial
   `(location_id) WHERE location_id IS NOT NULL` (una ubicación, un elemento).
 - El `Up` sólo crea tablas e índices. El `Down` las borra (sólo corre en un rollback manual). Dominio: `WarehouseLayout`, `LayoutElement`,
-  `LayoutElementKind` en `Warehousing`, con fábrica pública y validación; esta rebanada no escribe (la rebanada 2 sí).
+  `LayoutElementKind` en `Warehousing`. Esta rebanada no escribe: `WarehouseLayout.Create` valida sólo el edificio y `LayoutElement` aún no
+  tiene fábrica ni cómo agregarse (las reglas de escritura y su validación son de la rebanada 2); las pruebas siembran por SQL.
 
 ## 4. Lecturas
 
