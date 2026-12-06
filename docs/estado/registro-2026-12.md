@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-05 — Mergeado a `develop`, sin push: **el operador puede esconder `catalog` del menú de un tenant** sin apagarlo (Compras
+  depende de él); `hiddenInMenu` en los GET de módulos (rama `feature/catalog-menu-visibility`, tarjeta `lWULWlin`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **PDF de cotización y pedido con el símbolo de la moneda en cada celda de dinero de la
   tabla**, para que una cuenta en dólares diga su moneda (rama `feature/pdf-currency-symbol-in-table`, tarjeta `LKAzJ7nH`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **contraentrega fase 2**, sale `shipping.cashOnDelivery` del contrato y el medio llega sólo por
