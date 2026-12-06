@@ -302,7 +302,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
     /// <summary>Miembros activos con el rol de sistema admin, por tenant (además del owner).</summary>
     public Dictionary<Guid, HashSet<Guid>> Admins { get; } = [];
 
-    public List<(Guid TenantId, Guid Owner, TenantRegistrationData Data, IReadOnlyList<TenantModuleKey> Modules)> Registered { get; } = [];
+    public List<(Guid TenantId, Guid Owner, TenantRegistrationData Data, IReadOnlyList<TenantModuleKey> Modules, IReadOnlyCollection<TenantModuleKey> HiddenInMenu)> Registered { get; } = [];
 
     public List<(Guid TenantId, IReadOnlyList<TenantModuleKey> Keys, Guid Actor, string Note)> Grants { get; } = [];
 
@@ -358,6 +358,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyList<TenantModuleKey> modules,
+        IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string correlationId,
         CancellationToken cancellationToken)
     {
@@ -369,7 +370,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
         }
 
         BeforeWrite?.Invoke();
-        Registered.Add((tenantId.Value, ownerUserId, data, modules));
+        Registered.Add((tenantId.Value, ownerUserId, data, modules, hiddenInMenu));
         Tenants[tenantId.Value] = (data.DisplayName, TenantStatus.Active, ownerUserId, modules.ToHashSet());
         return Task.FromResult(true);
     }

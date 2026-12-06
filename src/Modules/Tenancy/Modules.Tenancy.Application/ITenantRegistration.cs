@@ -49,6 +49,11 @@ public interface ITenantRegistration
     /// <c>false</c>. Los módulos son los que pide quien llama, con origen <c>invitation</c>, no los del signup. <b>No</b> mira
     /// <c>Registration:PublicTenantSignupEnabled</c>: la invitación es la autorización, y lo decide quien llama.
     /// </summary>
+    /// <param name="hiddenInMenu">
+    /// Spec 2026-12-06: de <paramref name="modules"/>, los que nacen escondidos del menú (<c>hidden_in_menu</c>). Lo decide
+    /// quien llama (Mayorista, D-21), Tenancy lo valida (cada clave debe estar en <paramref name="modules"/> y admitir
+    /// esconderse) y la fila nace así en el mismo commit que el tenant. Un reintento sobre un tenant que ya existe no lo toca.
+    /// </param>
     /// <returns><c>true</c> si creó el tenant; <c>false</c> si ya existía con ese owner.</returns>
     /// <exception cref="InvalidOperationException">El tenant reservado existe con otro owner.</exception>
     Task<bool> RegisterInvitedTenantAsync(
@@ -56,6 +61,7 @@ public interface ITenantRegistration
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyList<TenantModuleKey> modules,
+        IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string correlationId,
         CancellationToken cancellationToken);
 
