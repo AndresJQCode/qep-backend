@@ -104,7 +104,9 @@ los textos libres del módulo); `variantId` (la ubicación tiene saldo de la var
 
 **Detalle** `GET …/layout/bins/{locationId}`: la ficha del prototipo. `{ locationId, code, path, kind, role, status, displayState,
 zoneCode, aisleCode, rackCode, levelCode, level, position, maxUnits, maxWeightKg, maxVolumeM3, occupancyPct, units,
-stock: [{ variantId, lotId, lotCode, status, onHand, reserved, handlingUnitId }], handlingUnits: [{ id, code, status }] }`. Una
+stock: [{ variantId, productName, variantName, variantCode, lotId, lotCode, status, onHand, reserved, handlingUnitId }],
+handlingUnits: [{ id, code, status }] }` (producto y variante salen de Catalog por `IWmsCatalogReader`, como en `GET /stock`, y son nulos si
+ya no existen). Una
 ubicación que no es de la bodega o no existe: 404 `wms.location.not_found` (la bodega ya se comprobó con 403). Las placas son las no
 `Closed` con `current_location_id` ahí.
 
@@ -126,5 +128,6 @@ el detalle va por `GET …/layout/bins/{locationId}` (la lectura de existencias 
 - Integración (HTTP + Postgres): sin plano → `building: null`, `elements: []`; con plano, geometría y `elementId`/`level`/`position`
   de cada hoja; `Blocked`, `Quarantine`, `Available`, `Occupied`, `Partial`, `Reserved`, `Inactive` con saldos reales; totales y filtros;
   detalle con placa; 403 de bodega ajena e inexistente y de lector sin permiso; 404 de ubicación ajena; **5.000 ubicaciones sin una
-  consulta por ubicación** (conteo de comandos por interceptor); migración aditiva (las tablas nuevas, nada borrado).
+  consulta por ubicación** (el puerto sólo tiene consultas por conjunto, y la prueba siembra 5.000 bins y exige respuesta completa en
+  menos de 10 s; no hay interceptor de comandos en el arnés); migración aditiva (las tablas nuevas, nada borrado).
 - Arquitectura: `WmsLayerTests` sigue verde (Application sin EF/Npgsql; el SQL vive en Infrastructure).

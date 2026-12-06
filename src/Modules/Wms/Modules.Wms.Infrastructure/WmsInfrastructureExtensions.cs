@@ -52,6 +52,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IBalanceReconciliation, BalanceReconciliation>();
         services.AddScoped<IPartitionMaintenance, PartitionMaintenance>();
         services.AddScoped<IInventoryLedger, InventoryLedger>();
+        services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
         services.AddScoped<StockReadQueries>();
         services.AddScoped<IStockReadQueries>(provider => provider.GetRequiredService<StockReadQueries>());
         services.AddScoped<IMovementReader>(provider => provider.GetRequiredService<StockReadQueries>());
