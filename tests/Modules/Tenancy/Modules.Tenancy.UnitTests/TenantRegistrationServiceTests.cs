@@ -101,7 +101,7 @@ public sealed class TenantRegistrationServiceTests
         var owner = Guid.CreateVersion7();
 
         var created = await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.True(created);
         var tenant = Assert.Single(invited.Tenants.Added);
@@ -131,11 +131,11 @@ public sealed class TenantRegistrationServiceTests
         var reserved = TenantId.New();
         var owner = Guid.CreateVersion7();
         await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
         invited.Steps.Clear();
 
         var created = await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.False(created);
         Assert.Single(invited.Tenants.Added);
@@ -153,7 +153,7 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture();
 
         await invited.Service.RegisterInvitedTenantAsync(
-            TenantId.New(), Guid.CreateVersion7(), Data with { Country = "mx" }, InvitedModules, "trace",
+            TenantId.New(), Guid.CreateVersion7(), Data with { Country = "mx" }, InvitedModules, [], "trace",
             TestContext.Current.CancellationToken);
 
         Assert.Equal("MX", Assert.Single(invited.Tenants.Added).Country);
@@ -165,7 +165,7 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture();
 
         await invited.Service.RegisterInvitedTenantAsync(
-            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.Equal("CO", Assert.Single(invited.Tenants.Added).Country);
     }
@@ -176,7 +176,7 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture();
 
         var error = await Assert.ThrowsAsync<TenantDomainException>(() => invited.Service.RegisterInvitedTenantAsync(
-            TenantId.New(), Guid.CreateVersion7(), Data with { Country = "MEX" }, InvitedModules, "trace",
+            TenantId.New(), Guid.CreateVersion7(), Data with { Country = "MEX" }, InvitedModules, [], "trace",
             TestContext.Current.CancellationToken));
 
         Assert.Equal("tenancy.settings.country.invalid", error.Code);
@@ -193,11 +193,11 @@ public sealed class TenantRegistrationServiceTests
         var reserved = TenantId.New();
         var owner = Guid.CreateVersion7();
         await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data with { Country = "MX" }, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data with { Country = "MX" }, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
         invited.Steps.Clear();
 
         var created = await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data with { Country = "ES" }, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data with { Country = "ES" }, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.False(created);
         Assert.Equal("MX", Assert.Single(invited.Tenants.Added).Country);
@@ -308,7 +308,7 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture(provisioningSteps: ["provision:a", "provision:b"]);
 
         await invited.Service.RegisterInvitedTenantAsync(
-            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.Equal(["commit", "provision:a", "provision:b"], invited.Steps.TakeLast(3));
     }
@@ -320,7 +320,7 @@ public sealed class TenantRegistrationServiceTests
         var reserved = TenantId.New();
 
         await invited.Service.RegisterInvitedTenantAsync(
-            reserved, Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.Equal([reserved], invited.Provisioning.Provisioned);
         Assert.Equal("provision", invited.Steps[^1]);
@@ -333,10 +333,10 @@ public sealed class TenantRegistrationServiceTests
         var reserved = TenantId.New();
         var owner = Guid.CreateVersion7();
         await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         var again = await invited.Service.RegisterInvitedTenantAsync(
-            reserved, owner, Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, owner, Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.False(again);
         Assert.Single(invited.Provisioning.Provisioned);
@@ -348,10 +348,10 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture();
         var reserved = TenantId.New();
         await invited.Service.RegisterInvitedTenantAsync(
-            reserved, Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            reserved, Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => invited.Service.RegisterInvitedTenantAsync(
-            reserved, Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken));
+            reserved, Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken));
 
         Assert.Single(invited.Tenants.Added);
         Assert.Single(invited.Memberships.All);
@@ -366,7 +366,7 @@ public sealed class TenantRegistrationServiceTests
         var invited = new InvitedFixture(new ThrowingDefaults());
 
         var created = await invited.Service.RegisterInvitedTenantAsync(
-            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, "trace", TestContext.Current.CancellationToken);
+            TenantId.New(), Guid.CreateVersion7(), Data, InvitedModules, [], "trace", TestContext.Current.CancellationToken);
 
         Assert.True(created);
         Assert.Single(invited.Tenants.Added);
@@ -386,6 +386,7 @@ public sealed class TenantRegistrationServiceTests
             Guid.CreateVersion7(),
             Data,
             [TenantModuleKeys.Catalog, TenantModuleKeys.Suppliers, TenantModuleKeys.Catalog],
+            [],
             "trace",
             TestContext.Current.CancellationToken));
 
@@ -404,11 +405,97 @@ public sealed class TenantRegistrationServiceTests
             Guid.CreateVersion7(),
             Data,
             [TenantModuleKeys.Suppliers, TenantModuleKeys.Purchases],
+            [],
             "trace",
             TestContext.Current.CancellationToken));
 
         Assert.Empty(invited.Steps);
         Assert.Empty(invited.Tenants.Added);
+    }
+
+    // Spec 2026-12-06 (distribuidor sin «Productos» en el menú): quien llama dice qué módulos nacen escondidos del menú y la
+    // visibilidad viaja en el mismo commit que el tenant.
+    private static readonly IReadOnlyList<TenantModuleKey> DistributorModules =
+        [TenantModuleKeys.Catalog, TenantModuleKeys.Suppliers, TenantModuleKeys.Purchases];
+
+    [Fact]
+    public async Task RegisterInvitedTenantHidesFromTheMenuOnlyTheRequestedModules()
+    {
+        var invited = new InvitedFixture();
+
+        await invited.Service.RegisterInvitedTenantAsync(
+            TenantId.New(), Guid.CreateVersion7(), Data, DistributorModules, [TenantModuleKeys.Catalog], "trace",
+            TestContext.Current.CancellationToken);
+
+        var catalog = Assert.Single(invited.Modules.Added, module => module.ModuleKey == TenantModuleKeys.Catalog);
+        Assert.True(catalog.HiddenInMenu);
+        Assert.Equal(TenantModuleStatus.Active, catalog.Status);
+        Assert.All(
+            invited.Modules.Added.Where(module => module.ModuleKey != TenantModuleKeys.Catalog),
+            module => Assert.False(module.HiddenInMenu));
+        Assert.Single(invited.Steps, step => step == "save");
+        Assert.Single(invited.Steps, step => step == "commit");
+    }
+
+    [Fact]
+    public async Task RegisterInvitedTenantWithNothingToHideLeavesEveryModuleVisible()
+    {
+        var invited = new InvitedFixture();
+
+        await invited.Service.RegisterInvitedTenantAsync(
+            TenantId.New(), Guid.CreateVersion7(), Data, DistributorModules, [], "trace",
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(DistributorModules.Count, invited.Modules.Added.Count);
+        Assert.All(invited.Modules.Added, module => Assert.False(module.HiddenInMenu));
+    }
+
+    [Fact]
+    public async Task RegisterInvitedTenantRejectsHidingAModuleItDoesNotGrant()
+    {
+        var invited = new InvitedFixture();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => invited.Service.RegisterInvitedTenantAsync(
+            TenantId.New(), Guid.CreateVersion7(), Data, [TenantModuleKeys.Customers], [TenantModuleKeys.Catalog], "trace",
+            TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(invited.Steps, step => step.StartsWith("lock:", StringComparison.Ordinal));
+        Assert.Empty(invited.Modules.Added);
+        Assert.Empty(invited.Tenants.Added);
+    }
+
+    [Fact]
+    public async Task RegisterInvitedTenantRejectsHidingAModuleThatCannotBeHidden()
+    {
+        var invited = new InvitedFixture();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => invited.Service.RegisterInvitedTenantAsync(
+            TenantId.New(), Guid.CreateVersion7(), Data, DistributorModules, [TenantModuleKeys.Suppliers], "trace",
+            TestContext.Current.CancellationToken));
+
+        Assert.DoesNotContain(invited.Steps, step => step.StartsWith("lock:", StringComparison.Ordinal));
+        Assert.Empty(invited.Modules.Added);
+        Assert.Empty(invited.Tenants.Added);
+    }
+
+    [Fact]
+    public async Task RegisterInvitedTenantRetryDoesNotTouchTheMenuVisibility()
+    {
+        var invited = new InvitedFixture();
+        var reserved = TenantId.New();
+        var owner = Guid.CreateVersion7();
+        await invited.Service.RegisterInvitedTenantAsync(
+            reserved, owner, Data, DistributorModules, [TenantModuleKeys.Catalog], "trace",
+            TestContext.Current.CancellationToken);
+        invited.Steps.Clear();
+
+        var created = await invited.Service.RegisterInvitedTenantAsync(
+            reserved, owner, Data, DistributorModules, [], "trace", TestContext.Current.CancellationToken);
+
+        Assert.False(created);
+        Assert.DoesNotContain("save", invited.Steps);
+        Assert.DoesNotContain("commit", invited.Steps);
+        Assert.True(Assert.Single(invited.Modules.Added, module => module.ModuleKey == TenantModuleKeys.Catalog).HiddenInMenu);
     }
 
     private sealed class InvitedFixture

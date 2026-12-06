@@ -126,6 +126,7 @@ public sealed class CreateMemberWorkspaceHandlerTests
 
         public Task<bool> RegisterInvitedTenantAsync(
             TenantId tenantId, Guid ownerUserId, TenantRegistrationData data, IReadOnlyList<TenantModuleKey> modules,
+            IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
             string correlationId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
