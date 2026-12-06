@@ -63,7 +63,7 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
 
         var modules = await dbContext.TenantModules.AsNoTracking()
             .Where(module => module.TenantId == tenantId)
-            .Select(module => new TenantModuleState(module.ModuleKey, module.Status, module.StatusChangedAt, module.Source))
+            .Select(module => new TenantModuleState(module.ModuleKey, module.Status, module.StatusChangedAt, module.Source, module.HiddenInMenu))
             .ToListAsync(cancellationToken);
 
         // El último motivo por módulo se elige en memoria: el historial de un tenant es corto, y un

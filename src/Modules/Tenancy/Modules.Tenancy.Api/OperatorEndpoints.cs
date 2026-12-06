@@ -58,6 +58,15 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-05: esconder la entrada de un módulo del menú del tenant (hoy sólo catalog); mismo permiso que los módulos.
+        group.MapPost("/tenants/{targetTenantId:guid}/modules/{moduleKey}/menu-visibility", ChangeMenuVisibilityAsync)
+            .RequireAuthorization(OperatorPermissions.ModulesManage)
+            .Accepts<ChangeModuleMenuVisibilityRequest>("application/json")
+            .Produces<OperatorTenantDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/tenants/{targetTenantId:guid}/status", ChangeStatusAsync)
             .RequireAuthorization(OperatorPermissions.TenantsManage)
             .Accepts<ChangeTenantStatusRequest>("application/json")
@@ -192,6 +201,21 @@ public static class OperatorEndpoints
         return Results.Ok(result);
     }
 
+    private static async Task<IResult> ChangeMenuVisibilityAsync(
+        Guid tenantId,
+        Guid targetTenantId,
+        string moduleKey,
+        ChangeModuleMenuVisibilityRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.SendAsync(
+            new ChangeModuleMenuVisibilityCommand(
+                new TenantId(tenantId), new TenantId(targetTenantId), moduleKey, request.Hidden),
+            cancellationToken);
+        return Results.Ok(result);
+    }
+
     private static async Task<IResult> ChangeStatusAsync(
         Guid tenantId,
         Guid targetTenantId,
@@ -226,6 +250,9 @@ public sealed record ChangeTenantProviderRequest(string? Provider, string? Statu
 /// <summary>Spec 2026-12-02: <c>status</c> es <c>active</c> o <c>inactive</c>. Todo nullable por la misma razón que
 /// <see cref="ChangeTenantModulesRequest"/>.</summary>
 public sealed record ChangeWorkspaceCreationRequest(string? Status, string? Reason, string? Note);
+
+/// <summary>Spec 2026-12-05: <c>hidden</c> nullable para que el campo ausente sea 422 del validador y no 400 del binder.</summary>
+public sealed record ChangeModuleMenuVisibilityRequest(bool? Hidden);
 
 /// <summary>Spec 2026-10-08 §5: <c>status</c> es <c>inactive</c> o <c>active</c> (decisión P12 del plan); la
 /// versión viaja en el <c>If-Match</c>, no en el cuerpo.</summary>

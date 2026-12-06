@@ -31,6 +31,7 @@ public static class TenantModulesEndpoints
         Guid tenantId,
         HttpContext httpContext,
         ITenantModules tenantModules,
+        ITenantModuleMenuVisibility menuVisibility,
         CancellationToken cancellationToken)
     {
         // El claim directo y no IExecutionContext.TenantId, que tira 500 sin claim
@@ -45,8 +46,12 @@ public static class TenantModulesEndpoints
         }
 
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
+        // Sin tenant (stub de desarrollo) no hay filas que consultar: nada escondido.
+        var hidden = modules is null
+            ? new HashSet<TenantModuleKey>()
+            : await menuVisibility.ListHiddenAsync(tenantId, cancellationToken);
         return Results.Ok(TenantModulesResponse.From(
-            tenantId, modules, QepAuthenticationMode.IsDevelopmentStub(user)));
+            tenantId, modules, QepAuthenticationMode.IsDevelopmentStub(user), hidden));
     }
 }
 
@@ -63,7 +68,8 @@ public sealed record TenantModulesResponse(Guid TenantId, IReadOnlyList<TenantMo
     /// que el stub hace con los permisos; bajo cualquier otro, todo apagado y sin contratar, el mismo
     /// fail closed de <c>AuthorizationService</c>: la pantalla y los permisos dicen lo mismo.
     /// </summary>
-    public static TenantModulesResponse From(Guid tenantId, TenantModuleSet? modules, bool isDevelopmentStub)
+    public static TenantModulesResponse From(
+        Guid tenantId, TenantModuleSet? modules, bool isDevelopmentStub, IReadOnlySet<TenantModuleKey> hiddenInMenu)
     {
         var set = modules ?? (isDevelopmentStub
             ? TenantModuleSet.FromStored(TenantModuleKeys.All)
@@ -76,7 +82,8 @@ public sealed record TenantModulesResponse(Guid TenantId, IReadOnlyList<TenantMo
                     key.Value,
                     set.IsEnabled(key),
                     set.IsContracted(key),
-                    set.MissingDependencies(key).Select(dependency => dependency.Value).ToArray()))
+                    set.MissingDependencies(key).Select(dependency => dependency.Value).ToArray(),
+                    hiddenInMenu.Contains(key)))
                 .ToArray());
     }
 }
@@ -87,8 +94,12 @@ public sealed record TenantModulesResponse(Guid TenantId, IReadOnlyList<TenantMo
 /// <param name="MissingDependencies">Las causas raíz —dependencias transitivas sin contratar—, sólo
 /// con <c>Contracted</c> y sin <c>Enabled</c>. Así la pantalla nombra lo que hay que contratar y no
 /// un intermediario que ya está contratado. Viaja por clave: las etiquetas las tiene la SPA.</param>
+/// <param name="HiddenInMenu">Spec 2026-12-05: lo guardado en <c>hidden_in_menu</c>; <c>false</c> sin fila. Sólo presentación:
+/// la pantalla esconde la entrada del menú, pero <c>Enabled</c> sigue diciendo si el módulo se puede usar (p. ej. Catálogo
+/// escondido sigue prendido porque Compras depende de él).</param>
 public sealed record TenantModuleResponse(
     string Key,
     bool Enabled,
     bool Contracted,
-    IReadOnlyList<string> MissingDependencies);
+    IReadOnlyList<string> MissingDependencies,
+    bool HiddenInMenu);

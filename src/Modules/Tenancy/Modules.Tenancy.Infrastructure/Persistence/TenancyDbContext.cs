@@ -192,6 +192,10 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         module.Property(value => value.StatusChangedAt)
             .HasColumnName("status_changed_at")
             .HasDefaultValueSql("now()");
+        // Spec 2026-12-05: aditiva. HasDefaultValue(false) para que un pod viejo que inserta sin la columna no falle durante el rollout.
+        module.Property(value => value.HiddenInMenu)
+            .HasColumnName("hidden_in_menu")
+            .HasDefaultValue(false);
         module.HasOne<Tenant>().WithMany()
             .HasForeignKey(value => value.TenantId)
             .OnDelete(DeleteBehavior.Cascade);

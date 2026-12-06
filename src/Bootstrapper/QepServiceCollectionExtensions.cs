@@ -194,6 +194,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
             ChangeWorkspaceCreationHandler>();
         services.AddScoped<
+            ICommandHandler<ChangeModuleMenuVisibilityCommand, OperatorTenantDetailDto>,
+            ChangeModuleMenuVisibilityHandler>();
+        services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
         services.AddScoped<
