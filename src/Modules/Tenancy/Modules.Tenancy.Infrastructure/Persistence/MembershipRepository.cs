@@ -49,7 +49,8 @@ internal sealed class MembershipRepository(TenancyDbContext dbContext) : IMember
             select new ActiveTenantSummary(
                 tenant.Id.Value,
                 tenant.DisplayName,
-                EF.Property<List<string>>(membership, "_roles")))
+                EF.Property<List<string>>(membership, "_roles"),
+                membership.DisplayName))
             .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<Membership>> ListByUserAsync(
