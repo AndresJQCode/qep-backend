@@ -1,0 +1,165 @@
+using Modules.Wms.Domain.Warehousing;
+
+namespace Modules.Wms.Application;
+
+/// <summary>Una hoja dibujable con todo lo calculado: lo que la lista y la ficha comparten.</summary>
+internal sealed record LayoutLeaf(
+    LayoutLocationFact Location,
+    Guid ElementId,
+    int Level,
+    int Position,
+    IReadOnlyList<Guid> AncestorIds,
+    decimal Units,
+    decimal Reserved,
+    int HandlingUnitCount,
+    IReadOnlyList<Guid> VariantIds,
+    LayoutDisplayState State,
+    decimal OccupancyPct);
+
+internal sealed class LayoutBinFilter
+{
+    public Guid? ZoneId { get; init; }
+
+    public Guid? AisleId { get; init; }
+
+    public Guid? RackId { get; init; }
+
+    public LocationRole? Role { get; init; }
+
+    public LayoutDisplayState? DisplayState { get; init; }
+
+    public Guid? VariantId { get; init; }
+
+    public bool OnlyWithStock { get; init; }
+
+    public bool OnlyEmpty { get; init; }
+}
+
+/// <summary>
+/// El plano visto como ubicaciones (spec 2026-12-06 §4), en memoria y sin base: arma el árbol una vez y calcula elemento, nivel, posición
+/// y estado de cada hoja. Por eso leer 5.000 ubicaciones cuesta las tres consultas del almacén y no una por ubicación.
+/// </summary>
+internal static class LayoutBinProjector
+{
+    public static IReadOnlyList<LayoutLeaf> Project(
+        IReadOnlyList<LayoutLocationFact> locations,
+        IReadOnlyDictionary<Guid, Guid> elementByLocation,
+        IReadOnlyDictionary<Guid, LayoutStockFact> stockByLocation)
+    {
+        ArgumentNullException.ThrowIfNull(locations);
+        ArgumentNullException.ThrowIfNull(elementByLocation);
+        ArgumentNullException.ThrowIfNull(stockByLocation);
+
+        var byId = locations.ToDictionary(location => location.Id);
+        var leafKinds = new[] { LocationKind.Bin, LocationKind.Dock };
+        var isLeaf = (LayoutLocationFact location) => !location.IsVirtual && leafKinds.Contains(location.Kind);
+
+        // El orden de los hermanos es por código ordinal: el mismo que verá quien genere la estantería.
+        var position = locations
+            .Where(isLeaf)
+            .GroupBy(location => location.ParentId ?? Guid.Empty)
+            .SelectMany(group => group
+                .OrderBy(location => location.Code, StringComparer.Ordinal)
+                .Select((location, index) => (location.Id, Ordinal: index + 1)))
+            .ToDictionary(entry => entry.Id, entry => entry.Ordinal);
+
+        var levelOrdinal = locations
+            .Where(location => location.Kind == LocationKind.Level)
+            .GroupBy(location => location.ParentId ?? Guid.Empty)
+            .SelectMany(group => group
+                .OrderBy(location => location.Code, StringComparer.Ordinal)
+                .Select((location, index) => (location.Id, Ordinal: index + 1)))
+            .ToDictionary(entry => entry.Id, entry => entry.Ordinal);
+
+        var leaves = new List<LayoutLeaf>();
+        foreach (var location in locations.Where(isLeaf).OrderBy(location => location.Path, StringComparer.Ordinal))
+        {
+            Guid? elementId = null;
+            var level = 1;
+            var levelFound = false;
+            var ancestors = new List<Guid>();
+
+            var current = location;
+            var guard = 0;
+            while (true)
+            {
+                if (elementId is null && elementByLocation.TryGetValue(current.Id, out var element))
+                {
+                    elementId = element;
+                }
+
+                if (current.Id != location.Id)
+                {
+                    ancestors.Add(current.Id);
+                    if (!levelFound && current.Kind == LocationKind.Level && levelOrdinal.TryGetValue(current.Id, out var ordinal))
+                    {
+                        level = ordinal;
+                        levelFound = true;
+                    }
+                }
+
+                // Un padre fuera de la lista o un ciclo (no debería existir) corta el recorrido en vez de colgarlo.
+                if (current.ParentId is not { } parentId || !byId.TryGetValue(parentId, out var parent) || ++guard > locations.Count)
+                {
+                    break;
+                }
+
+                current = parent;
+            }
+
+            if (elementId is null)
+            {
+                continue;
+            }
+
+            stockByLocation.TryGetValue(location.Id, out var stock);
+            var units = stock?.OnHand ?? 0m;
+            var reserved = stock?.Reserved ?? 0m;
+            leaves.Add(new LayoutLeaf(
+                location,
+                elementId.Value,
+                level,
+                position.GetValueOrDefault(location.Id, 1),
+                ancestors,
+                units,
+                reserved,
+                stock?.HandlingUnitCount ?? 0,
+                stock?.VariantIds ?? [],
+                LayoutDisplayStates.Decide(location.Status, location.Role, location.AllowsStorage, location.MaxUnits, units, reserved),
+                LayoutDisplayStates.OccupancyPct(location.MaxUnits, units)));
+        }
+
+        return leaves;
+    }
+
+    /// <summary>Los totales de todas las hojas (sin filtros): <c>occupancyPct</c> es el porcentaje de hojas con existencias.</summary>
+    public static LayoutBinTotalsDto TotalsOf(IReadOnlyList<LayoutLeaf> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+
+        var all = leaves.Count;
+        var withStock = leaves.Count(leaf => leaf.Units > 0);
+        return new LayoutBinTotalsDto(
+            all,
+            leaves.Count(leaf => leaf.State == LayoutDisplayState.Available),
+            leaves.Count(leaf => leaf.State is LayoutDisplayState.Occupied or LayoutDisplayState.Partial or LayoutDisplayState.Reserved),
+            leaves.Count(leaf => leaf.State == LayoutDisplayState.Blocked),
+            all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero));
+    }
+
+    public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+        ArgumentNullException.ThrowIfNull(filter);
+
+        return leaves.Where(leaf =>
+            (filter.ZoneId is not { } zone || leaf.AncestorIds.Contains(zone))
+            && (filter.AisleId is not { } aisle || leaf.AncestorIds.Contains(aisle))
+            && (filter.RackId is not { } rack || leaf.AncestorIds.Contains(rack))
+            && (filter.Role is not { } role || leaf.Location.Role == role)
+            && (filter.DisplayState is not { } state || leaf.State == state)
+            && (filter.VariantId is not { } variant || leaf.VariantIds.Contains(variant))
+            && (!filter.OnlyWithStock || leaf.Units > 0)
+            && (!filter.OnlyEmpty || leaf.Units <= 0));
+    }
+}
