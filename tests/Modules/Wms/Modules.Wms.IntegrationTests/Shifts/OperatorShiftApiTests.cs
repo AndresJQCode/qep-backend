@@ -173,7 +173,8 @@ public sealed class OperatorShiftApiTests
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(
                 context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseShiftSchedules", StringComparison.Ordinal)), Ct);
-            await migrator.MigrateAsync(null, Ct);
+            // Hasta antes de DeleteExistingWarehouses, que borraría bodegas y disponibilidad sembradas (WmsMigrationRewind).
+            await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
         }
 
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts"));
@@ -210,7 +211,8 @@ public sealed class OperatorShiftApiTests
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(
                 context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseShiftSchedules", StringComparison.Ordinal)), Ct);
-            await migrator.MigrateAsync(null, Ct);
+            // Hasta antes de DeleteExistingWarehouses, que borraría bodegas y disponibilidad sembradas (WmsMigrationRewind).
+            await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
         }
 
         Assert.Equal(

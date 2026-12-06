@@ -48,7 +48,7 @@ public sealed class InboundReceivingMigrationTests
             .Options);
 
     // Baja Wms a la migración anterior a la de recepción, deja que `arrange` toque las bodegas y vuelve a subir: el host ya migró todo
-    // a la última. MigrateAsync(null) sube a la última; sin argumento no migra.
+    // a la última. Sube sólo hasta antes de DeleteExistingWarehouses, que borraría las bodegas sembradas (WmsMigrationRewind).
     private static async Task RewindAndMigrateAsync(string connectionString, Func<Task> arrange)
     {
         await using var context = NewContext(connectionString);
@@ -56,7 +56,7 @@ public sealed class InboundReceivingMigrationTests
         await migrator.MigrateAsync(
             context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseReceivingLocationIds", StringComparison.Ordinal)), Ct);
         await arrange();
-        await migrator.MigrateAsync(null, Ct);
+        await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
     }
 
     private static Task<Guid> DockOfAsync(PostgreSqlContainer database, Guid warehouseId) =>
