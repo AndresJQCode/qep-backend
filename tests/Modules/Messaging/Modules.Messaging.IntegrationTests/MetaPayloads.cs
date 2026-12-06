@@ -170,6 +170,58 @@ internal static class MetaPayloads
         return Messages(phoneNumberId, "15550000000", UserIdFor(waId), waId, "Laura", message);
     }
 
+    /// <summary>Un sticker entrante con la forma real de Meta (<c>type: "sticker"</c>, con <c>animated</c> y la <c>url</c> de lookaside).</summary>
+    public static string InboundSticker(string phoneNumberId, string waId, string wamid, long timestamp, string mediaId, bool animated = false) =>
+        Messages(
+            phoneNumberId,
+            "15550000000",
+            UserIdFor(waId),
+            waId,
+            "Laura",
+            new JsonObject
+            {
+                ["from"] = waId,
+                ["from_user_id"] = UserIdFor(waId),
+                ["id"] = wamid,
+                ["timestamp"] = Seconds(timestamp),
+                ["type"] = "sticker",
+                ["sticker"] = new JsonObject
+                {
+                    ["id"] = mediaId,
+                    ["mime_type"] = "image/webp",
+                    ["sha256"] = "c2hhMjU2",
+                    ["animated"] = animated,
+                    ["url"] = "https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=" + mediaId,
+                },
+            });
+
+    /// <summary>Una reacción entrante con la forma real de Meta. Con <paramref name="emoji"/> nulo viaja sin <c>emoji</c>: es el aviso
+    /// de que el contacto quitó su reacción.</summary>
+    public static string InboundReaction(string phoneNumberId, string waId, string wamid, long timestamp, string reactedToWamid, string? emoji)
+    {
+        var reaction = new JsonObject { ["message_id"] = reactedToWamid };
+        if (emoji is not null)
+        {
+            reaction["emoji"] = emoji;
+        }
+
+        return Messages(
+            phoneNumberId,
+            "15550000000",
+            UserIdFor(waId),
+            waId,
+            "Laura",
+            new JsonObject
+            {
+                ["from"] = waId,
+                ["from_user_id"] = UserIdFor(waId),
+                ["id"] = wamid,
+                ["timestamp"] = Seconds(timestamp),
+                ["type"] = "reaction",
+                ["reaction"] = reaction,
+            });
+    }
+
     /// <summary>Dos textos del mismo contacto en un solo change, en el orden dado.</summary>
     public static string InboundTwoTexts(string phoneNumberId, string waId, (string Wamid, string Body) first, (string Wamid, string Body) second, long timestamp)
     {

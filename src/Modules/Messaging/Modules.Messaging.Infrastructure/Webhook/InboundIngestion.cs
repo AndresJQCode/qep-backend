@@ -247,7 +247,8 @@ internal static class InboundIngestion
     }
 
     /// <summary>
-    /// Spec 2026-10-21 §5.1: los tipos que el motor puede leer. Stickers, ubicaciones, contactos y reacciones no encolan. Tampoco un
+    /// Spec 2026-10-21 §5.1: los tipos que el motor puede leer. Los stickers y las reacciones con emoji también encolan (tarjeta uFOT8PQV: el bot
+    /// callaba ante ellos); una reacción sin emoji es el contacto quitando la suya y no encola. Las ubicaciones y los contactos tampoco. Ni un
     /// entrante anterior al último que la conversación ya tenía: Meta reintenta una entrega fallida hasta horas después, y la cola
     /// ordena por llegada, no por <c>occurred_at</c>. Precedente 2026-10-22: un «hola» de las 21:42 llegó a las 22:01, detrás de uno de
     /// las 21:56 que el bot ya había contestado, y el bot lo contestó de nuevo sin que el cliente escribiera. El mismo segundo sí encola:
@@ -259,8 +260,10 @@ internal static class InboundIngestion
         && (state.AutomationStatus is "None" or "Active"
             || state.AutomationStatus == "Paused" && state.AutomationPauseReason is "AdvisorTook" or "AdvisorReplied" or "AdvisorTransferred")
         && (state.OldLastInboundAt is null || message.OccurredAt >= state.OldLastInboundAt)
-        && message.Kind is MessageKind.Text or MessageKind.Interactive or MessageKind.Image or MessageKind.Document
-            or MessageKind.Video or MessageKind.Audio or MessageKind.Unsupported;
+        && (message.Kind is MessageKind.Text or MessageKind.Interactive or MessageKind.Image or MessageKind.Document
+                or MessageKind.Video or MessageKind.Audio or MessageKind.Unsupported or MessageKind.Sticker
+            // Una reacción sin emoji es el aviso de Meta de que el contacto quitó la suya: no es un mensaje para el bot.
+            || message.Kind == MessageKind.Reaction && !string.IsNullOrWhiteSpace(message.Text));
 
     /// <summary>
     /// Spec 2026-10-29 §6.1: qué procesador recibe la fila. Una conversación con el asistente <c>Active</c> termina con el bot con que empezó

@@ -821,6 +821,47 @@ public sealed class AutomationInboxTests
         Assert.Equal(0L, await InboxCountAsync(f));
     }
 
+    // Tarjeta uFOT8PQV: un sticker o una reacción con emoji son un mensaje del contacto y el bot los lee (el emoji escrito ya se encolaba).
+    [Fact]
+    public async Task AStickerIsEnqueued()
+    {
+        await using var database = await StartDatabaseAsync();
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        await PostAsync(f, MetaPayloads.InboundSticker("111", "573001234567", "w1", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600, "sticker-1"));
+
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 6"));
+        Assert.Equal(1L, await InboxCountAsync(f));
+    }
+
+    [Fact]
+    public async Task AReactionWithAnEmojiIsEnqueued()
+    {
+        await using var database = await StartDatabaseAsync();
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w1", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600, "wamid.AAA", "❤️"));
+
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
+        Assert.Equal(1L, await InboxCountAsync(f));
+    }
+
+    [Fact]
+    public async Task AReactionWithoutEmojiIsNotEnqueued()
+    {
+        await using var database = await StartDatabaseAsync();
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        // Sin emoji: Meta avisa que el contacto quitó su reacción. El mensaje se guarda como siempre; sólo no despierta al bot.
+        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w1", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600, "wamid.AAA", null));
+
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
+        Assert.Equal(0L, await InboxCountAsync(f));
+    }
+
     // Owner, 2026-11-16: el toque de un botón de la encuesta de Soporte no despierta al bot. Entra y cita a la plantilla como siempre
     // (Soporte lo lee del hilo); sólo no se encola. El toque de cualquier otra plantilla sí se encola. La plantilla se reconoce por el
     // tipo de su fila (SupportSurvey), unida por el nombre y el idioma que guarda el details del mensaje saliente.
