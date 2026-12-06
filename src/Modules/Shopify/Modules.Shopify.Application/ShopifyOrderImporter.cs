@@ -285,6 +285,26 @@ public sealed class ShopifyOrderImporter(
         return $"{connection.ShopId}:{shopifyOrderId}";
     }
 
+    /// <summary>Spec 2026-12-05 §3.4: la inversa exacta de <see cref="ExternalKey"/>, el <c>shopId</c> de la clave externa de un
+    /// pedido, para que el formato viva en un solo lugar. Una clave que <see cref="ExternalKey"/> no pudo armar (sin <c>:</c>, sin
+    /// tienda o sin un id de pedido numérico) no tiene tienda: <c>null</c>, nunca una excepción.</summary>
+    public static string? ShopIdOf(string externalKey)
+    {
+        if (string.IsNullOrEmpty(externalKey))
+        {
+            return null;
+        }
+
+        // El id del pedido es un long y nunca lleva ':'; se corta en el último para no depender de la forma del shopId.
+        var separator = externalKey.LastIndexOf(':');
+        return separator > 0
+            && long.TryParse(
+                externalKey.AsSpan(separator + 1), System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.InvariantCulture, out _)
+                ? externalKey[..separator]
+                : null;
+    }
+
     /// <summary>§6.2.2 pasos 4 y 5, con la regla de <see cref="ShopifyShippingResolver"/> (la misma del planificador de cambios).</summary>
     private Task<ShopifyShippingResult> ShippingAsync(
         Guid tenantId, ShopifyOrderSnapshot snapshot, string currency, bool chargesVat, CancellationToken cancellationToken) =>
@@ -496,7 +516,9 @@ public sealed class ShopifyOrderImporter(
             shippingResult.Draft,
             ExternalKey(connection, snapshot.OrderId),
             shippingResult.UnrecognizedTitle,
-            Blank(snapshot.Note));
+            Blank(snapshot.Note),
+            // Spec 2026-12-05 §3.2: tal cual; la normaliza Quotations. Un snapshot releído del espejo no la trae (JsonIgnore).
+            snapshot.BrowserIp);
 
     /// <summary>§6.2.3 paso 2 (H24): las pasarelas unidas con <c>", "</c> y recortadas al ancho de la columna.</summary>
     private static string? PaymentMethod(IReadOnlyList<string> gateways)

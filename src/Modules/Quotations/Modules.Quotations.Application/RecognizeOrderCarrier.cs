@@ -113,7 +113,8 @@ public sealed class RecognizeOrderCarrierHandler(
         {
             order.SetShipping(after, updatedBy, now);
             // PartiesChanged y la misma acción de auditoría que la edición del envío (SaveOrderEditsHandler).
-            if (OrderChangeSummary.ShippingChanged(before, order.ShippingDetails, format) is { } summary)
+            if (OrderChangeSummary.ShippingChanged(
+                    before, order.PaymentMode, order.ShippingDetails, order.PaymentMode, format) is { } summary)
             {
                 orderRepository.AddHistoryEntry(OrderHistoryEntry.Create(
                     OrderHistoryEntryId.New(), order.Id, OrderHistoryEventType.PartiesChanged, updatedBy, summary, now));

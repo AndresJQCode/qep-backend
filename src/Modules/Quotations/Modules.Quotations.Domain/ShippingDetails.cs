@@ -2,9 +2,10 @@ namespace Modules.Quotations.Domain;
 
 /// <summary>
 /// La entrega por envío de una cotización o un pedido (spec 2026-10-17 flete §5.1): transportadora, cómo se
-/// cobra el envío, su valor con IVA incluido, la tasa con la que se descompone y si el pedido se cobra
-/// contraentrega. Transportadora y modo son independientes y opcionales (decisión 11), y la contraentrega
-/// no exige transportadora (decisión 12).
+/// cobra el envío, su valor con IVA incluido y la tasa con la que se descompone. Transportadora y modo son
+/// independientes y opcionales (decisión 11). La contraentrega ya no vive acá: es un medio de pago
+/// (<see cref="PaymentMode"/>, spec 2026-12-05) y entra al agregado por su propio camino; sigue sin exigir
+/// transportadora (decisión 12).
 ///
 /// Que la transportadora exista, esté activa y haga recaudo, y cuál es la tasa del tenant, lo resuelve
 /// Application (<c>ShippingResolver</c>): el dominio sólo valida la coherencia (<see cref="Validated"/>).
@@ -14,12 +15,11 @@ public sealed record ShippingDetails(
     string? CarrierName,
     FreightChargeMode? ChargeMode,
     decimal FreightAmount,
-    int FreightTaxPercentage,
-    bool CashOnDelivery)
+    int FreightTaxPercentage)
 {
     /// <summary>Sin envío registrado: lo que tiene un documento con recogida en tienda o al que nadie le
     /// cargó envío.</summary>
-    public static ShippingDetails None { get; } = new(null, null, null, 0m, 0, false);
+    public static ShippingDetails None { get; } = new(null, null, null, 0m, 0);
 
     /// <summary>
     /// Las reglas de coherencia de spec §5.2, las mismas en los dos agregados; <paramref name="errorPrefix"/>
@@ -32,7 +32,7 @@ public sealed record ShippingDetails(
         {
             throw new QuotationsDomainException(
                 $"{errorPrefix}.shipping_not_allowed_on_pickup",
-                "A store pickup cannot carry a carrier, a freight or cash on delivery.");
+                "A store pickup cannot carry a carrier or a freight.");
         }
 
         var itemizesTax = QuotationItem.ItemizesTaxIn(currency);

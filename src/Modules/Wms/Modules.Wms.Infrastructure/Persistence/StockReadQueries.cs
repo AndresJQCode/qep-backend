@@ -129,6 +129,21 @@ internal sealed class StockReadQueries(WmsDbContext dbContext) : IStockReadQueri
         return rows.Single();
     }
 
+    public async Task<decimal> FindUnreservedAsync(Guid tenantId, StockKey key, CancellationToken cancellationToken)
+    {
+        var status = key.Status.ToString();
+        var lot = key.LotId;
+        var rows = await dbContext.Database.SqlQuery<decimal>(
+            $"""
+            SELECT COALESCE(SUM(on_hand - reserved), 0) AS "Value"
+            FROM wms.stock_balances
+            WHERE tenant_id = {tenantId} AND owner_id = {key.OwnerId} AND location_id = {key.LocationId}
+              AND variant_id = {key.VariantId} AND lot_id IS NOT DISTINCT FROM {lot}::uuid AND status = {status}
+              AND handling_unit_id IS NULL
+            """).ToListAsync(cancellationToken);
+        return rows.Single();
+    }
+
     public async Task LockBalancesAsync(Guid tenantId, IReadOnlyCollection<StockKey> keys, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(keys);

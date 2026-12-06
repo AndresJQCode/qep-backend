@@ -75,7 +75,12 @@ internal sealed partial class TaskWorld
 
     public IPutawayCandidateReader CandidateReader() => new FakeCandidates(this);
 
-    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles());
+    public PutawaySuggester Suggester() => new(CandidateReader(), Profiles(), IncidentRepository(), HandlingUnitRepository());
+
+    /// <summary>Cuántas veces se pidió una consulta de candidatas por línea (<c>FindAsync</c>) y cuántas en lote (<c>FindForLinesAsync</c>).</summary>
+    public int PutawaySingleReads { get; set; }
+
+    public int PutawayBatchReads { get; set; }
 
     private sealed class FakeCandidates(TaskWorld world) : IPutawayCandidateReader
     {
@@ -87,13 +92,31 @@ internal sealed partial class TaskWorld
             Guid? lotId,
             IReadOnlyCollection<Guid> excludedLocationIds,
             IReadOnlyCollection<Guid>? onlyLocationIds,
-            CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
+            CancellationToken cancellationToken)
+        {
+            world.PutawaySingleReads++;
+            return Task.FromResult<IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>(
             [
                 .. world.PutawayCandidates.Where(candidate =>
                     !excludedLocationIds.Contains(candidate.Id.Value)
                     && (onlyLocationIds is null || onlyLocationIds.Contains(candidate.Id.Value))),
             ]);
+        }
+
+        public Task<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>> FindForLinesAsync(
+            Guid tenantId,
+            Guid warehouseId,
+            Guid ownerId,
+            IReadOnlyCollection<PutawayLineKey> keys,
+            IReadOnlyCollection<Guid> onlyLocationIds,
+            CancellationToken cancellationToken)
+        {
+            world.PutawayBatchReads++;
+            IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate> found =
+                [.. world.PutawayCandidates.Where(candidate => onlyLocationIds.Contains(candidate.Id.Value))];
+            return Task.FromResult<IReadOnlyDictionary<PutawayLineKey, IReadOnlyList<Modules.Wms.Domain.Tasks.PutawayCandidate>>>(
+                keys.ToDictionary(key => key, _ => found));
+        }
     }
 
     public OperatorLineRunner LineRunner(string? key = "key-1") =>
@@ -118,7 +141,7 @@ internal sealed partial class TaskWorld
     public List<Incident> Incidents { get; } = [];
 
     public TaskIncidentRecorder IncidentRecorder() =>
-        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay());
+        new(new FakeIncidents(this), new FakeEvidence(), new FakeProfiles(this), new FakeTasks(this), new FakeUnitOfWork(this), NumberingDay(), Warehouses());
 
     public static WmsNumberingDay NumberingDay() => new(new FakeTenantClock());
 
@@ -248,6 +271,8 @@ internal sealed partial class TaskWorld
             return Task.CompletedTask;
         }
 
+        public void DiscardPendingChanges() => world.Log.Add("discard");
+
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
             world.Log.Add("save");
@@ -274,6 +299,17 @@ internal sealed partial class TaskWorld
     private sealed class FakeIncidents(TaskWorld world) : IIncidentRepository
     {
         public void Add(Incident incident) => world.Incidents.Add(incident);
+
+        public Task<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>> ListOpenReceivingIdsByHandlingUnitAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyCollection<Guid>>>(world.Incidents
+                .Where(incident => incident.TenantId == tenantId
+                    && incident.HandlingUnitId is { } unit
+                    && handlingUnitIds.Contains(unit)
+                    && IncidentCatalog.IsReceiving(incident.Type)
+                    && incident.Status is IncidentStatus.Open or IncidentStatus.InReview)
+                .GroupBy(incident => incident.HandlingUnitId!.Value)
+                .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)[.. group.Select(incident => incident.Id)]));
 
         public Task<Incident?> GetWithEventsAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(world.Incidents.Find(incident => incident.TenantId == tenantId && incident.Id == id));
@@ -386,6 +422,20 @@ internal sealed partial class TaskWorld
             world.Tasks.Find(task => task.TenantId == tenantId && task.Id == id);
 
         public void Add(WarehouseTask task) => world.Tasks.Add(task);
+
+        public Task<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>> FindOpenHandlingUnitPutawaysAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>>(world.Tasks
+                .Where(task => task.TenantId == tenantId
+                    && task.Type == WarehouseTaskType.Putaway
+                    && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled))
+                .SelectMany(task => task.Lines
+                    .Where(line => line.Status == TaskLineStatus.Open
+                        && line.IsHandlingUnitLine
+                        && handlingUnitIds.Contains(line.HandlingUnitId!.Value))
+                    .Select(line => (Unit: line.HandlingUnitId!.Value, Ref: new HandlingUnitPutawayRef(task.Id, task.Number))))
+                .GroupBy(row => row.Unit)
+                .ToDictionary(group => group.Key, group => group.First().Ref));
 
         public Task<TaskOrigin?> FindOriginAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
             Task.FromResult(Find(tenantId, taskId) is { } task ? new TaskOrigin(task.Type, task.SourceType, task.SourceId) : null);
@@ -561,7 +611,7 @@ internal sealed partial class TaskWorld
             Guid locationId,
             Guid variantId,
             Guid? lotId,
-            Modules.Wms.Domain.Inventory.StockStatus stockStatus,
+            IReadOnlyCollection<Modules.Wms.Domain.Inventory.StockStatus> stockStatuses,
             CancellationToken cancellationToken) =>
             Task.FromResult(world.Tasks
                 .Where(task => task.TenantId == tenantId
@@ -573,7 +623,7 @@ internal sealed partial class TaskWorld
                         && line.FromLocationId.Value == locationId
                         && line.VariantId == variantId
                         && line.LotId?.Value == lotId
-                        && line.StockStatus == stockStatus))
+                        && stockStatuses.Contains(line.StockStatus)))
                 .Select(task => (Guid?)task.Id)
                 .FirstOrDefault());
 

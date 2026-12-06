@@ -3,7 +3,8 @@ using Modules.Wms.Application;
 namespace Modules.Wms.Infrastructure.Pdf;
 
 /// <summary>
-/// Las etiquetas de placa (spec T7 §6.1): una por página de 100×60 mm, con el código en Code 128, el pedido y el cliente. Como
+/// Las etiquetas de placa (spec T7 §6.1): una por página de 100×60 mm, con el código en Code 128, el pedido y el cliente (o, en una placa de
+/// recepción, la orden de compra y el proveedor, T3b §5.3) y el tipo («Caja» o «Palet»). Como
 /// <see cref="LocationLabelRenderer"/>: la plantilla Typst viaja adentro del ensamblado y los datos van aparte por <see cref="IWmsPdfGateway"/>.
 /// </summary>
 internal sealed class HandlingUnitLabelRenderer(IWmsPdfGateway gateway) : IHandlingUnitLabelRenderer
@@ -14,11 +15,19 @@ internal sealed class HandlingUnitLabelRenderer(IWmsPdfGateway gateway) : IHandl
     {
         ArgumentNullException.ThrowIfNull(labels);
 
-        // Los nombres en minúscula inicial son el contrato con la plantilla (item.code, item.orderNumber, item.customerName): renombrar una
-        // propiedad compila y deja la etiqueta en blanco sin que nada falle.
+        // Los nombres en minúscula inicial son el contrato con la plantilla (item.code, item.orderNumber, item.customerName y, desde T3b,
+        // item.kind, item.purchaseOrderNumber, item.supplierName): renombrar una propiedad compila y deja la etiqueta en blanco sin que nada falle.
         var data = new
         {
-            labels = labels.Select(label => new { code = label.Code, orderNumber = label.OrderNumber, customerName = label.CustomerName }).ToArray(),
+            labels = labels.Select(label => new
+            {
+                code = label.Code,
+                orderNumber = label.OrderNumber,
+                customerName = label.CustomerName,
+                kind = label.Kind,
+                purchaseOrderNumber = label.PurchaseOrderNumber,
+                supplierName = label.SupplierName,
+            }).ToArray(),
         };
         var warehouseCode = labels.Count > 0 ? labels[0].WarehouseCode : "bodega";
         return gateway.RenderAsync(Template, data, $"placas-{warehouseCode}.pdf", ct);

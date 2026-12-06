@@ -88,7 +88,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         InScopeAsync(provider => provider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenantId, id, Ct));
 
     private static EmployeeResult ResultOf(
-        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null)
+        Guid employeeId, string name, decimal salary, int vacationDays = 0, IReadOnlyList<VacationPhoto>? photos = null, int absenceDays = 0)
     {
         PayrollLine[] lines =
         [
@@ -99,7 +99,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
                 new LineTrace("techo100(IBC × 4 %)", [], [], "Exonerado")),
         ];
         var liquidation = new EmployeeLiquidation(
-            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? []);
+            employeeId, 15, true, false, lines, PayrollSummary.From(lines), MonthAccumulators.Empty with { WorkedDays = 15 }, "2026.11.1", vacationDays, photos ?? [], absenceDays);
         return new EmployeeResult(
             employeeId, "CC", "1020304050", name, "Analista", "Bodega - Principal", liquidation, "fp-" + name,
             new Dictionary<Guid, decimal> { [Commissions] = 100_000m });
@@ -283,6 +283,32 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(1m, Assert.Single(loaded.Inputs).Amount);
     }
 
+    // Two first notes of the same employee at once: the second INSERT hits PK_period_notes before the UPDATE of periods can raise the
+    // concurrency token, so it must be translated to the same 412 and not leak as a 500.
+    [Fact]
+    public async Task TwoFirstNotesOfTheSameEmployeeAreAConcurrencyConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var period = NewPeriod(tenant);
+        await AddAsync(period);
+        var employee = Guid.NewGuid();
+
+        await using var firstScope = _world.Factory.Services.CreateAsyncScope();
+        await using var secondScope = _world.Factory.Services.CreateAsyncScope();
+        var first = (await firstScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        var second = (await secondScope.ServiceProvider.GetRequiredService<IPayrollPeriodRepository>().FindAsync(tenant, period.Id, Ct))!;
+        first.ReplaceInputs(employee, [], Ana, Now, "Primera");
+        second.ReplaceInputs(employee, [], Ana, Now, "Segunda");
+
+        await SaveAsync(firstScope.ServiceProvider);
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => SaveAsync(secondScope.ServiceProvider));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        var loaded = await LoadAsync(tenant, period.Id);
+        Assert.Equal(2, loaded!.Version);
+        Assert.Equal("Primera", loaded.NoteOf(employee));
+    }
+
     [Fact]
     public async Task APeriodOfAnUnknownCompanyViolatesTheForeignKey()
     {
@@ -425,6 +451,85 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         await AddAsync(NewVacation(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2027, 1, 5)));
     }
 
+    private Vacation NewCompensated(Guid tenantId, Guid employeeId, DateOnly paymentDate, decimal days) =>
+        Vacation.Create(
+            VacationId.New(), tenantId, _world.CompanyId, employeeId, VacationOrigin.Qep, paymentDate, paymentDate, 0, paymentDate, null, [],
+            Now, VacationKind.Compensated, days);
+
+    // Exactly the columns the previous version names: the row is an enjoyed vacation without compensated days (spec «Migración»).
+    [Fact]
+    public async Task AddVacationKindKeepsRowsAsEnjoyed()
+    {
+        var tenant = Guid.NewGuid();
+        var id = Guid.CreateVersion7();
+        await InScopeAsync(async provider =>
+        {
+            var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.vacations
+                    (id, tenant_id, company_id, employee_id, origin, start_date, end_date, business_days, return_date, version, created_at, updated_at)
+                VALUES ({id}, {tenant}, {_world.CompanyId}, {Guid.NewGuid()}, 'Qep', {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)},
+                    5, {new DateOnly(2026, 12, 21)}, 1, now(), now())
+                """,
+                Ct);
+        });
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IVacationRepository>().FindAsync(tenant, new VacationId(id), Ct));
+
+        Assert.Equal(VacationKind.Enjoyed, found!.Kind);
+        Assert.Null(found.CompensatedDays);
+    }
+
+    [Fact]
+    public async Task ExclusionIgnoresCompensated()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2027, 1, 5)));
+
+        // Inside the enjoyed range and twice on the same day: the exclusion only looks at the enjoyed ones.
+        var compensated = NewCompensated(tenant, employee, new DateOnly(2026, 12, 15), 7.5m);
+        await AddAsync(compensated);
+        await AddAsync(NewCompensated(tenant, employee, new DateOnly(2026, 12, 15), 2m));
+
+        var read = await InScopeAsync(provider => provider.GetRequiredService<IVacationRepository>().FindAsync(tenant, compensated.Id, Ct));
+        Assert.Equal((VacationKind.Compensated, 7.5m), (read!.Kind, read.CompensatedDays));
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewVacation(tenant, employee, new DateOnly(2027, 1, 5), new DateOnly(2027, 1, 10))));
+        Assert.Equal(PayrollErrorCodes.VacationOverlap, exception.Code);
+    }
+
+    [Fact]
+    public async Task TheDatabaseKeepsACompensatedVacationAPayment()
+    {
+        async Task<string?> ViolationOf(string kind, string origin, DateOnly end, decimal? days)
+        {
+            var exception = await Record.ExceptionAsync(() => InScopeAsync(async provider =>
+            {
+                var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
+                await context.Database.ExecuteSqlAsync(
+                    $"""
+                    INSERT INTO payroll.vacations
+                        (id, tenant_id, company_id, employee_id, origin, start_date, end_date, business_days, return_date, version,
+                         created_at, updated_at, kind, compensated_days, previous_month_ibc)
+                    VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {origin},
+                        {new DateOnly(2026, 12, 14)}, {end}, 0, {new DateOnly(2026, 12, 14)}, 1, now(), now(), {kind}, {days},
+                        {(origin == "External" ? 1m : (decimal?)null)})
+                    """,
+                    Ct);
+            }));
+            return (exception as PostgresException)?.ConstraintName;
+        }
+
+        var day = new DateOnly(2026, 12, 14);
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "Qep", day, null));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "External", day, 3m));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Compensated", "Qep", day.AddDays(1), 3m));
+        Assert.Equal("CK_vacations_compensated", await ViolationOf("Enjoyed", "Qep", day, 3m));
+        Assert.Null(await ViolationOf("Compensated", "Qep", day, 3m));
+    }
+
     [Fact]
     public async Task AVacationOfAnUnknownCompanyViolatesTheForeignKey()
     {
@@ -460,7 +565,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         await InScopeAsync(async provider =>
         {
             await provider.GetRequiredService<IPayrollResultStore>()
-                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos)], Ct);
+                .ReplaceAllAsync(tenant, period.Id, [ResultOf(employee, "Ana Pérez", 875_453m, vacationDays: 2, photos: photos, absenceDays: 3)], Ct);
             await SaveAsync(provider);
         });
         var read = await InScopeAsync(provider => provider.GetRequiredService<IPayrollResultStore>().FindAsync(tenant, period.Id, employee, Ct));
@@ -468,6 +573,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         // Block A left `0, []` placeholders when the row is read: a result with days and a photo must come back identical.
         Assert.NotNull(read);
         Assert.Equal(2, read.Liquidation.VacationDays);
+        Assert.Equal(3, read.Liquidation.AbsenceDays);
         var photo = Assert.Single(read.Liquidation.VacationPhotos);
         Assert.Equal(vacationId, photo.VacationId);
         Assert.Equal(3_000_000m, photo.SalaryAtStart);
@@ -583,7 +689,7 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         {
             var context = provider.GetRequiredService<Modules.Payroll.Infrastructure.Persistence.PayrollDbContext>();
             await context.Database.ExecuteSqlAsync(
-                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, summary = summary - 'vacationPay' WHERE period_id = {period.Id.Value}",
+                $"UPDATE payroll.employee_results SET vacation_photos = '[]'::jsonb, vacation_days = 0, absence_days = 0, summary = summary - 'vacationPay' - 'absencePay' WHERE period_id = {period.Id.Value}",
                 Ct);
         });
 
@@ -593,5 +699,6 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(0, read.Liquidation.VacationDays);
         Assert.Empty(read.Liquidation.VacationPhotos);
         Assert.Equal(0m, read.Liquidation.Summary.VacationPay);
+        Assert.Equal((0, 0m), (read.Liquidation.AbsenceDays, read.Liquidation.Summary.AbsencePay));
     }
 }

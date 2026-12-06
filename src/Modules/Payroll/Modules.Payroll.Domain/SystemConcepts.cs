@@ -77,9 +77,25 @@ public static class SystemConcepts
         FactoryDeduction("00000000-0000-0000-0003-000000000010", SystemConceptKey.BeneficiarySocialSecurity, "Seguridad Social Beneficiario"),
         FactoryDeduction("00000000-0000-0000-0003-000000000011", SystemConceptKey.FreeInvestmentLoan, "Libre Inversión"),
         FactoryDeduction("00000000-0000-0000-0003-000000000012", SystemConceptKey.Loan, "Préstamo"),
+        // Spec 2026-12-03: what the employer pays of a social benefit already provisioned (CST art. 249; Ley 50 art. 99). Ingresos con
+        // ids de su serie, pero al final de la tabla: nada de lo que ya existía cambia de posición.
+        Factory("00000000-0000-0000-0002-000000000026", SystemConceptKey.SeverancePayment, "Pago de cesantías"),
+        Factory("00000000-0000-0000-0002-000000000027", SystemConceptKey.SeveranceInterestPayment, "Pago de intereses a las cesantías"),
     ];
 
+    /// <summary>The id of the system «Pago de cesantías».</summary>
+    public static Guid SeverancePaymentId { get; } = Guid.Parse("00000000-0000-0000-0002-000000000026");
+
+    /// <summary>The id of the system «Pago de intereses a las cesantías».</summary>
+    public static Guid SeveranceInterestPaymentId { get; } = Guid.Parse("00000000-0000-0000-0002-000000000027");
+
     public static SystemConcept? Find(Guid id) => All.FirstOrDefault(concept => concept.Id == id);
+
+    /// <summary>
+    /// Is <paramref name="id"/> one of the two system payments of a social benefit? By id only: an own concept with the same name
+    /// keeps its own treatment (it yields, spec 2026-12-03).
+    /// </summary>
+    public static bool IsBenefitPayment(Guid id) => id == SeverancePaymentId || id == SeveranceInterestPaymentId;
 
     private static SystemConcept Overtime(string id, SystemConceptKey key, string name) =>
         new(Guid.Parse(id), key, ConceptKind.Overtime, name, null);

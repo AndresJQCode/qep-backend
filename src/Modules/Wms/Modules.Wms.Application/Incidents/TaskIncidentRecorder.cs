@@ -17,7 +17,8 @@ public sealed class TaskIncidentRecorder(
     IVariantProfileRepository profiles,
     IWarehouseTaskRepository tasks,
     IWmsUnitOfWork unitOfWork,
-    WmsNumberingDay numberingDay)
+    WmsNumberingDay numberingDay,
+    IWarehouseRepository warehouses)
 {
     /// <summary>La clave de stock que un <c>Count</c> de verificación cuenta y, si ya hay uno abierto sobre ella, ese <c>Count</c>
     /// ya bloqueado (con su número, para la historia de la novedad).</summary>
@@ -76,13 +77,18 @@ public sealed class TaskIncidentRecorder(
             return null;
         }
 
+        // Riesgo T8 #3, revisión M2: en el muelle de recepción un conteo cuenta el bin entero (Available y Received juntos, BlindCount), así que
+        // los dos estados comparten count-key y un solo Count abierto: si no, habría dos conteos del mismo bin y cada uno vería la diferencia del
+        // otro. Fuera del muelle cada estado sigue con su clave. La bodega se lee sin bloquear, antes del count-key.
+        var atDock = await BlindCountOnHand.AtReceivingDockAsync(warehouses, tenantId, warehouseId, location, cancellationToken);
         await unitOfWork.LockAsync(
-            $"count-key:{tenantId:D}:{ownerId:D}:{location:D}:{variant:D}:{lot?.ToString("D") ?? "none"}:{status}",
+            $"count-key:{tenantId:D}:{ownerId:D}:{location:D}:{variant:D}:{lot?.ToString("D") ?? "none"}:{BlindCount.CountKeyStatus(status, atDock)}",
             cancellationToken);
 
         Guid? openId = null;
         string? openNumber = null;
-        if (await tasks.FindOpenCountAsync(tenantId, warehouseId, ownerId, location, variant, lot, status, cancellationToken)
+        if (await tasks.FindOpenCountAsync(
+                tenantId, warehouseId, ownerId, location, variant, lot, BlindCount.StatusesCountedWith(status, atDock), cancellationToken)
             is { } candidate
             && await tasks.LockAsync(tenantId, candidate, cancellationToken))
         {
@@ -296,7 +302,16 @@ public sealed class TaskIncidentRecorder(
         var subject = line is null
             ? new IncidentSubject(task.Id, null, null, null, null, null, null, quantity)
             : new IncidentSubject(
-                task.Id, line.Id, line.FromLocationId, line.VariantId, line.LotId, line.StockStatus, null, quantity);
+                task.Id,
+                line.Id,
+                line.FromLocationId,
+                line.VariantId,
+                line.LotId,
+                line.StockStatus,
+                null,
+                quantity,
+                // T4b §5.6: la línea de placa no tiene variante; la placa es lo que aceptar el conflicto vuelve a mover.
+                HandlingUnitId: line.IsHandlingUnitLine ? line.HandlingUnitId : null);
         var inWindow = occurredAt >= now.AddDays(-LedgerEntryRules.MaxPastDays)
             && occurredAt <= now.AddMinutes(LedgerEntryRules.MaxFutureMinutes);
         var number = await incidents.NextNumberAsync(task.TenantId, await numberingDay.OfAsync(task.TenantId, now, cancellationToken), cancellationToken);

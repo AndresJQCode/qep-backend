@@ -19,7 +19,8 @@ public sealed record ConfirmTaskLineCommand(
     decimal Quantity,
     string? OverrideReason,
     DateTimeOffset? OccurredAt,
-    string DeviceId) : ICommand<TaskDto>
+    string DeviceId,
+    IReadOnlyList<string>? Serials = null) : ICommand<TaskDto>
 {
     public static ConfirmTaskLineCommand From(Guid tenantId, Guid taskId, Guid lineId, ConfirmTaskLineRequest request)
     {
@@ -36,7 +37,8 @@ public sealed record ConfirmTaskLineCommand(
             request.Quantity,
             request.OverrideReason,
             request.OccurredAt,
-            request.DeviceId ?? string.Empty);
+            request.DeviceId ?? string.Empty,
+            request.Serials);
     }
 }
 
@@ -53,6 +55,7 @@ public sealed class ConfirmTaskLineValidator : AbstractValidator<ConfirmTaskLine
             .Must(reason => reason is null || reason.Trim().Length <= OverrideReasonMaxLength)
             .WithMessage($"The override reason has at most {OverrideReasonMaxLength} characters.");
         RuleFor(command => command.OccurredAt).NotNull();
+        RuleFor(command => command.Serials).MustBeSerials();
     }
 }
 
@@ -70,6 +73,8 @@ public sealed class ConfirmTaskLineHandler(
     IHandlingUnitRepository units,
     IOutboundOrderRepository outboundOrders,
     IOutboundReservations reservations,
+    HandlingUnitPutawayMover mover,
+    SerialResolver serials,
     IValidator<ConfirmTaskLineCommand> validator)
     : ICommandHandler<ConfirmTaskLineCommand, TaskDto>
 {
@@ -115,6 +120,13 @@ public sealed class ConfirmTaskLineHandler(
             return;
         }
 
+        // T4b §5.4: la línea de un Putaway de placa lleva la placa entera al bin.
+        if (task.Type == WarehouseTaskType.Putaway && line.IsHandlingUnitLine)
+        {
+            await PutawayHandlingUnitAsync(command, occurredAt, context, cancellationToken);
+            return;
+        }
+
         var (to, overrideReason) = await ResolveDestinationAsync(task, line, command, cancellationToken);
         if (line.LotId is { } planned && command.LotId != planned.Value)
         {
@@ -126,9 +138,16 @@ public sealed class ConfirmTaskLineHandler(
             member, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, clock.UtcNow, occurredAt, context.MemberIsBusy);
 
         var owner = task.OwnerId.Value;
+        // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
+        var from = new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId);
+        // Spec serie §6.2: las series escaneadas, una por unidad, desde el origen de la línea (obligatorias en una variante por serie). La línea
+        // que sale de una placa (la devolución de un pedido cancelado, §6.6) no las pide: sin series, el ledger le da todas las de la placa en
+        // esa clave (§5.4), y si la cantidad no las cubre todas responde wms.serial.required (quien mueve una parte escanea).
+        IReadOnlyList<Guid> serialUnitIds = line.HandlingUnitId is not null && command.Serials is not { Count: > 0 }
+            ? []
+            : await serials.ResolveAsync(command.TenantId, from, command.Quantity, command.Serials, cancellationToken);
         var entry = new LedgerEntry(
-            // T7 §5.11: la línea de un Putaway de devolución sale de su placa de origen y llega suelta (la placa se rompe).
-            new StockKey(owner, line.FromLocationId.Value, line.RequireVariant(), lot, line.StockStatus, line.HandlingUnitId),
+            from,
             new StockKey(owner, to, line.RequireVariant(), lot, await ExchangeRules.DestinationStatusAsync(warehouses, task, line, to, cancellationToken)),
             command.Quantity,
             null,
@@ -141,7 +160,8 @@ public sealed class ConfirmTaskLineHandler(
             // muelle a la estación.
             carriesReservation: task.Type is WarehouseTaskType.Replenish or WarehouseTaskType.Exchange or WarehouseTaskType.CrossDock
                 ? line.ReservationId
-                : null);
+                : null,
+            serialUnitIds: serialUnitIds);
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         var posting = await ledger.PostAsync(
             new LedgerBatch(
@@ -246,6 +266,43 @@ public sealed class ConfirmTaskLineHandler(
             cancellationToken);
     }
 
+    /// <summary>
+    /// T4b §5.4 (D-1 opción C): la placa entera del muelle a un bin. El destino se resuelve como en T4 (una sugerida sin motivo; otra con motivo,
+    /// física, de la bodega, que admita almacenamiento y distinta del muelle); la cantidad es 1 (una placa) y no lleva lote. Placa
+    /// <c>FOR UPDATE</c> y comprobación de lista antes de los saldos (<see cref="HandlingUnitPutawayMover"/>), y una sola llamada al ledger que la
+    /// desarma en el bin.
+    /// </summary>
+    private async Task PutawayHandlingUnitAsync(
+        ConfirmTaskLineCommand command, DateTimeOffset occurredAt, OperatorLineContext context, CancellationToken cancellationToken)
+    {
+        var (task, line, member) = (context.Task, context.Line, context.MemberId);
+        var (to, overrideReason) = await ResolveDestinationAsync(task, line, command, cancellationToken);
+        if (command.Quantity != line.QuantityPlanned)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLineInvalid, "Una placa se confirma entera: la cantidad es 1.");
+        }
+
+        if (command.LotId is not null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.TaskLotMismatch, "La línea de una placa no lleva lote: se mueve todo lo que tiene.");
+        }
+
+        var unitId = line.HandlingUnitId ?? throw new InvalidOperationException($"Handling unit putaway line {line.Id} has no handling unit.");
+        var locked = await mover.LockReadyAsync(task.TenantId, unitId, line.FromLocationId.Value, cancellationToken);
+        task.ConfirmLine(member, command.LeaseToken, command.DeviceId, line.Id, command.Quantity, clock.UtcNow, occurredAt, context.MemberIsBusy);
+        await mover.MoveToBinAsync(
+            command.TenantId,
+            task.OwnerId.Value,
+            locked,
+            to,
+            new LedgerDocument("Task", task.Id, line.Id),
+            overrideReason,
+            occurredAt,
+            new LedgerActor(member, LedgerActorType.Human, command.DeviceId.Trim()),
+            context.OperationKey,
+            cancellationToken);
+    }
+
     // El origen es siempre el planeado. Otro destino exige motivo, un tipo que lo admita y una ubicación física de la bodega que
     // admita almacenamiento. Escanear una ubicación sugerida (la planeada o una de las alternativas de un Putaway) no pide motivo.
     private async Task<(Guid To, string? OverrideReason)> ResolveDestinationAsync(
@@ -290,8 +347,7 @@ public sealed class ConfirmTaskLineHandler(
     {
         var warehouse = await warehouses.GetAsync(task.TenantId, task.WarehouseId, cancellationToken)
             ?? throw WmsNotFound.Warehouse(task.WarehouseId.Value);
-        return warehouse.FindLocation(new LocationId(locationId)) is
-            { IsVirtual: false, Status: LocationStatus.Active, Role: LocationRole.Packing }
+        return warehouse.IsPackingStation(new LocationId(locationId))
             ? locationId
             : throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: escanea una estación de empaque activa de la bodega.");

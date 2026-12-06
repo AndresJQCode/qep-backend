@@ -15,6 +15,10 @@ public static class WmsErrorCodes
     public const string WarehouseCodeTaken = "wms.warehouse.code_taken";
     public const string WarehouseCodeInvalid = "wms.warehouse.code_invalid";
     public const string WarehouseCityUnknown = "wms.warehouse.city_unknown";
+
+    /// <summary>422 (spec 2026-12-05, D-5): la región de una bodega fuera de Colombia no existe en Geography o es de otro país. Lo lanza
+    /// Application, como <see cref="WarehouseCityUnknown"/>: el dominio no puede llamar a Geography.</summary>
+    public const string WarehouseRegionUnknown = "wms.warehouse.region_unknown";
     public const string WarehousePrincipalCannotBeDeactivated = "wms.warehouse.principal_cannot_be_deactivated";
     public const string WarehouseInactiveCannotBePrincipal = "wms.warehouse.inactive_cannot_be_principal";
 
@@ -87,6 +91,28 @@ public static class WmsErrorCodes
     public const string LotCodeInvalid = "wms.lot.code_invalid";
     public const string LotNotFound = "wms.lot.not_found";
     public const string SerialRequired = "wms.serial.required";
+
+    /// <summary>422 (spec serie §7): series en una variante que no se controla por serie.</summary>
+    public const string SerialNotAllowed = "wms.serial.not_allowed";
+
+    /// <summary>422: recepción o alta de una serie que ya está en una ubicación física del tenant (también el 23505 de
+    /// <c>IX_serial_units_variant_serial</c>).</summary>
+    public const string SerialAlreadyInStock = "wms.serial.already_in_stock";
+
+    /// <summary>422: la serie no existe para esa variante en el tenant.</summary>
+    public const string SerialUnknown = "wms.serial.unknown";
+
+    /// <summary>422: la serie existe pero no está en el origen (ubicación, estado, placa o dueño).</summary>
+    public const string SerialNotAtLocation = "wms.serial.not_at_location";
+
+    /// <summary>422: el número de series no es la cantidad.</summary>
+    public const string SerialCountMismatch = "wms.serial.count_mismatch";
+
+    /// <summary>422: la misma serie dos veces en la petición o en el lote.</summary>
+    public const string SerialDuplicate = "wms.serial.duplicate";
+
+    /// <summary>422 (T3b §7): la serie ya está contada en esa recepción.</summary>
+    public const string ReceiptSerialDuplicate = "wms.receipt.serial_duplicate";
     public const string UomFactorMismatch = "wms.uom.factor_mismatch";
 
     public const string LocationBlocked = "wms.location.blocked";
@@ -151,6 +177,10 @@ public static class WmsErrorCodes
     public const string TaskQuantityExceedsRemaining = "wms.task.quantity_exceeds_remaining";
     public const string TaskLineInvalid = "wms.task.line_invalid";
 
+    // Almacenamiento dirigido de placa (spec T4b §7).
+    public const string TaskHandlingUnitNotReady = "wms.task.handling_unit_not_ready";
+    public const string TaskHandlingUnitHasOpenTask = "wms.task.handling_unit_has_open_task";
+
     // Picking de dos pasos (spec T6 §6.4).
     public const string TaskStockInHand = "wms.task.stock_in_hand";
     public const string TaskNothingInHand = "wms.task.nothing_in_hand";
@@ -200,6 +230,13 @@ public static class WmsErrorCodes
     public const string ReceiptEmpty = "wms.receipt.empty";
     public const string ReceiptCountNegative = "wms.receipt.count_negative";
     public const string ReceiptNotCounting = "wms.receipt.not_counting";
+
+    /// <summary>422 (T3b §5.2): el conteo o la etiqueta nombran una placa que no es de esa recepción, no está armándose o no existe en el
+    /// tenant.</summary>
+    public const string ReceiptHandlingUnitInvalid = "wms.receipt.handling_unit_invalid";
+
+    /// <summary>422 (T3b D-3): lo dañado se aparta, no entra en una placa.</summary>
+    public const string ReceiptHandlingUnitDamaged = "wms.receipt.handling_unit_damaged";
 
     /// <summary>422: apagar la recepción con documentos de entrada abiertos (spec T4 §5.7); el problema trae <c>openDocumentCount</c>.</summary>
     public const string SettingsReceivingHasOpenDocuments = "wms.settings.receiving_has_open_documents";

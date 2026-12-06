@@ -25,12 +25,15 @@ public sealed record MoveTaskLineRequest(
     decimal Quantity);
 
 /// <summary>El cuerpo de <c>POST /tasks/putaway</c> (rescate del supervisor, spec T4 D-8): una tarea <c>Putaway</c> con las líneas de lo
-/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.</summary>
+/// que quedó <c>Received</c> en el muelle de la bodega. Sin dueño es el Self del tenant. Ruta IK.
+/// <para>T4b §5.7 (D-6): con <see cref="HandlingUnitId"/> (y sin líneas) crea el <c>Putaway</c> de esa placa entera; el dueño es el de la placa.
+/// Exactamente uno de los dos.</para></summary>
 public sealed record CreatePutawayTaskRequest(
     Guid WarehouseId,
     Guid? OwnerId,
     string? Note,
-    IReadOnlyList<PutawayTaskLineRequest>? Lines) : IIdempotentRequest;
+    IReadOnlyList<PutawayTaskLineRequest>? Lines,
+    Guid? HandlingUnitId = null) : IIdempotentRequest;
 
 /// <summary>La cantidad va en unidad base; el lote es obligatorio sólo si la variante se controla por lote (lo valida el ledger al
 /// confirmar).</summary>
@@ -82,6 +85,10 @@ public sealed record SuggestedLocationDto(Guid LocationId, string Code, string P
 /// <c>QuantityRemaining</c> es lo que falta tomar. Fuera de dos pasos, <c>QuantityTaken</c> y <c>QuantityInHand</c> van en cero.</para>
 /// <para>T7 §6.3: en un <c>Stage</c> la línea mueve una placa entera: <c>VariantId</c> va nulo (y código y nombre vacíos) y <c>HandlingUnitId</c> y
 /// <c>HandlingUnitCode</c> la nombran, para que la app sepa qué línea confirma al escanear la placa sin pedirla aparte.</para>
+/// <para>Spec serie §7: <c>Tracking</c> (<c>None</c>, <c>Lot</c> o <c>Serial</c>, el nombre de <c>TrackingPolicy</c>) dice si la app tiene que
+/// pedir las series al confirmar, tomar o empacar, sin conocer el perfil de la variante; <c>None</c> en una línea sin variante.</para>
+/// <para>Spec serie §6.4 y §7: <c>SerialsInHand</c> son las series que esa línea de un <c>Pick</c> tomó y siguen en <c>HANDLING</c>, en orden de
+/// texto: la app dibuja qué lleva el operario y lo muestra al entregar sin reconstruirlo de los movimientos. Vacía fuera de un <c>Pick</c>.</para>
 /// </summary>
 public sealed record TaskLineDto(
     Guid Id,
@@ -107,7 +114,13 @@ public sealed record TaskLineDto(
     decimal QuantityInHand = 0,
     decimal QuantityPacked = 0,
     Guid? HandlingUnitId = null,
-    string? HandlingUnitCode = null);
+    string? HandlingUnitCode = null,
+    string Tracking = "None",
+    IReadOnlyList<string>? SerialsInHand = null)
+{
+    /// <summary>Siempre presente: vacía, nunca nula (spec serie §7).</summary>
+    public IReadOnlyList<string> SerialsInHand { get; init; } = SerialsInHand ?? [];
+}
 
 public sealed record TaskEventDto(
     string Kind,
@@ -299,13 +312,9 @@ public sealed record MyTasksDto(TaskDto? Current, IReadOnlyList<TaskSummaryDto> 
 /// <summary><c>Task</c> nulo: no hay nada para hacer, y la ruta responde 204.</summary>
 public sealed record NextTaskResultDto(TaskDto? Task);
 
-public sealed record TaskLeaseDto(DateTimeOffset LeaseExpiresAt);
-
 public sealed record NextTaskRequest(Guid WarehouseId, string? DeviceId);
 
 public sealed record ClaimTaskRequest(string? DeviceId);
-
-public sealed record HeartbeatTaskRequest(Guid LeaseToken);
 
 /// <summary><c>Reason</c> es el nombre del motivo: <c>ShiftEnd</c>, <c>CannotReach</c>, <c>Skipped</c> u <c>Other</c>.</summary>
 public sealed record UnclaimTaskRequest(Guid LeaseToken, string? Reason);
@@ -320,7 +329,8 @@ public sealed record ConfirmTaskLineRequest(
     decimal Quantity,
     string? OverrideReason,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
 /// <summary>T6 §6.1: lo que el operario tomó del bin de una línea de un <c>Pick</c> hacia <c>HANDLING</c>. <c>FromLocationId</c> tiene que ser
 /// el de la línea y <c>LotId</c>, el de la línea si ella lo fija. <c>OccurredAt</c> es la hora del escaneo. Ruta IK.</summary>
@@ -330,7 +340,8 @@ public sealed record TakeTaskLineRequest(
     Guid? LotId,
     decimal Quantity,
     DateTimeOffset? OccurredAt,
-    string? DeviceId) : IIdempotentRequest;
+    string? DeviceId,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
 /// <summary>T6 §6.1: el operario entrega todo lo que tiene en la mano en <c>ToLocationId</c>, una estación de empaque de la bodega
 /// (<c>DeliveryKind = Packing</c>). Ruta IK.</summary>
@@ -353,7 +364,8 @@ public sealed record ShortTaskLineRequest(
     string? Note,
     DateTimeOffset? OccurredAt,
     string? DeviceId,
-    IReadOnlyList<Guid>? PhotoFileIds = null) : IIdempotentRequest;
+    IReadOnlyList<Guid>? PhotoFileIds = null,
+    IReadOnlyList<string>? Serials = null) : IIdempotentRequest;
 
 /// <summary>«Ubicación llena» de un almacenamiento dirigido (spec T4 §5.5): <c>LocationId</c> es el bin escaneado que no tiene espacio.
 /// La respuesta es la tarea con las sugerencias nuevas de la línea (sin ningún bin reportado lleno para ella); si ya no quedan

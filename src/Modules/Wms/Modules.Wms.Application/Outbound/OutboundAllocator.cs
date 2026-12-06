@@ -20,7 +20,7 @@ namespace Modules.Wms.Application;
 /// La asignación queda en el bin de reserva (así otro pedido no la toma) y viaja con la mercancía al confirmar. Lo apartado en reserva es
 /// <c>awaiting</c> de la línea. Las tareas se numeran con <c>task-seq</c> <b>antes</b> de bloquear los saldos (§6.6: numeraciones antes que saldos) y el
 /// lock de la numeración queda tomado: dos pasadas de asignación no numeran a la vez. Una variante sin bin de picking no se repone (queda
-/// <c>Short</c>), y una por serie no se aparta por ubicación ni se repone; una por lote sólo aparta saldos con lote: lo que el ledger rechazaría
+/// <c>Short</c>); una por serie se aparta como una sin lote (spec serie §6.3); una por lote sólo aparta saldos con lote: lo que el ledger rechazaría
 /// con un código de negocio se resuelve acá como una línea sin stock, nunca como un error que frene la asignación de las demás.</para>
 /// <para><b>Riesgo conocido (no cambia en T5d):</b> las vueltas 2 y 3 conservan los bloqueos de la vuelta anterior; con el trabajador del
 /// inventario como llamador un deadlock raro es alcanzable. Se resuelve con el 40P01 de la base y un reintento del mensaje.</para>
@@ -128,17 +128,17 @@ public sealed class OutboundAllocator(
             order.TenantId, await numberingDay.OfAsync(order.TenantId, clock.UtcNow, cancellationToken), count, cancellationToken);
     }
 
-    private async Task<Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)>> LoadTrackingAsync(
+    private async Task<Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry, int Precision)>> LoadTrackingAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         var stored = (await profiles.ListAsync(tenantId, variantIds, cancellationToken)).ToDictionary(profile => profile.VariantId);
-        var rules = new Dictionary<Guid, (TrackingPolicy, bool)>();
+        var rules = new Dictionary<Guid, (TrackingPolicy, bool, int)>();
         foreach (var variantId in variantIds)
         {
             var profile = stored.TryGetValue(variantId, out var found)
                 ? found
                 : await profiles.GetOrCreateDefaultAsync(tenantId, variantId, cancellationToken);
-            rules[variantId] = (profile.Tracking, profile.TracksExpiry);
+            rules[variantId] = (profile.Tracking, profile.TracksExpiry, profile.BaseUomPrecision);
         }
 
         return rules;
@@ -147,7 +147,7 @@ public sealed class OutboundAllocator(
     private List<(OutboundOrderLine Line, AllocationPlan Plan)> BuildPlan(
         OutboundOrder order,
         IReadOnlyList<OutboundOrderLine> pending,
-        Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry)> rules,
+        Dictionary<Guid, (TrackingPolicy Tracking, bool TracksExpiry, int Precision)> rules,
         IReadOnlyDictionary<Guid, IReadOnlyList<AllocationCandidate>> view,
         IReadOnlyDictionary<Guid, Guid> bins,
         HashSet<(Guid LocationId, Guid VariantId)> skipped,
@@ -158,15 +158,15 @@ public sealed class OutboundAllocator(
         var plan = new List<(OutboundOrderLine, AllocationPlan)>();
         foreach (var line in pending)
         {
-            var (tracking, tracksExpiry) = rules[line.VariantId];
+            var (tracking, tracksExpiry, precision) = rules[line.VariantId];
             if (!working.TryGetValue(line.VariantId, out var pool))
             {
                 pool = [.. view.GetValueOrDefault(line.VariantId, [])];
                 working[line.VariantId] = pool;
             }
 
-            // Serie: no se aparta por ubicación. Lote: sólo saldos con lote. Sin seguimiento: sólo saldos sin lote. Sin bin de picking al que
-            // reponer la variante, la reserva no es una opción.
+            // Lote: sólo saldos con lote. Sin seguimiento y serie (spec serie §6.3: la reserva es por cantidad sobre la clave del bin; la serie
+            // se escanea al tomar): sólo saldos sin lote. Sin bin de picking al que reponer la variante, la reserva no es una opción.
             var reposable = bins.ContainsKey(line.VariantId);
             var usable = pool
                 .Where(candidate => (candidate.Kind == AllocationLocationKind.Pickable || reposable)
@@ -174,13 +174,15 @@ public sealed class OutboundAllocator(
                 .ToList();
             var eligible = tracking switch
             {
-                TrackingPolicy.Serial => [],
                 TrackingPolicy.Lot => usable.Where(candidate => candidate.LotId is not null).ToList(),
                 _ => usable.Where(candidate => candidate.LotId is null).ToList(),
             };
 
-            var linePlan = line.QuantityShort > 0m
-                ? strategy.Plan(line.QuantityShort, tracksExpiry, order.OwnerId, eligible, today)
+            // Riesgo T8 #7: se aparta sólo lo que la variante admite (BaseUomPrecision), truncado como en el CrossDockPlanner. Una reserva con
+            // más decimales dejaría un Pick que el ledger rechaza (wms.uom.precision_exceeded); la fracción queda como faltante.
+            var wanted = decimal.Round(line.QuantityShort, precision, MidpointRounding.ToZero);
+            var linePlan = wanted > 0m
+                ? strategy.Plan(wanted, tracksExpiry, order.OwnerId, eligible, today)
                 : new AllocationPlan([]);
             plan.Add((line, linePlan));
             foreach (var slice in linePlan.Slices)

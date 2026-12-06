@@ -106,9 +106,89 @@ public sealed class LedgerEntryRulesTests
         var rules = Rules(tracking: TrackingPolicy.Serial);
 
         Assert.Equal("wms.serial.required", CodeOf(() => Validate(Entry(), rules)));
-        Assert.Equal("wms.serial.required", CodeOf(() => Validate(Entry(2m, serialUnitId: Guid.CreateVersion7()), rules)));
+        Assert.Equal("wms.serial.count_mismatch", CodeOf(() => Validate(Entry(2m, serialUnitId: Guid.CreateVersion7()), rules)));
         Validate(Entry(serialUnitId: Guid.CreateVersion7()), rules);
     }
+
+    // Spec serie §5.1: una entrada por fila de reserva lleva N series para una cantidad N; el ledger escribe un movimiento por serie.
+    [Fact]
+    public void ASerialEntryCarriesOneSerialPerUnit()
+    {
+        var rules = Rules(tracking: TrackingPolicy.Serial);
+        var a = Guid.CreateVersion7();
+        var b = Guid.CreateVersion7();
+
+        Validate(SerialEntry(2m, [a, b]), rules);
+        Assert.Equal("wms.serial.count_mismatch", CodeOf(() => Validate(SerialEntry(3m, [a, b]), rules)));
+        Assert.Equal("wms.serial.duplicate", CodeOf(() => Validate(SerialEntry(2m, [a, a]), rules)));
+        Assert.Equal([a, b], SerialEntry(2m, [a, b]).SerialUnitIds);
+        Assert.Equal([a], Entry(serialUnitId: a).SerialUnitIds);
+        Assert.Empty(Entry().SerialUnitIds);
+    }
+
+    [Fact]
+    public void SerialsOnAVariantWithoutSerialAreNotAllowed()
+    {
+        Assert.Equal("wms.serial.not_allowed", CodeOf(() => Validate(SerialEntry(1m, [Guid.CreateVersion7()]), Rules())));
+        Assert.Equal(
+            "wms.serial.not_allowed",
+            CodeOf(() => Validate(Entry(lot: Lot, serialUnitId: Guid.CreateVersion7()), Rules(tracking: TrackingPolicy.Lot))));
+    }
+
+    // Spec serie §5.4: sin series sólo desde una placa (el ledger asigna las de la placa entera); lo suelto exige escanear.
+    [Fact]
+    public void ASerialEntryWithoutSerialsIsAcceptedOnlyFromAPlaca()
+    {
+        var rules = Rules(tracking: TrackingPolicy.Serial);
+        var fromPlaca = new LedgerEntry(
+            new StockKey(Owner, FromLocation.Id, Variant, null, StockStatus.Available, Guid.CreateVersion7()),
+            new StockKey(Owner, ToLocation.Id, Variant, null, StockStatus.Available),
+            3m,
+            null,
+            MovementReason.Ship,
+            null,
+            Now);
+
+        Validate(fromPlaca, rules);
+        Assert.Equal("wms.serial.required", CodeOf(() => Validate(Entry(3m), rules)));
+    }
+
+    [Fact]
+    public void AReversalKeepsTheSerials()
+    {
+        var serial = Guid.CreateVersion7();
+        var original = Entry(serialUnitId: serial);
+
+        var reversal = LedgerEntry.Reverse(original, Guid.CreateVersion7(), Now.AddDays(-1), Now, null);
+
+        Assert.Equal([serial], reversal.SerialUnitIds);
+    }
+
+    // Spec serie §5.1 y §6.3: la variante por serie se aparta por cantidad, como una sin lote.
+    [Fact]
+    public void ASerialVariantIsReservedLikeOneWithoutLot()
+    {
+        var rules = Rules(tracking: TrackingPolicy.Serial);
+        var location = new LedgerLocationInfo(FromLocation.Id, Warehouse, "A-01", false, false, false);
+
+        LedgerEntryRules.ValidateShift(
+            new ReservationShift(new StockKey(Owner, location.Id, Variant, null, StockStatus.Available), 2m), rules, location);
+        Assert.Equal(
+            "wms.lot.not_allowed",
+            CodeOf(() => LedgerEntryRules.ValidateShift(
+                new ReservationShift(new StockKey(Owner, location.Id, Variant, Lot, StockStatus.Available), 2m), rules, location)));
+    }
+
+    private static LedgerEntry SerialEntry(decimal quantity, IReadOnlyList<Guid> serials) =>
+        new(
+            new StockKey(Owner, FromLocation.Id, Variant, null, StockStatus.Available),
+            new StockKey(Owner, ToLocation.Id, Variant, null, StockStatus.Available),
+            quantity,
+            null,
+            MovementReason.InternalMove,
+            null,
+            Now,
+            serialUnitIds: serials);
 
     [Fact]
     public void ACaptureWhoseFactorDiffersFromTheProfileIsRejected()

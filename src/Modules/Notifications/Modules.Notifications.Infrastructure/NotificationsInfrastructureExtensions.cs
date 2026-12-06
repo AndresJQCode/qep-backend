@@ -82,6 +82,8 @@ public static class NotificationsInfrastructureExtensions
         // Spec 2026-11-22 §12: the bell's consumers, drained by the same loop. One definition per source.
         services.AddSingleton<InAppOutboxConsumer, ExportsInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, ConversationsInAppConsumer>();
+        // Spec 2026-12-04 (push de mensaje entrante) §2.2: push only, a consumer of its own so it never holds back the bell of assignments.
+        services.AddSingleton<InAppOutboxConsumer, ConversationsPushConsumer>();
         services.AddSingleton<InAppOutboxConsumer, WholesaleInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, BillingInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, SupportInAppConsumer>();

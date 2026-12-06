@@ -22,6 +22,10 @@ public sealed record ReceivingPosting(Guid? BatchId, IReadOnlyList<Incident> Inc
 /// <para>Con el cross-docking de la bodega encendido (spec T8 §5.2), lo <c>Received</c> que un pedido de salida corto espera no se almacena: entra
 /// <c>Available</c> y apartado en el mismo lote, con su <c>CrossDock</c> (<see cref="CrossDockReceiving"/>). Los candados de esos pedidos van entre
 /// <c>inventory-document:PurchaseOrder</c> e <c>incident-seq</c>. Si el cruce falla, falla todo (D-10).</para>
+/// <para>T3b §5.6: lo contado dentro de una placa entra al muelle <b>en esa placa</b> (<c>SUPPLIER(estado, suelto) → muelle(estado,
+/// placa)</c>); el ledger bloquea las placas del lote antes que los saldos. Lo de una placa no se cruza (D-4) ni genera <c>Putaway</c> suelto:
+/// T4b §5.2 le genera <b>un</b> <c>Putaway</c> de placa a cada placa que el hecho deja lista (<see cref="HandlingUnitPutawayPlanner"/>), numerado
+/// con los sueltos, antes del ledger. Confirmar la recepción sella sus placas <c>Building</c> en esta misma transacción, así que ahí cuentan.</para>
 /// <para>Resolver una novedad (<c>CompleteLot</c>, aceptar un <c>LateCount</c>) <b>no</b> toma la fila de la recepción: nunca lee los
 /// conteos de esa recepción (el <c>LateCount</c> guarda el suyo en su <c>raw_payload</c>), así que no hay nada que proteger ahí; lo que
 /// lo serializa con confirmar y cerrar es el candado del documento.</para>
@@ -36,7 +40,9 @@ public sealed class ReceivingStockPoster(
     TaskIncidentRecorder evidenceRecorder,
     ReceivingIncidents incidents,
     PutawayTaskGenerator putaway,
-    CrossDockReceiving crossDocking)
+    CrossDockReceiving crossDocking,
+    HandlingUnitPutawayPlanner handlingUnitPutaway,
+    ISerialUnitRepository serialUnits)
 {
     public async Task<ReceivingPosting> PostAsync(
         InboundDocument document,
@@ -67,23 +73,33 @@ public sealed class ReceivingStockPoster(
         var lineStates = document.Lines
             .Select(line => new InboundLineState(line.SourceLineId, line.VariantId, line.Remaining))
             .ToList();
-        var allocations = ReceiptAllocator.Allocate(lineStates, [.. counts.Select(count => WithLine(document, count))]);
+        List<CountedQuantity> lined = [.. counts.Select(count => WithLine(document, count))];
+        var allocations = ReceiptAllocator.Allocate(lineStates, lined);
+        // Spec serie §6.1 (T3b §6.4): las series netas de cada clave, repartidas en el orden del reparto (primero lo Received).
+        var serials = ReceiptSerials.Assign(allocations, ReceiptSerials.Net(lined));
 
         var lotIds = await FindOrCreateLotsAsync(document, allocations, now, cancellationToken);
 
         // T8 §7: los candados de los pedidos de salida van entre el de la orden de compra y las numeraciones. Todavía no se envía nada.
+        // Riesgo T8 #1: cada parte del reparto que entra al stock es un movimiento (PostLedgerAsync) y cada una que el cruce parte suma otro. El
+        // cupo de partidas es lo que sobra del tope del lote: encender el cruce nunca hace fallar una recepción que sin él cabe.
+        var ledgerEntries = allocations.Count(allocation => allocation.Kind != ReceiptAllocationKind.LotMissing && allocation.Quantity > 0m);
         var crossDock = await crossDocking.PlanAsync(
             document,
             allocations,
             allocation => allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var lot) ? lot : null,
+            Math.Max(0, LedgerBatch.MaxEntries - ledgerEntries),
             now,
             cancellationToken);
 
         // La numeración va antes que los lotes y los saldos (orden de bloqueos): las novedades se arman y numeran primero.
         var reported = new List<Incident>();
-        foreach (var allocation in allocations.Where(allocation => allocation.Kind != ReceiptAllocationKind.Received))
+        for (var index = 0; index < allocations.Count; index++)
         {
-            reported.Add(await ReportAsync(document, receiptId, allocation, lotIds, actingMember, now, cancellationToken));
+            if (allocations[index].Kind != ReceiptAllocationKind.Received)
+            {
+                reported.Add(await ReportAsync(document, receiptId, allocations[index], serials[index], lotIds, actingMember, now, cancellationToken));
+            }
         }
 
         // T8 §5.3: lo cruzado se aparta en el muelle y lleva su CrossDock, numerado como los Putaway (antes del ledger).
@@ -110,11 +126,13 @@ public sealed class ReceivingStockPoster(
                 document.TenantId, document.WarehouseId, document.OwnerId, dock, putawayLines, putawaySource, now, cancellationToken);
         }
 
+        await CreateHandlingUnitPutawaysAsync(document, allocations, reported, putawaySource, now, cancellationToken);
+
         await unitOfWork.FlushAsync(cancellationToken);
 
         Guid? batchId = null;
         var stockAllocations = allocations
-            .Select((allocation, index) => (Allocation: allocation, Crossed: crossDock.CrossedOf(index)))
+            .Select((allocation, index) => (Allocation: allocation, Crossed: crossDock.CrossedOf(index), Serials: serials[index]))
             .Where(entry => entry.Allocation.Kind != ReceiptAllocationKind.LotMissing)
             .ToList();
         if (stockAllocations.Count > 0)
@@ -148,6 +166,51 @@ public sealed class ReceivingStockPoster(
 
         document.Touch();
         return new ReceivingPosting(batchId, reported);
+    }
+
+    // T4b §5.2: las placas que el hecho toca y quedan listas reciben su Putaway de placa, con lo que se ve antes del ledger (contenido más lo
+    // que este reparto les asienta) y las novedades que el reparto acaba de abrir. La novedad que se resuelve (CompleteLot, LateCount) no
+    // cuenta. Sólo confirmar la recepción sella las placas Building.
+    private async Task CreateHandlingUnitPutawaysAsync(
+        InboundDocument document,
+        IReadOnlyList<ReceiptAllocation> allocations,
+        IReadOnlyList<Incident> reported,
+        PutawaySource source,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var unitIds = allocations
+            .Where(allocation => allocation.HandlingUnitId is not null)
+            .Select(allocation => allocation.HandlingUnitId!.Value)
+            .Distinct()
+            .ToList();
+        if (unitIds.Count == 0)
+        {
+            return;
+        }
+
+        var dock = await incidents.DockOfAsync(document, cancellationToken)
+            ?? throw new WmsDomainException(
+                WmsErrorCodes.InboundWarehouseWithoutDock, "La bodega no tiene un muelle de recepción: configúralo antes de recibir.");
+        var deltas = allocations
+            .Where(allocation => allocation.HandlingUnitId is not null && allocation.Kind != ReceiptAllocationKind.LotMissing && allocation.Quantity > 0m)
+            .Select(allocation => new HandlingUnitDelta(allocation.HandlingUnitId!.Value, ReceiptAllocator.StatusOf(allocation.Kind)!.Value, allocation.Quantity))
+            .ToList();
+        var opened = reported
+            .Where(incident => incident.HandlingUnitId is not null)
+            .GroupBy(incident => incident.HandlingUnitId!.Value)
+            .ToDictionary(group => group.Key, group => (IReadOnlyCollection<Guid>)[.. group.Select(incident => incident.Id)]);
+        var ready = await handlingUnitPutaway.ReadyAsync(
+            document.TenantId,
+            dock.Value,
+            unitIds,
+            deltas,
+            opened,
+            source.Type == Domain.Tasks.TaskSourceType.Incident ? source.Id : null,
+            sealsBuilding: source.Type == Domain.Tasks.TaskSourceType.Receipt,
+            cancellationToken);
+        await putaway.CreateForHandlingUnitsAsync(
+            document.TenantId, document.WarehouseId, document.OwnerId, dock, ready, source, now, cancellationToken);
     }
 
     // Un conteo sin línea de una variante que está en la orden cuenta contra la primera línea de esa variante por posición (decisión 1
@@ -203,11 +266,14 @@ public sealed class ReceivingStockPoster(
         InboundDocument document,
         Guid receiptId,
         ReceiptAllocation allocation,
+        IReadOnlyList<string> serials,
         Dictionary<(Guid VariantId, string Code), Lot> lotIds,
         Guid actingMember,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // Spec serie §6.1: la novedad guarda las series de su parte; resolverla las mueve una por una.
+        var serialsPayload = serials.Count > 0 ? new ReceivingSerialsPayload(serials).ToJson() : null;
         LotId? lot = allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var found) ? found.Id : null;
         var status = ReceiptAllocator.StatusOf(allocation.Kind);
         var subject = new IncidentSubject(
@@ -219,18 +285,19 @@ public sealed class ReceivingStockPoster(
             status,
             allocation.LineRemainingBefore,
             allocation.Quantity,
-            InboundSourceLineId: allocation.SourceLineId);
+            InboundSourceLineId: allocation.SourceLineId,
+            HandlingUnitId: allocation.HandlingUnitId);
 
         switch (allocation.Kind)
         {
             case ReceiptAllocationKind.OverReceipt:
                 return await incidents.ReportAsync(
                     document, receiptId, IncidentType.OverReceipt, subject, $"Llegaron {allocation.Quantity:0.######} de más: quedan en cuarentena.",
-                    null, [], Guid.Empty, null, null, now, cancellationToken);
+                    serialsPayload, [], Guid.Empty, null, null, now, cancellationToken);
             case ReceiptAllocationKind.Unexpected:
                 return await incidents.ReportAsync(
                     document, receiptId, IncidentType.UnexpectedItem, subject, $"Llegaron {allocation.Quantity:0.######} de un producto que no venía en la orden: quedan en cuarentena.",
-                    null, [], Guid.Empty, null, null, now, cancellationToken);
+                    serialsPayload, [], Guid.Empty, null, null, now, cancellationToken);
             case ReceiptAllocationKind.Damaged:
                 return await incidents.ReportAsync(
                     document,
@@ -238,7 +305,7 @@ public sealed class ReceivingStockPoster(
                     IncidentType.DamagedOnReceipt,
                     subject,
                     $"Llegaron {allocation.Quantity:0.######} dañadas.",
-                    null,
+                    serialsPayload,
                     await evidenceRecorder.ResolveEvidenceAsync(document.TenantId, allocation.PhotoFileIds, cancellationToken),
                     Guid.Empty,
                     null,
@@ -256,7 +323,8 @@ public sealed class ReceivingStockPoster(
                     true,
                     allocation.PhotoFileIds,
                     now,
-                    allocation.CountedBy);
+                    allocation.CountedBy,
+                    allocation.HandlingUnitId);
                 return await incidents.ReportAsync(
                     document,
                     receiptId,
@@ -279,7 +347,7 @@ public sealed class ReceivingStockPoster(
     private async Task<Guid> PostLedgerAsync(
         InboundDocument document,
         Guid receiptId,
-        List<(ReceiptAllocation Allocation, decimal Crossed)> stockAllocations,
+        List<(ReceiptAllocation Allocation, decimal Crossed, IReadOnlyList<string> Serials)> stockAllocations,
         IReadOnlyList<ReservationShift> crossDockShifts,
         Dictionary<(Guid VariantId, string Code), Lot> lotIds,
         LedgerActor actor,
@@ -295,22 +363,33 @@ public sealed class ReceivingStockPoster(
             ?? throw new InvalidOperationException("The warehouse has no SUPPLIER location.");
 
         var entries = new List<LedgerEntry>(stockAllocations.Count);
-        foreach (var (allocation, crossed) in stockAllocations)
+        foreach (var (allocation, crossed, serials) in stockAllocations)
         {
             var lot = allocation.LotCode is not null && lotIds.TryGetValue((allocation.VariantId, allocation.LotCode), out var found)
                 ? found.Id.Value
                 : (Guid?)null;
+            var status = ReceiptAllocator.StatusOf(allocation.Kind)!.Value;
+            if (serials.Count > 0 && crossed > 0m)
+            {
+                // CrossDockPlanner no cruza variantes por serie (no-meta del spec serie): si llega, es un defecto.
+                throw new InvalidOperationException("A serial-tracked allocation cannot be cross-docked.");
+            }
 
             // T8 D-2: lo cruzado entra Available (su asignación sólo viaja así) y apartado en este mismo lote; el resto, como siempre.
-            AddEntry(allocation, lot, StockStatus.Available, crossed);
-            AddEntry(allocation, lot, ReceiptAllocator.StatusOf(allocation.Kind)!.Value, allocation.Quantity - crossed);
+            AddEntry(allocation, lot, StockStatus.Available, crossed, []);
+            AddEntry(
+                allocation,
+                lot,
+                status,
+                allocation.Quantity - crossed,
+                await SerialUnitsAsync(document, supplier.Id.Value, allocation.VariantId, status, serials, cancellationToken));
         }
 
         var posting = await ledger.PostAsync(
             new LedgerBatch(document.TenantId, Guid.CreateVersion7(), idempotencyKey, actor, entries, crossDockShifts), cancellationToken);
         return posting.BatchId;
 
-        void AddEntry(ReceiptAllocation allocation, Guid? lot, StockStatus status, decimal quantity)
+        void AddEntry(ReceiptAllocation allocation, Guid? lot, StockStatus status, decimal quantity, IReadOnlyList<Guid> serialUnitIds)
         {
             if (quantity <= 0m)
             {
@@ -319,13 +398,41 @@ public sealed class ReceivingStockPoster(
 
             entries.Add(new LedgerEntry(
                 new StockKey(document.OwnerId, supplier.Id.Value, allocation.VariantId, lot, status),
-                new StockKey(document.OwnerId, dock.Value, allocation.VariantId, lot, status),
+                new StockKey(document.OwnerId, dock.Value, allocation.VariantId, lot, status, allocation.HandlingUnitId),
                 quantity,
                 null,
                 MovementReason.Receipt,
                 new LedgerDocument(InventoryDocumentTypes.InboundDocument, receiptId, allocation.SourceLineId),
-                now));
+                now,
+                serialUnitIds: serialUnitIds));
         }
+    }
+
+    // Spec serie §6.1 (T3b §6.4 paso 3): por serie, la fila que ya existe se reusa (el ledger la deja volver a entrar si está en una ubicación
+    // virtual y responde wms.serial.already_in_stock si está en una física); una nueva nace en el SUPPLIER con el estado de la entrada.
+    private async Task<IReadOnlyList<Guid>> SerialUnitsAsync(
+        InboundDocument document, Guid supplier, Guid variantId, StockStatus status, IReadOnlyList<string> serials, CancellationToken cancellationToken)
+    {
+        if (serials.Count == 0)
+        {
+            return [];
+        }
+
+        var existing = (await serialUnits.FindAsync(document.TenantId, variantId, serials, cancellationToken))
+            .ToDictionary(unit => unit.Serial, StringComparer.Ordinal);
+        var ids = new List<Guid>(serials.Count);
+        foreach (var serial in serials)
+        {
+            if (!existing.TryGetValue(serial, out var unit))
+            {
+                unit = SerialUnit.Register(document.TenantId, document.OwnerId, variantId, serial, supplier, status);
+                serialUnits.Add(unit);
+            }
+
+            ids.Add(unit.Id);
+        }
+
+        return ids;
     }
 
     // El documento cambia sólo con lo que entró al stock y tiene línea: lo que no venía en la orden no suma a ninguna.

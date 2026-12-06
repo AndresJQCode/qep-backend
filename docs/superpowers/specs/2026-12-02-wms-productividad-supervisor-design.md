@@ -120,6 +120,7 @@ Salen de los turnos **iniciados en esta bodega** con `business_day` en `[from, t
 | Reasignada o compartida | Entera para quien la cerró, con sólo sus tramos: su `linesPerHour` sube y el anterior no recibe nada. Se marca con `shared` (otra membresía tiene un hecho de línea en la tarea) y `sharedTasks`. Contar líneas propias haría que supervisor y operario vieran números distintos. |
 | `Short` | Cuenta como terminada y su línea suma. |
 | Cruce de medianoche | Todo va al `business_day` del turno: tareas y tiempo. |
+| Cierre en la ventana de inicio anticipado | 2026-12-03 (decisión del owner, tarjeta YH7rd6K2, opción A): una tarea que no cayó dentro de ningún turno pero se cerró a lo sumo `shift_grace_minutes` antes de que abriera uno (el turno de las 00:00 abierto a las 23:50) es del `business_day` de ese turno, en el equipo y en «Mi día»; sin turno, la fecha local del cierre. Cambian las cifras, no la forma de las respuestas. |
 | Turno abierto | Cuenta hasta ahora, con el tope de §5.2. El mismo fin efectivo decide el día de una tarea; si no, un turno olvidado del lunes se llevaría las tareas del martes. Sólo lo cerrado después de ese fin puede caer en otro día que en «Mi día», que no se toca. |
 | Varias bodegas | La tarea va a su bodega y el turno a donde inició: sumar bodegas no duplica. `shiftsElsewhere` dice cuántos turnos del período inició en otra, y por qué `shift` puede ser nulo con tareas hechas. |
 | App vieja o sin turnos | `shift: null`, no ceros; las cifras de tarea salen igual. |

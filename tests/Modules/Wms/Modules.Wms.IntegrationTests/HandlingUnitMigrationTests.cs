@@ -39,9 +39,11 @@ public sealed class HandlingUnitMigrationTests
         await using var _ = database;
         using var __ = factory;
 
-        // La línea del Stage apunta a su placa desde AddStagingAndDispatch (T7b, plan V-11).
+        // La línea del Stage apunta a su placa desde AddStagingAndDispatch (T7b, plan V-11); la novedad y el conteo de recepción desde
+        // AddReceivingHandlingUnits (T3b) y la serie desde AddSerialTracking.
         Assert.Equal(
-            "FK_reservations_handling_unit,FK_stock_balances_handling_unit,FK_task_lines_handling_unit",
+            "FK_incidents_handling_unit,FK_receipt_counts_handling_unit,FK_reservations_handling_unit,FK_serial_units_handling_unit,"
+            + "FK_stock_balances_handling_unit,FK_task_lines_handling_unit",
             await ScalarAsync<string>(
                 database,
                 """

@@ -3,12 +3,43 @@ using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Outbound;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
-/// <summary>Lo que imprime la etiqueta de una placa (spec T7 §6.1): el código que se codifica, el pedido y la bodega que da el nombre del archivo.</summary>
-public sealed record HandlingUnitLabel(string Code, string? OrderNumber, string? CustomerName, string WarehouseCode);
+/// <summary>Lo que imprime la etiqueta de una placa (spec T7 §6.1): el código que se codifica, el pedido y la bodega que da el nombre del archivo.
+/// T3b §5.3 suma <c>Kind</c>, el texto impreso («Caja» o «Palet»), y, para una placa de recepción, la orden de compra y el proveedor en lugar del
+/// pedido y el cliente.</summary>
+public sealed record HandlingUnitLabel(
+    string Code,
+    string? OrderNumber,
+    string? CustomerName,
+    string WarehouseCode,
+    string? Kind = null,
+    string? PurchaseOrderNumber = null,
+    string? SupplierName = null);
+
+/// <summary>Arma la etiqueta de una placa con su origen: el pedido de salida o la recepción (T3b §5.3).</summary>
+internal static class HandlingUnitLabels
+{
+    public static string KindText(HandlingUnitKind kind) => kind switch
+    {
+        HandlingUnitKind.Box => "Caja",
+        HandlingUnitKind.Pallet => "Palet",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown handling unit kind."),
+    };
+
+    public static HandlingUnitLabel Of(HandlingUnit unit, string warehouseCode, OutboundOrder? order, (HandlingUnitReceiptOrigin Origin, string SupplierName)? receipt) =>
+        new(
+            unit.Code,
+            order?.OrderNumber,
+            order?.CustomerName,
+            warehouseCode,
+            KindText(unit.Kind),
+            receipt?.Origin.PurchaseOrderNumber,
+            receipt?.SupplierName);
+}
 
 /// <summary>Las etiquetas de placa en un solo PDF. Aparte de <see cref="IWmsLabelRenderer"/> (las de ubicación): otra plantilla, el mismo gateway.</summary>
 public interface IHandlingUnitLabelRenderer
@@ -51,6 +82,8 @@ public sealed class HandlingUnitReads(
     WmsAuthorization authorization,
     IHandlingUnitRepository units,
     IOutboundOrderRepository outboundOrders,
+    IReceiptRepository receipts,
+    IInboundDocumentRepository documents,
     HandlingUnitDtoComposer composer)
     : IQueryHandler<GetHandlingUnitQuery, HandlingUnitDto>, IQueryHandler<FindHandlingUnitByCodeQuery, HandlingUnitDto>
 {
@@ -80,10 +113,30 @@ public sealed class HandlingUnitReads(
         var order = unit.SourceType == HandlingUnitSources.OutboundOrder && unit.SourceId is { } outboundOrderId
             ? await outboundOrders.FindUntrackedAsync(tenantId, outboundOrderId, cancellationToken)
             : null;
-        return (await composer.ComposeAsync(tenantId, [unit], order?.OrderNumber, cancellationToken))[0];
+        var receipt = await HandlingUnitReceiptOrigins.FindAsync(receipts, documents, tenantId, unit, cancellationToken);
+        return (await composer.ComposeAsync(tenantId, [unit], order?.OrderNumber, cancellationToken, receipt?.Origin))[0];
     }
 
     private static ResourceNotFoundException NotFound() => new(WmsErrorCodes.HandlingUnitNotFound, "No encontramos esa placa.");
+}
+
+/// <summary>T3b §7: de qué recepción, documento y orden de compra viene una placa de recepción, con el proveedor que imprime su etiqueta.</summary>
+internal static class HandlingUnitReceiptOrigins
+{
+    public static async Task<(HandlingUnitReceiptOrigin Origin, string SupplierName)?> FindAsync(
+        IReceiptRepository receipts, IInboundDocumentRepository documents, Guid tenantId, HandlingUnit unit, CancellationToken cancellationToken)
+    {
+        if (unit.SourceType != HandlingUnitSources.Receipt || unit.SourceId is not { } receiptId)
+        {
+            return null;
+        }
+
+        var documentId = await receipts.FindDocumentIdAsync(tenantId, receiptId, cancellationToken);
+        var document = documentId is { } id ? await documents.GetAsync(tenantId, id, cancellationToken) : null;
+        return document is null
+            ? null
+            : (new HandlingUnitReceiptOrigin(receiptId, document.Id, document.SourceNumber), document.SupplierName);
+    }
 }
 
 /// <summary>
@@ -97,6 +150,8 @@ public sealed class RenderHandlingUnitLabelsHandler(
     IHandlingUnitRepository units,
     IOutboundOrderRepository outboundOrders,
     IWarehouseRepository warehouses,
+    IReceiptRepository receipts,
+    IInboundDocumentRepository documents,
     IHandlingUnitLabelRenderer renderer,
     IValidator<RenderHandlingUnitLabelsCommand> validator)
     : ICommandHandler<RenderHandlingUnitLabelsCommand, HandlingUnitLabelsPdf>
@@ -120,7 +175,8 @@ public sealed class RenderHandlingUnitLabelsHandler(
                 : null;
             warehouseCode ??= (await warehouses.GetAsync(command.TenantId, new WarehouseId(unit.WarehouseId), cancellationToken))?.Code
                 ?? "bodega";
-            labels.Add(new HandlingUnitLabel(unit.Code, order?.OrderNumber, order?.CustomerName, warehouseCode));
+            var receipt = await HandlingUnitReceiptOrigins.FindAsync(receipts, documents, command.TenantId, unit, cancellationToken);
+            labels.Add(HandlingUnitLabels.Of(unit, warehouseCode, order, receipt));
         }
 
         var content = await renderer.RenderAsync(labels, cancellationToken);

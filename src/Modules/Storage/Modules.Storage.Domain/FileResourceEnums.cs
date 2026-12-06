@@ -65,7 +65,18 @@ public enum FileOwnerType
     // FileOwnerModules, para que con el módulo apagado esos archivos tampoco se listen ni se descarguen. Se persiste por nombre en
     // character varying(20), así que no hay migración.
     WmsEvidence = 12,
-    WmsExport = 13
+    WmsExport = 13,
+
+    // Spec 2026-12-05: el icono de la app de la tienda (PWA). Sube por el mismo pipeline que el banner (POST /files, PUT prefirmado,
+    // complete) con su propio perfil (cuadrado, de al menos 512 px) y las variantes icon-192, icon-512 e icon-180; se publica con
+    // PUT /files/{fileId}/publication. OwnerId es el tenantId. Se persiste por nombre en character varying(20), así que no hay migración.
+    StoreIcon = 14,
+
+    // Spec 2026-12-05 (banner de escritorio y de celular): la versión de celular del banner de la tienda. La de escritorio sigue siendo
+    // Store; ésta tiene dueño propio porque Storage elige el perfil de optimización por el dueño. Sube por el mismo pipeline que el banner
+    // (POST /files, PUT prefirmado, complete) y se publica con PUT /files/{fileId}/publication. OwnerId es el tenantId. Se persiste por
+    // nombre en character varying(20) (17 caracteres), así que no hay migración.
+    StoreMobileBanner = 15
 }
 
 /// <summary>
@@ -92,6 +103,22 @@ public static class ServerGeneratedFiles
 {
     public static IReadOnlySet<FileOwnerType> OwnerTypes { get; } =
         System.Collections.Frozen.FrozenSet.ToFrozenSet(new[] { FileOwnerType.WmsExport });
+
+    public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
+}
+
+/// <summary>
+/// Los dueños cuya imagen se reemplaza por su versión procesada al completar la subida (spec 2026-09-16 D7, 2026-11-18 y
+/// 2026-12-03 R1). Los demás (<c>SupportTicket</c>, <c>WmsEvidence</c>, <c>User</c>, <c>Entity</c>…) guardan el archivo tal cual.
+/// </summary>
+public static class ProcessedImageOwners
+{
+    public static IReadOnlySet<FileOwnerType> OwnerTypes { get; } =
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+        {
+            FileOwnerType.PaymentProof, FileOwnerType.ChatbotMedia, FileOwnerType.Product, FileOwnerType.Store,
+            FileOwnerType.Tenant, FileOwnerType.MessageTemplate, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner,
+        });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
 }

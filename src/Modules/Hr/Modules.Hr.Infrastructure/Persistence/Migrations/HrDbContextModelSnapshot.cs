@@ -795,7 +795,7 @@ namespace Modules.Hr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("legal_parameters", "hr", t =>
                         {
-                            t.HasCheckConstraint("CK_legal_parameters_key", "key IN ('Smmlv','IntegralSalaryFloor','TransportAllowance','ConnectivityAllowanceSince','HealthEmployeeRate','HealthEmployerRate','PensionEmployeeRate','PensionEmployerRate','HighRiskPensionTotalRate','ArlClassIRate','ArlClassIIRate','ArlClassIIIRate','ArlClassIVRate','ArlClassVRate','CompensationFundRate','IcbfRate','SenaRate','SeveranceProvisionRate','PremiumProvisionRate','VacationProvisionRate','SeveranceInterestProvisionRate','TransportAllowanceCapSmmlv','NonSalaryCapRate','ExonerationThresholdSmmlv','IbcCapSmmlv','SundaySurchargeRate','WeeklyHours','ExtraDayRate','ExtraNightRate','NightSurchargeRate')");
+                            t.HasCheckConstraint("CK_legal_parameters_key", "key IN ('Smmlv','IntegralSalaryFloor','TransportAllowance','ConnectivityAllowanceSince','HealthEmployeeRate','HealthEmployerRate','PensionEmployeeRate','PensionEmployerRate','HighRiskPensionTotalRate','ArlClassIRate','ArlClassIIRate','ArlClassIIIRate','ArlClassIVRate','ArlClassVRate','CompensationFundRate','IcbfRate','SenaRate','SeveranceProvisionRate','PremiumProvisionRate','VacationProvisionRate','SeveranceInterestProvisionRate','TransportAllowanceCapSmmlv','NonSalaryCapRate','ExonerationThresholdSmmlv','IbcCapSmmlv','SundaySurchargeRate','WeeklyHours','ExtraDayRate','ExtraNightRate','NightSurchargeRate','GeneralIllnessFirst90DaysRate','GeneralIllnessAfter90DaysRate')");
                         });
                 });
 

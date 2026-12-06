@@ -115,6 +115,21 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
+    public async Task PreviewCountsTheQuincenaDaysOverWhatTheContractCovers()
+    {
+        // Hired on the 17th of a 31-day month: the second half covers 15 days and the vacation to the 31st takes all of them (not 14).
+        var scene = await NewSceneAsync(startDate: "2026-12-17");
+
+        var preview = await PreviewAsync(scene, "External", "2026-12-17", "2026-12-31");
+
+        Assert.Equal(
+            [("2026-12-16", "2026-12-31", 15)],
+            preview.GetProperty("quincenas").EnumerateArray().Select(item => (
+                item.GetProperty("startDate").GetString()!, item.GetProperty("endDate").GetString()!, item.GetProperty("days").GetInt32())));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task PreviewRejectsARestDayStart()
     {
         var scene = await NewSceneAsync();
@@ -429,6 +444,110 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
             (19_200m, 0m, 0m),
             (months[1].GetProperty("healthAdvance").GetDecimal(), months[1].GetProperty("pensionAdvance").GetDecimal(),
                 months[1].GetProperty("solidarityFundAdvance").GetDecimal()));
+        scene.Tenant.Dispose();
+    }
+
+    // --- Compensated (spec 2026-12-03) ---
+
+    private static object CompensatedBody(string paymentDate, decimal days) =>
+        new { kind = "Compensated", origin = "Qep", startDate = paymentDate, endDate = (string?)null, compensatedDays = days };
+
+    [Fact]
+    public async Task CreateCompensatedReturnsKindAndDays()
+    {
+        var scene = await NewSceneAsync();
+
+        // The 5th of December 2026 is a Saturday, a rest day: a payment is not a rest that starts, so it is accepted.
+        var list = await CreateAsync(scene, CompensatedBody("2026-12-05", 7.5m));
+
+        var vacation = Single(list);
+        Assert.Equal(("Compensated", 7.5m), (vacation.GetProperty("kind").GetString(), vacation.GetProperty("compensatedDays").GetDecimal()));
+        Assert.Equal(
+            ("2026-12-05", "2026-12-05", "2026-12-05"),
+            (vacation.GetProperty("startDate").GetString(), vacation.GetProperty("endDate").GetString(), vacation.GetProperty("returnDate").GetString()));
+        Assert.Equal(0, vacation.GetProperty("businessDays").GetInt32());
+        Assert.Equal(0, vacation.GetProperty("quincenas").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, vacation.GetProperty("previousMonthIbc").ValueKind);
+        var paidIn = vacation.GetProperty("paidIn");
+        Assert.Equal(("2026-12-01", "2026-12-15", scene.PeriodId), (
+            paidIn.GetProperty("startDate").GetString(), paidIn.GetProperty("endDate").GetString(), paidIn.GetProperty("periodId").GetGuid()));
+
+        // An old screen does not send the kind: it registers an enjoyed vacation, as before.
+        var both = await CreateAsync(scene, QepBody("2026-12-14", "2026-12-18"));
+        var enjoyed = both.EnumerateArray().Single(item => item.GetProperty("startDate").GetString() == "2026-12-14");
+        Assert.Equal("Enjoyed", enjoyed.GetProperty("kind").GetString());
+        Assert.Equal(JsonValueKind.Null, enjoyed.GetProperty("compensatedDays").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task CompensatedDoesNotOverlapEnjoyedOrAbsence()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, QepBody("2026-12-14", "2026-12-24"));
+        var absence = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/absences",
+            new { type = "GeneralIllness", startDate = "2026-12-09", endDate = "2026-12-10" },
+            Ct);
+        Assert.True(absence.StatusCode == HttpStatusCode.Created, await BodyAsync(absence));
+
+        // Inside the enjoyed range, on a day of the absence, and twice in the same quincena: a payment takes no days.
+        await CreateAsync(scene, CompensatedBody("2026-12-15", 2m));
+        await CreateAsync(scene, CompensatedBody("2026-12-09", 3m));
+        var list = await CreateAsync(scene, CompensatedBody("2026-12-09", 1.25m));
+
+        Assert.Equal(4, list.GetArrayLength());
+
+        // And an enjoyed range over a payment day is not an overlap either.
+        var moved = await scene.Tenant.Payroll.PostAsJsonAsync(VacationsUrl(scene), QepBody("2026-12-28", "2026-12-30"), Ct);
+        Assert.True(moved.StatusCode == HttpStatusCode.Created, await BodyAsync(moved));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task CompensatedOutsideContractIs422()
+    {
+        var scene = await NewSceneAsync();
+        await TerminateAsync(scene, "2026-12-10");
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(VacationsUrl(scene), CompensatedBody("2026-12-14", 5m), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("payroll.vacation.outside_contract", CodeOf(await JsonOfAsync(response)));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task CompensatedWithAnEndDateOrWithoutDaysIs422WithTheField()
+    {
+        var scene = await NewSceneAsync();
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            VacationsUrl(scene),
+            new { kind = "Compensated", origin = "External", startDate = "2026-12-05", endDate = "2026-12-06", compensatedDays = (decimal?)null },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "endDate"));
+        Assert.True(HasError(problem, "compensatedDays"));
+        Assert.True(HasError(problem, "origin"));
+        scene.Tenant.Dispose();
+    }
+
+    // The compensated vacation enters the fingerprint of the quincena that pays it (spec 2026-12-03): an approved one cannot take it.
+    [Fact]
+    public async Task CompensatedInApprovedQuincenaIs422()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidatedAsync(scene);
+        await ApprovedAsync(scene);
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(VacationsUrl(scene), CompensatedBody("2026-12-05", 7.5m), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("payroll.period.not_editable", CodeOf(await JsonOfAsync(response)));
         scene.Tenant.Dispose();
     }
 
@@ -753,6 +872,75 @@ public sealed class PayrollVacationsApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(1_100_000m, detail.GetProperty("result").GetProperty("summary").GetProperty("vacationPay").GetDecimal());
         var vacation = Single(detail.GetProperty("vacations"));
         Assert.Equal("Liquidated", vacation.GetProperty("paidIn").GetProperty("status").GetString());
+        scene.Tenant.Dispose();
+    }
+
+    private static IEnumerable<int> DaysOfQuincenas(JsonElement vacation) =>
+        vacation.GetProperty("quincenas").EnumerateArray().Select(item => item.GetProperty("days").GetInt32());
+
+    private static readonly DateTimeOffset SeventeenthOfDecember = new(2026, 12, 17, 15, 0, 0, TimeSpan.Zero);
+
+    // The period of the second half of December (the clock moved to the 17th opens it).
+    private async Task<(Guid SecondId, string SecondUrl)> OpenSecondHalfAsync(Scene scene)
+    {
+        _fixture.Clock.UtcNow = SeventeenthOfDecember;
+        var ensured = await OkAsync(await scene.Tenant.Payroll.PostAsync(
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/periods/ensure-current", null, Ct));
+        var second = ensured.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("startDate").GetString() == "2026-12-16");
+        var id = second.GetProperty("id").GetGuid();
+        return (id, $"{scene.Tenant.Url}/periods/{id}");
+    }
+
+    [Fact]
+    public async Task AContractThatStartsMidQuincenaGivesTheSameDaysInTheListAndInTheDialog()
+    {
+        // Hired on the 17th of a 31-day month: the quincena covers 15 days and the vacation to the 31st takes all of them (not 14).
+        var scene = await NewSceneAsync(startDate: "2026-12-17");
+        var list = await CreateAsync(scene, QepBody("2026-12-17", "2026-12-31"));
+        Assert.Equal([15], DaysOfQuincenas(Single(list)));
+        var (_, secondUrl) = await OpenSecondHalfAsync(scene);
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(secondUrl, Ct));
+
+        Assert.Equal(15, Single(detail.GetProperty("vacations")).GetProperty("days").GetInt32());
+        var employee = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{secondUrl}/employees/{scene.EmployeeId}", Ct));
+        Assert.Equal([15], DaysOfQuincenas(Single(employee.GetProperty("vacations"))));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task TheDialogReadsTheContractEvenWhenNoVacationStartsInTheQuincena()
+    {
+        // The vacation starts in the first half and the contract is ended later in Hr: the second half shows what the list shows.
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, QepBody("2026-12-14", "2026-12-24"));
+        await TerminateAsync(scene, "2026-12-20");
+        var list = await OkAsync(await scene.Tenant.Payroll.GetAsync(VacationsUrl(scene), Ct));
+        Assert.Equal([2, 5], DaysOfQuincenas(Single(list)));
+        var (_, secondUrl) = await OpenSecondHalfAsync(scene);
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(secondUrl, Ct));
+
+        Assert.Equal(5, Single(detail.GetProperty("vacations")).GetProperty("days").GetInt32());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnApprovedQuincenaKeepsTheDaysItLiquidatedWhenHrEndsTheContractLater()
+    {
+        var scene = await NewSceneAsync();
+        await CreateAsync(scene, QepBody("2026-12-07", "2026-12-15"));
+        await LiquidatedAsync(scene);
+        await ApprovedAsync(scene);
+
+        // Ended on the 10th, the live count of the first half would be 4 and not the 9 the approved result carries.
+        await TerminateAsync(scene, "2026-12-10");
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.PeriodUrl, Ct));
+        Assert.Equal(9, Single(detail.GetProperty("vacations")).GetProperty("days").GetInt32());
+        var employee = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.PeriodUrl}/employees/{scene.EmployeeId}", Ct));
+        Assert.Equal(9, employee.GetProperty("employee").GetProperty("vacationDays").GetInt32());
+        Assert.Equal(9, DaysOfQuincenas(Single(employee.GetProperty("vacations"))).First());
         scene.Tenant.Dispose();
     }
 

@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Inbound;
 using Modules.Wms.Domain.Tasks;
 
 namespace Modules.Wms.Application;
@@ -51,6 +52,7 @@ public sealed class GetMyProductivityHandler(
     IWarehouseRepository warehouses,
     IWarehouseShiftScheduleRepository schedules,
     IOperatorShiftRepository shifts,
+    IWmsSettingsRepository settings,
     IProductivityReadQueries reads,
     ITenantClock tenantClock,
     IClock clock,
@@ -83,8 +85,16 @@ public sealed class GetMyProductivityHandler(
         // §5.3: el límite de abajo es exacto (un turno que empieza antes de from es de un día anterior); el de arriba cubre los turnos de `to`
         // que terminan al día siguiente. Un turno de `to` extendido más de 24 h pierde lo terminado después: límite aceptado en el spec.
         var calendar = new TenantCalendar(now, zone);
+        // Tarjeta YH7rd6K2: la lectura empieza `2 × grace` antes de `from` (el turno abre hasta `grace` antes de su hora y el cierre cuenta hasta `grace` antes de abrir) porque una tarea cerrada en la ventana de inicio anticipado del primer
+        // turno es de ese turno (mismo cálculo que el equipo del supervisor).
+        var grace = (await settings.FindAsync(query.TenantId, cancellationToken))?.ShiftGraceMinutes ?? WmsSettings.DefaultShiftGraceMinutes;
         var tasks = await reads.ListCompletedTasksAsync(
-            query.TenantId, query.WarehouseId, calendar.StartOfDayUtc(from), calendar.EndOfDayExclusiveUtc(to).AddDays(1), null, cancellationToken);
+            query.TenantId,
+            query.WarehouseId,
+            calendar.StartOfDayUtc(from).AddMinutes(-2 * grace),
+            calendar.EndOfDayExclusiveUtc(to).AddDays(1),
+            null,
+            cancellationToken);
 
         var signers = tasks
             .SelectMany(task => task.Events)
@@ -96,8 +106,9 @@ public sealed class GetMyProductivityHandler(
         IReadOnlyList<ProductivityAvailabilityChange> availability = [];
         if (signers.Count > 0)
         {
-            // El turno de from − 1 hace falta para excluir lo que le pertenece (la Noche de ayer que terminó hoy).
-            shiftsOfSigners = await reads.ListShiftsAsync(query.TenantId, signers, from.AddDays(-1), to, cancellationToken);
+            // El turno de from − 1 hace falta para excluir lo que le pertenece (la Noche de ayer que terminó hoy), y el de to + 1 para excluir
+            // lo cerrado en su ventana de inicio anticipado (el turno de las 00:00 de mañana).
+            shiftsOfSigners = await reads.ListShiftsAsync(query.TenantId, signers, from.AddDays(-1), to.AddDays(1), cancellationToken);
 
             // §5.3: del primer inicio de tramo al último fin; el estado al empezar lo trae la lectura (último cambio anterior).
             if (ProductivityCalculator.AvailabilityWindow(tasks) is var (since, until))
@@ -106,7 +117,7 @@ public sealed class GetMyProductivityHandler(
             }
         }
 
-        var computed = ProductivityCalculator.Compute(member, from, to, zone, now, tasks, shiftsOfSigners, availability);
+        var computed = ProductivityCalculator.Compute(member, from, to, zone, now, tasks, shiftsOfSigners, availability, grace);
         return new MyProductivityDto(
             period.ToString(), from, to, zone.Id, computed.Mine, computed.WarehouseAverage, computed.Completed, computed.CompletedTruncated);
     }

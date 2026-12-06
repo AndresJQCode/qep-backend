@@ -456,6 +456,8 @@ public sealed class HrDocumentPurgeTests
             return Task.CompletedTask;
         }
 
+        public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
         public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) =>
             Task.FromResult(Missing.Contains(key) || Deleted.Contains(key) ? null : new StoredObject(1024, "abc"));
 

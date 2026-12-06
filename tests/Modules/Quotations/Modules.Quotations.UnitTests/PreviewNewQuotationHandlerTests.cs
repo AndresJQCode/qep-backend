@@ -97,7 +97,7 @@ public sealed class PreviewNewQuotationHandlerTests
         };
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => Handler(settings: settings).HandleAsync(
-            Query() with { Shipping = new ShippingRequest(null, "Free", 0m, false) }, CancellationToken.None));
+            Query() with { Shipping = new ShippingRequest(null, "Free", 0m) }, CancellationToken.None));
 
         Assert.Equal("quotation.quotation.freight_charge_mode_disabled", error.Code);
     }

@@ -13,8 +13,14 @@ namespace Modules.Wms.Application;
 public sealed record ReceiptVersionRequest(long Version) : IVersionedRequest;
 
 /// <summary><c>BatchId</c> es el lote del ledger, nulo si todo lo contado era «lote desconocido» y nada entró al stock. <c>IncidentIds</c>
-/// son las novedades que abrió la confirmación (de más, no esperado, dañado y lote faltante).</summary>
-public sealed record ReceiptConfirmationDto(Guid ReceiptId, long Version, Guid? BatchId, IReadOnlyList<Guid> IncidentIds);
+/// son las novedades que abrió la confirmación (de más, no esperado, dañado y lote faltante). <c>HandlingUnits</c> (T3b §6.3) son las placas
+/// de la recepción, ya <c>Active</c> (con saldo) o <c>Closed</c> (vacías), para que la app sepa qué etiquetas siguen vigentes.</summary>
+public sealed record ReceiptConfirmationDto(
+    Guid ReceiptId, long Version, Guid? BatchId, IReadOnlyList<Guid> IncidentIds, IReadOnlyList<ReceiptHandlingUnitDto> HandlingUnits)
+{
+    /// <summary>Un recibo idempotente guardado antes de T3b no trae <c>handlingUnits</c>: se lee como lista vacía, no nula.</summary>
+    public IReadOnlyList<ReceiptHandlingUnitDto> HandlingUnits { get; init; } = HandlingUnits ?? [];
+}
 
 public sealed record ConfirmReceiptCommand(Guid TenantId, Guid ReceiptId, long Version) : ICommand<ReceiptConfirmationDto>;
 
@@ -39,13 +45,14 @@ public sealed class ConfirmReceiptHandler(
     IWmsPurchaseOrderReader orders,
     ReceivingIncidents incidents,
     ReceivingStockPoster poster,
+    IHandlingUnitRepository units,
     IWmsConfirmMetrics metrics)
     : ICommandHandler<ConfirmReceiptCommand, ReceiptConfirmationDto>
 {
     public async Task<ReceiptConfirmationDto> HandleAsync(ConfirmReceiptCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptPerform, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptManage, ct: cancellationToken);
         await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
         var key = scope.Key ?? throw new InvalidOperationException("Confirming a receipt must run behind the server idempotency key.");
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
@@ -71,7 +78,7 @@ public sealed class ConfirmReceiptHandler(
         var document = await documents.GetAsync(command.TenantId, documentId, cancellationToken)
             ?? throw WmsNotFound.InboundDocument(documentId);
         await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.ReceiptPerform, document.OwnerId, document.WarehouseId, cancellationToken);
+            executionContext, command.TenantId, WmsPermissions.ReceiptManage, document.OwnerId, document.WarehouseId, cancellationToken);
         WmsVersions.Ensure(receipt.Version, command.Version);
         receipt.EnsureCounting();
 
@@ -107,6 +114,7 @@ public sealed class ConfirmReceiptHandler(
             new PutawaySource(Modules.Wms.Domain.Tasks.TaskSourceType.Receipt, receipt.Id),
             cancellationToken);
         receipt.Confirm(member, now);
+        var handlingUnits = await ReceiptHandlingUnitSeal.SealAsync(units, command.TenantId, receipt.Id, now, cancellationToken);
 
         var changed = new Dictionary<string, string?>
         {
@@ -122,7 +130,8 @@ public sealed class ConfirmReceiptHandler(
         auditRecorder.Record(
             command.TenantId, executionContext.SubjectId, WmsActorType.Human, ReceiptConfirmed, Resources.Receipt, receipt.Id.ToString(), changed, now);
 
-        var dto = new ReceiptConfirmationDto(receipt.Id, receipt.Version, posting.BatchId, [.. posting.Incidents.Select(incident => incident.Id)]);
+        var dto = new ReceiptConfirmationDto(
+            receipt.Id, receipt.Version, posting.BatchId, [.. posting.Incidents.Select(incident => incident.Id)], handlingUnits);
         operationReceipts.Record(dto);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         metrics.RecordConfirmDuration(Stopwatch.GetElapsedTime(started).TotalMilliseconds);

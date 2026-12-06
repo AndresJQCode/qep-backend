@@ -300,6 +300,51 @@ public sealed class LegalParameterWriterTests
         Assert.Equal(1, result.Created);
     }
 
+    // A-1 (owner, 2026-12-03): no payroll could read a key that had no rows, so its first rows may start before calculated periods.
+    [Fact]
+    public async Task TheFirstRowsOfAKeyWithoutRowsAreNotInUse()
+    {
+        var world = new World();
+        world.Stamps = [new CalculatedPeriodStamp(new DateOnly(2026, 11, 16), CompanyA)];
+
+        var result = await ApplyAsync(
+            world,
+            [
+                Edit(LegalParameterKey.GeneralIllnessFirst90DaysRate, new DateOnly(2025, 1, 1), 0.6667m),
+                Edit(LegalParameterKey.GeneralIllnessFirst90DaysRate, Jan2026, 0.6667m),
+            ]);
+
+        Assert.Equal(2, result.Created);
+        Assert.Equal(2, world.Values.Count(value => value.Key == LegalParameterKey.GeneralIllnessFirst90DaysRate));
+    }
+
+    [Fact]
+    public async Task TheFirstSetOfABracketKeyWithoutRowsIsNotInUse()
+    {
+        var world = new World();
+        world.Brackets.Clear();
+        world.Stamps = [new CalculatedPeriodStamp(new DateOnly(2026, 11, 16), CompanyA)];
+
+        var result = await ApplyAsync(
+            world, [], [new LegalBracketSetEdit(LegalBracketKey.SolidarityFund, new DateOnly(2025, 1, 1), [new(4m, null, 0.01m)])]);
+
+        Assert.Equal(1, result.Created);
+    }
+
+    // Once the key has a row, a payroll may have read it: the rule is back.
+    [Fact]
+    public async Task ASecondRowOfAKeyThatAlreadyHasOneIsStillInUse()
+    {
+        var world = new World();
+        world.Values.Add(new LegalParameterValue(LegalParameterKey.GeneralIllnessFirst90DaysRate, new DateOnly(2025, 1, 1), 0.6667m));
+        world.Stamps = [new CalculatedPeriodStamp(new DateOnly(2026, 11, 16), CompanyA)];
+
+        var error = await Assert.ThrowsAsync<LegalParameterInUseException>(
+            () => ApplyAsync(world, [Edit(LegalParameterKey.GeneralIllnessFirst90DaysRate, Jan2026, 0.7m)]));
+
+        Assert.Equal("hr.legal_parameter.in_use", error.Code);
+    }
+
     [Fact]
     public async Task ReplacingASetRemovesTheOldBracketsAndRecordsBothSets()
     {

@@ -7,14 +7,33 @@ using static Modules.Wms.Application.WmsAuditActions;
 namespace Modules.Wms.Application;
 
 /// <summary>Aplanado como <see cref="CreateWarehouseCommand"/> (S25).</summary>
-public sealed record UpdateWarehouseCommand(Guid TenantId, Guid WarehouseId, string Name, Guid? CityId, bool IsActive, long Version)
-    : ICommand<WarehouseDto>
+public sealed record UpdateWarehouseCommand(
+    Guid TenantId,
+    Guid WarehouseId,
+    string Name,
+    Guid? CityId,
+    bool IsActive,
+    long Version,
+    string Country,
+    string? CityName,
+    Guid? RegionId)
+    : ICommand<WarehouseDto>, IWarehouseLocalityCommand
 {
     public static UpdateWarehouseCommand From(Guid tenantId, Guid warehouseId, UpdateWarehouseRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        return new(tenantId, warehouseId, request.Name ?? string.Empty, request.CityId, request.IsActive, request.Version);
+        // Regla 1 también en la edición: un PUT sin país deja la bodega en CO (spec 2026-12-05 §9, riesgo aceptado).
+        return new(
+            tenantId,
+            warehouseId,
+            request.Name ?? string.Empty,
+            request.CityId,
+            request.IsActive,
+            request.Version,
+            WarehouseLocalityRules.CountryOrColombia(request.Country),
+            request.CityName,
+            request.RegionId);
     }
 }
 
@@ -23,6 +42,7 @@ public sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehouse
     public UpdateWarehouseValidator()
     {
         RuleFor(command => command.Name).MustBeAWarehouseName();
+        Include(new WarehouseLocalityRules());
     }
 }
 
@@ -47,10 +67,11 @@ public sealed class UpdateWarehouseHandler(
             ?? throw WmsNotFound.Warehouse(command.WarehouseId);
         WmsVersions.Ensure(warehouse.Version, command.Version);
         await WarehouseRules.EnsureCityAsync(geography, command.CityId, cancellationToken);
+        await WarehouseRules.EnsureRegionAsync(geography, command.Country, command.RegionId, cancellationToken);
 
-        var before = (warehouse.Name, warehouse.CityId, warehouse.IsActive);
+        var before = (warehouse.Name, warehouse.Country, warehouse.CityId, warehouse.CityName, warehouse.RegionId, warehouse.IsActive);
         var now = clock.UtcNow;
-        warehouse.Update(command.Name, command.CityId, command.IsActive, now);
+        warehouse.Update(command.Name, command.ToLocality(), command.IsActive, now);
 
         // Sólo lo que cambió: el reporte de auditoría pregunta «qué campo», no «cómo quedó la bodega».
         var changed = new Dictionary<string, string?>();
@@ -59,9 +80,24 @@ public sealed class UpdateWarehouseHandler(
             changed["name"] = warehouse.Name;
         }
 
+        if (!string.Equals(before.Country, warehouse.Country, StringComparison.Ordinal))
+        {
+            changed["country"] = warehouse.Country;
+        }
+
         if (before.CityId != warehouse.CityId)
         {
             changed["cityId"] = warehouse.CityId?.ToString();
+        }
+
+        if (!string.Equals(before.CityName, warehouse.CityName, StringComparison.Ordinal))
+        {
+            changed["cityName"] = warehouse.CityName;
+        }
+
+        if (before.RegionId != warehouse.RegionId)
+        {
+            changed["regionId"] = warehouse.RegionId?.ToString();
         }
 
         if (before.IsActive != warehouse.IsActive)

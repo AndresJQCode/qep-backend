@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -214,7 +215,7 @@ public sealed class StockQueryTests
         Assert.Equal(JsonValueKind.Null, third.RootElement.GetProperty("nextCursor").ValueKind);
 
         var movement = first.RootElement.GetProperty("items")[0];
-        Assert.Equal("SUPPLIER", movement.GetProperty("from").GetProperty("locationCode").GetString());
+        Assert.Equal(LocationCodes.Supplier, movement.GetProperty("from").GetProperty("locationCode").GetString());
         Assert.Equal("A-01-02", movement.GetProperty("to").GetProperty("locationCode").GetString());
         Assert.Equal("UND", movement.GetProperty("baseUom").GetString());
         Assert.Equal("V1", movement.GetProperty("variantCode").GetString());

@@ -37,11 +37,12 @@ public sealed class OrderDeliveryTests
     };
 
     private static Order NewOrder(
-        QuotationPartyDetails? shipping = null, bool isStorePickup = false, ShippingDetails? freight = null) =>
+        QuotationPartyDetails? shipping = null, bool isStorePickup = false, ShippingDetails? freight = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid) =>
         Order.CreateManual(
             OrderId.New(), TenantId, "PED-2026-0001", Header,
             new QuotationParties(null, shipping, IsStorePickup: isStorePickup), Account, freight ?? ShippingDetails.None,
-            [Line], null, Advisor, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+            [Line], null, Advisor, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), paymentMode: paymentMode);
 
     private static string CodeOf(Action action) => Assert.Throws<QuotationsDomainException>(action).Code;
 
@@ -84,7 +85,8 @@ public sealed class OrderDeliveryTests
     {
         var order = NewOrder(
             Party, freight: new ShippingDetails(
-                Guid.CreateVersion7(), "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, true));
+                Guid.CreateVersion7(), "Coordinadora", FreightChargeMode.Charged, 15_000m, 19),
+            paymentMode: PaymentMode.CashOnDelivery);
         var version = order.Version;
         var totalWithFreight = order.Total;
 
@@ -94,6 +96,7 @@ public sealed class OrderDeliveryTests
         Assert.True(order.IsStorePickup);
         Assert.Null(order.Shipping);
         Assert.Equal(ShippingDetails.None, order.ShippingDetails);
+        Assert.Equal(PaymentMode.Prepaid, order.PaymentMode);
         Assert.Equal(totalWithFreight - 15_000m, order.Total);
         Assert.True(order.Version > version);
     }

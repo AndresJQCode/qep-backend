@@ -10,6 +10,7 @@ internal sealed class PayrollPeriodRepository(PayrollDbContext dbContext) : IPay
         dbContext.Periods
             .Include(period => period.Inputs)
             .Include(period => period.Events)
+            .Include(period => period.Notes)
             .AsSplitQuery()
             .SingleOrDefaultAsync(period => period.TenantId == tenantId && period.Id == id, cancellationToken);
 

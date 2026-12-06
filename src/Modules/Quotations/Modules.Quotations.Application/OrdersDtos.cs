@@ -6,6 +6,11 @@ namespace Modules.Quotations.Application;
 public sealed record OrderPaymentProofDto(
     Guid Id, Guid FileId, decimal Amount, DateTimeOffset UploadedAt, DateOnly? PaidOn);
 
+/// <summary>
+/// Una entrada de la cronología del pedido. Un guardado de productos (<c>ItemsChanged</c>) se une en una sola entrada
+/// (spec 2026-12-03, cronología agrupada): <c>Details</c> trae un renglón por cambio separado con <c>\n</c>, y puede
+/// pasar de 500 caracteres. La pantalla tiene que respetar los saltos de línea.
+/// </summary>
 public sealed record OrderHistoryEntryDto(
     Guid Id, string EventType, DateTimeOffset EventAt, Guid? MemberId, string? Details);
 
@@ -125,7 +130,14 @@ public sealed record OrderDto(
     /// copia de su cotización.</summary>
     string Kind = "Standard",
     /// <summary>El alcance y el precio de un pedido de proyecto; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Con default sólo
+    /// porque va después de los opcionales: el mapeo lo escribe siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
@@ -133,6 +145,17 @@ public static class WholesaleApprovals
     public const string Pending = "Pending";
 
     public const string Approved = "Approved";
+}
+
+/// <summary>Los dos modos de pago de un pedido (spec 2026-12-05 §2.1, D-4), por nombre en el JSON: los nombres de
+/// <see cref="Domain.PaymentMode"/>. El mapeo escribe <c>order.PaymentMode.ToString()</c>; estas constantes son el valor por
+/// defecto de los DTO. No hay columna propia ni migración: el dominio lo calcula de <c>Order.CashOnDelivery</c>, y los
+/// lectores internos (Coordinadora, Siigo, Excel, PDF) siguen leyendo la contraentrega.</summary>
+public static class OrderPaymentModes
+{
+    public const string CashOnDelivery = "CashOnDelivery";
+
+    public const string Prepaid = "Prepaid";
 }
 
 /// <summary>El vínculo de un pedido mayorista tal como lo guarda el pedido; los nombres los resuelve el compositor.</summary>
@@ -210,6 +233,15 @@ public record CreateOrderRequest(
     /// líneas pagadas. Ausente o null es «sin regalos». Una propiedad y no un parámetro posicional, para que
     /// <see cref="PreviewOrderRequest"/> la herede sin tocar su constructor.</summary>
     public IReadOnlyList<OrderGiftLineRequest>? Gifts { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, nace
+    /// <c>Prepaid</c> (D-4). Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no
+    /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>Un regalo del pedido (spec 2026-11-23): variante y cantidad; el precio es el de lista y el descuento el fijo
@@ -341,6 +373,15 @@ public record SaveOrderEditsRequest(
     /// entrega guardada: un frontend viejo no la toca. Sólo con el pedido sin facturar y sin preparar. Es propiedad y no
     /// parámetro para que el cálculo previo la herede sin tocar su constructor.</summary>
     public OrderDeliveryEditRequest? Delivery { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, se conserva
+    /// el guardado. Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no
+    /// parámetro, como <see cref="Gifts"/>, para que el cálculo previo lo herede.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>El bloque de entrega de «Editar pedido». BFF: es el mismo selector de «Nuevo pedido» —recoger en tienda o una
@@ -391,8 +432,9 @@ public sealed record OrderBillingEditRequest(
 /// <see cref="ExternalShippingTitle"/>, el nombre con el que la tienda llamó al envío cuando QEP no reconoció la
 /// transportadora (spec de Shopify §6.2.5). BFF: viaja dentro de <c>shipping</c> para que la pantalla ofrezca
 /// «Reconocer este nombre» al lado de «Elegir transportadora» sin leer el espejo de Shopify. Es un tipo aparte y
-/// no un campo nuevo de <see cref="ShippingResponse"/> porque las rutas de cotizaciones no cambian, y la fila de
-/// la lista no lo necesita.
+/// no un campo nuevo de <see cref="ShippingResponse"/> porque las rutas de cotizaciones no cambian. Desde el spec
+/// 2026-12-05 §2.1 también lo usa la fila de la lista (<see cref="OrderListItemResponse.Shipping"/>): la celda de
+/// transportadora dice el nombre que usó la tienda sin pedir el detalle.
 /// </summary>
 public sealed record OrderShippingResponse(
     bool IsStorePickup,
@@ -402,7 +444,6 @@ public sealed record OrderShippingResponse(
     int FreightTaxPercentage,
     decimal FreightSubtotal,
     decimal FreightTaxAmount,
-    bool CashOnDelivery,
     string? ExternalShippingTitle)
 {
     public static OrderShippingResponse From(ShippingDto shipping, string? externalShippingTitle)
@@ -411,7 +452,7 @@ public sealed record OrderShippingResponse(
         var common = ShippingResponse.From(shipping);
         return new(
             common.IsStorePickup, common.Carrier, common.ChargeMode, common.FreightAmount, common.FreightTaxPercentage,
-            common.FreightSubtotal, common.FreightTaxAmount, common.CashOnDelivery, externalShippingTitle);
+            common.FreightSubtotal, common.FreightTaxAmount, externalShippingTitle);
     }
 }
 
@@ -519,7 +560,15 @@ public sealed record OrderResponse(
     /// /cancel… y la vista previa de la conversión.</summary>
     string Kind = "Standard",
     /// <summary>Ver <see cref="ProjectScopeDto"/>; null en un <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Viaja acá y no en la raíz de
+    /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default para no
+    /// tocar las construcciones que ya existen: el compositor lo llena siempre.
+    /// </summary>
+    string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary>Fila de la lista de pedidos. <c>QuotationId</c> y <c>QuotationNumber</c> son opcionales
 /// desde el spec 2026-10-15: un pedido manual o externo no tiene cotización. <c>Source</c> y
@@ -546,8 +595,10 @@ public sealed record OrderListItemResponse(
     string Source,
     string? ExternalReference,
     /// <summary>La entrega por envío de la fila, misma forma que en el detalle (con el subtotal y el IVA del
-    /// envío adentro): la grilla muestra transportadora y contraentrega sin pedir el pedido entero.</summary>
-    ShippingResponse Shipping,
+    /// envío adentro): la grilla muestra transportadora y contraentrega sin pedir el pedido entero. Desde el spec 2026-12-05
+    /// §2.1 es <see cref="OrderShippingResponse"/>, superconjunto aditivo en el JSON: suma <c>externalShippingTitle</c> para que
+    /// la celda de transportadora diga el nombre que usó la tienda sin pedir el detalle.</summary>
+    OrderShippingResponse Shipping,
     /// <summary>La fecha del pedido (spec 2026-11-16 §4): la que filtra y ordena la lista.</summary>
     DateOnly OrderDate,
     /// <summary>Mismo campo y mismo significado que en <see cref="OrderResponse"/> (spec 2026-11-18 §5): la grilla dice
@@ -556,7 +607,22 @@ public sealed record OrderListItemResponse(
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
     /// <summary>Ver <see cref="OrderDto.Kind"/>. BFF: la insignia y el filtro «Tipo» de la lista.</summary>
-    string Kind = "Standard");
+    string Kind = "Standard",
+    /// <summary>La IP del navegador con que se hizo el pedido en la tienda, en forma canónica; null fuera de Shopify, en pedidos
+    /// importados antes de esto, sin IP válida, purgada a los 180 días o borrada por <c>customers/redact</c> (spec 2026-12-05
+    /// §2.1). No entra al Excel.</summary>
+    string? BrowserIp = null,
+    /// <summary>Cuántos pedidos del tenant tienen la misma IP con fecha entre 30 días antes y la de éste, él incluido (1 = sólo
+    /// éste), sin filtro de estado; null sin IP, nunca 0 (spec 2026-12-05 §2.3). BFF: lo calcula el backend porque la pantalla
+    /// sólo ve una página de la lista y el resultado dependería de la página mirada (mismo motivo que
+    /// <c>/reports/orders/summary</c>). La pantalla marca la fila con <c>&gt;= 2</c>.</summary>
+    int? BrowserIpOrderCount = null,
+    /// <summary>El nombre de la tienda de Shopify de la que vino el pedido; null en otro origen o si la conexión ya no existe
+    /// (spec 2026-12-05 §3.4). BFF: viaja resuelto para que la pantalla no consulte Integrations.</summary>
+    string? StoreName = null,
+    /// <summary>Ver <see cref="OrderResponse.PaymentMode"/>. BFF: la grilla pinta la contraentrega sin pedir el detalle
+    /// (<c>order-table.tsx</c> ya lo lee).</summary>
+    string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary>La cotización de origen del detalle. <c>CreatedAt</c> es el de la cotización (spec 2026-11-16 F-8): el detalle
 /// lo muestra junto a la fecha del pedido.</summary>

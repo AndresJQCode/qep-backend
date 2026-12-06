@@ -29,7 +29,7 @@ public sealed class TaskClosedNotifierTests
 
     private static Task<TaskDto> ConfirmAsync(TaskWorld world, ConfirmTaskLineCommand command) =>
         new ConfirmTaskLineHandler(
-                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, new ConfirmTaskLineValidator())
+                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, world.HandlingUnitMover(), world.Serials(), new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
     private static (WarehouseTask Task, ConfirmTaskLineCommand Command) Claimed(TaskWorld world, decimal quantity)

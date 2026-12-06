@@ -182,7 +182,8 @@ internal static class InboundIngestion
         // el UPDATE de la conversación; la PK por message_id es la red por si aun así se repitiera. «Abrió» incluye la conversación recién
         // creada: nace Open, así que su estado «de antes» no la delata.
         var opened = conversation.Created || before.OldStatus == nameof(ConversationStatus.Resolved);
-        if (enqueueAutomation && ShouldEnqueue(message, before)
+        var automationQueued = false;
+        if (enqueueAutomation && ShouldEnqueue(message, before, channel)
             && !await IsSupportSurveyTapAsync(dbContext, tenantId, connectionId, message, cancellationToken)
             && await BotKindForAsync(dbContext, connectionId, before, cancellationToken) is { } botKind
             && (onlyBotKind is null || botKind == onlyBotKind))
@@ -191,12 +192,12 @@ internal static class InboundIngestion
             // movería timestamps que se ven en el hilo y en la auditoría.
             var enqueuedAt = now.AddTicks(position * TimeSpan.TicksPerMicrosecond);
             var kindCode = (short)botKind;
-            await dbContext.Database.ExecuteSqlAsync(
+            automationQueued = await dbContext.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO messaging.automation_inbox (message_id, tenant_id, connection_id, conversation_id, opened, created_at, attempts, next_attempt_at, bot_kind)
                 VALUES ({messageId}, {tenantId}, {connectionId}, {conversationId}, {opened}, {enqueuedAt}, 0, {enqueuedAt}, {kindCode})
                 ON CONFLICT (message_id) DO NOTHING
-                """, cancellationToken);
+                """, cancellationToken) == 1;
         }
 
         // Spec 2026-10-10 §8.7: justo antes del mensaje que los causó, cada uno con su propio milisegundo para que el
@@ -234,25 +235,40 @@ internal static class InboundIngestion
                 new ConversationEvent(ConversationEventType.Inherited, Target: heir), inheritedAt, now, cancellationToken);
         }
 
+        // Spec 2026-12-04 (push de mensaje entrante) §2.1: el aviso durable del entrante, en esta transacción y después del encolado al bot.
+        // Sólo se llega acá si la sentencia 2 insertó: un reenvío de Meta no lo repite. El asesor es el de después de la sentencia 3 (un
+        // entrante que reabre una resuelta ya lo soltó). El eco y el historial de coexistencia no pasan por acá.
+        await InboundMessageOutbox.InsertAsync(
+            dbContext, tenantId, connectionId, conversationId, messageId, before.AssignedMemberId, automationQueued, message.OccurredAt, now,
+            cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
         return new IngestedInbound(messageId, conversationId, before.AssignedMemberId, before.AutomationStatus, opened);
     }
 
     /// <summary>
-    /// Spec 2026-10-21 §5.1: los tipos que el motor puede leer. Stickers, ubicaciones, contactos y reacciones no encolan. Tampoco un
+    /// Spec 2026-10-21 §5.1: los tipos que el motor puede leer. Los stickers también encolan (tarjeta uFOT8PQV: el bot callaba ante ellos). Una reacción sólo encola si
+    /// es de WhatsApp, trae emoji (sin emoji es el contacto quitando la suya) y el asistente ya estaba atendiendo la conversación
+    /// (<c>Active</c>, sin reabrir una resuelta): nunca arranca un flujo. Un 👍 a la despedida de una conversación resuelta, a la encuesta
+    /// de Soporte o a una plantilla de aviso no debe iniciar el bot, y un ❤️ en Instagram no debe despertar al agente de IA (decisión del
+    /// owner, 2026-12-05). Las ubicaciones y los contactos tampoco encolan. Ni un
     /// entrante anterior al último que la conversación ya tenía: Meta reintenta una entrega fallida hasta horas después, y la cola
     /// ordena por llegada, no por <c>occurred_at</c>. Precedente 2026-10-22: un «hola» de las 21:42 llegó a las 22:01, detrás de uno de
     /// las 21:56 que el bot ya había contestado, y el bot lo contestó de nuevo sin que el cliente escribiera. El mismo segundo sí encola:
     /// el timestamp de Meta no tiene más resolución.
     /// </summary>
-    private static bool ShouldEnqueue(InboundMessage message, PreviousState state) =>
+    private static bool ShouldEnqueue(InboundMessage message, PreviousState state, ConversationChannel channel) =>
         state.AssignedMemberId is null
         // Spec 2026-10-26 D-3b: una pausa que puso el trabajo de un asesor (la tomó y la liberó) no frena al bot; Manual y Handoff sí.
         && (state.AutomationStatus is "None" or "Active"
             || state.AutomationStatus == "Paused" && state.AutomationPauseReason is "AdvisorTook" or "AdvisorReplied" or "AdvisorTransferred")
         && (state.OldLastInboundAt is null || message.OccurredAt >= state.OldLastInboundAt)
-        && message.Kind is MessageKind.Text or MessageKind.Interactive or MessageKind.Image or MessageKind.Document
-            or MessageKind.Video or MessageKind.Audio or MessageKind.Unsupported;
+        && (message.Kind is MessageKind.Text or MessageKind.Interactive or MessageKind.Image or MessageKind.Document
+                or MessageKind.Video or MessageKind.Audio or MessageKind.Unsupported or MessageKind.Sticker
+            // Reacción: sólo con emoji, en WhatsApp y con el asistente ya atendiendo (no arranca flujos ni reabre).
+            || message.Kind == MessageKind.Reaction && !string.IsNullOrWhiteSpace(message.Text)
+                && channel == ConversationChannel.WhatsApp && state.AutomationStatus == "Active"
+                && state.OldStatus != nameof(ConversationStatus.Resolved));
 
     /// <summary>
     /// Spec 2026-10-29 §6.1: qué procesador recibe la fila. Una conversación con el asistente <c>Active</c> termina con el bot con que empezó

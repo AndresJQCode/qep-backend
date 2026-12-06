@@ -21,7 +21,8 @@ public sealed class WarehouseTaskDtoComposer(
     IOutboundOrderRepository outboundOrders,
     IHandlingUnitRepository handlingUnits,
     HandlingUnitDtoComposer handlingUnitComposer,
-    PackFinishReader packFinish)
+    PackFinishReader packFinish,
+    ISerialUnitRepository serialUnits)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -39,9 +40,18 @@ public sealed class WarehouseTaskDtoComposer(
             .ToDictionary(variant => variant.VariantId);
         var profileList = await profiles.ListAsync(task.TenantId, variantIds, cancellationToken);
         var baseUoms = profileList.ToDictionary(profile => profile.VariantId, profile => profile.BaseUom.Value);
+        var trackings = profileList.ToDictionary(profile => profile.VariantId, profile => profile.Tracking.ToString());
         var suggestions = await SuggestionsAsync(task, profileList, codes, cancellationToken);
         var lotIds = task.Lines.Where(line => line.LotId is not null).Select(line => line.LotId!.Value.Value).Distinct().ToList();
         var lotsById = await lots.GetManyAsync(task.TenantId, lotIds, cancellationToken);
+        // Spec serie §6.4: sólo un Pick con algo en la mano tiene series en la mano (la consulta no corre en los demás).
+        var serialsInHand = task.Type == WarehouseTaskType.Pick && task.QuantityInHand > 0m
+                && trackings.ContainsValue(nameof(Domain.Inventory.TrackingPolicy.Serial))
+            ? (await serialUnits.ListInHandAsync(task.TenantId, task.Id, cancellationToken))
+                .Where(serial => serial.LineId is not null)
+                .GroupBy(serial => serial.LineId!.Value)
+                .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(serial => serial.Serial)])
+            : new Dictionary<Guid, IReadOnlyList<string>>();
 
         // La historia sigue el orden del servidor (RecordedAt); cada evento conserva su OccurredAt. Los hechos de una transacción
         // comparten fecha y un UUID v7 no ordena dentro del mismo milisegundo: dentro de una fecha manda el tipo, que el enum declara
@@ -111,7 +121,10 @@ public sealed class WarehouseTaskDtoComposer(
                     line.InHand,
                     task.Type == WarehouseTaskType.Pack ? line.QuantityConfirmed : 0m,
                     line.HandlingUnitId,
-                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null);
+                    line.HandlingUnitId is { } unitId ? Domain.Inventory.HandlingUnit.CodeOf(unitId) : null,
+                    (line.VariantId is { } trackedVariant ? trackings.GetValueOrDefault(trackedVariant) : null)
+                        ?? nameof(Domain.Inventory.TrackingPolicy.None),
+                    serialsInHand.GetValueOrDefault(line.Id) ?? []);
             })],
             [.. history.Select(value => new TaskEventDto(
                 value.Kind.ToString(),
@@ -154,6 +167,22 @@ public sealed class WarehouseTaskDtoComposer(
     /// tipo.</summary>
     private async Task<IReadOnlyList<HandlingUnitDto>> HandlingUnitsOfAsync(WarehouseTask task, CancellationToken cancellationToken)
     {
+        // T4b §7: la placa de un Putaway de placa, con su contenido por estado (en cualquier estado: ya almacenada queda Closed y vacía).
+        if (task.Type == WarehouseTaskType.Putaway)
+        {
+            var unitIds = task.Lines.Where(line => line.IsHandlingUnitLine).Select(line => line.HandlingUnitId!.Value).Distinct().ToList();
+            var placas = new List<Domain.Inventory.HandlingUnit>(unitIds.Count);
+            foreach (var unitId in unitIds)
+            {
+                if (await handlingUnits.FindAsync(task.TenantId, unitId, cancellationToken) is { } placa)
+                {
+                    placas.Add(placa);
+                }
+            }
+
+            return await handlingUnitComposer.ComposeAsync(task.TenantId, placas, null, cancellationToken);
+        }
+
         if (task.Type is not (WarehouseTaskType.Pack or WarehouseTaskType.Stage) || task.SourceId is not { } outboundOrderId)
         {
             return [];
@@ -193,18 +222,34 @@ public sealed class WarehouseTaskDtoComposer(
         CancellationToken cancellationToken)
     {
         var result = new Dictionary<Guid, IReadOnlyList<SuggestedLocationDto>>();
-        foreach (var line in task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0))
+        var suggested = task.Lines.Where(line => line.Status == TaskLineStatus.Open && line.SuggestedLocationIds.Count > 0).ToList();
+        // T4b §5.3: la línea de placa explica sus sugerencias con el contenido de la placa, no con una variante.
+        foreach (var unitLine in suggested.Where(line => line.IsHandlingUnitLine))
+        {
+            result[unitLine.Id] = await HandlingUnitSuggestionsAsync(task, unitLine, codes, cancellationToken);
+        }
+
+        var lines = suggested.Where(line => !line.IsHandlingUnitLine).ToList();
+        if (lines.Count == 0)
+        {
+            return result;
+        }
+
+        // Una sola consulta para todas las líneas (antes, una por línea): las claves (variante, lote) y la unión de sus ubicaciones.
+        var candidatesByKey = await putawayCandidates.FindForLinesAsync(
+            task.TenantId,
+            task.WarehouseId.Value,
+            task.OwnerId.Value,
+            [.. lines.Select(line => new PutawayLineKey(line.RequireVariant(), line.LotId?.Value)).Distinct()],
+            [.. lines.SelectMany(line => line.SuggestedLocationIds).Select(location => location.Value).Distinct()],
+            cancellationToken);
+        foreach (var line in lines)
         {
             var storageClass = profileList.FirstOrDefault(profile => profile.VariantId == line.VariantId)?.StorageClass;
-            var found = (await putawayCandidates.FindAsync(
-                task.TenantId,
-                task.WarehouseId.Value,
-                task.OwnerId.Value,
-                line.RequireVariant(),
-                line.LotId?.Value,
-                [],
-                [.. line.SuggestedLocationIds.Select(location => location.Value)],
-                cancellationToken)).ToDictionary(candidate => candidate.Id);
+            var wanted = line.SuggestedLocationIds.ToHashSet();
+            var found = candidatesByKey[new PutawayLineKey(line.RequireVariant(), line.LotId?.Value)]
+                .Where(candidate => wanted.Contains(candidate.Id))
+                .ToDictionary(candidate => candidate.Id);
             result[line.Id] =
             [
                 .. line.SuggestedLocationIds.Select(location =>
@@ -219,6 +264,47 @@ public sealed class WarehouseTaskDtoComposer(
         }
 
         return result;
+    }
+
+    // T4b §5.3: el motivo de cada ubicación guardada para la placa, con las claves Received de su contenido y las clases de sus variantes. Una que
+    // ya no es candidata se muestra con el motivo por defecto, como en las líneas sueltas.
+    private async Task<IReadOnlyList<SuggestedLocationDto>> HandlingUnitSuggestionsAsync(
+        WarehouseTask task, WarehouseTaskLine line, IReadOnlyDictionary<LocationId, string> codes, CancellationToken cancellationToken)
+    {
+        var contents = (await handlingUnits.ListContentsByStatusAsync(task.TenantId, [line.HandlingUnitId!.Value], cancellationToken))
+            .Where(content => content.Status == Domain.Inventory.StockStatus.Received && content.Quantity != 0m)
+            .ToList();
+        var keys = contents.Select(content => new PutawayLineKey(content.VariantId, content.LotId)).Distinct().ToList();
+        var byKey = await putawayCandidates.FindForLinesAsync(
+            task.TenantId,
+            task.WarehouseId.Value,
+            task.OwnerId.Value,
+            keys,
+            [.. line.SuggestedLocationIds.Select(location => location.Value)],
+            cancellationToken);
+        var variantIds = contents.Select(content => content.VariantId).Distinct().ToList();
+        IReadOnlyList<string> classes = variantIds.Count == 0
+            ? []
+            : [.. (await profiles.ListAsync(task.TenantId, variantIds, cancellationToken))
+                .Select(profile => profile.StorageClass)
+                .OfType<string>()
+                .Where(value => !string.IsNullOrWhiteSpace(value))];
+        var merged = PutawayRanker.Merge([.. keys.Select(key => byKey[key])]).ToDictionary(entry => entry.Candidate.Id);
+
+        return
+        [
+            .. line.SuggestedLocationIds.Select(location =>
+            {
+                var code = CodeOf(codes, location);
+                return merged.TryGetValue(location, out var entry)
+                    ? new SuggestedLocationDto(
+                        location.Value,
+                        entry.Candidate.Code,
+                        entry.Candidate.Path,
+                        PutawayRanker.ReasonForHandlingUnit(entry.SharedKeys, entry.Candidate, classes).ToString())
+                    : new SuggestedLocationDto(location.Value, code, code, PutawayReason.Default.ToString());
+            }),
+        ];
     }
 
     public async Task<IReadOnlyList<TaskSummaryDto>> ComposeSummariesAsync(

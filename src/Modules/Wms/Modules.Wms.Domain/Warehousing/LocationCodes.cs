@@ -4,21 +4,27 @@ namespace Modules.Wms.Domain.Warehousing;
 /// Códigos de las ubicaciones que nacen con la bodega y la regla de formato de P-4. El código se imprime en una etiqueta
 /// Code 128 y la app lo busca por igualdad exacta, así que se normaliza una sola vez, aquí.
 /// </summary>
+/// <remarks>
+/// Los valores van en español (spec 2026-12-04, semilla inicial, D-3) y aplican a toda bodega creada desde entonces; sin tildes
+/// ni <c>Ñ</c>, porque el formato no las admite. Las bodegas anteriores se borraron con <c>DeleteExistingWarehouses</c>, así que
+/// no conviven códigos viejos. Ninguna lógica depende de este texto: las virtuales se buscan por rol y la zona, el muelle,
+/// <c>GENERAL</c> y la mano del operario por id.
+/// </remarks>
 public static class LocationCodes
 {
-    public const string Supplier = "SUPPLIER";
-    public const string Customer = "CUSTOMER";
-    public const string Adjustment = "ADJUSTMENT";
-    public const string Transit = "TRANSIT";
-    public const string ReceivingZone = "RECEIVING";
+    public const string Supplier = "PROVEEDOR";
+    public const string Customer = "CLIENTE";
+    public const string Adjustment = "AJUSTE";
+    public const string Transit = "TRANSITO";
+    public const string ReceivingZone = "RECEPCION";
     public const string ReceivingDock = "REC-01";
 
     /// <summary>La ubicación donde cae el stock del inventario básico (bodega principal).</summary>
     public const string General = "GENERAL";
 
     /// <summary>La mano o el carro del operario en una tarea de dos pasos (T6). Si el usuario ya usó el código, se toma
-    /// <c>HANDLING-1</c>, <c>HANDLING-2</c>…: la bodega la reconoce por id, no por este texto.</summary>
-    public const string Handling = "HANDLING";
+    /// <c>EN-MANO-1</c>, <c>EN-MANO-2</c>…: la bodega la reconoce por id, no por este texto.</summary>
+    public const string Handling = "EN-MANO";
 
     public const int MaxLength = 32;
 

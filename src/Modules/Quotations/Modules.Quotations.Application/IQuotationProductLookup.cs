@@ -36,6 +36,9 @@ public interface IQuotationProductLookup
 /// <param name="Kind">Producto o servicio, del producto dueño (spec 2026-11-18 §3.4). Último y con default para no
 /// tocar las construcciones que ya existen.</param>
 /// <param name="SalesUnit">La unidad de venta del producto.</param>
+/// <param name="ThumbnailUrl">La miniatura (320 px, WebP) del **mismo** archivo que <paramref name="ImageUrl"/>; null si ese
+/// archivo no la tiene (una foto propia sin miniatura no cae a la de la principal: mostraría otra foto) o si no hay imagen.
+/// Último y con default para no tocar las construcciones que ya existen (spec 2026-12-03 miniaturas-producto, D-7).</param>
 public sealed record QuotationVariantRef(
     Guid VariantId,
     Guid ProductId,
@@ -44,4 +47,5 @@ public sealed record QuotationVariantRef(
     string? ImageUrl,
     IReadOnlyCollection<QuotationPriceScaleRef> Scales,
     ProductKind Kind = ProductKind.Physical,
-    SalesUnit SalesUnit = SalesUnit.Unit);
+    SalesUnit SalesUnit = SalesUnit.Unit,
+    string? ThumbnailUrl = null);

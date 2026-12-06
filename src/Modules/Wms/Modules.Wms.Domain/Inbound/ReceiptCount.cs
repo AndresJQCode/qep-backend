@@ -1,14 +1,16 @@
 namespace Modules.Wms.Domain.Inbound;
 
 /// <summary>La clave sobre la que se suman los deltas: variante, línea de la orden (nula si no está en ella), lote, vencimiento y
-/// condición. <c>LotUnknown</c> aparte de un lote nulo: «No sé el lote» no es una variante sin lote (spec §12 B3).</summary>
+/// condición. <c>LotUnknown</c> aparte de un lote nulo: «No sé el lote» no es una variante sin lote (spec §12 B3). T3b §5.2 suma la
+/// placa: deshacer «3 en el palet P1» no puede restar lo contado suelto; <c>null</c> es suelto.</summary>
 public sealed record ReceiptCountKey(
     Guid VariantId,
     Guid? SourceLineId,
     string? LotCode,
     DateOnly? ExpiresOn,
     ReceiptCondition Condition,
-    bool LotUnknown);
+    bool LotUnknown,
+    Guid? HandlingUnitId = null);
 
 /// <summary>Lo que el operario manda en un escaneo o una cantidad tecleada.</summary>
 public sealed record ReceiptCountInput(
@@ -22,7 +24,9 @@ public sealed record ReceiptCountInput(
     IReadOnlyList<Guid> PhotoFileIds,
     string? RawCode,
     string? DeviceId,
-    DateTimeOffset CountedAt);
+    DateTimeOffset CountedAt,
+    Guid? HandlingUnitId = null,
+    string? Serial = null);
 
 /// <summary>Lo que recibe el reparto de <see cref="ReceiptAllocator"/>: un conteo guardado, o uno que viaja en una novedad
 /// (<c>LateCount</c>, <c>LotMissing</c>) y por eso no tiene <c>CountId</c>.</summary>
@@ -31,7 +35,8 @@ public sealed record CountedQuantity(
     Guid CountedBy,
     ReceiptCountKey Key,
     decimal Delta,
-    IReadOnlyList<Guid> PhotoFileIds);
+    IReadOnlyList<Guid> PhotoFileIds,
+    string? Serial = null);
 
 /// <summary>
 /// Un delta contado (spec T3a §5.3). Sólo se inserta: no hay camino de actualización. <c>CountedAt</c> es la hora del celular, tal
@@ -69,6 +74,13 @@ public sealed class ReceiptCount
 
     public decimal Delta { get; private set; }
 
+    /// <summary>T3b §5.2: la placa de esta recepción dentro de la cual se contó; <c>null</c> es suelto.</summary>
+    public Guid? HandlingUnitId { get; private set; }
+
+    /// <summary>T3b §5.4 (spec serie §6.1): la serie contada de una variante por serie, con delta <c>+1</c> o <c>-1</c>; <c>null</c> en
+    /// las demás. No está en la clave: las series netas de una clave salen de sumar sus conteos.</summary>
+    public string? Serial { get; private set; }
+
     public string? RawCode { get; private set; }
 
     public IReadOnlyList<Guid> PhotoFileIds => _photoFileIds;
@@ -81,7 +93,7 @@ public sealed class ReceiptCount
 
     public string OperationKey { get; private set; } = string.Empty;
 
-    public ReceiptCountKey Key => new(VariantId, SourceLineId, LotCode, ExpiresOn, Condition, LotUnknown);
+    public ReceiptCountKey Key => new(VariantId, SourceLineId, LotCode, ExpiresOn, Condition, LotUnknown, HandlingUnitId);
 
     public static ReceiptCount Record(Guid tenantId, Guid receiptId, ReceiptCountInput input, Guid countedBy, string operationKey)
     {
@@ -112,6 +124,8 @@ public sealed class ReceiptCount
             Condition = input.Condition,
             LotUnknown = input.LotUnknown,
             Delta = input.Delta,
+            HandlingUnitId = input.HandlingUnitId,
+            Serial = string.IsNullOrWhiteSpace(input.Serial) ? null : input.Serial.Trim(),
             RawCode = string.IsNullOrWhiteSpace(input.RawCode) ? null : input.RawCode.Trim(),
             _photoFileIds = [.. photos],
             CountedBy = countedBy,
@@ -121,5 +135,5 @@ public sealed class ReceiptCount
         };
     }
 
-    public CountedQuantity ToCounted() => new(Id, CountedBy, Key, Delta, PhotoFileIds);
+    public CountedQuantity ToCounted() => new(Id, CountedBy, Key, Delta, PhotoFileIds, Serial);
 }

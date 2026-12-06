@@ -84,7 +84,7 @@ public sealed class LocationTreeTests
         Add(w, null, "a-01", LocationKind.Zone);
 
         Assert.Equal(WmsErrorCodes.LocationCodeTaken, Code(() => Add(w, null, "A-01", LocationKind.Zone)));
-        Assert.Equal(WmsErrorCodes.LocationCodeTaken, Code(() => Add(w, null, "supplier", LocationKind.Zone)));
+        Assert.Equal(WmsErrorCodes.LocationCodeTaken, Code(() => Add(w, null, "proveedor", LocationKind.Zone)));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class LocationTreeTests
         Assert.True(w.VirtualLocation(LocationRole.Customer).AllowsNegative);
         Assert.True(w.VirtualLocation(LocationRole.Adjustment).AllowsNegative);
         Assert.False(w.VirtualLocation(LocationRole.Transit).AllowsNegative);
-        Assert.False(w.Locations.Single(l => l.Code == "RECEIVING").AllowsNegative);
+        Assert.False(w.Locations.Single(l => l.Code == LocationCodes.ReceivingZone).AllowsNegative);
         Assert.False(w.Locations.Single(l => l.Code == "REC-01").AllowsNegative);
         Assert.False(bin.AllowsNegative);
     }
@@ -230,7 +230,7 @@ public sealed class LocationTreeTests
 
         Move(w, dock, dock.ParentId, "muelle-1");
 
-        Assert.Equal("BOG/RECEIVING/MUELLE-1", dock.Path);
+        Assert.Equal($"BOG/{LocationCodes.ReceivingZone}/MUELLE-1", dock.Path);
         Assert.Equal(2, dock.Version);
     }
 }

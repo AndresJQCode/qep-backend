@@ -3,6 +3,118 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-06 — Mergeado a `develop`, sin push: **8 pruebas de integración de Wms otra vez en verde**; 7 rebobinaban migraciones y
+  `DeleteExistingWarehouses` les borraba lo sembrado (rama `fix/wms-pruebas-migracion`, pedido directo del owner, sin tarjeta).
+- 2026-12-05 — Mergeado a `develop`, sin push: **el chatbot responde a stickers, y a reacciones sólo si ya atendía**
+  (WhatsApp; nunca arrancan un flujo): la ingesta no los encolaba (rama `fix/chatbot-emoji`, tarjeta `uFOT8PQV`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **el operador puede esconder `catalog` del menú de un tenant** sin apagarlo (Compras
+  depende de él); `hiddenInMenu` en los GET de módulos (rama `feature/catalog-menu-visibility`, tarjeta `lWULWlin`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **PDF de cotización y pedido con el símbolo de la moneda en cada celda de dinero de la
+  tabla**, para que una cuenta en dólares diga su moneda (rama `feature/pdf-currency-symbol-in-table`, tarjeta `LKAzJ7nH`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **contraentrega fase 2**, sale `shipping.cashOnDelivery` del contrato y el medio llega sólo por
+  `paymentMode`; no desplegar antes del frontend `LQVSACtj` (rama `feature/payment-mode-fase-2`, tarjeta `WgV0XqIX`).
+- 2026-12-05 — `paymentMode` tras juntar los dos `develop` (`da0e9cb98`): `estado.md` y el spec de la fase 1 al día, y sale
+  `OrderPaymentModes.Of`, que ya nadie usaba (rama `docs/payment-mode-textos`, tarjeta `J9aRScRK`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Banner de celular más liviano**: `MaxWidth` en `ImageProfile` y perfil `banner-mobile`
+  (1200 de ancho, WebP 80) para `StoreMobileBanner`; perfiles existentes sin cambio (rama `feature/banner-mobile-profile`, tarjeta `zuW0wSXE`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: banner de escritorio y de celular** (contrato cambia, aprobado en la necesidad);
+  migración que renombra `banner_file_id`; el owner acepta 500 durante el rollout, sin corte (merge `f5db09c75`, rama `feature/banner-escritorio-celular`, tarjeta `A8Ksyx1u`).
+- 2026-12-05 — Decisión del owner: **el código lo implementa siempre Sonnet 5.5**, sea cual sea la clase de la tarjeta (`.claude/flujo.md`, merge `47378a90a`).
+- 2026-12-05 — Decisión del owner: **la suite completa del Mac corre a mano, sin horario** (ya no de noche; siempre antes de
+  llevar `develop` a `main`), con Kiri (`-Engine Kiri`); CLAUDE.md, flujo.md y README al día (merge `6e78dc60c`, tarjeta `Z2ITgmYe`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Contraentrega como medio de pago, fase 1**: `paymentMode` en los requests y en las respuestas
+  de cotización y pedido, aditivo junto a `shipping.cashOnDelivery`, sin migración (rama `feature/payment-mode-fase-1`, tarjeta `J9aRScRK`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Fila de pedidos: IP del navegador, tienda, envío y modo de pago**: `GET /orders` suma
+  `browserIp`/`browserIpOrderCount`/`storeName`/`externalShippingTitle`/`paymentMode`, purga a 180 días y `customers/redact` borra la IP (merge `02a6e3197`, tarjeta `2rzvUhDq`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Tienda: icono de la app (PWA)**: dueño de archivo `FileOwnerType.StoreIcon`, variantes
+  `icon-192`/`icon-512`/`icon-180` y campo `icon`/`iconFileId` en settings y API pública; migración aditiva `AddStoreIconFileId` (merge `8f033ff96`, tarjeta `xHgsufTA`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **WMS país/ciudad/región en la bodega**: país ISO-2 (`CO` por defecto), ciudad de texto libre
+  fuera de DIVIPOLA y región de Geography en alta/edición; migración aditiva `AddWarehouseCountry` (merge `dc4692ab2`, tarjeta `7sz2S2bq`).
+- 2026-12-05 — Mergeado a `develop`, sin push: las pruebas de los scripts (`TestSelection.Tests.ps1`) corren en el Mac sin fijar
+  `TEMP`, con `GetTempPath` (merge `cbd7204a3`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS serie de punta a punta**: una variante por serie entra, se mueve, se aparta, se empaca y sale
+  serie por serie, con candado en el ledger; `GET /serials`; dos migraciones aditivas (rama `feature/wms-serie-punta-a-punta`, tarjeta `0tXQT3jO`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **Push FCM de mensaje entrante**: el celular avisa cada mensaje nuevo del cliente (asignado o lectores, no si
+  atiende el bot); migración aditiva `AddConversationPushDeliveries` (merge `97e5994db`, tarjeta `M7vlb20g`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **Sin tope de ramas**: el perfil `.claude/flujo.md` pone `0` en ramas esperando el gate
+  (`topes.ps1` nunca da lleno), por pedido del owner en el chat (merge `d3a471e78`, sin tarjeta).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS semilla inicial**: prender `wms` siembra «Principal», códigos en español y migración que borra las bodegas
+  existentes de todas las empresas (autorizada por el owner) (merge `ded24a34e`, tarjeta `j1RN7r4S`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **`-Engine Kiri` también en el Mac**, por el socket Unix `~/.kiri/run/docker.sock`; verificado con
+  el gate y Geography en Kiri (merge `59c4cbf86`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-04 — Mergeado a `develop`, sin push: **Pruebas en Kiri, opcional**: `test-feature.ps1` y `run-all-tests.ps1` aceptan `-Engine Kiri` (sólo
+  Windows; Docker sigue por defecto, Kiri midió más lento) (rama `feature/kiri-tests`, sin tarjeta: pedido del owner en el chat).
+- 2026-12-04 — Mergeado a `develop`, sin push: **Push FCM en producción**: manifiestos k8s con `Push:Provider` `fcm` y las dos variables nuevas de
+  `Backend-prod`; un token sin resolver frena el arranque (rama `feature/push-fcm-prod`, tarjeta `1CNrhUgf`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4b**: la placa lista en el muelle llega al bin con un solo `Putaway` y se desarma ahí, así lo recibido en
+  placas deja de quedarse atascado (rama `feature/wms-t4b-putaway-placa`, tarjeta `WIx94cLf`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **Nómina, `inputsTotal`**: cada fila del período trae el neto de novedades (ingresos menos deducciones, también
+  antes de liquidar; horas extra y recurrentes fuera, pendiente del owner) (rama `feature/payroll-inputs-total`, tarjeta `B3BOggCG`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, R-a y R-b**: lo cruzado que sobrevive al ajuste del conteo del muelle vuelve con `Putaway`, y
+  `Adjust` y la cancelación esperan el `Count` pendiente (rama `fix/wms-t8-ra-rb`, tarjeta `8XyGb4Hj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgo 3**: el conteo ciego del muelle ve `Available` y `Received` juntos (un `Count` por bin) y
+  devuelve lo encontrado una sola vez (rama `fix/wms-t8-riesgo-3-conteo-muelle`, tarjeta `8XyGb4Hj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4, menor 4**: un bin `Blocked` o `Counting` reportado lleno se ignora en silencio, sin novedad ni
+  `Count` (decisión del owner); misma respuesta (rama `fix/wms-t4-location-full-bin-bloqueado`, tarjeta `y60Pa2Mj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T3b, placas de recepción**: palet y caja en la recepción, conteo dentro de la placa, etiquetas y
+  novedades con placa; migración aditiva; las series van aparte (rama `feature/wms-t3b-recepcion-unidades`, tarjeta `JzxQJud5`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **motor de optimización de imágenes compartido**: lo subido se guarda en WebP liviano (Meta en JPEG) y la miniatura
+  pasa a WebP con pérdida; 3 pruebas de arquitectura aprobadas por el owner (rama `feature/fotos-producto-optimizadas`, tarjeta `6OsBRGpn`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 4 y 6** del cross-docking: sin `Putaway` de lo que un faltante no encontró, alerta de espera
+  sin cantidades en cero y un solo posteo al cerrar con `Adjust`; el 3 queda para el owner (rama `fix/wms-t8-riesgos-3-4-6`, tarjeta `8XyGb4Hj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS, productividad por día del turno**: una tarea cerrada antes de un turno de medianoche (o abierto
+  temprano) cuenta en el día del turno, en el supervisor y en «Mi día»; sin contrato nuevo (rama `fix/wms-productividad-dia-turno`, tarjeta `YH7rd6K2`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS, permiso `wms.receipt.manage`**: abrir, iniciar, confirmar y descartar una recepción son del supervisor
+  y el operario sólo cuenta; sin migración, el permiso se agrega a mano al desplegar (rama `feature/wms-recepcion-permiso-supervisor`, tarjeta `v9mJTewy`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T6**: `hold` y `unassign` sobre una `NeedsRecovery` responden `stock_in_hand` como dice el spec,
+  y no `invalid_transition` (decisión del owner: opción B; rama `fix/wms-t6-needsrecovery-stock-in-hand`, tarjeta `42X2q2Dx`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T8, riesgos 1, 2, 5 y 7** del cross-docking: tope del ledger, 500 de `PackShort`, muelle como estación
+  y precisión de la asignación; quedan 3, 4 y 6 (rama `fix/wms-t8-riesgos`, tarjeta `8XyGb4Hj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS R1, menores 2 a 4** quedan como riesgo aceptado (decisión del owner) y `.claude/rules/wms.md`
+  anota el `DiscardPendingChanges` de los observadores del hub (rama `docs/wms-r1-riesgos-aceptados`, tarjeta `mY3zIw5J`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS R2**: se retira `POST /tasks/{id}/heartbeat` (404), su comando y `WarehouseTask.Heartbeat`; el
+  reclamo vive sólo del hub (rama `fix/wms-r2-retirar-heartbeat`, tarjeta `bcnFhR1t`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS T4, menores 1 a 3**: el recálculo de putaway excluye los bins reportados llenos, apagar la
+  recepción y abrir un documento se serializan con un candado de tenant, y las sugerencias se leen en una consulta; sin contrato nuevo (rama `fix/wms-t4-menores`, tarjeta `y60Pa2Mj`).
+- 2026-12-04 — Mergeado a `develop`, sin push: **WMS R1, menores 1 y 5**: el log del latido sólo cuenta los exitosos (lo mide R2) y un observador
+  de conexión que falla ya no filtra sus cambios al otro; sin contrato nuevo (rama `fix/wms-reclamo-menores`, tarjeta `mY3zIw5J`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **Compras confirma al enviar** (ajuste por tenant `purchases.settings`, permiso `purchases.settings.manage`; sólo proveedores externos, apagado por defecto)
+  (rama `feature/compras-confirmar-al-enviar`, tarjeta Trello de la rama).
+- 2026-12-03 — Mergeado a `develop`, sin push: **plantilla de carga inicial de WMS con «Instrucciones» y «Ubicaciones»** («Saldos» primera,
+  vacía y con nota por columna; ubicaciones activas que almacenan); sin contrato nuevo (rama `feature/wms-plantilla-carga-inicial`, tarjeta `2Kd3mU2M`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **integración con Coordinadora** (guías, cotización, rastreo; módulo apagado por defecto), con 12
+  pruebas de integración nuevas; migraciones aditivas (rama `feature/integracion-coordinadora`, tarjeta `PvgVP208`).
+- 2026-12-03 — Decisión del owner: **la regla de migraciones aplica al `Up`**; el `Down` puede traer `DROP` y `DELETE` porque sólo corre
+  en un rollback manual (`CLAUDE.md` § Reglas duras, rama `docs/regla-migraciones-down`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **`thumbnailUrl` en el POS y en el catálogo del mayorista** (miniatura de 320 px o `null`);
+  sin migración (rama `feature/miniaturas-pos-mayorista`, tarjeta `MnTgetXo`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **vacaciones compensadas y pago de cesantías e intereses** (motor `2026.12.4`, 36 columnas en
+  «Resumen»); migración aditiva `AddVacationKind` (rama `feature/payroll-vacaciones-cesantias`, tarjeta `2xFukRWp`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **el preview de una ausencia recibe `absenceId` al editar** (no cuenta dos veces la guardada;
+  404 si no es del empleado); sin migración (rama `feature/payroll-ausencias-preview-edicion`, tarjeta `U2sV6AKF`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **ausencias R3** (tope por día de la base, no borrar empleados con ausencias, primera carga de
+  una clave legal sin 409); sin migración (rama `feature/payroll-ausencias-r3`, tarjeta `M64rX2hG`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **miniatura de producto en listados y líneas** (`thumbnailUrl`, `productThumbnailUrl`); sin
+  migración (rama `feature/miniaturas-producto`, tarjeta `5522Naqx`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **el agente de IA dice por qué no retomó una conversación** y queda en el historial; campo nuevo
+  `agentDeleted`, sin migración (rama `fix/ai-falla-sin-codigo`, tarjeta `Bx8aetg7`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **cronología de cotización y pedido agrupada por guardado**; `details` en varias líneas, sin migración
+  (rama `feature/cronologia-agrupada`, tarjeta `xhmOloIx`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R2** (el motor paga incapacidad común, accidente y licencia remunerada); motor
+  `2026.12.3`, dos migraciones aditivas, porcentajes por consola tras el rollout (rama `feature/payroll-ausencias-r2`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, días de vacaciones sobre lo que cubre el contrato** (antes daba días trabajados negativos o de más);
+  motor `2026.12.2`, reliquidar los Liquidados afectados (rama `fix/payroll-dias-vacaciones-contrato`, tarjeta `b7aafozN`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **un JPEG dañado ya no lanza `NullReferenceException`** en el compresor de mensajería ni en
+  Storage; se trata como imagen inválida (rama `fix/messaging-jpeg-danado`, tarjeta `mcHLyuuh`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, ausencias R1** (registro, días, prórrogas y freno de liquidación); migración aditiva.
+  No se despliega sin el primer tipo de R2 (rama `feature/payroll-ausencias`, tarjeta `zhlQpwV5`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **reporte de mensajería `summary` más rápido**, con índice nuevo y candado de arranque que
+  sondea; la migración no toca datos (rama `fix/reporte-mensajeria-summary-lento`, tarjeta `DXMhoHyY`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **nómina, frecuencia de los conceptos recurrentes y nota por empleado y quincena**; migración
+  aditiva (rama `feature/payroll-frecuencia-nota`, tarjeta `YwKCLis0`).
+- 2026-12-03 — Mergeado a `develop`, sin push: **textos automáticos de Soporte (apertura con PIN y aviso de encuesta) ya no cuentan como
+  respuesta humana** en los dos reportes de mensajería; marca en `messages.details` y migración de datos que marca lo ya guardado (rama
+  `feature/reportes-textos-automaticos-soporte`, tarjeta `as2US1vM`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **pruebas de Valkey intermitentes**: tope de 100 ms con carga y reloj de Docker que salta
   ~18,8 s; sólo pruebas (rama `fix/tests-valkey-intermitentes`, tarjeta `ceR0u6VL`).
 - 2026-12-02 — Mergeado a `develop`, sin push: **WMS, productividad de los operarios para el supervisor**, con permiso nuevo y consultas

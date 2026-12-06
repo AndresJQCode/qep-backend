@@ -13,7 +13,10 @@ public sealed record StoreSettingsRequest(
     string? PrimaryColor,
     string? OnPrimaryColor,
     string? AccentTextColor,
-    Guid? BannerFileId,
+    // Spec 2026-12-05: cada versión del banner es opcional; null o ausente = sin imagen en esa versión. Sin campo de transición: un
+    // cuerpo viejo con bannerFileId se lee como «sin imágenes» (aceptado por el owner, sólo había un tenant con banner).
+    Guid? DesktopBannerFileId,
+    Guid? MobileBannerFileId,
     string? BannerText,
     string? WhatsApp,
     string? Address,
@@ -30,7 +33,11 @@ public sealed record StoreSettingsRequest(
     Guid? AdvisorMembershipId,
     // Ausente o null conserva el valor guardado, a propósito fuera de la regla de arriba: un frontend en producción durante
     // el despliegue no conoce el campo, y un 422 trabaría cada guardado o un null leído como false apagaría los precios.
-    bool? ShowPrices);
+    bool? ShowPrices,
+    // Spec 2026-12-05: el icono de la app. Ausente tampoco es 422, por la misma razón (el backoffice desplegado no conoce el campo), pero
+    // a diferencia de ShowPrices ausente NO conserva: null o ausente es «sin icono», que es lo que fija el contrato. Guardar desde el
+    // backoffice viejo deja la tienda sin icono, consecuencia aceptada (de todas formas no tiene cómo ponerlo).
+    Guid? IconFileId);
 
 public sealed record StoreCurrencyRequest(string? Currency, StoreBillingAccountRequest? BillingAccount);
 
@@ -53,6 +60,8 @@ public sealed record StoreSettingsDto(
     StoreColorsDto? ResolvedColors,
     StoreColorChecksDto? ColorChecks,
     StoreBannerDto Banner,
+    // Viaja siempre, como el banner: la pantalla pinta la vista previa desde ImageUrl sin preguntar si hay icono.
+    StoreIconDto Icon,
     StoreContactDto Contact,
     string? DataPolicyUrl,
     DateTimeOffset? DataPolicySetAt,
@@ -80,7 +89,22 @@ public sealed record StoreColorChecksDto(
 
 public sealed record StoreColorPreviewDto(StoreColorsDto ResolvedColors, StoreColorChecksDto ColorChecks);
 
-public sealed record StoreBannerDto(Guid? ImageFileId, string? ImageUrl, string? Text);
+/// <summary>
+/// El banner con sus dos versiones (spec 2026-12-05). <paramref name="Desktop"/> y <paramref name="Mobile"/> viajan siempre, aunque vayan
+/// con los dos campos en null (BFF: colección de tamaño fijo): la pantalla de «Marca y colores» pinta las dos casillas sin adivinar cuál
+/// falta ni distinguir «ausente» de «vacía».
+/// </summary>
+public sealed record StoreBannerDto(string? Text, StoreBannerImageDto Desktop, StoreBannerImageDto Mobile);
+
+/// <param name="ImageFileId">Lo guardado.</param>
+/// <param name="ImageUrl">La URL pública de la imagen, o null si no hay o si el archivo guardado dejó de ser una imagen pública válida de
+/// su dueño (Store para escritorio, StoreMobileBanner para celular).</param>
+public sealed record StoreBannerImageDto(Guid? ImageFileId, string? ImageUrl);
+
+/// <param name="ImageFileId">Lo guardado.</param>
+/// <param name="ImageUrl">La URL pública del icono procesado (el original, no una variante), o null si no hay icono o si el archivo
+/// guardado dejó de ser un icono publicado, igual que el banner.</param>
+public sealed record StoreIconDto(Guid? ImageFileId, string? ImageUrl);
 
 public sealed record StoreContactDto(
     string? WhatsApp,

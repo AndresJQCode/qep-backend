@@ -418,23 +418,25 @@
       } else {
         ([#item.productName],)
       }
+      // Con una cuenta en dólares la tabla no decía la moneda: cada celda de dinero lleva el símbolo, igual que los
+      // totales y el ticket del POS (owner, 2026-12-05). La cantidad y la unidad siguen sin símbolo.
       if es-pedido {
         celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-        celdas.push([#importe(item.discountedUnitPrice)])
-        celdas.push([#importe(item.lineTotal)])
+        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
+        celdas.push([#(moneda + importe(item.lineTotal))])
         return celdas
       }
       if hay-descuento {
-        celdas.push([#importe(item.unitPrice)])
-        celdas.push([#importe(item.discountedUnitPrice)])
+        celdas.push([#(moneda + importe(item.unitPrice))])
+        celdas.push([#(moneda + importe(item.discountedUnitPrice))])
       } else {
-        celdas.push([#importe(item.unitPrice)])
+        celdas.push([#(moneda + importe(item.unitPrice))])
       }
       // La unidad («2 horas», spec 2026-11-18 §6) llega en español y con el plural resuelto, como texto: se concatena a
       // la cadena de la cantidad y se inserta como cadena, nunca como markup. Sin unidad (todas las líneas en «unidad»)
       // la celda es la de antes.
       celdas.push([#if item.unit == none { cantidad(item.quantity) } else { cantidad(item.quantity) + " " + item.unit }])
-      celdas.push([#importe(item.lineTotal)])
+      celdas.push([#(moneda + importe(item.lineTotal))])
       celdas
     })
     .flatten()

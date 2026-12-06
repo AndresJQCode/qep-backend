@@ -45,14 +45,15 @@ internal sealed partial class FcmPushSender : IPushSender
     [LoggerMessage(Level = LogLevel.Error, Message = "The FCM credential could not be loaded ({ExceptionType}); no push will be sent until Notifications:Push:Fcm is fixed.")]
     private static partial void LogCredentialInvalid(ILogger logger, string exceptionType);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "FCM rejected the configuration ({ErrorCode}); the push of task {TaskId} is failed, not retried.")]
-    private static partial void LogConfigurationRejected(ILogger logger, string errorCode, Guid taskId);
+    // Ids only (task or conversation): never the token nor the contact name of a conversation push.
+    [LoggerMessage(Level = LogLevel.Error, Message = "FCM rejected the configuration ({ErrorCode}); the push of task {TaskId} / conversation {ConversationId} is failed, not retried.")]
+    private static partial void LogConfigurationRejected(ILogger logger, string errorCode, Guid? taskId, Guid? conversationId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "FCM failed for task {TaskId} ({ErrorCode}); {Result}.")]
-    private static partial void LogSendFailed(ILogger logger, Guid taskId, string errorCode, PushTokenResult result);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "FCM failed for task {TaskId} / conversation {ConversationId} ({ErrorCode}); {Result}.")]
+    private static partial void LogSendFailed(ILogger logger, Guid? taskId, Guid? conversationId, string errorCode, PushTokenResult result);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "FCM could not be reached for task {TaskId} ({ExceptionType}); it is retried.")]
-    private static partial void LogNetworkFailed(ILogger logger, Guid taskId, string exceptionType);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "FCM could not be reached for task {TaskId} / conversation {ConversationId} ({ExceptionType}); it is retried.")]
+    private static partial void LogNetworkFailed(ILogger logger, Guid? taskId, Guid? conversationId, string exceptionType);
 
     public async Task<PushTokenResult> SendAsync(PushMessage message, string token, CancellationToken cancellationToken)
     {
@@ -72,11 +73,11 @@ internal sealed partial class FcmPushSender : IPushSender
             var code = exception.MessagingErrorCode?.ToString() ?? exception.ErrorCode.ToString();
             if (result == PushTokenResult.Failed)
             {
-                LogConfigurationRejected(_logger, code, message.TaskId);
+                LogConfigurationRejected(_logger, code, message.TaskId, message.ConversationId);
             }
             else
             {
-                LogSendFailed(_logger, message.TaskId, code, result);
+                LogSendFailed(_logger, message.TaskId, message.ConversationId, code, result);
             }
 
             return result;
@@ -84,7 +85,7 @@ internal sealed partial class FcmPushSender : IPushSender
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or TimeoutException
             && !cancellationToken.IsCancellationRequested)
         {
-            LogNetworkFailed(_logger, message.TaskId, exception.GetType().Name);
+            LogNetworkFailed(_logger, message.TaskId, message.ConversationId, exception.GetType().Name);
             return PushTokenResult.Retry;
         }
     }

@@ -120,6 +120,46 @@ public sealed class TaskClaimByHubApiTests
         Assert.Equal("Ready", await StatusOfAsync(database, floor.Task.Id));
     }
 
+    // Los dos observadores de Wms corren en el mismo scope del hub (mismo DbContext): lo que deja rastreado el que falla no debe
+    // guardarlo el siguiente. Aquí la señal falla en la base y el reclamo, ya sin el fallo, no puede arrastrar el sello de la señal.
+    [Fact]
+    public async Task AFailedSignalObserverDoesNotLeakItsChangesIntoTheClaimObserver()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ClaimedAsync(database, factory);
+        using var _c = floor.Client;
+        await ExecuteAsync(
+            database, "UPDATE wms.operator_availability SET signal_seen_at = now() - interval '30 minutes' WHERE member_id = @m", ("m", floor.Worker));
+        await SetLeaseAsync(database, floor.Task.Id, 1);
+        await ExecuteAsync(
+            database,
+            """
+            CREATE FUNCTION wms.fail_availability_update() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$ LANGUAGE plpgsql;
+            CREATE TRIGGER fail_availability_update BEFORE UPDATE ON wms.operator_availability
+                FOR EACH ROW EXECUTE FUNCTION wms.fail_availability_update();
+            """);
+        var seenBefore = await ScalarAsync<DateTime>(
+            database, "SELECT signal_seen_at FROM wms.operator_availability WHERE member_id = @m", ("m", floor.Worker));
+        using var scope = factory.Services.CreateScope();
+        var observers = scope.ServiceProvider.GetServices<BuildingBlocks.Application.Realtime.IAppMemberConnectionObserver>()
+            .Where(o => o.GetType().Name.StartsWith("Wms", StringComparison.Ordinal))
+            .OrderBy(o => o.GetType().Name == "WmsConnectionObserver" ? 0 : 1)
+            .ToList();
+        Assert.Equal(2, observers.Count);
+        var now = DateTimeOffset.UtcNow;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => observers[0].OnConnectedAsync(floor.Setup.TenantId,floor.Worker, now, Ct));
+        await ExecuteAsync(database, "DROP TRIGGER fail_availability_update ON wms.operator_availability");
+        await observers[1].OnConnectedAsync(floor.Setup.TenantId,floor.Worker, now, Ct);
+
+        Assert.True(await LeaseOfAsync(database, floor.Task.Id) > DateTime.UtcNow.AddMinutes(14));
+        var seenAfter = await ScalarAsync<DateTime>(
+            database, "SELECT signal_seen_at FROM wms.operator_availability WHERE member_id = @m", ("m", floor.Worker));
+        Assert.Equal(seenBefore, seenAfter);
+    }
+
     [Fact]
     public async Task ReconnectingBeforeTheSweepKeepsTheTask()
     {
@@ -156,7 +196,8 @@ public sealed class TaskClaimByHubApiTests
         await hub.StartAsync(Ct);
 
         // Conectarse no la reanuda: sigue el camino de hoy, 409 resumable y claim con el mismo token.
-        var response = await ActionRawAsync(floor.Client, floor.Task.Id, "heartbeat", new { leaseToken = floor.Task.LeaseToken });
+        var response = await ActionRawAsync(
+            floor.Client, floor.Task.Id, "unclaim", new { leaseToken = floor.Task.LeaseToken, reason = "ShiftEnd" });
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.True(await ResumableOfAsync(response));
         Assert.Equal("Ready", await StatusOfAsync(database, floor.Task.Id));

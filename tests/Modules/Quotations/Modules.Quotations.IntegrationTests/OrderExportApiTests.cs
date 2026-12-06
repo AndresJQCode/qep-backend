@@ -632,6 +632,43 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
             $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
     }
 
+    // Spec 2026-12-05 §7 (CA-11, D-10): la IP del navegador no entra al Excel. El catálogo de columnas no la conoce —ni visible
+    // ni oculta— y el archivo de un pedido con IP no la contiene. Sumarla es una decisión del owner, no una columna más.
+    [Fact]
+    public async Task TheBrowserIpNeverComesOutInTheOrdersWorkbook()
+    {
+        const string browserIp = "203.0.113.77";
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>().CreateAsync(
+                new ExternalOrderDraft(
+                    tenantId, OrderSource.Shopify, "#7001", clientId, advisorId, null, null, null,
+                    new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency),
+                    [new ExternalOrderLine(productId, productId, 1m, 11_900m, 0m, 19)],
+                    OrderPaymentStatus.PaymentPending, DateTimeOffset.UtcNow,
+                    ExternalKey: "shop-1:7001", BrowserIp: browserIp),
+                TestContext.Current.CancellationToken);
+        }
+
+        var sheet = await ExportOrdersSheetAsync(client, factory, tenantId);
+
+        Assert.DoesNotContain(
+            OrdersExportColumnCatalog.Columns,
+            column => column.Key.Contains("browser", StringComparison.Ordinal)
+                || column.Key.Split('_').Contains("ip")
+                || column.DefaultHeader.Split(' ', '_', '.').Contains("IP", StringComparer.OrdinalIgnoreCase));
+        Assert.Equal(2, sheet.Rows.Count);
+        Assert.All(sheet.Rows, row => Assert.DoesNotContain(row, cell => cell.Contains(browserIp, StringComparison.Ordinal)));
+    }
+
     // Ajuste 2026-10-05, de punta a punta: "Total facturado" sale por defecto, con el Total de la
     // cotización tal como lo lee la base —lo mismo que muestra el detalle del pedido—, como número.
     // Penúltima desde el ajuste 2026-10-06: "Retencion" va detrás.
@@ -698,7 +735,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
             var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
             var stored = await dbContext.Orders.SingleAsync(row => row.TenantId == tenantId, TestContext.Current.CancellationToken);
             stored.SetShipping(
-                new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19, false),
+                new ShippingDetails(null, "Servientrega", FreightChargeMode.Charged, 15_000m, 19),
                 stored.AdvisorId,
                 DateTimeOffset.UtcNow);
             await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);

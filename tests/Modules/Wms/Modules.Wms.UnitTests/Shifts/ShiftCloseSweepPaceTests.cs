@@ -94,6 +94,10 @@ public sealed class ShiftCloseSweepPaceTests
 
         public Task FlushAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public void DiscardPendingChanges()
+        {
+        }
+
         public Task<bool> TryLockDocumentAsync(Guid documentId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task LockDocumentAsync(Guid documentId, CancellationToken cancellationToken) => throw new NotSupportedException();

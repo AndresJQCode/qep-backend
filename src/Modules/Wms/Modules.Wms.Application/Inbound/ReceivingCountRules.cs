@@ -4,11 +4,12 @@ using Modules.Wms.Domain.Inventory;
 namespace Modules.Wms.Application;
 
 /// <summary>
-/// Las reglas de un conteo del spec T3a §6.2 que miran el catálogo, el perfil y los lotes: variante conocida y física, seguimiento (la serie
-/// todavía no se recibe), lote y vencimiento, el vencimiento de un lote que ya existe y los decimales de la unidad base. Las corre el conteo
+/// Las reglas de un conteo del spec T3a §6.2 que miran el catálogo, el perfil y los lotes: variante conocida y física, seguimiento (la serie,
+/// spec serie §6.1), lote y vencimiento, el vencimiento de un lote que ya existe y los decimales de la unidad base. Las corre el conteo
 /// normal al contar y, para un conteo tardío (que se guarda sin validar), <see cref="ReceivingIncidentResolver"/> al aceptarlo en el stock.
 /// </summary>
-public sealed class ReceivingCountRules(IWmsCatalogReader catalog, IVariantProfileRepository profiles, ILotRepository lots)
+public sealed class ReceivingCountRules(
+    IWmsCatalogReader catalog, IVariantProfileRepository profiles, ILotRepository lots, ISerialUnitRepository serialUnits)
 {
     public async Task EnsureValidAsync(
         Guid tenantId,
@@ -18,7 +19,8 @@ public sealed class ReceivingCountRules(IWmsCatalogReader catalog, IVariantProfi
         string? lotCode,
         DateOnly? expiresOn,
         bool lotUnknown,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? serial = null)
     {
         var snapshot = (await catalog.GetVariantsAsync(tenantId, [variantId], cancellationToken)).SingleOrDefault()
             ?? throw new WmsDomainException(WmsErrorCodes.ProfileVariantUnknown, $"Variant '{variantId}' is not known to the catalog.");
@@ -30,8 +32,13 @@ public sealed class ReceivingCountRules(IWmsCatalogReader catalog, IVariantProfi
         var profile = await profiles.GetOrCreateDefaultAsync(tenantId, variantId, cancellationToken);
         if (profile.Tracking == TrackingPolicy.Serial)
         {
-            throw new WmsDomainException(
-                WmsErrorCodes.SerialRequired, "Este producto se controla por serie y todavía no se puede recibir con el WMS.");
+            await EnsureSerialAsync(tenantId, variantId, delta, lotCode, expiresOn, lotUnknown, serial, cancellationToken);
+            return;
+        }
+
+        if (serial is not null)
+        {
+            throw new SerialException(WmsErrorCodes.SerialNotAllowed, "Este producto no se controla por serie: no escanees series.", [serial]);
         }
 
         var code = string.IsNullOrWhiteSpace(lotCode) ? null : lotCode.Trim();
@@ -70,6 +77,52 @@ public sealed class ReceivingCountRules(IWmsCatalogReader catalog, IVariantProfi
             throw new WmsDomainException(
                 WmsErrorCodes.UomPrecisionExceeded,
                 $"La cantidad admite como máximo {profile.BaseUomPrecision} decimales para esta variante.");
+        }
+    }
+
+    // T3b §5.4 (spec serie §6.1): una serie por conteo, que cuenta (+1) o deshace (-1) una unidad, sin lote. Una serie que ya está en una
+    // ubicación física del tenant no se cuenta (aviso temprano; la autoridad es el ledger al confirmar); una devuelta o dada de baja sí.
+    private async Task EnsureSerialAsync(
+        Guid tenantId,
+        Guid variantId,
+        decimal delta,
+        string? lotCode,
+        DateOnly? expiresOn,
+        bool lotUnknown,
+        string? serial,
+        CancellationToken cancellationToken)
+    {
+        if (serial is null)
+        {
+            throw new WmsDomainException(WmsErrorCodes.SerialRequired, "Este producto se controla por serie: escanea la serie.");
+        }
+
+        if (delta is not (1m or -1m))
+        {
+            throw new SerialException(
+                WmsErrorCodes.SerialCountMismatch, "Cada serie cuenta una unidad: escanéala una por una.", [serial]);
+        }
+
+        if (!string.IsNullOrWhiteSpace(lotCode) || expiresOn is not null || lotUnknown)
+        {
+            throw new WmsDomainException(WmsErrorCodes.LotNotAllowed, "Este producto se controla por serie, no por lote.");
+        }
+
+        if (delta < 0m)
+        {
+            return;
+        }
+
+        var existing = await serialUnits.FindAsync(tenantId, variantId, [serial], cancellationToken);
+        if (existing.Count == 0)
+        {
+            return;
+        }
+
+        var reentry = await serialUnits.ReentryLocationsAsync(tenantId, [existing[0].CurrentLocationId], cancellationToken);
+        if (reentry.Count == 0)
+        {
+            throw new SerialException(WmsErrorCodes.SerialAlreadyInStock, "Esa serie ya está en el inventario: revisa el número.", [serial]);
         }
     }
 }

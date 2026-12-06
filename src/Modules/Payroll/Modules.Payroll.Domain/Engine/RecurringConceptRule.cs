@@ -16,10 +16,11 @@ public static class RecurringConceptRule
     public static RecurringOutcome Compute(EngineInput input, WorkedDays worked) =>
         Compute(input, worked, VacationDaysOutcome.None);
 
-    public static RecurringOutcome Compute(EngineInput input, WorkedDays worked, VacationDaysOutcome vacations)
+    public static RecurringOutcome Compute(
+        EngineInput input, WorkedDays worked, VacationDaysOutcome vacations, int absenceDays = 0)
     {
-        // Owner ruling (2026-11-23): a proportional concept follows the days actually worked, so vacation days do not pay it.
-        var workedDays = worked.Days - vacations.Days;
+        // Owner ruling (2026-11-23): a proportional concept follows the days actually worked, so vacation and absence days do not pay it.
+        var workedDays = worked.Days - vacations.Days - absenceDays;
 
         var incomeLines = new List<PayrollLine>();
         var deductionLines = new List<PayrollLine>();

@@ -13,16 +13,11 @@
   "permissions": {
     "allow": [
       "Bash(dotnet build *)",
-      "Bash(export DOTNET_ROOT=\"/c/Users/DANILO/AppData/Local/dotnet-sdks/*\")",
-      "Bash(/c/Users/DANILO/AppData/Local/dotnet-sdks/*/dotnet.exe build *)",
-      "Bash(ls \"c:/Users/DANILO/Documents/proyectos/qcode/qep-frontend/src/routes/_authenticated/quotes/\\\\$quoteId/\")",
-      "Read(//c/Users/DANILO/Documents/proyectos/qcode/qep-frontend/src/routes/_authenticated/quotes/\\\\$quoteId//**)",
       "Bash(bun run *)",
       "Bash(DEBUG_PRINT_LIMIT=100000 bun run test src/features/quotes/pages/quote-editor-page.test.tsx -t \"confirms voiding\")",
       "Bash(curl.exe -s -o /dev/null -w \"frontend:%{http_code}\\\\n\" http://localhost:3002/)",
       "Bash(curl.exe -s -o /dev/null -w \"backend:%{http_code}\\\\n\" http://localhost:5000/health)",
       "Bash(curl.exe -s -o /dev/null -w \"backend-auth-me:%{http_code}\\\\n\" http://localhost:5000/api/v1/auth/me)",
-      "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*)",
       "PowerShell(dotnet build *)",
       "PowerShell(.\\Api.exe *)",
       "PowerShell(dotnet test *)",
@@ -31,16 +26,12 @@
       "PowerShell(git log*)",
       "PowerShell(git diff*)",
       "PowerShell(git show*)",
-      "PowerShell(git branch*)",
       "PowerShell(git rev-parse*)",
       "PowerShell(git merge-base*)",
       "PowerShell(git worktree*)",
-      "PowerShell(git switch*)",
-      "PowerShell(git checkout -b*)",
       "PowerShell(git add*)",
       "PowerShell(git commit*)",
       "PowerShell(git merge*)",
-      "PowerShell(git -C *)",
       "PowerShell(Get-Process*)",
       "PowerShell(Get-Content*)",
       "PowerShell(Get-ChildItem*)",
@@ -48,7 +39,6 @@
       "Bash(git status*)",
       "Bash(git log*)",
       "Bash(git diff*)",
-      "Bash(git branch*)",
       "Bash(git worktree*)",
       "Edit(../qep-backend-worktrees/**)",
       "Read(../qep-backend-worktrees/**)",
@@ -91,16 +81,11 @@
       "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\verif.ps1\")",
       "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\suite2.ps1\")",
       "PowerShell(& \"C:\\Users\\andre\\AppData\\Local\\Temp\\claude\\1da3c3fe28a5dc89\\c8beaeff-d6f5-4e0d-aa91-25bd11723988\\scratchpad\\gate-lote3.ps1\")",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloReadBoard",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloReadList",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloReadCard",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloReadChecklist",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloSearch",
-      "mcp__923ef269-5f02-44c5-8189-fa5792a7982a__trelloWriteCard",
       "PowerShell(.\\scripts\\test-feature.ps1)",
       "PowerShell(.\\scripts\\test-feature.ps1 *)",
       "PowerShell(.\\scripts\\run-all-tests.ps1)",
-      "PowerShell(.\\scripts\\run-all-tests.ps1 *)"
+      "PowerShell(.\\scripts\\run-all-tests.ps1 *)",
+      "PowerShell($env:COMPUTERNAME)"
     ],
     "deny": [
       "PowerShell(git push*)",
@@ -168,9 +153,7 @@
     ],
     "ask": [
       "Bash(*tablero-pruebas*)",
-      "PowerShell(& \"C:/Users/andre/.claude/plugins/cache/qcode-dev-ai/qcode-dev-ai/*..*)",
-      "PowerShell(*tablero-pruebas*-*)",
-      "PowerShell(*tablero-pruebas*)"
+      "PowerShell(*tablero-pruebas*-*)"
     ]
   }
 }

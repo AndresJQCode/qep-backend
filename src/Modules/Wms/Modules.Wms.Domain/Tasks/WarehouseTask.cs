@@ -187,6 +187,13 @@ public sealed class WarehouseTask
                 "Cada línea de un almacenamiento dirigido es lo recibido en el muelle (estado Received) y no trae destino.");
         }
 
+        // Spec T4b §5.1: una placa, una tarea. La línea de placa no se mezcla con otras.
+        if (lines.Count > 1 && lines.Any(line => line.IsHandlingUnitLine))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.TaskLineInvalid, "El almacenamiento de una placa va solo: una placa, una tarea.");
+        }
+
         var author = createdBy ?? Guid.Empty;
         var task = NewTask(
             WarehouseTaskType.Putaway, tenantId, number, warehouse, owner, null, null, note, lines, null, author, sourceType,
@@ -675,7 +682,12 @@ public sealed class WarehouseTask
     /// <summary>La saca del pool; conserva a quién está asignada y borra el reclamo que haya quedado de un lease vencido.</summary>
     public void Hold(Guid by, string? reason, DateTimeOffset now)
     {
-        EnsureStatus("hold", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        // Spec T6 §5.3: una NeedsRecovery siempre tiene mercancía en la mano; responde stock_in_hand, no invalid_transition.
+        if (Status != WarehouseTaskStatus.NeedsRecovery)
+        {
+            EnsureStatus("hold", WarehouseTaskStatus.Ready, WarehouseTaskStatus.Assigned);
+        }
+
         EnsureNoStockInHand();
         var detail = OptionalReason(reason);
 
@@ -768,16 +780,20 @@ public sealed class WarehouseTask
 
     public void Unassign(Guid by, DateTimeOffset now)
     {
-        EnsureStatus("unassign", WarehouseTaskStatus.Planned, WarehouseTaskStatus.Assigned);
+        // T6 §5.3: dejaría una tarea con mercancía en la mano fuera de la mano de alguien. Una NeedsRecovery siempre la tiene, así que
+        // responde stock_in_hand antes que invalid_transition.
+        if (Status != WarehouseTaskStatus.NeedsRecovery)
+        {
+            EnsureStatus("unassign", WarehouseTaskStatus.Planned, WarehouseTaskStatus.Assigned);
+        }
+
+        EnsureNoStockInHand();
 
         // Una planeada sin asignado no tiene qué quitar.
         if (AssignedMemberId is null)
         {
             throw new TaskTransitionException(Status.ToString(), "unassign");
         }
-
-        // T6 §5.3: dejaría una tarea con mercancía en la mano fuera de la mano de alguien.
-        EnsureNoStockInHand();
 
         AssignedMemberId = null;
         OfferExpiresAt = null;
@@ -945,14 +961,6 @@ public sealed class WarehouseTask
             WarehouseTaskStatus.NeedsRecovery => LeaseCheck.Resumable,
             _ => LeaseCheck.Lost,
         };
-    }
-
-    /// <summary>Sólo extiende el lease: sin evento ni versión, para no invalidar la que el supervisor tiene en pantalla. No reanuda un
-    /// lease vencido.</summary>
-    public void Heartbeat(Guid memberId, Guid leaseToken, DateTimeOffset now)
-    {
-        EnsureValidLease(memberId, leaseToken);
-        Renew(now);
     }
 
     /// <summary>Spec 2026-12-01 §4.3: el servidor corre el lease solo, sin latido de la app. El hub lo llama al conectar y al cerrar la

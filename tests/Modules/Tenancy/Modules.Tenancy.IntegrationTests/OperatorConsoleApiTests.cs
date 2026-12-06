@@ -192,7 +192,7 @@ public sealed class OperatorConsoleApiTests
         var all = await GetOkAsync<TenantPagePayload>(client, Url("tenants"));
         Assert.Equal(2, all.Total);
         Assert.Equal(new SummaryPayload(2, 0, 0), all.Summary);
-        Assert.All(all.Items, item => Assert.Equal((7, 27, "Active", false), (item.ActiveModules, item.TotalModules, item.Status, item.IsOperator)));
+        Assert.All(all.Items, item => Assert.Equal((7, 28, "Active", false), (item.ActiveModules, item.TotalModules, item.Status, item.IsOperator)));
 
         var slug = (await GetOkAsync<DetailPayload>(client, Url($"tenants/{first}"))).Slug;
         var searched = await GetOkAsync<TenantPagePayload>(client, Url($"tenants?search={slug}"));
@@ -228,8 +228,9 @@ public sealed class OperatorConsoleApiTests
             root.GetProperty("providers")[0].EnumerateObject().Select(property => property.Name));
         var pos = root.GetProperty("modules")[6];
         Assert.Equal(
-            ["key", "status", "enabled", "dependencies", "since", "source", "lastReason"],
+            ["key", "status", "enabled", "dependencies", "since", "source", "lastReason", "hiddenInMenu"],
             pos.EnumerateObject().Select(property => property.Name));
+        Assert.False(pos.GetProperty("hiddenInMenu").GetBoolean());
         Assert.Equal("none", pos.GetProperty("status").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, pos.GetProperty("since").ValueKind);
         Assert.Equal("Active", root.GetProperty("status").GetString());
@@ -333,7 +334,7 @@ public sealed class OperatorConsoleApiTests
                 TestContext.Current.CancellationToken),
             HttpStatusCode.UnprocessableEntity, "tenancy.modules.inconsistent_dependencies");
         var detail = await GetOkAsync<DetailPayload>(client, Url($"tenants/{tenantId}"));
-        Assert.All(detail.Modules.Where(module => module.Key is not ("pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "wms" or "projects")), module => Assert.Equal("active", module.Status));
+        Assert.All(detail.Modules.Where(module => module.Key is not ("pos" or "messaging" or "pipeline" or "automations" or "suppliers" or "billing" or "developer" or "loans" or "store" or "ai" or "copilot" or "support" or "purchases" or "wholesale" or "siigo" or "hr" or "payroll" or "scheduling" or "wms" or "projects" or "coordinadora")), module => Assert.Equal("active", module.Status));
     }
 
     [Fact]
@@ -348,6 +349,107 @@ public sealed class OperatorConsoleApiTests
             .Modules.Single(module => module.Key == "pos");
 
         Assert.Equal(("active", true, "operator"), (pos.Status, pos.Enabled, pos.Source));
+    }
+
+    // Spec 2026-12-05: esconder Catálogo del menú no lo apaga y se ve en el detalle y en GET /modules.
+    [Fact]
+    public async Task HidingCatalogFromTheMenuShowsInTheDetailAndInTheModulesAndKeepsItEnabled()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = OperatorClient(factory);
+        using var member = StubClient(factory, ownerId, tenantId, "tenancy.settings.read");
+
+        var response = await client.PostAsJsonAsync(
+            Url($"tenants/{tenantId}/modules/catalog/menu-visibility"), new { hidden = true }, TestContext.Current.CancellationToken);
+
+        var catalog = (await ReadDetailAsync(response)).Modules.Single(module => module.Key == "catalog");
+        Assert.Equal((true, true, "active"), (catalog.HiddenInMenu, catalog.Enabled, catalog.Status));
+        var modules = await member.GetFromJsonAsync<System.Text.Json.JsonElement>(
+            $"/api/v1/tenants/{tenantId}/modules", TestContext.Current.CancellationToken);
+        var served = modules.GetProperty("modules").EnumerateArray().Single(module => module.GetProperty("key").GetString() == "catalog");
+        Assert.True(served.GetProperty("hiddenInMenu").GetBoolean());
+        Assert.True(served.GetProperty("enabled").GetBoolean());
+        Assert.All(
+            modules.GetProperty("modules").EnumerateArray().Where(module => module.GetProperty("key").GetString() != "catalog"),
+            module => Assert.False(module.GetProperty("hiddenInMenu").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task ARequestWithoutHiddenIsValidationFailedOnTheHiddenField()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = OperatorClient(factory);
+        using var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+
+        var response = await client.PostAsync(
+            Url($"tenants/{tenantId}/modules/catalog/menu-visibility"), content, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("hidden", out _));
+    }
+
+    [Fact]
+    public async Task OnlyCatalogCanBeHiddenFromTheMenu()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = OperatorClient(factory);
+
+        await AssertProblemAsync(
+            await client.PostAsJsonAsync(
+                Url($"tenants/{tenantId}/modules/orders/menu-visibility"), new { hidden = true }, TestContext.Current.CancellationToken),
+            HttpStatusCode.UnprocessableEntity, "tenancy.modules.menu_hiding_not_supported");
+        await AssertProblemAsync(
+            await client.PostAsJsonAsync(
+                Url($"tenants/{tenantId}/modules/not-a-module/menu-visibility"), new { hidden = true }, TestContext.Current.CancellationToken),
+            HttpStatusCode.UnprocessableEntity, "tenancy.modules.menu_hiding_not_supported");
+    }
+
+    [Fact]
+    public async Task ChangingMenuVisibilityNeedsModulesManage()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, "operator.tenants.read");
+
+        var response = await client.PostAsJsonAsync(
+            Url($"tenants/{tenantId}/modules/catalog/menu-visibility"), new { hidden = true }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // Spec 2026-12-05: repetir el valor responde 200 sin escribir una segunda auditoría.
+    [Fact]
+    public async Task RepeatingTheSameVisibilityWritesNoSecondAuditRow()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = OperatorClient(factory);
+        var url = Url($"tenants/{tenantId}/modules/catalog/menu-visibility");
+
+        await ReadDetailAsync(await client.PostAsJsonAsync(url, new { hidden = true }, TestContext.Current.CancellationToken));
+        var again = await ReadDetailAsync(await client.PostAsJsonAsync(url, new { hidden = true }, TestContext.Current.CancellationToken));
+
+        Assert.True(again.Modules.Single(module => module.Key == "catalog").HiddenInMenu);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var audited = await dbContext.Database.SqlQuery<string>(
+            $"SELECT action AS \"Value\" FROM audit.entries WHERE action IN ('tenancy.module.menu_hidden','tenancy.module.menu_shown') AND tenant_id = {tenantId}")
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(["tenancy.module.menu_hidden"], audited);
+        var id = new TenantId(tenantId);
+        var changes = await dbContext.TenantChanges.AsNoTracking()
+            .CountAsync(value => value.TenantId == id, TestContext.Current.CancellationToken);
+        Assert.Equal(0, changes);
     }
 
     [Theory]
@@ -704,7 +806,7 @@ public sealed class OperatorConsoleApiTests
     private sealed record SummaryPayload(int Total, int WithoutModules, int Inactive);
     private sealed record DetailPayload(Guid TenantId, string Slug, string DisplayName, DateTimeOffset CreatedAt, string Status, DateTimeOffset? StatusChangedAt, string? StatusReason, long Version, bool IsOperator, List<ModulePayload> Modules, List<ProviderPayload> Providers);
     private sealed record ProviderPayload(string Key, string Status, DateTimeOffset? Since, string? LastReason);
-    private sealed record ModulePayload(string Key, string Status, bool Enabled, string[] Dependencies, DateTimeOffset? Since, string? Source, string? LastReason);
+    private sealed record ModulePayload(string Key, string Status, bool Enabled, string[] Dependencies, DateTimeOffset? Since, string? Source, string? LastReason, bool HiddenInMenu = false);
     private sealed record HistoryPayload(List<BatchPayload> Items, int Total, int Page, int PageSize);
     private sealed record BatchPayload(Guid BatchId, string Kind, DateTimeOffset OccurredAt, Guid ActorUserId, string? ActorEmail, string Reason, string? Note, List<ChangePayload> Changes);
     private sealed record ChangePayload(string? ModuleKey, string? FromStatus, string ToStatus, string? ProviderKey);

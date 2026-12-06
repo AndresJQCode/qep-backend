@@ -7,8 +7,12 @@ namespace Modules.Payroll.Application;
 public sealed record UnpaidVacation(Guid EmployeeId, Guid VacationId, DateOnly PaidInStart, DateOnly PaidInEnd);
 
 /// <param name="PaidElsewhere">The start of each quincena whose stored photo these inputs read: a quincena that is only Liquidated must still be what it calculated.</param>
+/// <param name="Compensated">The compensated vacations paid in this quincena (spec 2026-12-03), with the salary of the payment day.</param>
 public sealed record VacationPlan(
-    IReadOnlyList<VacationInput> Inputs, IReadOnlyList<UnpaidVacation> Unpaid, IReadOnlyList<DateOnly> PaidElsewhere);
+    IReadOnlyList<VacationInput> Inputs,
+    IReadOnlyList<UnpaidVacation> Unpaid,
+    IReadOnlyList<DateOnly> PaidElsewhere,
+    IReadOnlyList<CompensatedVacationInput> Compensated);
 
 /// <summary>
 /// De las vacaciones registradas de un empleado, lo que el motor lee en una quincena (spec «Entrada del motor y huella»). Lee las
@@ -17,8 +21,6 @@ public sealed record VacationPlan(
 /// </summary>
 public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayrollResultStore results)
 {
-    private const string IbcLineCode = "ibc";
-
     /// <param name="photoOverrides">By vacation id: the photo to read instead of the stored one (what-if of a paying quincena).</param>
     public async Task<VacationPlan> BuildAsync(
         PayrollPeriod period,
@@ -37,8 +39,9 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         var inputs = new List<VacationInput>();
         var unpaid = new List<UnpaidVacation>();
         var paidElsewhere = new List<DateOnly>();
+        // A compensated vacation takes no days: it is never a VacationInput (it travels as a CompensatedVacationInput).
         foreach (var vacation in vacations
-            .Where(item => VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
+            .Where(item => item.Kind == VacationKind.Enjoyed && VacationReach.IsInputOf(item, period.StartDate, period.EndDate))
             .OrderBy(item => item.StartDate)
             .ThenBy(item => item.Id.Value))
         {
@@ -64,8 +67,27 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
             }
         }
 
-        return new VacationPlan(inputs, unpaid, paidElsewhere);
+        return new VacationPlan(inputs, unpaid, paidElsewhere, CompensatedOf(period, contract, vacations));
     }
+
+    // Only the quincena that contains the payment reads it, with the salary in force that day (CST art. 189). A payment outside the
+    // contract is never carried: saving it is refused (VacationRules), and the employee would be blocked anyway.
+    private static List<CompensatedVacationInput> CompensatedOf(
+        PayrollPeriod period, HrContractSource contract, IReadOnlyList<Vacation> vacations) =>
+        vacations
+            .Where(item => item.Kind == VacationKind.Compensated
+                && item.StartDate >= period.StartDate && item.StartDate <= period.EndDate
+                && item.StartDate >= contract.StartDate
+                && (contract.EndedOn is not { } ended || item.StartDate <= ended))
+            .OrderBy(item => item.StartDate)
+            .ThenBy(item => item.Id.Value)
+            .Select(item =>
+            {
+                var salary = SalaryOn(contract, item.StartDate);
+                return new CompensatedVacationInput(
+                    item.Id.Value, item.StartDate, item.CompensatedDays!.Value, salary.Amount, salary.EffectiveDate);
+            })
+            .ToList();
 
     private async Task<(VacationInput Input, UnpaidVacation? Unpaid, DateOnly? ReadFrom)> BuildOneAsync(
         PayrollPeriod period,
@@ -171,20 +193,11 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         Vacation vacation,
         CancellationToken cancellationToken)
     {
-        var previousMonth = new DateOnly(vacation.StartDate.Year, vacation.StartDate.Month, 1).AddMonths(-1);
-        var first = await periods.FindByStartAsync(period.TenantId, period.CompanyId, previousMonth, cancellationToken);
-        var second = await periods.FindByStartAsync(
-            period.TenantId, period.CompanyId, new DateOnly(previousMonth.Year, previousMonth.Month, 16), cancellationToken);
-        // «Liquidada o más»: Reopen and MarkOutdated keep the old result rows, so a stored result alone proves nothing.
-        if (IsSettled(first) && IsSettled(second))
+        var settled = await PreviousMonthIbc.FindAsync(
+            periods, results, period.TenantId, period.CompanyId, employee.EmployeeId, vacation.StartDate, cancellationToken);
+        if (settled is not null)
         {
-            var ofFirst = await results.FindAsync(period.TenantId, first.Id, employee.EmployeeId, cancellationToken);
-            var ofSecond = await results.FindAsync(period.TenantId, second.Id, employee.EmployeeId, cancellationToken);
-            var ibc = ofSecond?.Liquidation.Lines.FirstOrDefault(line => line.Code == IbcLineCode);
-            if (ofFirst is not null && ibc is not null)
-            {
-                return (ibc.Amount, VacationIbcSource.Qep);
-            }
+            return (settled.Ibc, VacationIbcSource.Qep);
         }
 
         if (vacation.PreviousMonthIbc is { } typed)
@@ -195,15 +208,7 @@ public sealed class VacationInputBuilder(IPayrollPeriodRepository periods, IPayr
         return (SalaryOn(contract, vacation.StartDate.AddDays(-1)).Amount, VacationIbcSource.Salary);
     }
 
-    private static bool IsSettled([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] PayrollPeriod? period) =>
-        period is { Outdated: false, Status: PayrollPeriodStatus.Liquidated or PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed };
-
-    // The salary record in force on the day; a day before the first record takes the first one (Hr guarantees one from the start).
-    private static HrSalarySource SalaryOn(HrContractSource contract, DateOnly day)
-    {
-        var ordered = contract.Salaries.OrderBy(salary => salary.EffectiveDate).ToList();
-        return ordered.LastOrDefault(salary => salary.EffectiveDate <= day) ?? ordered.First();
-    }
+    private static HrSalarySource SalaryOn(HrContractSource contract, DateOnly day) => PreviousMonthIbc.SalaryOn(contract, day);
 
     private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 

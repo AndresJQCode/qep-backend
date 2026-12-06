@@ -149,7 +149,14 @@ public sealed record QuotationDto(
     /// <summary>El tipo de documento, por nombre: <c>Standard</c> o <c>Project</c> (spec 2026-11-26 §6.2).</summary>
     string Kind = "Standard",
     /// <summary>El alcance y el precio de un proyecto; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Con default sólo
+    /// porque va después de los opcionales: el mapeo lo escribe siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Una retención que aplicó (spec impuestos por tipo §9.3): la tasa congelada, la base sobre la que se
 /// calculó y su monto. <c>Type</c> viaja como texto ("Retefuente", "ReteICA").</summary>
@@ -481,6 +488,14 @@ public record CreateQuotationRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, nace
+    /// <c>Prepaid</c> (D-4). Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>
@@ -522,12 +537,10 @@ public sealed record PreviewNewQuotationRequest(
 /// <param name="FreightChargeMode">El nombre del enum: <c>Charged</c>, <c>OnDelivery</c> o <c>Free</c>; null es
 /// "sin envío registrado".</param>
 /// <param name="FreightAmount">El valor con IVA incluido. Con <c>Free</c> se ignora y queda en 0.</param>
-/// <param name="CashOnDelivery">Si el pedido se cobra contraentrega. No exige transportadora.</param>
 public sealed record ShippingRequest(
     Guid? CarrierId,
     string? FreightChargeMode,
-    decimal FreightAmount,
-    bool CashOnDelivery);
+    decimal FreightAmount);
 
 /// <summary>
 /// La entrega por envío de un documento, con forma fija también en recogida (spec 2026-10-17 §7).
@@ -549,8 +562,7 @@ public sealed record ShippingDto(
     decimal FreightAmount,
     int FreightTaxPercentage,
     decimal FreightSubtotal,
-    decimal FreightTaxAmount,
-    bool CashOnDelivery);
+    decimal FreightTaxAmount);
 
 /// <summary>La transportadora elegida: el id y la foto del nombre al elegirla.</summary>
 public sealed record ShippingCarrierDto(Guid Id, string Name);
@@ -565,8 +577,7 @@ public sealed record ShippingResponse(
     decimal FreightAmount,
     int FreightTaxPercentage,
     decimal FreightSubtotal,
-    decimal FreightTaxAmount,
-    bool CashOnDelivery)
+    decimal FreightTaxAmount)
 {
     /// <summary>Copia campo por campo. Pública porque la fila del listado se arma en el proyecto Api.</summary>
     public static ShippingResponse From(ShippingDto shipping) => new(
@@ -576,8 +587,7 @@ public sealed record ShippingResponse(
         shipping.FreightAmount,
         shipping.FreightTaxPercentage,
         shipping.FreightSubtotal,
-        shipping.FreightTaxAmount,
-        shipping.CashOnDelivery);
+        shipping.FreightTaxAmount);
 }
 
 public sealed record ShippingCarrierResponse(Guid Id, string Name);
@@ -656,6 +666,14 @@ public record SaveQuotationRequest(
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement OperationCityId { get; init; }
+
+    /// <summary>
+    /// El medio de pago (spec 2026-12-05, fase 1): <c>Prepaid</c> o <c>CashOnDelivery</c>, con mayúsculas exactas; otro
+    /// valor es 422 <c>validation.failed</c> con <c>errors.PaymentMode</c>. Presente manda; ausente, se conserva
+    /// el guardado. Un <c>shipping.cashOnDelivery</c> que llegue se ignora (fase 2). Con recogida en tienda queda
+    /// <c>Prepaid</c>. Los errores de la contraentrega traen siempre <c>errors.PaymentMode</c>. Propiedad y no parámetro del constructor, como <c>OperationCityId</c>: la vista previa lo hereda.
+    /// </summary>
+    public string? PaymentMode { get; init; }
 }
 
 /// <summary>
@@ -960,7 +978,14 @@ public sealed record QuotationResponse(
     /// del de productos.</summary>
     string Kind = "Standard",
     /// <summary>Ver <see cref="ProjectScopeDto"/>; null en una <c>Standard</c>.</summary>
-    ProjectScopeDto? Project = null);
+    ProjectScopeDto? Project = null,
+    /// <summary>
+    /// El medio de pago, por nombre: <c>Prepaid</c> o <c>CashOnDelivery</c> (spec 2026-12-05, fase 1). BFF: el enum viaja
+    /// con su nombre porque el diccionario lo tiene el frontend, y nunca es null para que la pantalla no tenga que deducir
+    /// el valor por defecto. Con default para no
+    /// tocar las construcciones que ya existen: el compositor lo llena siempre.
+    /// </summary>
+    string PaymentMode = "Prepaid");
 
 /// <summary>Una referencia de municipio (spec ReteICA por empresa §9.1): la misma forma en tasas, empresas, clientes y
 /// documentos.</summary>
@@ -1192,7 +1217,12 @@ public sealed record QuotationItemResponse(
     bool? FromPurchaseOrder = null,
     /// <summary>Regalo (spec 2026-11-21): la pantalla lo dibuja aparte y no puede deducirlo de un descuento del 100 %, que también
     /// puede escribirse a mano. Sólo los pedidos lo traen en true.</summary>
-    bool IsGift = false);
+    bool IsGift = false,
+    /// <summary>Miniatura (320 px, WebP) de la foto de la línea: la misma del <c>ProductImageUrl</c>, o null si ese archivo no la
+    /// tiene, si no hay foto o si la variante ya no existe (el cliente cae a la original). BFF: las listas pintan la foto a 40-64 px
+    /// y no deben bajar la original; el backend no rellena el null con la original para que el cliente sepa qué fotos no la tienen
+    /// (spec 2026-12-03 miniaturas-producto). Último y con default por la misma razón que los anteriores.</summary>
+    string? ProductThumbnailUrl = null);
 
 /// <summary>
 /// El 202 de las exportaciones por correo (spec 2026-09-12, D5), de cotizaciones y de pedidos. No

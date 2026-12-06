@@ -26,7 +26,9 @@ public sealed record PreviewNewQuotationQuery(
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     Guid? BillingCompanyId = null,
     string? Kind = null,
-    ProjectScopeRequest? Project = null) : IQuery<QuotationDto>, IQuotationEdits;
+    ProjectScopeRequest? Project = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : IQuery<QuotationDto>, IQuotationEdits;
 
 /// <summary>Las reglas de la creación salvo el documento de la facturación, que el cálculo previo no exige: corre
 /// mientras la persona escribe, igual que <see cref="PreviewQuotationValidator"/>.</summary>

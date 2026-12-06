@@ -30,6 +30,10 @@ public interface IWmsUnitOfWork
 
     /// <summary>Guarda. Con una transacción abierta, además la confirma.</summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Suelta lo que el contexto tiene rastreado sin guardar. Para quien comparte el scope con otros (los observadores del hub) y
+    /// falló: sin esto, su cambio rastreado lo guardaría el siguiente <see cref="SaveChangesAsync"/> del scope.</summary>
+    void DiscardPendingChanges();
 }
 
 public enum WmsActorType
@@ -74,6 +78,9 @@ public static class WmsAuditActions
         public const string Incident = "wms.incident";
         public const string InboundDocument = "wms.inbound_document";
         public const string Receipt = "wms.receipt";
+
+        /// <summary>T3b §6.1: la placa; el id del recurso es el de la placa.</summary>
+        public const string HandlingUnit = "wms.handling_unit";
         public const string InventoryEventStop = "wms.inventory_event_stop";
         public const string Settings = "wms.settings";
         public const string OutboundOrder = "wms.outbound_order";
@@ -146,6 +153,9 @@ public static class WmsAuditActions
     public const string ReceiptConfirmed = "wms.receipt.confirmed";
     public const string ReceiptDiscarded = "wms.receipt.discarded";
     public const string InboundClosed = "wms.inbound.closed";
+
+    /// <summary>T3b §6.1: el operario abrió una caja o un palet en la recepción.</summary>
+    public const string HandlingUnitOpened = "wms.handling_unit.opened";
     // Eventos de inventario detenidos (spec 2026-11-28 §3): reintentar y descartar dejan rastro; descartar además dice por qué.
     public const string InventoryEventRetried = "wms.inventory_event.retried";
     public const string InventoryEventDiscarded = "wms.inventory_event.discarded";
@@ -302,9 +312,15 @@ public interface IWmsCatalogReader
 /// <summary>La ciudad de una bodega con su departamento: el formulario necesita los dos para preseleccionar el selector de municipio.</summary>
 public sealed record WmsCityRef(Guid CityId, string Name, Guid DepartmentId, string DepartmentName);
 
+/// <summary>Una región de Geography (provincia) para una bodega fuera de Colombia: el país al que pertenece y su nombre.</summary>
+public sealed record WmsRegionRef(Guid Id, string CountryCode, string Name);
+
 public interface IWmsGeographyReader
 {
     Task<IReadOnlyDictionary<Guid, WmsCityRef>> FindCitiesAsync(IReadOnlyCollection<Guid> cityIds, CancellationToken ct);
+
+    /// <summary>Regiones por id, en lote y con una consulta. Los ids que no existen no salen. Sin ids no consulta.</summary>
+    Task<IReadOnlyDictionary<Guid, WmsRegionRef>> FindRegionsAsync(IReadOnlyCollection<Guid> regionIds, CancellationToken ct);
 }
 
 /// <summary>Lo que una etiqueta imprime de una ubicación: el código que se codifica en Code 128, la ruta legible y la bodega que

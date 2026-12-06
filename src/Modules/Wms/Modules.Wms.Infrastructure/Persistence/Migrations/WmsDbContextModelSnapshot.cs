@@ -364,6 +364,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("variant_id");
 
+                    b.PrimitiveCollection<List<string>>("_serials")
+                        .HasColumnType("character varying(128)[]")
+                        .HasColumnName("serials");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AdjustmentId", "Position")
@@ -517,6 +521,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("follow_up_task_id");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<Guid?>("InboundDocumentId")
                         .HasColumnType("uuid")
                         .HasColumnName("inbound_document_id");
@@ -643,6 +651,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnName("warehouse_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("HandlingUnitId");
 
                     b.HasIndex("LocationId");
 
@@ -1018,6 +1028,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("expires_on");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<string>("LotCode")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -1042,6 +1056,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("receipt_id");
 
+                    b.Property<string>("Serial")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("serial");
+
                     b.Property<Guid?>("SourceLineId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_line_id");
@@ -1063,16 +1082,23 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("HandlingUnitId");
+
                     b.HasIndex(new[] { "TenantId", "OperationKey" }, "IX_receipt_counts_operation_key")
                         .IsUnique();
 
                     b.HasIndex(new[] { "ReceiptId" }, "IX_receipt_counts_receipt");
+
+                    b.HasIndex(new[] { "TenantId", "ReceiptId", "VariantId", "Serial" }, "IX_receipt_counts_serial")
+                        .HasFilter("serial IS NOT NULL");
 
                     b.ToTable("receipt_counts", "wms", t =>
                         {
                             t.HasCheckConstraint("CK_receipt_counts_condition", "condition IN ('Good','Damaged')");
 
                             t.HasCheckConstraint("CK_receipt_counts_delta", "delta <> 0");
+
+                            t.HasCheckConstraint("CK_receipt_counts_serial", "serial IS NULL OR delta IN (1, -1)");
                         });
                 });
 
@@ -1299,7 +1325,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_handling_units_closed", "status <> 'Closed' OR closed_at IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box')");
+                            t.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box','Pallet')");
 
                             t.HasCheckConstraint("CK_handling_units_status", "status IN ('Building','Active','Closed')");
                         });
@@ -1569,6 +1595,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("current_location_id");
 
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
                     b.Property<Guid?>("LotId")
                         .HasColumnType("uuid")
                         .HasColumnName("lot_id");
@@ -1599,9 +1629,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("HandlingUnitId");
+
                     b.HasIndex("TenantId", "VariantId", "Serial")
                         .IsUnique()
                         .HasDatabaseName("IX_serial_units_variant_serial");
+
+                    b.HasIndex(new[] { "TenantId", "CurrentLocationId", "VariantId", "Status", "HandlingUnitId" }, "IX_serial_units_key");
 
                     b.HasIndex(new[] { "CurrentLocationId" }, "IX_serial_units_location");
 
@@ -3212,11 +3246,24 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("city_id");
 
+                    b.Property<string>("CityName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("city_name");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("code");
+
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasDefaultValue("CO")
+                        .HasColumnName("country");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3265,6 +3312,10 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReceivingZoneId")
                         .HasColumnType("uuid")
                         .HasColumnName("receiving_zone_id");
+
+                    b.Property<Guid?>("RegionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("region_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -3409,6 +3460,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Wms.Domain.Control.Incident", b =>
                 {
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_incidents_handling_unit");
+
                     b.HasOne("Modules.Wms.Domain.Warehousing.Location", null)
                         .WithMany()
                         .HasForeignKey("LocationId")
@@ -3484,6 +3541,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Wms.Domain.Inbound.ReceiptCount", b =>
                 {
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_receipt_counts_handling_unit");
+
                     b.HasOne("Modules.Wms.Domain.Inbound.Receipt", null)
                         .WithMany()
                         .HasForeignKey("ReceiptId")
@@ -3499,6 +3562,15 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasForeignKey("HandlingUnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_reservations_handling_unit");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Inventory.SerialUnit", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Inventory.HandlingUnit", null)
+                        .WithMany()
+                        .HasForeignKey("HandlingUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_serial_units_handling_unit");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Inventory.StockBalance", b =>

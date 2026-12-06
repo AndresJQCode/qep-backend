@@ -274,6 +274,8 @@
           "Modules.Catalog.Infrastructure": "[1.0.0, )",
           "Modules.Companies.Application": "[1.0.0, )",
           "Modules.Companies.Infrastructure": "[1.0.0, )",
+          "Modules.Coordinadora.Application": "[1.0.0, )",
+          "Modules.Coordinadora.Infrastructure": "[1.0.0, )",
           "Modules.Customers.Application": "[1.0.0, )",
           "Modules.Customers.Infrastructure": "[1.0.0, )",
           "Modules.Geography.Application": "[1.0.0, )",
@@ -327,7 +329,6 @@
           "Modules.Wholesale.Infrastructure": "[1.0.0, )",
           "Modules.Wms.Application": "[1.0.0, )",
           "Modules.Wms.Infrastructure": "[1.0.0, )",
-          "SixLabors.ImageSharp": "[3.1.12, )",
           "StackExchange.Redis": "[2.13.23, )"
         }
       },
@@ -347,7 +348,8 @@
           "BuildingBlocks.Domain": "[1.0.0, )",
           "FluentValidation": "[12.1.1, )",
           "HtmlSanitizer": "[11.0.26, )",
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )"
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.13, )",
+          "SixLabors.ImageSharp": "[3.1.12, )"
         }
       },
       "buildingblocks.observability": {
@@ -610,6 +612,42 @@
           "Microsoft.EntityFrameworkCore": "[10.0.13, )",
           "Modules.Companies.Application": "[1.0.0, )",
           "Modules.Companies.Domain": "[1.0.0, )",
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
+        }
+      },
+      "modules.coordinadora.api": {
+        "type": "Project",
+        "dependencies": {
+          "BuildingBlocks.Application": "[1.0.0, )",
+          "Modules.Coordinadora.Application": "[1.0.0, )",
+          "Modules.Coordinadora.Domain": "[1.0.0, )"
+        }
+      },
+      "modules.coordinadora.application": {
+        "type": "Project",
+        "dependencies": {
+          "BuildingBlocks.Application": "[1.0.0, )",
+          "FluentValidation": "[12.1.1, )",
+          "Modules.Audit.Domain": "[1.0.0, )",
+          "Modules.Coordinadora.Domain": "[1.0.0, )",
+          "Modules.Tenancy.Application": "[1.0.0, )"
+        }
+      },
+      "modules.coordinadora.domain": {
+        "type": "Project",
+        "dependencies": {
+          "BuildingBlocks.Domain": "[1.0.0, )"
+        }
+      },
+      "modules.coordinadora.infrastructure": {
+        "type": "Project",
+        "dependencies": {
+          "BuildingBlocks.Application": "[1.0.0, )",
+          "Microsoft.EntityFrameworkCore": "[10.0.13, )",
+          "Modules.Audit.Domain": "[1.0.0, )",
+          "Modules.Audit.Infrastructure": "[1.0.0, )",
+          "Modules.Coordinadora.Application": "[1.0.0, )",
+          "Modules.Coordinadora.Domain": "[1.0.0, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
@@ -1314,8 +1352,7 @@
           "Microsoft.EntityFrameworkCore": "[10.0.13, )",
           "Modules.Storage.Application": "[1.0.0, )",
           "Modules.Storage.Domain": "[1.0.0, )",
-          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )",
-          "SixLabors.ImageSharp": "[3.1.12, )"
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.3, )"
         }
       },
       "modules.store.api": {

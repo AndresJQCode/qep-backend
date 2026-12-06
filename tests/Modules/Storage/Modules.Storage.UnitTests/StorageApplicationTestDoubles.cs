@@ -62,6 +62,8 @@ internal sealed class SigningObjectStorage : IObjectStorage
         string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
     public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
@@ -276,6 +278,8 @@ internal sealed class UntouchableObjectStorage : IObjectStorage
         string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
         throw Touched();
 
+    public string ChecksumOf(byte[] content) => throw new NotSupportedException();
+
     public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) => throw Touched();
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken) => throw Touched();
@@ -307,16 +311,18 @@ internal sealed class UntouchableVariantGenerator : IImageVariantGenerator
 {
     public bool Supports(string mimeType) => throw new InvalidOperationException("No variants must be generated.");
 
-    public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(byte[] content, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<GeneratedFileVariant>> GenerateAsync(
+        FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No variants must be generated.");
 }
 
-internal sealed class UntouchablePaymentProofProcessor : IPaymentProofImageProcessor
+internal sealed class UntouchableImageProcessor : IUploadedImageProcessor
 {
-    public bool Supports(string mimeType) => throw new InvalidOperationException("No proof must be processed.");
+    public bool Supports(FileOwnerType ownerType, string mimeType) =>
+        throw new InvalidOperationException("No image must be processed.");
 
-    public Task<ProcessedPaymentProofImage> ProcessAsync(byte[] content, CancellationToken cancellationToken) =>
-        throw new InvalidOperationException("No proof must be processed.");
+    public Task<ProcessedImage> ProcessAsync(FileOwnerType ownerType, byte[] content, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("No image must be processed.");
 }
 
 internal sealed class UntouchableChatbotMediaProcessing : IChatbotMediaProcessing

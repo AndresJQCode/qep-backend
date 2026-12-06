@@ -117,8 +117,11 @@ type ShippingRequest = {
   carrierId: string | null;
   freightChargeMode: "Charged" | "OnDelivery" | "Free" | null;
   freightAmount: number;            // con IVA incluido; entero en COP
-  cashOnDelivery: boolean;
 };
+// La contraentrega no va en `shipping`: es un medio de pago del documento (spec 2026-12-05). El cuerpo de crear/guardar/
+// previsualizar cotización y pedido trae `paymentMode`; ausente, al crear nace "Prepaid" y al editar se conserva.
+// Un `shipping.cashOnDelivery` que llegue se ignora. Las respuestas traen `paymentMode` a nivel del documento, nunca null.
+type PaymentMode = "Prepaid" | "CashOnDelivery";
 // Las respuestas devuelven `shipping` siempre, también en recogida:
 type ShippingResponse = {
   isStorePickup: boolean;
@@ -128,7 +131,6 @@ type ShippingResponse = {
   freightTaxPercentage: number;     // foto de la tasa; 0 fuera de COP
   freightSubtotal: number;
   freightTaxAmount: number;
-  cashOnDelivery: boolean;
 };
 
 // Spec 2026-10-20 §4: una línea vende una **variante**. Un producto sin opciones manda el id de su
@@ -333,15 +335,15 @@ URL pública deja de abrir y un `PaymentProof` quitado ya no se puede volver a a
 | `quotations.carrier.order_mismatch` | 422 | `PUT /carriers/order` sin la lista completa de ids: el orden se manda entero, con todas las transportadoras del tenant, activas e inactivas. Recarga `GET /carriers` y reenvía |
 | `quotations.freight_tax_rate.not_found` | 422 | `PUT /carriers/freight-tax-rate` con una tasa que no es de este tenant. Elige una de las del catálogo |
 | `quotations.freight_tax_rate.inactive` | 422 | La tasa elegida para el IVA del envío está desactivada en Catálogo. Elige una activa |
-| `quotation.quotation.shipping_not_allowed_on_pickup` / `order.order.shipping_not_allowed_on_pickup` | 422 | La entrega es recoger en tienda y el cuerpo trae transportadora, valor de envío o contraentrega. Quítalos, o cambia la entrega a envío |
+| `quotation.quotation.shipping_not_allowed_on_pickup` / `order.order.shipping_not_allowed_on_pickup` | 422 | La entrega es recoger en tienda y el cuerpo trae transportadora o valor de envío. Quítalos, o cambia la entrega a envío |
 | `quotation.quotation.freight_amount_invalid` / `order.order.freight_amount_invalid` | 422 | El valor del envío es negativo, o en COP trae decimales. Escribe pesos enteros y positivos |
 | `quotation.quotation.freight_amount_required` / `order.order.freight_amount_required` | 422 | `Charged` con valor 0. Escribe el valor, o elige `Free` si el envío no se cobra |
 | `quotation.quotation.freight_amount_not_allowed` / `order.order.freight_amount_not_allowed` | 422 | Un valor mayor que 0 con `Free` o sin modo de envío. Pon el modo (`Charged` u `OnDelivery`), o deja el valor en 0 |
 | `quotation.quotation.freight_charge_mode_invalid` / `order.order.freight_charge_mode_invalid` | 422 | `freightChargeMode` no es `Charged`, `OnDelivery` ni `Free`: ni otra capitalización ni números |
 | `quotation.quotation.freight_charge_mode_disabled` / `order.order.freight_charge_mode_disabled` | 422 | Elegir o cambiar a un `freightChargeMode` que el tenant apagó en Configuración › Transportadoras (`freightChargeModes[].isEnabled: false` en `GET /shipping-options`). Elige uno activo, o quita el modo (`null`). Un modo que el documento ya tenía y se apagó después no da este error mientras no lo cambies, y la conversión lo copia igual |
 | `quotation.quotation.carrier_not_available` / `order.order.carrier_not_available` | 422 | La transportadora no existe en el tenant o está inactiva. Recarga `GET /shipping-options` y elige una de la lista. Una transportadora que el documento ya tenía y se apagó después no da este error mientras no la cambies |
-| `quotation.quotation.cash_on_delivery_not_supported` / `order.order.cash_on_delivery_not_supported` | 422 | Contraentrega con una transportadora que no recauda (`supportsCashOnDelivery: false`). Elige otra, o quita la contraentrega |
-| `order.order.cash_on_delivery_pending_only` | 422 | Prender la contraentrega en un pedido que ya tiene comprobantes o cuyo pago no está en `PaymentPending`. Sólo se cobra contra entrega lo que todavía no se ha pagado |
+| `quotation.quotation.cash_on_delivery_not_supported` / `order.order.cash_on_delivery_not_supported` | 422 | Contraentrega (`paymentMode: "CashOnDelivery"`) con una transportadora que no recauda (`supportsCashOnDelivery: false`); el error trae `errors.PaymentMode`. Elige otra, o quita la contraentrega |
+| `order.order.cash_on_delivery_pending_only` | 422 | Prender la contraentrega (`paymentMode`) en un pedido que ya tiene comprobantes o cuyo pago no está en `PaymentPending`; el error trae `errors.PaymentMode`. Sólo se cobra contra entrega lo que todavía no se ha pagado |
 | `quotation.quotation.freight_tax_rate_missing` / `order.order.freight_tax_rate_missing` | 422 | Cobrar un envío en COP (`Charged` con valor) cuando el tenant no tiene tasa de IVA del envío, o la que tenía está desactivada. Un administrador la fija en Configuración › Transportadoras |
 | `validation.failed` | 422 | Errores de campo, viene con `errors` |
 

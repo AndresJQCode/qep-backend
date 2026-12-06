@@ -264,8 +264,28 @@ dotnet user-secrets set "Notifications:Push:Fcm:ServiceAccountJson" (Get-Content
 
 > `ServiceAccountJson` es un secreto: se verifica contando, sin imprimirlo
 > (`dotnet user-secrets list --project src/Api | Select-String -Pattern "Push:Fcm:ServiceAccountJson" | Measure-Object`, `Count 1`).
-> En producción es el secreto del despliegue (repo `migracion-k8s`), nunca el repo. Con más de una réplica,
-> `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod recibe un push de más.
+> Con más de una réplica, `Provider=fcm` no se prende sin `Valkey:Areas:Presence`: sin ella un miembro conectado en otro pod
+> recibe un push de más.
+
+En producción (spec 2026-12-04, push FCM en producción) `Notifications:Push:Provider` va fijo en `"fcm"` en
+`k8s/prod-configMap.yaml`, y las credenciales salen de dos variables del grupo `Backend-prod` de Azure DevOps, que el pipeline de
+este repo escribe en los manifiestos de `k8s/` (proyecto Firebase de producción, aparte del de desarrollo):
+
+| Variable de `Backend-prod` | Tipo | Va a | Clave de configuración |
+| --- | --- | --- | --- |
+| `NOTIFICATIONS_PUSH_FCM_PROJECT_ID` | normal | `k8s/prod-configMap.yaml` | `Notifications:Push:Fcm:ProjectId` |
+| `NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON` | **secreta** | `k8s/prod-secret.yaml` | `Notifications:Push:Fcm:ServiceAccountJson` |
+
+- **El JSON va minificado en una sola línea.** El reemplazo de tokens no escapa nada en un `.yaml`: el JSON entra crudo. Por eso
+  la clave del Secret va entre **comillas simples** (`'#{NOTIFICATIONS_PUSH_FCM_SERVICE_ACCOUNT_JSON}#'`): entre comillas dobles,
+  la primera `"` del JSON cerraría el escalar y YAML convertiría los `\n` del `private_key` en saltos de línea reales. Entre comillas
+  simples YAML no interpreta `\` ni `"`, y el valor llega idéntico. Pegado con saltos de línea, el apply puede fallar o el valor
+  quedar plegado. Si algún día el JSON trajera un `'`, se guarda como `''` en la variable.
+- **Un token sin resolver deja el pod en crash-loop, a propósito.** Si una de las dos variables falta, el pipeline deja
+  `#{NOMBRE}#` literal, y en `Production` `NotificationsOptionsValidator` lo trata como ausente y nombra la variable que falta.
+  Las dos tienen que existir en `Backend-prod` **antes** del despliegue.
+- **Verificar sin imprimir:** `kubectl -n prod-qep-backend describe secret qep-backend-secret` muestra el nombre de la clave y su
+  tamaño en bytes, nunca el valor.
 
 Zenvia (envío de la cotización y del pedido por WhatsApp) **no va en user-secrets**: no hay cuenta
 global. Cada tenant configura la suya como conexión de Zenvia en Integraciones —token, número emisor,
@@ -985,9 +1005,9 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases` y `wholesale`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling` y `coordinadora`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
-`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders` y `ai` exige `messaging`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
+`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging` y `coordinadora` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
 Integrations filtra su catálogo de proveedores por los módulos activos del tenant.
 
@@ -2266,7 +2286,7 @@ Todas las rutas cuelgan de `/api/v1/tenants/{tenantId}/catalog`, con `catalog.pr
 | `POST /options`                    | Crea una opción activa con sus valores                                                                                                                                                                                                                                                                                                          |
 | `PUT /options/{optionId}`          | Reemplaza nombre, estado y la lista de valores en orden; un valor guardado que no viene se borra si ninguna variante lo usa (si alguna lo usa, `409 catalog.option.in_use`)                                                                                                                                                                     |
 | `DELETE /options/{optionId}`       | Borra una opción sin uso; en uso responde `409 catalog.option.in_use` y no cambia nada (se desactiva por el `PUT`)                                                                                                                                                                                                                              |
-| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras |
+| `GET /products`                    | El listado sigue siendo por producto: `code` (el de la única variante, `null` con varias), `variantCount` y `priceRange` por moneda. Con `includeVariants=true` trae además `variants[]`, las vendibles, para el selector de cotizaciones y pedidos (página topada en 50). `search` encuentra por nombre, `Code` de variante o código de barras. Cada ítem y cada variante traen `thumbnailUrl` (miniatura de 320 px de la misma foto que `imageUrl`; `null` si no la tiene, y una foto propia sin miniatura no cae a la de la principal) |
 | `GET /products/{productId}`        | El detalle: `options[]`, **todas** las `variants[]` en orden (con nombre visible, `canDelete` e `imageUrl` ya resueltos), `gallery[]` y `version`                                                                                                                                                                                               |
 | `POST /products`                   | Crea producto, opciones, variantes y galería de una vez                                                                                                                                                                                                                                                                                         |
 | `PUT /products/{productId}`        | Reemplaza el recurso entero con `expectedVersion` (`412 concurrency.conflict` si cambió). Las variantes se emparejan por `id`; una guardada que no viene responde `422 catalog.variant.missing_in_request`: **omitir no borra**. Borrar es mandar su id en `deletedVariantIds`, y se borra si ninguna línea la usa o se desactiva si alguna sí  |
@@ -2372,12 +2392,15 @@ variante por defecto), y siguen otra regla (owner, 2026-09-26):
 La regla vive en `QuotationItemProductLabel` (cotización y PDF) y en su espejo del pedido,
 `OrderItemProductLabel` (respuesta de pedido y `Cod. Producto` del Excel de pedidos). La forma
 de la respuesta no cambió: `items[].productCode` y `items[].productName` siguen ahí; lo que cambia
-es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy.
+es de dónde salen. Portada y escalas de la línea siguen siendo las de hoy. Cada línea de cotización y de pedido trae además
+`items[].productThumbnailUrl`: la miniatura (320 px, WebP) de la misma foto que `productImageUrl`, o `null` si ese archivo no la
+tiene, si no hay foto o si la variante ya no existe. El backend no rellena el `null` con la original: el cliente decide.
 
 ### Transportadoras, envío y contraentrega
 
 Spec 2026-10-17 (`docs/superpowers/specs/2026-10-17-flete-design.md`). Una cotización y un pedido pueden
-llevar la transportadora, el valor del envío y la marca de contraentrega. **Nada de eso es obligatorio**:
+llevar la transportadora y el valor del envío, y el pedido o la cotización se marca como contraentrega con su medio de pago
+(`paymentMode`, más abajo). **Nada de eso es obligatorio**:
 ni para enviar la cotización, ni para crear o convertir un pedido, ni la transportadora para la
 contraentrega.
 
@@ -2431,9 +2454,9 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   estaba no audita.
 
 **El objeto `shipping`.** Los cuerpos de crear, guardar y previsualizar cotización y pedido aceptan
-`shipping: { carrierId, freightChargeMode, freightAmount, cashOnDelivery }`, y las respuestas devuelven
+`shipping: { carrierId, freightChargeMode, freightAmount }`, y las respuestas devuelven
 `shipping` con forma fija, también en recogida:
-`{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount, cashOnDelivery }`.
+`{ isStorePickup, carrier: { id, name } | null, chargeMode, freightAmount, freightTaxPercentage, freightSubtotal, freightTaxAmount }`.
 
 - `freightChargeMode` viaja con el nombre del enum: `Charged` (se cobra al cliente y suma al total),
   `OnDelivery` (lo paga el cliente a la transportadora: el valor es informativo y **no suma**) o `Free`
@@ -2447,11 +2470,16 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   (`freightTaxPercentage`): cambiarla después no re-precia documentos ya cotizados.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
-- **Contraentrega.** Convertir copia el envío tal cual. Crear o convertir un pedido con contraentrega, o
-  prenderla en uno, exige que no tenga comprobantes y que el pago siga en `PaymentPending`
-  (`order.order.cash_on_delivery_pending_only`), y si
-  hay transportadora elegida, que recaude (`cash_on_delivery_not_supported`). Con contraentrega, el PDF
-  imprime «Forma de pago: Contraentrega» en lugar de la forma de pago escrita.
+- **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
+  crear, guardar y previsualizar cotización y pedido trae `paymentMode` (`Prepaid` o `CashOnDelivery`, mayúsculas
+  exactas; otro valor es 422 `validation.failed` con `errors.PaymentMode`), y las respuestas (detalle, fila de la lista
+  y vistas previas) lo devuelven siempre, nunca null. Sin `paymentMode`, al crear nace `Prepaid` y al editar se conserva
+  el guardado; con recogida en tienda queda `Prepaid`. Un `shipping.cashOnDelivery` que llegue en el cuerpo se ignora.
+  Convertir copia el medio de la cotización. Crear o convertir un pedido con contraentrega, o prenderla en uno, exige
+  que no tenga comprobantes y que el pago siga en `PaymentPending` (`order.order.cash_on_delivery_pending_only`), y si
+  hay transportadora elegida, que recaude (`cash_on_delivery_not_supported`); los dos errores traen
+  `errors.PaymentMode`. Con contraentrega, el PDF imprime «Forma de pago: Contraentrega» en lugar de la forma de pago
+  escrita.
 - Cambiar el envío de un pedido pendiente se audita como `quotation.order.shipping_changed`.
 - Cambiar la facturación de un pedido pendiente se audita como `quotation.order.billing_changed`.
 
@@ -3227,8 +3255,8 @@ revive un rol borrado), y un rol que el tenant ya tenga con esa clave nunca se p
 escribe la marca). Al arrancar, `SeedMissingAsync` repara a los tenants con `wms` activo y sin la
 marca. Con `wms` apagado los roles se quedan, sus permisos se enmascaran y el rol deja de ser
 asignable. Supervisor: `wms.document.read`, `wms.stock.read`, `wms.task.manage`,
-`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage` y
-`wms.productivity.read`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
+`wms.discrepancy.resolve`, `wms.adjustment.approve`, `wms.count.approve`, `wms.outbound.manage`,
+`wms.productivity.read` y `wms.receipt.manage`. Operario: `wms.document.read`, `wms.receipt.perform`, `wms.putaway.perform`,
 `wms.count.perform`, `wms.pick.perform`, `wms.pack.perform` y `wms.shipment.dispatch`, sin
 `wms.stock.read` a propósito (un conteo es a ciegas). Un permiso nuevo en una plantilla no llega a los
 roles ya sembrados: se agrega desde la consola de roles.
@@ -3272,7 +3300,10 @@ pedidos sin cuenta: no se corre después de emitir uno.
 
 **El candado de arranque.** Las 26 inicializaciones (migraciones de cada módulo y siembras) y `RunQepSeedAsync` corren
 dentro de `RunUnderStartupLockAsync` (`src/Api/Program.cs`, `src/Bootstrapper/Startup/StartupLock.cs`): una
-transacción sobre una conexión propia, directa a Postgres y sin pool, que toma `pg_advisory_xact_lock(20261113, 1)`.
+transacción sobre una conexión propia, directa a Postgres y sin pool, que toma el advisory lock `(20261113, 1)`
+sondeando cada 500 ms con `pg_try_advisory_xact_lock`, una transacción por intento. No espera dentro de Postgres: una sesión detenida en
+`pg_advisory_xact_lock` retiene su instantánea y traba sin remedio el `CREATE INDEX CONCURRENTLY` del pod que migra
+(spec 2026-12-03, E-1).
 Así dos pods nunca migran ni siembran a la vez; el segundo espera al primero, y cuando le toca, las migraciones ya
 están aplicadas y no hace nada. El candado es un semáforo, no una unidad de trabajo: las migraciones siguen en sus
 propias conexiones del pool. La conexión se resuelve como la del listener de Mensajería —`QepDatabaseListener` si está,
@@ -3538,6 +3569,12 @@ WebP (calidad 80, máximo 320×320, sin metadatos EXIF). La variante se guarda
 bajo `variants/thumbnail.webp`, se registra en `storage.file_variants` y se
 obtiene con `POST /files/{fileId}/download-url?variant=thumbnail`. Las imágenes
 de más de 40 megapíxeles se rechazan para limitar el costo de decodificación.
+
+La URL pública de la miniatura de un archivo publicado la calcula Storage (`FilePublicUrls.VariantUrlOf`), no quien la
+consume: `…/tenants/<tenant>/media/<archivo>/variants/thumbnail.webp`, o `null` si el archivo no está publicado, no hay
+bucket público o no tiene esa variante (una publicación anterior a las miniaturas). Catalog la expone como `thumbnailUrl` en
+`GET /products` (producto y `variants[]`) y Quotations como `productThumbnailUrl` en las líneas; siempre es del mismo archivo
+que `imageUrl`, y si trae valor, `imageUrl` también.
 
 El bucket privado debe permitir el preflight CORS del navegador. Se incluye
 [`ops/r2-cors.example.json`](ops/r2-cors.example.json); antes de aplicarlo,
@@ -4147,8 +4184,8 @@ sobrescribe la misma clave.
 `uploadId`, `uploadUrl`, `expiresAt` y los `headers` que el navegador manda en el `PUT` directo a R2 (bucket privado,
 `messaging/staging/{tenantId}/{conversationId}/{memberId}/{uploadId}{ext}`). Después `POST …/messages/media` con
 `{ uploadId, clientId, fileName, caption?, replyTo? }` confirma: revisa tamaño y firma binaria, comprime la imagen, la
-sube a Meta y envía; responde 201 cuando Meta contesta. Imagen jpeg/png hasta 25 MB, recomprimida siempre a JPEG q80 con
-el lado mayor en 1600 px y sin EXIF (el original se borra); documento pdf, doc, docx, xls, xlsx, ppt, pptx o txt hasta 100 MB. `caption`
+sube a Meta y envía; responde 201 cuando Meta contesta. Imagen jpeg/png hasta 25 MB, recomprimida a JPEG q80 con
+el lado mayor en 1600 px y sin EXIF (un JPEG que ya pesa menos se conserva, sólo sin metadatos; el original se borra); documento pdf, doc, docx, xls, xlsx, ppt, pptx o txt hasta 100 MB. `caption`
 opcional hasta 1024. Mismas reglas que el texto: ventana, asignado, autoasignación, cita e idempotencia por `clientId`; un
 `Failed` conserva el staging para el reintento. Errores 422: `messaging.media.upload_not_found`, `too_large`,
 `unsupported_format` e `invalid_image`.
@@ -5342,6 +5379,19 @@ se reintenta, o agotado, termina en traspaso: el cliente nunca se queda sin resp
 `ai_model` en el muestreador de colas y el meter `Qep.Ai` (`qep.ai.model.calls`, `qep.ai.model.errors`, etiquetados por
 `provider`).
 
+**Toda falla lleva su código y queda en el historial** (spec `2026-12-03-ai-falla-sin-codigo-design.md`). Una conversación
+`Active` a nombre de un agente sin sesión viva (una persona se la devolvió) que el agente no puede retomar se traspasa con
+un código en el evento `AutomationPaused` del hilo (`handoff.code`, con `kind: AgentFailed`): `agent_deleted` (el agente se
+borró; se resuelve la conversación para que la tome el agente que hoy ocupa la conexión), `agent_paused` y
+`agent_not_published` (sin versión publicada legible; se publica de nuevo). Sin cuenta del proveedor sigue siendo
+`ProviderFailed` con `ai.provider.not_configured`. Además deja una sesión `Failed` en `ai.sessions` (`end_reason` = el `kind`,
+`failure_code` = el código, sin turnos, trabajo ni consumo; `agent_version_id` = `Guid.Empty` si no hay versión), que aparece
+en `GET /sessions` y en `GET /conversations/{id}/agent-activity` con el campo nuevo `agentDeleted: boolean` (siempre
+presente; con `true`, `agentName` es «Agente eliminado»). Sin versión, `versionNumber`, `provider` y `model` valen `0`, `""` y
+`""`, nunca nulos. Esas sesiones no suman en `agents[].today.handled` ni `handedOff` (`Failed` con `next_seq = 1`). El
+`reason` de un bloque de chatbot sigue siendo `agent_unavailable`. El traspaso se confirma antes que la fila de Ai: un corte en
+el medio pierde la fila del historial, nunca el traspaso. No hay migración.
+
 **Configuración.** Todo en `appsettings.json`, nada secreto:
 
 - `Ai:DefaultProvider` y `Ai:Providers:{provider}:Models[]` (`Id`, `Label`, `Description`, `IsDefault`, `Available`,
@@ -5510,7 +5560,9 @@ existían **no** lo reciben (sin backfill, D-S20): se prende desde la consola de
    `Shopify:App:WebhookCallbackUrl`. Una tienda ya enlazada a otro tenant da 422 `integrations.shopify.shop_already_linked`;
    si Shopify rechaza el registro, la conexión queda `NeedsAttention` con `webhooks_not_registered` y el probador lo
    reintenta. Los tres webhooks de cumplimiento (`customers/data_request`, `customers/redact`, `shop/redact`) no se
-   registran por API: van en la configuración de la app.
+   registran por API: van en la configuración de la app. `customers/data_request` sólo se audita; `customers/redact` borra
+   la IP del navegador de los pedidos de QEP que nombra en `orders_to_redact` y después audita la solicitud (spec
+   `2026-12-05-orders-list-browser-ip-store-shipping-payment-design.md` §6); los demás datos personales se quedan.
 
 **Tokens que expiran** (spec `2026-11-12-shopify-tokens-que-expiran-design.md`). Desde el 2027-01-01 Shopify exige tokens
 offline que expiran, así que el canje pide `expiring=1` y rechaza la respuesta sin `refresh_token` ni `expires_in`
@@ -6074,6 +6126,82 @@ apagado ninguna puede salir mal sin que se vea):
 | V-6 | Si una factura electrónica exige `fiscal_responsibilities` y `vat_responsible` en el cliente, y el formato de `person_type`                                                           | Mirar el rechazo con un cliente persona jurídica                 |
 | V-7 | Código y texto de `invalid_total_payments` con y sin retenciones; base mínima (UVT) y redondeo de cada retención; ReteIVA y autorretención; borrado de una factura sin emitir por API | Con la primera factura real sin emitir (`stamp.send = false`)    |
 | V-8 | Cuándo exige Siigo la bodega en un ítem y si un servicio la rechaza                                                                                                                   | Facturar un producto con control de inventario y un servicio     |
+
+### Integración con Coordinadora
+
+Un pedido de QEP se cotiza, se despacha y se sigue con Coordinadora desde el pedido (spec
+`2026-11-21-integracion-coordinadora-design.md`): QEP arma la guía con el remitente de la conexión, el destinatario del pedido y el
+paquete por defecto, la genera en Coordinadora y guarda el número de guía; desde ahí se imprime el rótulo, se consulta el estado y se
+anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la consola de operador, como
+`siigo`), esquema `coordinadora` (`settings` y `shipments`), y del lado de Integrations el proveedor `coordinadora`, el primero de la
+categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
+
+**Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
+Coordinadora](#nombres-de-ciudad-de-coordinadora)): el AGS (`ws.coordinadora.com/ags/1.5/server.php`) por JSON-RPC 2.0 para
+`Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`) por SOAP 1.2 para `Guias_generarGuia`,
+`Guias_imprimirRotulos`, `Guias_rastreoSimple` y `Guias_anularGuia`. Las credenciales viajan dentro de `p`: `nit`, `apikey` y `clave`
+en el AGS; `id_cliente`, `usuario` y `clave` (SHA-256 de la contraseña) en guías. El portal REST nuevo de Coordinadora no se pudo leer
+al diseñar; cinco detalles del contrato legacy quedan por verificar con la primera guía real (spec §9, V-1 a V-5) y cada uno vive en
+un solo lugar del cliente. Las URL y el `xmlns` de guías salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`,
+`GuidesNamespace`; vacías valen las de producción, y el sandbox se usa cambiándolas en el ambiente).
+
+**Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
+(cifradas, como las demás). El probador sólo comprueba que el AGS responde (`Cotizador.departamentos`, sin credenciales): ninguna lectura
+barata las verifica, así que se confirman con la primera cotización y la primera guía. La configuración vive bajo
+`/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
+`If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
+`productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`. El `GET` trae
+`readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
+
+**La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
+fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 404):
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| `GET` | `/` | La guía que cuenta del pedido (la viva o la última), o 404 `coordinadora.shipment.not_found` |
+| `GET` | `/preview` | La petición armada (sin credenciales) o los faltantes, y el paquete y el valor declarado que se usarían |
+| `POST` | `/quote` | `Cotizador.cotizar` con los mismos datos; devuelve el `result` crudo y el flete total si se pudo leer. Cuerpo opcional con `package` y `declaredValue` |
+| `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
+| `GET` | `/label` | El PDF del rótulo: el guardado al crear o `Guias_imprimirRotulos` en vivo |
+| `POST` | `/track` | `Guias_rastreoSimple`; guarda `trackingStatus`, `trackingDetail` y `trackedAt` |
+| `POST` | `/cancel` | `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre |
+| `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
+
+- Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
+  teléfono o sin ciudad, ciudad que Coordinadora no atiende, remitente o paquete sin configurar, sin conexión) responde
+  `422 coordinadora.shipment.not_ready` con `details.missing` y nada sale a Coordinadora.
+- Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
+  `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
+  `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
+  timeout o un 5xx deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora.
+- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega va
+  sólo con el pedido contraentrega **y** `collectOnDelivery` prendido.
+- El pedido no cambia por tener guía: `Order` no guarda el número y el Excel de pedidos sigue igual (spec §9, P-2).
+
+**Seguridad.** Las tres claves no salen a logs, auditoría, `request_json` ni respuestas; `request_json`, `error_detail` (lo que dijo
+Coordinadora, recortado a 200) y `label_pdf` llevan datos del destinatario y sólo los devuelven `…/preview` y `…/label` a quien tiene
+el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones.
+
+**Despliegue.**
+
+1. Sin configuración nueva obligatoria: `Coordinadora:AgsUrl` y `Coordinadora:GuidesUrl` valen las de producción si no se definen.
+   Para el sandbox de Coordinadora se cambian las dos en el ambiente.
+2. Migraciones, todas aditivas y sin corte: `AddCoordinadoraProvider` (Integrations), `InitialCoordinadora` (Coordinadora) y
+   `AddCoordinadoraModuleKey` (Tenancy). Sus `Down` no se corren en producción: el de Integrations borra la conexión con sus secretos
+   y `coordinadora.shipments` es el registro de un servicio que Coordinadora facturó.
+3. Prende el módulo al tenant desde la consola de operador, crea la conexión, configura el remitente y el paquete, y cotiza antes de
+   generar la primera guía: la cotización confirma las credenciales del AGS y la primera guía las de guías.
+
+**Lo que se mira en la primera guía real** (spec §9):
+
+| | Qué | Dónde se corrige |
+| --- | --- | --- |
+| V-1 | El `xmlns` del cuerpo SOAP de guías y que el servidor acepte SOAP 1.2 | `Coordinadora:GuidesNamespace`, `CoordinadoraSoap` |
+| V-2 | El campo del PDF en `Guias_generarGuia` e `imprimirRotulos` | `CoordinadoraSoap.Reply.Pdf` |
+| V-3 | El tipo de `recaudos` | `CoordinadoraGuideBuilder` |
+| V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
+| V-5 | Los campos de `Guias_rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
@@ -7280,7 +7408,7 @@ sin `events` y se auditan.
 | Ruta | Permiso | Cuerpo / idempotencia |
 | --- | --- | --- |
 | `POST /tasks` | `wms.task.manage` | IK. `{ warehouseId, ownerId?, priority?, dueAt?, note?, publish = true, assignToMemberId?, lines: [{ variantId, lotId?, stockStatus = "Available", fromLocationId, toLocationId, quantity }] }` → 201 |
-| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }] }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403 |
+| `POST /tasks/putaway` | `wms.task.manage` | IK. Rescate (T4): `{ warehouseId, ownerId?, note?, lines: [{ variantId, lotId?, quantity }], handlingUnitId? }` → 201 una tarea `Putaway` `Manual` desde el muelle; bodega ajena o inexistente → 403. Exactamente uno de `lines` o `handlingUnitId` (si no, 422 `validation.failed` con `errors` en los dos). Con `handlingUnitId` (T4b): la tarea de esa placa, con su dueño; placa inexistente o fuera del alcance → 403, de otra bodega o dueño → 422 `wms.handling_unit.invalid`, no lista → 422 `wms.task.handling_unit_not_ready`, con un `Putaway` de placa abierto → 422 `wms.task.handling_unit_has_open_task` (con `taskId`) |
 | `GET /tasks?warehouseId&status&type&assignedMemberId&page&pageSize` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403; `counts` por estado (`Planned`…`Cancelled` y `all`) con los filtros salvo `status`; cada tarea trae `allowedActions` |
 | `GET /tasks/summary?warehouseId` | `wms.document.read` | `warehouseId` ajeno o inexistente → 403. Tablero: `byStatus` y `byType` completos, también en cero, y quién tiene qué. Cada fila de `operators` trae `lastProgressAt` (último reclamo, reanudación o línea confirmada, con faltante o cancelada; el latido no cuenta) y `stalled` (sin avance hace 15 minutos o más, calculado por el servidor; no hay tope automático: el supervisor suelta o reasigna) |
 | `GET /tasks/assignees?warehouseId&type` | `wms.task.manage` | Membresías activas con el permiso del tipo; `warehouseId` ajeno o inexistente → 403 |
@@ -7298,7 +7426,6 @@ sin `events` y se auditan.
 | `GET /tasks/mine?warehouseId` | — | `{ current, assigned }`; `warehouseId` ajeno o inexistente → 403 |
 | `POST /tasks/next` | `{ warehouseId, deviceId }` | `warehouseId` ajeno o inexistente → 403 (antes que `TaskMemberBusy`). 200 la tarea ya reclamada; **204** si no hay ninguna. Repetirla devuelve la que tiene en curso |
 | `POST /tasks/{id}/claim` | `{ deviceId }` | 200. Sólo admite la asignada a quien llama o su propio reclamo vencido. Una del pool (`Ready`) que no sea su reclamo vencido, 422 `wms.task.not_offered`; asignada a otra persona, 422 `wms.task.assigned_to_other`; en curso de otra persona, sin publicar o cerrada, 422 `wms.task.invalid_transition` |
-| `POST /tasks/{id}/heartbeat` | `{ leaseToken }` | 200 `{ leaseExpiresAt }` |
 | `POST /tasks/{id}/unclaim` | `{ leaseToken, reason }` (`ShiftEnd`, `CannotReach`, `Skipped`, `Other`) | 200 |
 | `POST /tasks/{id}/lines/{lineId}/confirm` (IK) | `{ leaseToken, fromLocationId, toLocationId, lotId?, quantity, overrideReason?, occurredAt, deviceId }` | 200 |
 | `POST /tasks/{id}/lines/{lineId}/short` (IK) | `{ leaseToken, quantityFound, lotId?, incidentType, note?, photoFileIds?, occurredAt, deviceId }` | 200 la tarea |
@@ -7310,12 +7437,13 @@ la misma `Idempotency-Key`; nunca ajusta stock. `count` sólo existe para el tip
 `short` sobre un `Count`, y `count` sobre un `Move`, responden 422 `wms.task.invalid_transition`.
 
 **Lease.** `claimedBy*`, `leaseExpiresAt` y `leaseToken` sólo viajan con la tarea `InProgress`, y `leaseToken` sólo a quien la tiene. El
-lease de `Move` dura 15 minutos; el latido y cada confirmación lo renuevan. Al vencer, el barrido devuelve la tarea y conserva quién la
+lease de `Move` dura 15 minutos; la conexión al hub (spec 2026-12-01) y cada confirmación lo renuevan. `POST /tasks/{id}/heartbeat` se
+retiró en R2 (2026-12-03): responde 404 de ruta. Al vencer, el barrido devuelve la tarea y conserva quién la
 reclamó y su token: una **confirmación tardía** con ese token la reanuda si nadie más la tomó (si quien confirma ya tiene otra en curso,
-se aplica sin reanudar). Latir y soltar exigen el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
+se aplica sin reanudar). Soltar exige el lease vigente. La misma persona que retoma desde el mismo celular conserva el token.
 **Dos celulares:** si la persona reclama (o pide `next`) con otro `deviceId` una tarea que ya tiene en curso, la tarea se mueve a ese
 celular con un `leaseToken` nuevo (sube la versión y queda un evento `Claimed`); el primer celular recibe 409 `wms.task.lease_lost` con
-`resumable: false` en `confirm`, `short`, `count`, `heartbeat` y `unclaim`.
+`resumable: false` en `confirm`, `short`, `count` y `unclaim`.
 `next` no vuelve a ofrecer durante 15 minutos lo que la persona soltó con `Skipped`, salvo que se lo asignen. Los eventos de una
 confirmación llevan la hora del escaneo (`occurredAt`).
 
@@ -7398,6 +7526,13 @@ sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Receive
 - **Cantidad que no coincide.** `short` con `incidentType = "QtyMismatch"` en un `Putaway` (`ShortMove` y `LocationMismatch` ahí dan 422
   `wms.incident.type_not_allowed`): lo encontrado va al bin planeado y el `Count` del muelle verifica la diferencia. Las dos novedades nuevas
   sólo se aceptan (`Accept`).
+- **La placa entera (T4b).** Lo recibido en una placa no genera tareas sueltas: cuando la placa queda **lista** (en el muelle, todo `Received`,
+  sin novedades de recepción abiertas) nace **un `Putaway` de placa** con una línea sin variante (`handlingUnitId`, `quantityPlanned = 1`) y
+  `TaskDto.handlingUnits` trae la placa con su contenido. La sugerencia mira todas sus claves. Confirmar (con `quantity = 1` y `lotId` nulo) lleva
+  la placa al bin y la desarma ahí: cada clave queda suelta y `Available`, y la placa `Closed`. Si al confirmar ya no está lista, 422
+  `wms.task.handling_unit_not_ready`. `location-full` deja la novedad con la placa y sin `Count`. `short` sólo admite `QtyMismatch` con
+  `quantityFound = 0` (otro, 422 `wms.task.invalid_transition`): desarma la placa en el muelle y genera un `Putaway` suelto por clave.
+  `GET /handling-units/{id}` y `by-code` agregan `putawayTaskId`, `putawayTaskNumber` y `openIncidentCount`.
 - **Encender la recepción.** `GET /settings` (`wms.document.read`) devuelve `{ receivingEnabled, version }` (sin fila: apagada y `0`; la rama del
   aviso en vivo le suma `urgentFreeTaskPush`) y `PUT /settings/receiving` (`wms.warehouse.manage`) `{ receivingEnabled, version }` la enciende o la
   apaga: `version = 0` crea la fila, una versión vieja es 412 y apagar con documentos de entrada abiertos es 422
@@ -7405,6 +7540,12 @@ sugerencias y se fuerza un bin con motivo. Lo confirmado va de `(muelle, Receive
   manual de Compras** de toda la empresa (422 `purchases.order.receive_by_wms`). El `Putaway` ya generado se ejecuta con la recepción apagada.
 - **Roles.** La plantilla `warehouse_operator` suma `wms.receipt.perform` (el operario cuenta en el muelle); las plantillas no pisan roles
   existentes: a los tenants que ya prendieron `wms` se les agrega a mano en la consola de roles.
+- **Permisos de la recepción (spec 2026-12-04).** `wms.receipt.manage` (supervisor y `admin`) abre el documento (`POST /inbound-documents`), inicia
+  la recepción (`POST /inbound-documents/{id}/receipts`), la confirma (`POST /receipts/{id}/confirm`) y la descarta (`POST /receipts/{id}/discard`).
+  `wms.receipt.perform` (operario) queda para listar las órdenes por recibir (`GET /inbound/receivable-orders`) y contar
+  (`POST /receipts/{id}/counts`); cerrar el documento (`POST /inbound-documents/{id}/close`) sigue con `wms.discrepancy.resolve` y leer con
+  `wms.document.read`. Sin el permiso es 403. No hay migración: al desplegar se agrega `wms.receipt.manage` a mano, desde la consola de roles,
+  a los roles de supervisor de los tenants que ya tienen `wms`.
 - **Despliegue.** La migración `AddPutawayTasks` es sólo de expansión (`CK` más amplios, una columna nula). Antes de revertir el código hay que
   cerrar o cancelar las `Putaway` abiertas. Hasta T5, las ventas descuentan de la ubicación general: con el putaway repartiendo en otros bins, la
   general queda en negativo y esos bins en positivo (el total por variante y bodega sigue cuadrando).
@@ -7494,7 +7635,7 @@ dotnet test --no-build
 | Nivel                              | Comando                       | Cuándo                                         |
 | ---------------------------------- | ----------------------------- | ---------------------------------------------- |
 | Rápido: sólo lo que cambió la rama | `.\scripts\test-feature.ps1`  | Antes de mergear a `develop`                   |
-| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, de noche o antes de llevarlo a `main` |
+| Completo: todos los proyectos      | `.\scripts\run-all-tests.ps1` | En el Mac del owner, sobre `develop`, a mano; siempre antes de llevarlo a `main` |
 
 La suite completa **no se lanza en el PC de desarrollo en horas de trabajo** (decisión del owner, 2026-12-01). El Mac necesita
 PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin
@@ -7505,7 +7646,18 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
+.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop
 ```
+
+**Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
+scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
+el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
+primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
+ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
+Para una corrida a mano, en Windows `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`, o con
+la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar. En el Mac Kiri expone un socket Unix y
+la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2026-12-04: Geography en verde); sin ella las pruebas van a
+Docker Desktop, al que apuntan el contexto activo y `/var/run/docker.sock`.
 
 El nivel rápido toma lo cambiado desde el punto en que la rama se separó de la base, commiteado o no, y corre:
 compilación (con `--no-restore`: restaura antes en un worktree nuevo), `ArchitectureTests`, las unitarias de cada módulo
@@ -7551,6 +7703,7 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 .\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita Docker)
 .\scripts\run-all-tests.ps1 -Filter Quotations       # sólo los proyectos cuya ruta contenga el texto
 .\scripts\run-all-tests.ps1 -Filter Quotations -NoBuild -MaxThreads 2
+.\scripts\run-all-tests.ps1 -Engine Kiri             # integración en Kiri (ver «Motor de contenedores»)
 ```
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
@@ -7568,7 +7721,7 @@ docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach
 
 Antes de correrlo:
 
-- **Docker Desktop debe estar corriendo** (`docker info` responde). Sin daemon, todas las pruebas de integración
+- **Docker Desktop debe estar corriendo** (`docker info` responde), o Kiri con `-Engine Kiri`. Sin daemon, todas las pruebas de integración
   fallan por conexión y el resumen de `dotnet test` muestra miles de "errores" aunque el build esté limpio.
 - No debe haber `Api.exe` ni `testhost` vivos; el script se detiene si los encuentra. El build host de C# Dev Kit
   (`dotnet.exe` de VS Code) no estorba.

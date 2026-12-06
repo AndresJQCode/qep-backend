@@ -338,4 +338,36 @@ function Invoke-ParallelRuns {
     return $results
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns
+# El motor de contenedores de las pruebas de integración. Docker (por defecto) es el que esté activo, Docker Desktop
+# en el PC y en el Mac. Kiri es opcional, probado en Windows y en el Mac (2026-12-04, Kiri 0.3.0).
+# - TestArguments van a `dotnet test`: `-e` le pasa DOCKER_HOST al host de pruebas sin tocar la sesión de quien corre
+#   el script. En Windows, Testcontainers sólo acepta `npipe://./pipe/kiri`; con DOCKER_CONTEXT=kiri, o con la forma de
+#   cuatro barras, cae a Docker Desktop sin avisar. En el Mac, Kiri expone el socket Unix `~/.kiri/run/docker.sock`
+#   (`kiri doctor` lo muestra), y esa forma `unix://` la aceptan Testcontainers y el CLI por igual. En el Mac sin -e
+#   las pruebas van a Docker Desktop: el contexto activo y /var/run/docker.sock apuntan allá.
+# - InfoArguments van a `docker info`: el contexto `kiri` trae la forma que acepta el CLI en los dos sistemas.
+function Get-ContainerEngine {
+    param(
+        [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker",
+        [bool]$OnWindows = ($PSVersionTable.PSEdition -eq "Desktop" -or $IsWindows),
+        [string]$KiriSocket = (Join-Path $HOME ".kiri/run/docker.sock")
+    )
+
+    if ($Engine -eq "Docker") {
+        return [pscustomobject]@{
+            Name          = "Docker"
+            TestArguments = @()
+            InfoArguments = @()
+            Unavailable   = "Docker no responde. Abre Docker Desktop y espera a que el daemon esté listo."
+        }
+    }
+    $dockerHost = if ($OnWindows) { "npipe://./pipe/kiri" } else { "unix://$KiriSocket" }
+    return [pscustomobject]@{
+        Name          = "Kiri"
+        TestArguments = @("-e", "DOCKER_HOST=$dockerHost")
+        InfoArguments = @("--context", "kiri")
+        Unavailable   = "Kiri no responde. Ábrelo (o corre ``kiri start``) y revisa ``kiri doctor``."
+    }
+}
+
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine

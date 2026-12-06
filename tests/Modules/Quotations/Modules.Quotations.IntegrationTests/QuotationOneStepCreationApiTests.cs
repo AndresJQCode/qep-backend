@@ -64,6 +64,44 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
         Assert.Contains("quotation.quotation.item_added", actions);
     }
 
+    // Spec 2026-12-03 (cronología agrupada): crear con tres productos deja `Created` y UN solo `Edited` con las tres
+    // líneas; la auditoría sigue siendo una por producto.
+    [Fact]
+    public async Task CreateWithThreeProductsLeavesOneEditedEntryWithAllOfThem()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productIds = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            productIds.Add(await CreateProductWithScalesAsync(client, tenantId, baseCop: 100_000m));
+        }
+
+        var body = new CreateQuotationRequest(
+            clientId, null, null, "Entregar el lunes", null, null,
+            Items: productIds.Select(productId => new QuotationEditItemRequest(productId, 2m)).ToArray());
+
+        using var response = await PostAsync(client, QuotationsUrl(tenantId), body);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = await ReadQuotationAsync(response);
+        var history = await client.GetFromJsonAsync<QuotationHistoryResponse>(
+            $"{QuotationsUrl(tenantId)}/{created.Id}/history", TestContext.Current.CancellationToken);
+        Assert.NotNull(history);
+        Assert.Equal(2, history.Items.Count);
+        Assert.Single(history.Items, entry => entry.EventType == "Created");
+        var edited = Assert.Single(history.Items, entry => entry.EventType == "Edited");
+        Assert.Equal(3, edited.Details!.Split('\n').Length);
+
+        var addedAudits = (await OutboxMessagesAsync(factory, AuditEvent))
+            .Where(message => message.PayloadJson.Contains(created.Id.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(ActionOf)
+            .Count(action => action == "quotation.quotation.item_added");
+        Assert.Equal(3, addedAudits);
+    }
+
     [Fact]
     public async Task PreviewCalculatesWithoutPersisting()
     {
@@ -140,7 +178,7 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
         var body = new CreateQuotationRequest(
             clientId, null, null, "Entregar el lunes", null,
             new QuotationBillingAccountRequest(usd.CompanyId, usd.BankName, usd.AccountNumber, usd.Currency),
-            new ShippingRequest(null, "Charged", 10m, false),
+            new ShippingRequest(null, "Charged", 10m),
             Items: [new QuotationEditItemRequest(productId, 2m)]);
 
         using var previewResponse = await PostAsync(client, PreviewUrl(tenantId), body);
@@ -287,7 +325,7 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
             modes.EnsureSuccessStatusCode();
         }
 
-        var body = await BaseBodyAsync(client, tenantId) with { Shipping = new ShippingRequest(null, "Free", 0m, false) };
+        var body = await BaseBodyAsync(client, tenantId) with { Shipping = new ShippingRequest(null, "Free", 0m) };
 
         using var create = await PostAsync(client, QuotationsUrl(tenantId), body);
         using var preview = await PostAsync(client, PreviewUrl(tenantId), body);

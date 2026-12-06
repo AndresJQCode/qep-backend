@@ -29,7 +29,7 @@ internal static class PosProductMapping
         return new PosProductResponse(
             product.VariantId, product.ProductId, product.Code, product.Barcode, product.Name,
             product.PriceIn(selling.Currency), selling.EffectiveTaxPercentage(product.TaxPercentage), product.ImageUrl,
-            reason is null, reason);
+            product.ThumbnailUrl, reason is null, reason);
     }
 
     public static PosCatalogProductResponse ToResponse(PosCatalogProductRef product, PosSellingContext selling) =>
@@ -38,5 +38,6 @@ internal static class PosProductMapping
             product.Name,
             product.HasOptions,
             product.ImageUrl,
+            product.ThumbnailUrl,
             product.Variants.Select(variant => ToResponse(variant, selling)).ToArray());
 }

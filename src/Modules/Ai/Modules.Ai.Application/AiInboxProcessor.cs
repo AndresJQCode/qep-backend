@@ -217,12 +217,16 @@ public sealed partial class AiInboxProcessor(
             {
                 LogCannotTakeBack(logger, item.TenantId, attending, item.ConversationId);
 
-                // Pausado lleva agent_paused, como el traspaso de la sesión viva (AgentSessionJobProcessor): sin código, el aviso del hilo
-                // dice sólo «falló». Borrado o sin versión legible sí es una falla, y va sin código.
-                var code = agent is { Status: AgentStatus.Paused } ? AgentHandoffCodes.AgentPaused : null;
-                await HandOffAsync(
-                    item, new AgentHandoffCause(HandoffCauseKind.AgentFailed, code, agent?.PublishedVersion?.Provider), null, cancellationToken);
-                return AiInboxOutcomes.HandedOff;
+                // Spec 2026-12-03: toda causa lleva su código (como el traspaso de la sesión viva, AgentSessionJobProcessor): sin él, el aviso del
+                // hilo dice sólo «falló». Borrado, pausado o sin versión publicada legible.
+                var code = agent is null
+                    ? AgentHandoffCodes.AgentDeleted
+                    : agent.Status == AgentStatus.Paused ? AgentHandoffCodes.AgentPaused : AgentHandoffCodes.AgentNotPublished;
+                var cause = new AgentHandoffCause(HandoffCauseKind.AgentFailed, code, agent?.PublishedVersion?.Provider);
+                return await HandOffAndRecordAsync(
+                    item, cause, null, attending, agent?.PublishedVersion?.Id ?? Guid.Empty, now, cancellationToken)
+                    ? AiInboxOutcomes.HandedOff
+                    : null;
             }
         }
         else
@@ -255,9 +259,10 @@ public sealed partial class AiInboxProcessor(
             {
                 // Revisión final, hallazgo 4: en None la conversación queda en la bandeja como si no hubiera bot (C-19); en Active ya es del
                 // agente y sin traspaso nadie la vería.
-                await HandOffAsync(
+                // Spec 2026-12-03 (D-7): el código no cambia; la falla queda además como sesión fallida en el historial.
+                await HandOffAndRecordAsync(
                     item, new AgentHandoffCause(HandoffCauseKind.ProviderFailed, AiErrorCodes.ProviderNotConfigured, providerKey),
-                    DestinationOf(version), cancellationToken);
+                    DestinationOf(version), agent.Id, version.Id, now, cancellationToken);
             }
 
             return AiInboxOutcomes.ProviderUnavailable;
@@ -430,16 +435,42 @@ public sealed partial class AiInboxProcessor(
 
     /// <summary>Revisión final, hallazgo 4: el traspaso de una conversación que el agente tiene sin sesión viva. Si una persona la tomó en el
     /// medio, ya tiene humano.</summary>
-    private async Task HandOffAsync(AiInboxItem item, AgentHandoffCause cause, Guid? assignTo, CancellationToken cancellationToken)
+    private async Task<bool> HandOffAsync(AiInboxItem item, AgentHandoffCause cause, Guid? assignTo, CancellationToken cancellationToken)
     {
         try
         {
             await conversations.HandoffAsync(item.TenantId, item.ConversationId, cause, assignTo, cancellationToken);
+            return true;
         }
         catch (DomainException)
         {
             // Una persona la tomó entre la lectura y el traspaso.
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-03: el traspaso de una conversación devuelta que el agente no puede retomar, y su rastro en el historial: una sesión
+    /// <c>Failed</c> sin turnos, trabajo, saludo ni consumo, con el <c>kind</c> como motivo y el código de la causa. <b>El traspaso va
+    /// primero</b>: Mensajería lo confirma en el momento, y con la fila de Ai primero un corte en el medio dejaría al reintento en
+    /// <c>duplicate</c> y a nadie con la conversación. Si una persona la tomó en el medio no hubo traspaso y no se deja fila. Nunca se guarda
+    /// <c>Live</c>. Sin versión, <paramref name="versionId"/> es <see cref="Guid.Empty"/> (referencia blanda, sin FK).
+    /// </summary>
+    private async Task<bool> HandOffAndRecordAsync(
+        AiInboxItem item, AgentHandoffCause cause, Guid? assignTo, Guid agentId, Guid versionId, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!await HandOffAsync(item, cause, assignTo, cancellationToken))
+        {
+            return false;
+        }
+
+        var session = AgentSession.Open(
+            AiDeterministicIds.SessionFor(item.MessageId), item.TenantId, item.ConversationId, item.ConnectionId, agentId, versionId, now);
+        session.MarkInbound(item.MessageId);
+        session.Finish(AgentSessionStatus.Failed, cause.Kind.ToString(), cause.Code, now);
+        sessions.Add(session);
+        return true;
     }
 
     private static Guid? DestinationOf(AgentVersion version)

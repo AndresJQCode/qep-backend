@@ -46,6 +46,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aparte (READ COMMITTED ve lo commiteado) y usa esa fila; `EnsureAttachedIsHeld` sigue cuidando que el cliente sea el del candado.
   Una carrera así se prueba con el orden forzado, no con carga: la otra pasada escribe en una transacción abierta, se espera a que
   el worker quede en `wait_event_type = 'Lock'` y recién entonces se commitea (`RaceAgainstRivalAsync`).
+- **El push de un entrante sale de `messaging.message.received.v1`, que la ingesta escribe en su propia transacción** (spec 2026-12-04,
+  push de mensaje entrante). `IngestOnceAsync` lo inserta en `platform.outbox_messages` con `InboundMessageOutbox.InsertAsync` sólo si el
+  mensaje se insertó (un reenvío de Meta no escribe evento), con ids y banderas (`assignedMemberId` después de reabrir, `automationQueued`),
+  nunca el texto. Notifications lo lee por nombre (`ConversationsPushConsumer`). Los ecos, el historial de coexistencia y los salientes no
+  lo escriben, a propósito. **Si abres otro camino de entrante del cliente que no pase por `IngestOnceAsync`, escríbelo también ahí**, en
+  la misma transacción: si no, ese mensaje entra a la bandeja y el celular nunca suena, sin ningún error.
 - **El historial de coexistencia no pasa por `IngestOnceAsync`; `history_managed` decide si la regla de abiertas corre**
   (spec 2026-10-29). La apagan: el entrante en vivo (`InboundIngestion`), `Resolve` y `Reopen`, la respuesta desde QEP
   (`OutboundMessages`), toda asignación (`Conversation.Assign` —tomar, transferir—, el traspaso del bot y
@@ -164,6 +170,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   ingresa y se cita como siempre, pero no entra a `automation_inbox`. El mensaje no guarda el tipo de plantilla: si cambias la forma del
   `details` de un envío de plantilla (`TemplateDetailsJson`), el filtro deja de casar sin error y el bot vuelve a contestar los toques. El
   comentario libre no se filtra, a propósito. Lo amarra `AutomationInboxTests.ATapOnTheSurveyTemplateIsNotEnqueuedButATapOnAnotherTemplateIs`.
+- **Los textos automáticos de Soporte se reconocen por `details.automatic`, y un `UPDATE` de `details` los borra sin error** (spec
+  2026-12-03, tarjeta as2US1vM). La apertura con PIN y el pedido del comentario de la encuesta salen como `Text` con un miembro de autor:
+  sólo los distingue `{"automatic": "SupportOpening" | "SupportSurveyPrompt"}` (`OutboundAutomaticJson`), que escribe
+  `SupportReplyOutbound.SendThreadAsync` y lee `MessagingReportSource.AutomaticOutbound` por nombre para no contarlos como respuesta. Una
+  sentencia que reescriba el `details` de un saliente de texto (hoy sólo el reintento de un `Failed`, con el mismo borrador) pierde la
+  marca y el reporte vuelve a contarlos como respuesta humana. Lo amarran `SupportReplyOutboundTests.AnAutomaticThreadTextIsMarkedButKeepsItsAuthor`
+  y `MessagingReportApiTests.AnAutomaticSupportTextIsNotAReply`.
 - **Una plantilla del sistema se envía desde su fila, no desde una definición** (spec 2026-10-31). `QuotationTemplateDefinition.BaseBody` y
   `BillingTemplateDefinition.BaseBody` son sólo el texto inicial: cada tenant lo cambia. Un dato nuevo disponible para el texto entra en
   `SystemTemplateVariables` y en los valores de `QuotationTemplateOutbound` o `ServiceContractsMetaWhatsAppSender`, con su etiqueta; si falta en

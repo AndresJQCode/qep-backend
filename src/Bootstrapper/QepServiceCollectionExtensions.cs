@@ -37,6 +37,10 @@ using Modules.Catalog.Application;
 using Modules.Catalog.Infrastructure;
 using Modules.Companies.Application;
 using Modules.Companies.Infrastructure;
+using Modules.Coordinadora.Application;
+using Modules.Coordinadora.Application.Settings;
+using Modules.Coordinadora.Application.Shipments;
+using Modules.Coordinadora.Infrastructure;
 using Modules.Customers.Application;
 using Modules.Customers.Infrastructure;
 using Modules.Geography.Application;
@@ -109,6 +113,13 @@ public static class QepServiceCollectionExtensions
         services.AddHttpContextAccessor();
         services.AddScoped<IClaimsTransformation, ExternalClaimsTransformation>();
         services.AddScoped<IClock, BuildingBlocks.Infrastructure.SystemClock>();
+        // Spec 2026-12-03, R0: el motor de optimización de imágenes que comparten Storage y Mensajería. Singleton: su tope de
+        // optimizaciones simultáneas es por proceso.
+        // Imaging:OptimizationTimeout (un TimeSpan, "00:00:30") cambia el tope de tiempo de cada optimización; sin él, 30 s.
+        var imageOptimizationTimeout = configuration.GetValue<TimeSpan?>("Imaging:OptimizationTimeout")
+            ?? BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer.DefaultTimeout;
+        services.AddSingleton<BuildingBlocks.Application.Imaging.IImageOptimizer>(
+            _ => new BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer(imageOptimizationTimeout));
         // Plan fase 2, C2.4: el de los claims del request, salvo en un scope del ejecutor del copiloto, que trae el del miembro.
         services.AddQepExecutionContext();
         // API externa (spec 2026-10-30 §4.3): los handlers externos leen a quien llama de este puerto, no de IExecutionContext.
@@ -182,6 +193,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
             ChangeWorkspaceCreationHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeModuleMenuVisibilityCommand, OperatorTenantDetailDto>,
+            ChangeModuleMenuVisibilityHandler>();
         services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
@@ -858,6 +872,25 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewVacationQuery, Modules.Payroll.Application.VacationPreviewDto>,
             Modules.Payroll.Application.PreviewVacationHandler>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceComposer>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.CreateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.CreateAbsenceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.UpdateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.UpdateAbsenceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.DeleteAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.DeleteAbsenceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.ListAbsencesQuery, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
+            Modules.Payroll.Application.ListAbsencesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.PreviewAbsenceQuery, Modules.Payroll.Application.AbsencePreviewDto>,
+            Modules.Payroll.Application.PreviewAbsenceHandler>();
         services.AddScoped<Modules.Payroll.Application.LiquidationPlanner>();
         services.AddScoped<Modules.Payroll.Application.PeriodApprovals>();
         services.AddScoped<
@@ -1037,6 +1070,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ConfirmPurchaseOrderCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ConfirmPurchaseOrderHandler>();
+        // Spec 2026-12-03: los ajustes de Compras por tenant. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Purchases.Application.GetPurchasesSettingsQuery, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.GetPurchasesSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Purchases.Application.UpdatePurchasesSettingsCommand, Modules.Purchases.Application.PurchasesSettingsDto>,
+            Modules.Purchases.Application.UpdatePurchasesSettingsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Purchases.Application.ResendPurchaseOrderEmailCommand, Modules.Purchases.Application.PurchaseOrderDetailDto>,
             Modules.Purchases.Application.ResendPurchaseOrderEmailHandler>();
@@ -1386,6 +1426,10 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListStockMovementsQuery, Modules.Wms.Application.MovementPageDto>,
             Modules.Wms.Application.ListStockMovementsHandler>();
+        // Spec serie §7: GET /serials. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListSerialsQuery, Modules.Wms.Application.SerialUnitPageDto>,
+            Modules.Wms.Application.ListSerialsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListAdjustmentsQuery, Modules.Wms.Application.AdjustmentPageDto>,
             Modules.Wms.Application.ListAdjustmentsHandler>();
@@ -1476,9 +1520,6 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.ClaimTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.ClaimTaskHandler>();
-        services.AddScoped<
-            ICommandHandler<Modules.Wms.Application.HeartbeatTaskCommand, Modules.Wms.Application.TaskLeaseDto>,
-            Modules.Wms.Application.HeartbeatTaskHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.UnclaimTaskCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.UnclaimTaskHandler>();
@@ -1605,6 +1646,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DiscardReceiptCommand, Modules.Wms.Application.ReceiptDto>,
             Modules.Wms.Application.DiscardReceiptHandler>();
+        // Spec T3b §6.1: abrir una caja o un palet en la recepción. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.OpenReceiptHandlingUnitCommand, Modules.Wms.Application.HandlingUnitDto>,
+            Modules.Wms.Application.OpenReceiptHandlingUnitHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RenderReceiptHandlingUnitLabelsCommand, Modules.Wms.Application.HandlingUnitLabelsPdf>,
+            Modules.Wms.Application.RenderReceiptHandlingUnitLabelsHandler>();
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CloseInboundDocumentCommand, Modules.Wms.Application.InboundDocumentDto>,
             Modules.Wms.Application.CloseInboundDocumentHandler>();
@@ -2046,6 +2094,8 @@ public static class QepServiceCollectionExtensions
         // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre siigo.invoices.
         services.AddScoped<IExternalOrderInvoicing, ExternalOrderInvoicingService>();
         services.AddScoped<IExternalInvoiceStatus, SiigoOpenInvoiceCheck>();
+        // Spec 2026-11-21 §5.7: el pedido visto por una transportadora externa (Coordinadora). Sólo lectura: el pedido no cambia por tener guía.
+        services.AddScoped<IExternalOrderShipping, ExternalOrderShippingService>();
         // Spec 2026-10-29 §8.3: el borrador de cotización sin sesión que pide un agente IA (create_quotation_draft); Ai lo
         // consume por un adaptador (AiQuotationDrafts).
         services.AddScoped<IExternalQuotationWriter, ExternalQuotationService>();
@@ -2625,6 +2675,25 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<IQueryHandler<GetSiigoInvoiceBatchQuery, SiigoInvoiceBatchDto>, GetSiigoInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<ListSiigoInvoiceBatchesQuery, SiigoInvoiceBatchPageDto>, ListSiigoInvoiceBatchesHandler>();
         services.AddScoped<ISiigoBatchItemInvoker, SiigoBatchItemInvoker>();
+
+        // Coordinadora (spec 2026-11-21): la guía de un pedido. Sólo ve Tenancy (y Audit para su auditoría propia); la conexión
+        // (Integrations), el pedido (Quotations) y la ciudad (Geography) entran por los puertos de CoordinadoraPorts.cs, cuyos adaptadores
+        // viven en CoordinadoraAdapters.cs (CoordinadoraLayerTests). Sin hosted services ni singletons con estado.
+        services.AddCoordinadoraInfrastructure(configuration);
+        services.AddScoped<ICoordinadoraConnectionDirectory, CoordinadoraConnectionDirectory>();
+        services.AddScoped<ICoordinadoraGeographyLookup, CoordinadoraGeographyLookup>();
+        services.AddScoped<ICoordinadoraOrderSource, CoordinadoraOrderSource>();
+        services.AddValidatorsFromAssemblyContaining<UpdateCoordinadoraSettingsValidator>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraSettingsQuery, CoordinadoraSettingsDto>, GetCoordinadoraSettingsHandler>();
+        services.AddScoped<ICommandHandler<UpdateCoordinadoraSettingsCommand, CoordinadoraSettingsDto>, UpdateCoordinadoraSettingsHandler>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraShipmentQuery, CoordinadoraShipmentDto>, GetCoordinadoraShipmentHandler>();
+        services.AddScoped<IQueryHandler<PreviewCoordinadoraShipmentQuery, CoordinadoraShipmentPreviewDto>, PreviewCoordinadoraShipmentHandler>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraLabelQuery, CoordinadoraLabelDto>, GetCoordinadoraLabelHandler>();
+        services.AddScoped<ICommandHandler<QuoteCoordinadoraShipmentCommand, CoordinadoraQuoteDto>, QuoteCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<CreateCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, CreateCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<TrackCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, TrackCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<CancelCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, CancelCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<ResolveCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, ResolveCoordinadoraShipmentHandler>();
         // §5.1: el webhook firmado. La firma usa el client secret de la app de Integrations por un puerto propio.
         services.AddSingleton<IShopifyAppSecret, ShopifyAppSecret>();
         services.AddScoped<ICommandHandler<ReceiveShopifyWebhookCommand, ShopifyWebhookReceipt>, ReceiveShopifyWebhookHandler>();
@@ -2763,6 +2832,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Hr.Application.ILegalParameterUsage, LegalParameterUsage>();
         // Editar y eliminar registros de cargo y lugar mira las nóminas congeladas del empleado por este puerto (spec 2026-11-26).
         services.AddScoped<Modules.Hr.Application.IFrozenPayrollPeriods, FrozenPayrollPeriods>();
+        // Borrar un empleado mira si tiene ausencias de nómina por este puerto (A-5, spec 2026-12-03 de ausencias, «R3»).
+        services.AddScoped<Modules.Hr.Application.IEmployeeAbsences, EmployeeAbsences>();
         // Empresas, empleados y contratos de Hr, y el nombre de quien actúa, también por puertos propios de Payroll.
         services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
         services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
@@ -2886,7 +2957,7 @@ public static class QepServiceCollectionExtensions
         // Messaging-media-reply: el staging de los adjuntos del asesor (R1, R13) en el mismo bucket privado y el compresor de
         // imágenes (R12); el compresor no guarda estado y es singleton.
         services.AddScoped<IMessagingUploadStaging, MessagingUploadStaging>();
-        services.AddSingleton<IMessagingImageCompressor, ImageSharpMessagingImageCompressor>();
+        services.AddSingleton<IMessagingImageCompressor, MessagingImageCompressor>();
         // Pipeline (spec 2026-10-13 D9): conversaciones por el DbContext de Messaging, clientes por Customers y nombres de
         // miembros con el mismo adaptador que Messaging (una sola copia de «DisplayName ?? correo»). El único punto donde Pipeline
         // toca esos módulos.
@@ -3305,6 +3376,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<IQuotationGeographyLookup, QuotationGeographyLookup>();
         // Spec 2026-11-15 §4: el correo de la cuenta de comprador del pedido, sobre el repositorio de Buyers.
         services.AddScoped<IQuotationBuyerAccountLookup, QuotationBuyerAccountLookup>();
+        // Spec 2026-12-05 §3.4: el nombre de la tienda de Shopify de la fila de pedidos, sobre las conexiones de Integrations.
+        // AddQuotationsInfrastructure ya corrió y dejó con TryAdd el respaldo que no resuelve nada: este registro va después y gana.
+        services.AddScoped<IOrderStoreNameLookup, OrderStoreNameLookup>();
         // Plan 2026-10-21: la cotización y el pedido salen por la conexión de Zenvia del tenant, que vive en Integrations.
         services.AddScoped<IWhatsAppChannelDirectory, QuotationsWhatsAppChannelDirectory>();
         // Spec 2026-10-21 D16/D17: la cotización por la conexión de Meta cruza a Mensajería; scoped por su DbContext.
@@ -3565,6 +3639,8 @@ public static class QepServiceCollectionExtensions
                 // Spec 2026-11-17 (compras): las órdenes de compra las administra quien administra la empresa (P-3, propuesta).
                 PurchasesPermissions.OrderRead,
                 PurchasesPermissions.OrderManage,
+                // Spec 2026-12-03 (compras, confirmar al enviar): los ajustes de Compras, sólo admin; un rol personalizado lo recibe a mano.
+                PurchasesPermissions.SettingsManage,
                 // Spec 2026-11-17 (mayorista), P-3 aprobada: distribuidores los administra quien administra la empresa. Las listas de
                 // precios son catalog.price_list.manage desde el spec 2026-11-22 (más abajo).
                 WholesalePermissions.DistributorRead,
@@ -3574,6 +3650,9 @@ public static class QepServiceCollectionExtensions
                 SiigoPermissions.InvoiceIssue,
                 // Spec 2026-11-21: ver las llamadas a Siigo que fallaron; el cuerpo lleva datos del cliente.
                 SiigoPermissions.CallsRead,
+                // Spec 2026-11-21 (integración Coordinadora) §5.6: configurar la conexión y generar guías.
+                CoordinadoraPermissions.SettingsManage,
+                CoordinadoraPermissions.ShipmentManage,
                 // Spec cobros-recurrentes (owner, 2026-10-29): los servicios que el tenant cobra de forma recurrente los administra quien administra la empresa.
                 ServiceContractsPermissions.Read,
                 ServiceContractsPermissions.Manage,
@@ -3632,6 +3711,7 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.TransferManage,
                 WmsPermissions.TransferDispatch,
                 WmsPermissions.ReceiptPerform,
+                WmsPermissions.ReceiptManage,
                 WmsPermissions.PutawayPerform,
                 WmsPermissions.DiscrepancyResolve,
                 WmsPermissions.CountPerform,
@@ -3691,6 +3771,8 @@ public static class QepServiceCollectionExtensions
                 // (OrderApprove) queda afuera a proposito: quien registra el pedido no lo revisa.
                 OrdersPermissions.OrderRead,
                 OrdersPermissions.OrderManage,
+                // Spec 2026-11-21 (integración Coordinadora) §5.6: quien prepara el pedido genera su guía. Configurar la conexión es de admin.
+                CoordinadoraPermissions.ShipmentManage,
                 // Solo los dos reportes de su trabajo diario. Cambios de precio y padron de
                 // clientes quedan en admin: son la vista agregada del negocio, no la operacion.
                 ReportingPermissions.OrdersRead,
@@ -3821,7 +3903,10 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.OutboundManage,
                 // Spec 2026-12-02 de productividad del supervisor D-1 (aprobado por el owner). Sólo llega a tenants nuevos: en los que ya tienen el
                 // rol lo agrega alguien desde la consola.
-                WmsPermissions.ProductivityRead
+                WmsPermissions.ProductivityRead,
+                // Spec 2026-12-04 (aprobado por el owner): abrir, iniciar, confirmar y descartar una recepción es del supervisor; el
+                // operario sólo cuenta. Sólo llega a tenants nuevos: en los que ya tienen el rol se agrega a mano en la consola de roles.
+                WmsPermissions.ReceiptManage
             ],
             ModuleKeys.Wms));
         // Sin `wms.stock.read` a propósito: un Count es a ciegas, y darle las existencias al operario le deja ver lo esperado por
@@ -4734,6 +4819,17 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("purchases.order", "Órdenes de compra", "manage"),
         });
+        // Spec 2026-12-03 (compras, confirmar al enviar): mismo criterio de módulo que los otros dos; sólo admin.
+        services.AddSingleton(new PermissionDefinition(
+            PurchasesPermissions.SettingsManage,
+            "Gestionar ajustes de compras",
+            "Permite cambiar los ajustes de Compras.",
+            "Compras",
+            "medium",
+            RequiredModules: [ModuleKeys.Purchases])
+        {
+            Shape = new("purchases.settings", "Ajustes de compras", "manage"),
+        });
         // Spec 2026-11-17 (mayorista): con [wholesale], ModuleEntitlementMask quita el permiso al apagar el módulo y el editor de
         // roles no lo ofrece; la API responde un 403 pelado, sin tenancy.module_not_enabled.
         services.AddSingleton(new PermissionDefinition(
@@ -4788,6 +4884,28 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [ModuleKeys.Siigo])
         {
             Shape = new("siigo.calls", "Fallas de las llamadas a Siigo", "read"),
+        });
+        // Spec 2026-11-21 (integración Coordinadora) §5.6: con [coordinadora], ModuleEntitlementMask quita el permiso al apagar el módulo y
+        // el editor de roles no lo ofrece; la API responde un 403 pelado, sin tenancy.module_not_enabled.
+        services.AddSingleton(new PermissionDefinition(
+            CoordinadoraPermissions.SettingsManage,
+            "Configurar Coordinadora",
+            "Permite configurar la conexión de Coordinadora: remitente, cuenta, producto y paquete por defecto.",
+            "Coordinadora",
+            "high",
+            RequiredModules: [ModuleKeys.Coordinadora])
+        {
+            Shape = new("coordinadora.settings", "Configuración de Coordinadora", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            CoordinadoraPermissions.ShipmentManage,
+            "Generar guías de Coordinadora",
+            "Permite cotizar, generar, imprimir, seguir y anular la guía de Coordinadora de un pedido.",
+            "Coordinadora",
+            "medium",
+            RequiredModules: [ModuleKeys.Coordinadora])
+        {
+            Shape = new("coordinadora.shipment", "Guías de Coordinadora", "manage"),
         });
         // Spec 2026-10-30: las claves de API exigen el módulo developer; sin él el permiso ni se ofrece en el editor de roles.
         services.AddSingleton(new PermissionDefinition(
@@ -5190,6 +5308,16 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [ModuleKeys.Wms])
         {
             Shape = new("wms.receipt", "Recepción de mercancía", "perform"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.ReceiptManage,
+            "Gestionar recepciones",
+            "Permite abrir, iniciar, confirmar y descartar una recepción de mercancía. Contar es del permiso de recibir mercancía.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.receipt", "Recepción de mercancía", "manage"),
         });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.PutawayPerform,
@@ -5751,6 +5879,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 PurchasesPermissions.OrderManage,
                 policy => AddPermissionRequirement(policy, PurchasesPermissions.OrderManage))
+            .AddPolicy(
+                PurchasesPermissions.SettingsManage,
+                policy => AddPermissionRequirement(policy, PurchasesPermissions.SettingsManage))
             // Spec 2026-11-17 (mayorista): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
             .AddPolicy(
                 WholesalePermissions.DistributorRead,
@@ -5768,6 +5899,13 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 SiigoPermissions.CallsRead,
                 policy => AddPermissionRequirement(policy, SiigoPermissions.CallsRead))
+            // Spec 2026-11-21 (integración Coordinadora): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                CoordinadoraPermissions.SettingsManage,
+                policy => AddPermissionRequirement(policy, CoordinadoraPermissions.SettingsManage))
+            .AddPolicy(
+                CoordinadoraPermissions.ShipmentManage,
+                policy => AddPermissionRequirement(policy, CoordinadoraPermissions.ShipmentManage))
             // Spec cobros-recurrentes: sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
             .AddPolicy(
                 ServiceContractsPermissions.Read,
@@ -5911,6 +6049,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.ReceiptPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.ReceiptPerform))
+            .AddPolicy(
+                WmsPermissions.ReceiptManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.ReceiptManage))
             .AddPolicy(
                 WmsPermissions.PutawayPerform,
                 policy => AddPermissionRequirement(policy, WmsPermissions.PutawayPerform))

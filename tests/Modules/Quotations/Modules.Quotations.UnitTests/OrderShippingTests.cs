@@ -29,10 +29,12 @@ public sealed class OrderShippingTests
     private static Order NewOrder(
         ShippingDetails shipping,
         IReadOnlyCollection<OrderPaymentProofInput>? proofs = null,
-        bool isStorePickup = false) =>
+        bool isStorePickup = false,
+        PaymentMode paymentMode = PaymentMode.Prepaid) =>
         Order.CreateManual(
             OrderId.New(), TenantId, "PED-2026-0001", Header, new QuotationParties(null, null, IsStorePickup: isStorePickup),
-            Account, shipping, [Line], null, Advisor, proofs ?? [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+            Account, shipping, [Line], null, Advisor, proofs ?? [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            paymentMode: paymentMode);
 
     [Fact]
     public void FromQuotationCopiesTheShippingAndTheTotals()
@@ -41,8 +43,9 @@ public sealed class OrderShippingTests
             QuotationId.New(), TenantId, "COT-2026-0001", ClientId, Advisor, new DateOnly(2026, 11, 1), null, null,
             QuotationParties.Empty, Account, "COP", customerVatSurplus: false, customerWithholdings: [TestWithholdings.RetefuenteCo], MunicipalContext.None, Advisor, Now);
         quotation.AddItem(QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 10m, 11_900m, 0m, 19, Advisor, Now);
-        var shipping = new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, true);
+        var shipping = new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19);
         quotation.SetShipping(shipping, Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
         quotation.ConvertToOrder(Advisor, Now, new Dictionary<Guid, QuotationProductSnapshot>());
 
         var order = Order.FromQuotation(
@@ -50,6 +53,7 @@ public sealed class OrderShippingTests
             orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
 
         Assert.Equal(shipping, order.ShippingDetails);
+        Assert.Equal(PaymentMode.CashOnDelivery, order.PaymentMode);
         Assert.Equal(
             (quotation.FreightSubtotal, quotation.FreightTaxAmount, quotation.Total, quotation.RetentionAmount, quotation.NetTotal),
             (order.FreightSubtotal, order.FreightTaxAmount, order.Total, order.RetentionAmount, order.NetTotal));
@@ -59,7 +63,7 @@ public sealed class OrderShippingTests
     [Fact]
     public void CreateManualCarriesTheShippingIntoTheTotals()
     {
-        var order = NewOrder(new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false));
+        var order = NewOrder(new ShippingDetails(CarrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19));
 
         Assert.Equal((12_605.04m, 2_394.96m, 134_000m), (order.FreightSubtotal, order.FreightTaxAmount, order.Total));
         Assert.Equal((CarrierId, "Coordinadora"), (order.CarrierId, order.CarrierName));
@@ -72,8 +76,9 @@ public sealed class OrderShippingTests
     public void CreateManualWithCashOnDeliveryRejectsProofs()
     {
         var error = Assert.Throws<QuotationsDomainException>(() => NewOrder(
-            new ShippingDetails(null, null, null, 0m, 0, true),
-            [new OrderPaymentProofInput(Guid.CreateVersion7(), 10_000m)]));
+            ShippingDetails.None,
+            [new OrderPaymentProofInput(Guid.CreateVersion7(), 10_000m)],
+            paymentMode: PaymentMode.CashOnDelivery));
 
         Assert.Equal("order.order.cash_on_delivery_pending_only", error.Code);
     }
@@ -85,7 +90,7 @@ public sealed class OrderShippingTests
             QuotationId.New(), TenantId, "COT-2026-0001", ClientId, Advisor, new DateOnly(2026, 11, 1), null, null,
             QuotationParties.Empty, Account, "COP", customerVatSurplus: false, customerWithholdings: [], MunicipalContext.None, Advisor, Now);
         quotation.AddItem(QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), 10m, 11_900m, 0m, 19, Advisor, Now);
-        quotation.SetShipping(new ShippingDetails(null, null, null, 0m, 0, true), Advisor, Now);
+        quotation.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
         quotation.ConvertToOrder(Advisor, Now, new Dictionary<Guid, QuotationProductSnapshot>());
 
         var error = Assert.Throws<QuotationsDomainException>(() => Order.FromQuotation(
@@ -100,7 +105,7 @@ public sealed class OrderShippingTests
     public void CreateManualRejectsShippingOnPickup()
     {
         var error = Assert.Throws<QuotationsDomainException>(() => NewOrder(
-            new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0, false), isStorePickup: true));
+            new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0), isStorePickup: true));
 
         Assert.Equal("order.order.shipping_not_allowed_on_pickup", error.Code);
     }
@@ -109,7 +114,7 @@ public sealed class OrderShippingTests
     public void CreateManualRejectsChargedWithZero()
     {
         var error = Assert.Throws<QuotationsDomainException>(() => NewOrder(
-            new ShippingDetails(null, null, FreightChargeMode.Charged, 0m, 19, false)));
+            new ShippingDetails(null, null, FreightChargeMode.Charged, 0m, 19)));
 
         Assert.Equal("order.order.freight_amount_required", error.Code);
     }
@@ -123,7 +128,7 @@ public sealed class OrderShippingTests
             [new OrderPaymentProofInput(Guid.CreateVersion7(), 10_000m)]);
 
         var error = Assert.Throws<QuotationsDomainException>(() =>
-            order.SetShipping(new ShippingDetails(null, null, null, 0m, 0, true), Advisor, Now));
+            order.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now));
 
         Assert.Equal("order.order.cash_on_delivery_pending_only", error.Code);
     }
@@ -132,12 +137,15 @@ public sealed class OrderShippingTests
     [Fact]
     public void CashOnDeliveryAlreadyOnCanBeKeptWithProofs()
     {
-        var order = NewOrder(new ShippingDetails(null, null, null, 0m, 0, true));
+        var order = NewOrder(ShippingDetails.None, paymentMode: PaymentMode.CashOnDelivery);
         order.AttachPaymentProofs([new OrderPaymentProofInput(Guid.CreateVersion7(), 119_000m)], Advisor, Now);
 
-        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0, true), Advisor, Now);
+        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0), Advisor, Now);
+        var changed = order.SetPaymentMode(PaymentMode.CashOnDelivery, null, Advisor, Now);
 
         Assert.Equal(FreightChargeMode.Free, order.FreightChargeMode);
+        Assert.False(changed);
+        Assert.Equal(PaymentMode.CashOnDelivery, order.PaymentMode);
     }
 
     [Fact]
@@ -146,7 +154,7 @@ public sealed class OrderShippingTests
         var order = NewOrder(ShippingDetails.None);
         var version = order.Version;
 
-        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false), Advisor, Now);
+        order.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19), Advisor, Now);
 
         Assert.Equal(134_000m, order.Total);
         Assert.Equal(version + 1, order.Version);
@@ -169,14 +177,15 @@ public sealed class OrderShippingTests
         OrderPaymentStatus paymentStatus = OrderPaymentStatus.FullPaymentReceived,
         bool isStorePickup = false,
         string? externalKey = null,
-        string? externalShippingTitle = null)
+        string? externalShippingTitle = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid)
     {
         var line = Line;
         return Order.CreateExternal(
             OrderId.New(), TenantId, "PED-2026-0002", Header, new QuotationParties(null, null, IsStorePickup: isStorePickup),
             Account, [line], paymentStatus, null, Advisor, [], Now,
             orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1001", shipping, externalKey,
-            externalShippingTitle, OrderCostFixtures.WithoutCosts([line]));
+            externalShippingTitle, OrderCostFixtures.WithoutCosts([line]), paymentMode: paymentMode);
     }
 
     [Fact]
@@ -193,7 +202,7 @@ public sealed class OrderShippingTests
     [Fact]
     public void CreateExternalWithChargedCopShippingAddsFreightToTotal()
     {
-        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false);
+        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19);
 
         var order = NewExternal(shipping);
 
@@ -207,10 +216,10 @@ public sealed class OrderShippingTests
     [Fact]
     public void CreateExternalCashOnDeliveryWithPaidStatusThrows()
     {
-        var shipping = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 19, true);
+        var shipping = new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 19);
 
         var error = Assert.Throws<QuotationsDomainException>(() =>
-            NewExternal(shipping, OrderPaymentStatus.FullPaymentReceived));
+            NewExternal(shipping, OrderPaymentStatus.FullPaymentReceived, paymentMode: PaymentMode.CashOnDelivery));
 
         Assert.Equal("order.order.cash_on_delivery_pending_only", error.Code);
     }
@@ -218,7 +227,7 @@ public sealed class OrderShippingTests
     [Fact]
     public void CreateExternalStorePickupWithShippingThrows()
     {
-        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19, false);
+        var shipping = new ShippingDetails(null, null, FreightChargeMode.Charged, 15_000m, 19);
 
         var error = Assert.Throws<QuotationsDomainException>(() => NewExternal(shipping, isStorePickup: true));
 

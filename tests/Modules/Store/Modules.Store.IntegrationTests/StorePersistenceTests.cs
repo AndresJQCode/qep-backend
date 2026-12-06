@@ -36,10 +36,14 @@ public sealed class StorePersistenceTests
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         IReadOnlyList<Guid>? featured = null,
-        bool showPrices = true)
+        bool showPrices = true,
+        Guid? iconFileId = null,
+        Guid? desktopBannerFileId = null,
+        Guid? mobileBannerFileId = null)
     {
         var store = OnlineStore.CreateEmpty(tenant, Now);
-        Configure(store, slug, currencies, primaryCurrency, countries, featured, showPrices);
+        Configure(
+            store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId);
         return store;
     }
 
@@ -50,7 +54,10 @@ public sealed class StorePersistenceTests
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         IReadOnlyList<Guid>? featured = null,
-        bool showPrices = true) =>
+        bool showPrices = true,
+        Guid? iconFileId = null,
+        Guid? desktopBannerFileId = null,
+        Guid? mobileBannerFileId = null) =>
         store.Configure(
             new StoreSettingsInput(
                 slug,
@@ -58,8 +65,10 @@ public sealed class StorePersistenceTests
                 PrimaryColor: "#1F4FD8",
                 OnPrimaryColor: null,
                 AccentTextColor: null,
-                BannerFileId: null,
+                DesktopBannerFileId: desktopBannerFileId,
+                MobileBannerFileId: mobileBannerFileId,
                 BannerText: null,
+                IconFileId: iconFileId,
                 Contact: new StoreContact(null, null, null, null, null, null),
                 DataPolicyUrl: "https://acme.test/politica",
                 PricingMode: StorePricingMode.RetailOnly,
@@ -179,6 +188,55 @@ public sealed class StorePersistenceTests
         Assert.Equal(
             "true",
             await ScalarTextAsync(factory, $"SELECT show_prices::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+    }
+
+    // Spec 2026-12-05: el icono de la app vive en store.stores.icon_file_id (migración AddStoreIconFileId, sólo agrega la columna).
+    [Fact]
+    public async Task TheIconFileIdRoundTripsAndANullOneStaysNull()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var icon = Guid.NewGuid();
+
+        await SaveStoreAsync(factory, ConfiguredStore(Tenant, iconFileId: icon));
+        await SaveStoreAsync(factory, ConfiguredStore(OtherTenant, slug: "otra"));
+
+        Assert.Equal(icon, (await ReloadStoreAsync(factory, Tenant)).IconFileId);
+        Assert.Equal(
+            icon.ToString(),
+            await ScalarTextAsync(factory, $"SELECT icon_file_id::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+        Assert.Null((await ReloadStoreAsync(factory, OtherTenant)).IconFileId);
+    }
+
+    // Spec 2026-12-05 (banner de escritorio y de celular): la migración renombra banner_file_id a desktop_banner_file_id y agrega
+    // mobile_banner_file_id; cada versión vive en su columna.
+    [Fact]
+    public async Task BothBannerFileIdsRoundTripInTheirOwnColumns()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+
+        await SaveStoreAsync(factory, ConfiguredStore(Tenant, desktopBannerFileId: desktop, mobileBannerFileId: mobile));
+        await SaveStoreAsync(factory, ConfiguredStore(OtherTenant, slug: "otra"));
+
+        var reloaded = await ReloadStoreAsync(factory, Tenant);
+        Assert.Equal(desktop, reloaded.DesktopBannerFileId);
+        Assert.Equal(mobile, reloaded.MobileBannerFileId);
+        Assert.Equal(
+            desktop.ToString(),
+            await ScalarTextAsync(
+                factory, $"SELECT desktop_banner_file_id::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+        Assert.Equal(
+            mobile.ToString(),
+            await ScalarTextAsync(
+                factory, $"SELECT mobile_banner_file_id::text AS \"Value\" FROM store.stores WHERE tenant_id = {Tenant}"));
+        var other = await ReloadStoreAsync(factory, OtherTenant);
+        Assert.Null(other.DesktopBannerFileId);
+        Assert.Null(other.MobileBannerFileId);
     }
 
     [Fact]

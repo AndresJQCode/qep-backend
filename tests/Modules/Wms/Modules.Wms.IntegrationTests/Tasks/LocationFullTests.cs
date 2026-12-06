@@ -143,6 +143,35 @@ public sealed class LocationFullTests
         Assert.Null(await StoredDestinationAsync(database, seeded.Id));
     }
 
+    [Theory]
+    [InlineData("Blocked")]
+    [InlineData("Counting")]
+    public async Task ABinThatIsNotActiveReportedFullIsIgnoredSilently(string status)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var floor = await ArrangeFloorAsync(database, factory);
+        using var _c = floor.Client;
+        // El bin sugerido se bloquea (o se pone en conteo) después de que el operario lo recibió, y el operario lo reporta lleno.
+        await ExecuteAsync(database, "UPDATE wms.locations SET status = @status WHERE id = @id", ("status", status), ("id", floor.Bins[0]));
+
+        var response = await LocationFullRawAsync(
+            floor.Client, floor.Task.Id, floor.Task.Lines[0].Id, LocationFullBody(floor.Task, floor.Bins[0], note: "No cabe"), Guid.NewGuid().ToString());
+
+        // La respuesta es la del camino normal: 200 con la tarea (versión +1) y la sugerencia recalculada sin ese bin.
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var dto = await ReadAsync<TaskDto>(response);
+        Assert.Equal(floor.Task.Version + 1, dto.Version);
+        Assert.Equal(("InProgress", "Open"), (dto.Status, dto.Lines[0].LineStatus));
+        Assert.DoesNotContain(floor.Bins[0], dto.Lines[0].SuggestedLocations.Select(value => value.LocationId));
+        Assert.Equal(floor.Bins[1], dto.Lines[0].ToLocationId);
+        // Ni novedad LocationFull ni Count de verificación.
+        Assert.Equal(0L, await CountOf(database, "incidents", "type = 'LocationFull'"));
+        Assert.Equal(0L, await CountOf(database, "incidents"));
+        Assert.Equal(0L, await CountOf(database, "tasks", "type = 'Count'"));
+    }
+
     [Fact]
     public async Task RejectsAMoveTask()
     {

@@ -40,11 +40,12 @@ public sealed class OperatorShiftApiTests
             more?.Invoke(services);
         });
 
-    internal static async Task ScheduleAsync(HttpClient manager, Guid warehouseId, string name, string startsAt, string endsAt)
+    internal static async Task ScheduleAsync(
+        HttpClient manager, Guid warehouseId, string name, string startsAt, string endsAt, string day = "Tuesday")
     {
         var response = await manager.PutAsJsonAsync(
             $"{WmsUrl()}/warehouses/{warehouseId}/shifts",
-            new { timeZone = (string?)null, shifts = new[] { new { name, startsAt, endsAt, days = Tuesday } }, version = 0 },
+            new { timeZone = (string?)null, shifts = new[] { new { name, startsAt, endsAt, days = new[] { day } } }, version = 0 },
             Ct);
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
     }
@@ -172,7 +173,8 @@ public sealed class OperatorShiftApiTests
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(
                 context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseShiftSchedules", StringComparison.Ordinal)), Ct);
-            await migrator.MigrateAsync(null, Ct);
+            // Hasta antes de DeleteExistingWarehouses, que borraría bodegas y disponibilidad sembradas (WmsMigrationRewind).
+            await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
         }
 
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shifts"));
@@ -209,7 +211,8 @@ public sealed class OperatorShiftApiTests
             var migrator = context.GetService<IMigrator>();
             await migrator.MigrateAsync(
                 context.Database.GetMigrations().Single(id => id.EndsWith("_AddWarehouseShiftSchedules", StringComparison.Ordinal)), Ct);
-            await migrator.MigrateAsync(null, Ct);
+            // Hasta antes de DeleteExistingWarehouses, que borraría bodegas y disponibilidad sembradas (WmsMigrationRewind).
+            await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
         }
 
         Assert.Equal(

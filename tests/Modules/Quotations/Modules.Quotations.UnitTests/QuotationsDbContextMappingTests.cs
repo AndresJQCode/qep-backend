@@ -161,6 +161,24 @@ public sealed class QuotationsDbContextMappingTests
             byOrderDate.Properties.Select(property => property.Name));
     }
 
+    // Spec 2026-12-05 §3.1 y §4: la IP del navegador es nullable de 45 y el conteo de la lista se sirve por un índice parcial
+    // que arranca por el tenant y la IP y sigue por el rango de fechas.
+    [Fact]
+    public void TheBrowserIpIsANullableColumnWithAPartialIndexForTheCount()
+    {
+        using var context = new QuotationsDbContextFactory().CreateDbContext([]);
+        var model = context.GetService<IDesignTimeModel>().Model;
+        var order = model.FindEntityType(typeof(Order))!;
+
+        var column = order.FindProperty(nameof(Order.BrowserIp))!;
+        Assert.Equal(("browser_ip", true, 45), (column.GetColumnName(), column.IsNullable, column.GetMaxLength()));
+
+        var index = order.GetIndexes().Single(index => index.GetDatabaseName() == "IX_orders_tenant_browser_ip_order_date");
+        Assert.Equal(["TenantId", "BrowserIp", "OrderDate"], index.Properties.Select(property => property.Name));
+        Assert.Equal("browser_ip IS NOT NULL", index.GetFilter());
+        Assert.False(index.IsUnique);
+    }
+
     // Spec 2026-11-16 §6: «Fecha del pedido» es un día sin hora y obligatorio.
     [Fact]
     public void TheOrderDateIsARequiredDateColumn()
@@ -190,7 +208,8 @@ public sealed class QuotationsDbContextMappingTests
         Assert.Equal("order_number", order.FindProperty(nameof(Order.OrderNumber))!.GetColumnName());
         Assert.Equal("PK_orders", order.FindPrimaryKey()!.GetName());
         Assert.Equal(
-            ["IX_orders_quotation", "IX_orders_tenant", "IX_orders_tenant_advisor", "IX_orders_tenant_buyer_created",
+            ["IX_orders_quotation", "IX_orders_tenant", "IX_orders_tenant_advisor", "IX_orders_tenant_browser_ip_order_date",
+             "IX_orders_tenant_buyer_created",
              "IX_orders_tenant_client",
              "IX_orders_tenant_converted_at_number", "IX_orders_tenant_external_key", "IX_orders_tenant_number",
              "IX_orders_tenant_order_date_converted_at_number", "IX_orders_tenant_paid_at", "IX_orders_tenant_source"],

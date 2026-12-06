@@ -144,7 +144,7 @@ public sealed class UnblockDependentsHookTests
             5, null, world.Now, TaskWorld.Device);
 
         await new ConfirmTaskLineHandler(
-                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, new ConfirmTaskLineValidator())
+                world.LineRunner("key-1"), world.Warehouses(), world.Ledger(), world.Clock(), world.Suggester(), world.HandlingUnitRepository(), world.OutboundRepository(), null!, world.HandlingUnitMover(), world.Serials(), new ConfirmTaskLineValidator())
             .HandleAsync(command, Ct);
 
         Assert.Equal(

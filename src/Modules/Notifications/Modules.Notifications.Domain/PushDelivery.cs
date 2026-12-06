@@ -14,6 +14,10 @@ public static class PushSkipReasons
 {
     public const string MemberInactive = "member_inactive";
     public const string ModuleOff = "module_off";
+
+    /// <summary>Spec 2026-12-04 §2.4: the member no longer has the permission the push's kind needs (a conversation push needs
+    /// <c>messaging.conversation.read</c>).</summary>
+    public const string Forbidden = "forbidden";
     public const string Connected = "connected";
     public const string Read = "read";
     public const string NoDevice = "no_device";
@@ -23,10 +27,22 @@ public static class PushSkipReasons
 }
 
 /// <summary>
+/// The push kinds that are not a bell kind (<see cref="InAppNotificationKind"/>): stored in <c>push_deliveries.kind</c> and sent as the
+/// FCM <c>kind</c>. Spec 2026-12-04 (push de mensaje entrante): an inbound message has no bell entry.
+/// </summary>
+public static class PushKinds
+{
+    public const string ConversationMessageReceived = "ConversationMessageReceived";
+}
+
+/// <summary>
 /// Spec WMS 2026-11-28 §4.6: the push owed for one fact to one member. Rows are created by raw SQL
 /// (<c>ON CONFLICT (tenant_id, member_id, dedupe_key) DO NOTHING</c>) in the same transaction as the bell entry they duplicate, so
 /// <see cref="Create"/> is for tests and the processor's own bookkeeping. It carries only ids and the bell's kind: never business data.
 /// Every transition is only valid from <see cref="PushDeliveryStatus.Pending"/>.
+///
+/// <para>A delivery names either a task (<see cref="TaskId"/> and <see cref="WarehouseId"/>) or a conversation
+/// (<see cref="ConversationId"/>, spec 2026-12-04); <c>CK_push_deliveries_target</c> keeps a row with neither out of the table.</para>
 /// </summary>
 public sealed class PushDelivery
 {
@@ -46,9 +62,14 @@ public sealed class PushDelivery
 
     public string Kind { get; private set; } = string.Empty;
 
-    public Guid TaskId { get; private set; }
+    /// <summary><c>null</c> for a conversation delivery.</summary>
+    public Guid? TaskId { get; private set; }
 
-    public Guid WarehouseId { get; private set; }
+    /// <summary><c>null</c> for a conversation delivery.</summary>
+    public Guid? WarehouseId { get; private set; }
+
+    /// <summary>The conversation of an inbound message (spec 2026-12-04); <c>null</c> for a task delivery.</summary>
+    public Guid? ConversationId { get; private set; }
 
     /// <summary><c>null</c> for a push-only notice (a free urgent task): there is no bell entry to read.</summary>
     public Guid? InAppNotificationId { get; private set; }
@@ -88,6 +109,30 @@ public sealed class PushDelivery
             TaskId = taskId,
             WarehouseId = warehouseId,
             InAppNotificationId = inAppNotificationId,
+            DedupeKey = dedupeKey,
+            Status = PushDeliveryStatus.Pending,
+            CreatedAt = createdAt,
+        };
+    }
+
+    /// <summary>Spec 2026-12-04 §2.5: the push of an inbound message. It has no bell entry (an inbound message does not write one), so the
+    /// app never gets a <c>notificationId</c> for it.</summary>
+    public static PushDelivery CreateForConversation(
+        Guid tenantId,
+        Guid memberId,
+        Guid conversationId,
+        string dedupeKey,
+        DateTimeOffset createdAt)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dedupeKey);
+        return new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenantId,
+            MemberId = memberId,
+            Kind = PushKinds.ConversationMessageReceived,
+            ConversationId = conversationId,
+            InAppNotificationId = null,
             DedupeKey = dedupeKey,
             Status = PushDeliveryStatus.Pending,
             CreatedAt = createdAt,

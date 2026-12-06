@@ -288,7 +288,8 @@ public static class QuotationEndpoints
                 request.WithholdingPercentages,
                 request.ClearedWithholdingTypes,
                 request.Kind,
-                request.Project),
+                request.Project,
+                request.PaymentMode),
             cancellationToken);
 
         return Results.Created(
@@ -318,7 +319,8 @@ public static class QuotationEndpoints
                 request.ClearedWithholdingTypes,
                 request.BillingCompanyId,
                 request.Kind,
-                request.Project),
+                request.Project,
+                request.PaymentMode),
             cancellationToken);
 
         return Results.Ok(await composer.ComposeAsync(tenantId, quotation, cancellationToken));
@@ -354,7 +356,8 @@ public static class QuotationEndpoints
                 OperationCityChoices.From(request.OperationCityId, "quotation"),
                 request.WithholdingPercentages,
                 request.ClearedWithholdingTypes,
-                request.Project),
+                request.Project,
+                request.PaymentMode),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{quotation.Version}\"";
@@ -383,7 +386,8 @@ public static class QuotationEndpoints
                 request.WithholdingPercentages,
                 request.ClearedWithholdingTypes,
                 request.BillingCompanyId,
-                request.Project),
+                request.Project,
+                request.PaymentMode),
             cancellationToken);
 
         return Results.Ok(await composer.ComposeAsync(tenantId, quotation, cancellationToken));

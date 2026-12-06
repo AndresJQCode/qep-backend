@@ -212,6 +212,33 @@ public sealed class AgentActivityHandlersTests
         Assert.Equal(new[] { gone, chatbot }.Order(), names.Asked[0].Order());
     }
 
+    // Spec 2026-12-03 D-5: la sesión fallida de un agente borrado no tiene versión ni configuración. La actividad no lanza (las fuentes faq se
+    // resuelven contra una lista vacía), pasa `agentDeleted` y ningún campo del contrato queda nulo.
+    [Fact]
+    public async Task ASessionWithoutAVersionDoesNotThrowAndCarriesAgentDeleted()
+    {
+        var reader = new FakeReader
+        {
+            Conversation =
+            [
+                Session([]),
+                Session([]) with
+                {
+                    AgentName = "Agente eliminado", VersionNumber = 0, Provider = "", Model = "", ConfigJson = null, Jobs = [], AgentDeleted = true,
+                    Status = "Failed", EndReason = "AgentFailed", FailureCode = "agent_deleted",
+                },
+            ],
+        };
+
+        var activity = await Handler(reader).HandleAsync(new GetConversationAgentActivityQuery(Tenant, Conversation), Ct);
+
+        Assert.Equal([false, true], activity.Sessions.Select(session => session.AgentDeleted));
+        var failed = activity.Sessions[1];
+        Assert.Equal(("Agente eliminado", 0, "", "", "Failed", "AgentFailed", "agent_deleted"),
+            (failed.AgentName, failed.VersionNumber, failed.Provider, failed.Model, failed.Status, failed.EndReason, failed.FailureCode));
+        Assert.Empty(failed.Responses);
+    }
+
     [Fact]
     public async Task WithoutBlockSessionsNoChatbotIsLookedUp()
     {

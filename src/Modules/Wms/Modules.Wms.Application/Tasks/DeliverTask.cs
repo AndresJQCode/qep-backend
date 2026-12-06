@@ -64,6 +64,7 @@ public sealed class DeliverTaskHandler(
     IOutboundReservations reservations,
     OutboundPackPlanner packPlanner,
     IClock clock,
+    ISerialUnitRepository serialUnits,
     IValidator<DeliverTaskCommand> validator)
     : ICommandHandler<DeliverTaskCommand, TaskDto>
 {
@@ -108,7 +109,8 @@ public sealed class DeliverTaskHandler(
                     WmsErrorCodes.TaskLocationInvalid, "El pedido se canceló: devuelve lo que tienes en la mano a un bin de almacenamiento de la bodega.");
             }
         }
-        else if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing)
+        // Riesgo T8 #5: el muelle de la bodega no es estación aunque le editen el rol (Warehouse.IsPackingStation).
+        else if (destination is null || destination.IsVirtual || destination.Role != LocationRole.Packing || destination.Id == warehouse.ReceivingDockId)
         {
             throw new WmsDomainException(
                 WmsErrorCodes.TaskLocationInvalid, "Ese destino no sirve: entrega en una estación de empaque de la bodega.");
@@ -117,9 +119,12 @@ public sealed class DeliverTaskHandler(
         var from = await handling.RequireAsync(warehouse, cancellationToken);
         var delivered = task.Deliver(member, command.LeaseToken, command.DeviceId, clock.UtcNow, occurredAt, context.MemberIsBusy);
 
+        // Spec serie §6.4: la entrega mueve las series que la tarea tiene en la mano, repartidas por variante entre las entradas (sin cuerpo nuevo).
+        var serials = new SerialsInHandPool(await serialUnits.ListInHandAsync(command.TenantId, task.Id, cancellationToken), task.Id);
+
         if (order is not null && !toStorage)
         {
-            var picked = await DeliverRowsAsync(command, occurredAt, context, order, from, destination.Id, delivered, cancellationToken);
+            var picked = await DeliverRowsAsync(command, occurredAt, context, order, from, destination.Id, delivered, serials, cancellationToken);
             foreach (var (orderLineId, quantity) in picked)
             {
                 order.ApplyPicked(orderLineId, quantity);
@@ -146,9 +151,11 @@ public sealed class DeliverTaskHandler(
                     TaskTypePolicy.MovementReasonOf(task.Type),
                     new LedgerDocument("Task", task.Id, line.Id),
                     occurredAt,
-                    carriesReservation: toStorage ? null : line.ReservationId);
+                    carriesReservation: toStorage ? null : line.ReservationId,
+                    serialUnitIds: serials.Take(line.RequireVariant(), item.Quantity));
             })
             .ToList();
+        serials.EnsureAllDelivered();
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         await ledger.PostAsync(
             new LedgerBatch(
@@ -169,6 +176,7 @@ public sealed class DeliverTaskHandler(
         LocationId handlingId,
         LocationId destination,
         IReadOnlyList<DeliveredLine> delivered,
+        SerialsInHandPool serials,
         CancellationToken cancellationToken)
     {
         var task = context.Task;
@@ -228,9 +236,11 @@ public sealed class DeliverTaskHandler(
                     TaskTypePolicy.MovementReasonOf(task.Type),
                     new LedgerDocument("Task", task.Id, documentLine.TryGetValue((orderLine, row.VariantId, lot), out var lineId) ? lineId : null),
                     occurredAt,
-                    carriesReservation: row.Id);
+                    carriesReservation: row.Id,
+                    serialUnitIds: serials.Take(row.VariantId, row.Quantity));
             })
             .ToList();
+        serials.EnsureAllDelivered();
         await runner.LockNumberingBeforeLedgerAsync(context, cancellationToken);
         await ledger.PostAsync(
             new LedgerBatch(
@@ -241,5 +251,39 @@ public sealed class DeliverTaskHandler(
                 entries),
             cancellationToken);
         return expected;
+    }
+}
+
+/// <summary>Spec serie §6.4: las series en la mano de un <c>Pick</c>, que la entrega reparte en orden por variante entre sus entradas. Si no cuadran
+/// con lo que la tarea tiene en la mano es un defecto (<see cref="InvalidOperationException"/>), no un 422.</summary>
+internal sealed class SerialsInHandPool(IReadOnlyList<SerialInHand> inHand, Guid taskId)
+{
+    private readonly Dictionary<Guid, Queue<Guid>> _byVariant = inHand
+        .GroupBy(serial => serial.VariantId)
+        .ToDictionary(group => group.Key, group => new Queue<Guid>(group.Select(serial => serial.Id)));
+
+    /// <summary>Las series de <paramref name="quantity"/> unidades de esa variante; vacío si la variante no tiene series en la mano.</summary>
+    public IReadOnlyList<Guid> Take(Guid variantId, decimal quantity)
+    {
+        if (!_byVariant.TryGetValue(variantId, out var queue))
+        {
+            return [];
+        }
+
+        if (quantity != decimal.Truncate(quantity) || queue.Count < quantity)
+        {
+            throw new InvalidOperationException(
+                $"Pick {taskId} delivers {quantity} of variant {variantId} but has {queue.Count} serials of it in HANDLING.");
+        }
+
+        return [.. Enumerable.Range(0, (int)quantity).Select(_ => queue.Dequeue())];
+    }
+
+    public void EnsureAllDelivered()
+    {
+        if (_byVariant.Values.Any(queue => queue.Count > 0))
+        {
+            throw new InvalidOperationException($"Pick {taskId} leaves serials in HANDLING that its delivery does not move.");
+        }
     }
 }

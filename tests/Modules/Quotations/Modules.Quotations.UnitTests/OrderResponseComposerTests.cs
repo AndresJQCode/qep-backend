@@ -41,6 +41,27 @@ public sealed class OrderResponseComposerTests
         Assert.Equal("Sin cebolla", OrderResponses.ToResponse(dto, TaxUnitContext.None).BuyerNotes);
     }
 
+    // Spec 2026-12-05 §2.2 (CA-10): el detalle trae el modo de pago derivado de la contraentrega, y la conserva.
+    [Theory]
+    [InlineData(true, "CashOnDelivery")]
+    [InlineData(false, "Prepaid")]
+    public void TheOrderResponseCarriesThePaymentMode(bool cashOnDelivery, string expected)
+    {
+        var order = Order.CreateExternal(
+            OrderId.New(), TenantId, "PED-2026-0004",
+            new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty, OrderBuilders.BillingAccount,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 119_000m, 0m, 19)],
+            OrderPaymentStatus.PaymentPending, null, AdvisorId, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1004",
+            ShippingDetails.None, null, null, OrderLineCosts.None,
+            paymentMode: cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid);
+
+        var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
+
+        Assert.Equal(expected, response.PaymentMode);
+    }
+
     // Spec retenciones por UVT §9: año igual → false; anterior → true; sin año (sin unidad o legada) → false.
     [Theory]
     [InlineData(2026, 2026, false)]
@@ -387,6 +408,27 @@ public sealed class OrderResponseComposerTests
         Assert.All(response.Items, item => Assert.Null(item.FromPurchaseOrder));
     }
 
+    // Spec 2026-12-03 miniaturas-producto: el detalle del pedido reutiliza el composer de las líneas y trae la miniatura.
+    [Fact]
+    public async Task TheOrderLineCarriesTheProductThumbnail()
+    {
+        var order = OrderBuilders.Pending(TenantId, AdvisorId, Now, ClientId).ToDto();
+        var item = order.Items.First();
+        var products = new Dictionary<Guid, QuotationVariantRef>
+        {
+            [item.VariantId] = new(
+                item.VariantId, item.ProductId, "Aceite", "ACE-1", "https://cdn.example.co/a.png", [],
+                ThumbnailUrl: "https://cdn.example.co/a-t.webp"),
+        };
+
+        var response = await Composer(products: products).ComposeAsync(
+            TenantId, new OrderDetailDto(order, null, []), TestContext.Current.CancellationToken);
+
+        var line = response.Items.First();
+        Assert.Equal("https://cdn.example.co/a.png", line.ProductImageUrl);
+        Assert.Equal("https://cdn.example.co/a-t.webp", line.ProductThumbnailUrl);
+    }
+
     [Fact]
     public async Task PartyResponseCarriesRegion()
     {
@@ -417,11 +459,12 @@ public sealed class OrderResponseComposerTests
         FixedTenantClock? clock = null,
         StubQuotationWithholdingLookup? withholdings = null,
         StubTenantDirectory? tenants = null,
-        StubQuotationGeographyLookup? geography = null) =>
+        StubQuotationGeographyLookup? geography = null,
+        IReadOnlyDictionary<Guid, QuotationVariantRef>? products = null) =>
         new(
             customers ?? new StubQuotationCustomerLookup(Customer),
             new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
-            new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
+            new StubQuotationProductLookup(products ?? new Dictionary<Guid, QuotationVariantRef>()),
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
             withholdings ?? new StubQuotationWithholdingLookup(),
             geography ?? new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),

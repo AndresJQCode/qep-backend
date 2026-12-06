@@ -27,7 +27,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   clasificación lleva su evidencia (archivo, línea y mecanismo: `SKIP LOCKED`, lease, advisory lock, `DELETE` por corte…).
   `Unsafe` se puede listar, pero `MoreThanOneReplicaRequiresNoUnsafeEntry` bloquea `replicas > 1` mientras quede uno.
 - **Una inicialización nueva al arrancar va dentro del lambda de `RunUnderStartupLockAsync` en `Program.cs`, nunca
-  después.** Fuera del candado de arranque (`pg_advisory_xact_lock(20261113, 1)`, `StartupLock.cs`), dos pods la corren a
+  después.** Fuera del candado de arranque (advisory lock `(20261113, 1)`, tomado sondeando con `pg_try_advisory_xact_lock`, `StartupLock.cs`), dos pods la corren a
   la vez. Lo que dicen los logs 4108, 4109 y 4110 está en el mismo § del README.
 - **Las migraciones se generan con el factory de diseño, no con `--startup-project`.**
   `Api.csproj` no referencia `Microsoft.EntityFrameworkCore.Design`:
@@ -81,14 +81,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   traen en `build/SixLabors.ImageSharp.targets` el target `SixLabors_ValidateLicense`, que corre antes de `CoreCompile` y en
   `Release` —el Docker— falla sin `SixLaborsLicenseKey` ni `sixlabors.lic`; en `Debug` sólo avisa, así que en local no se ve.
   Mientras no haya clave, cada aviso nuevo se analiza: se suprime en `Directory.Build.props` **sólo** si su vector queda fuera
-  de las `Configuration` restringidas (`ImageSharpConfiguration` de Storage: JPEG, PNG, WebP; `ImageSharpMessagingImageCompressor`:
-  JPEG, PNG) y se documenta ahí el porqué. Un aviso en el decodificador de JPEG, PNG o WebP no se suprime: obliga al upgrade.
+  de la única `Configuration` restringida (JPEG, PNG, WebP), la de `ImageSharpImageOptimizer` en
+  `BuildingBlocks.Infrastructure/Imaging`, el único proyecto que referencia ImageSharp (spec 2026-12-03, R0;
+  `ImageSharpReferenceTests` lo verifica), y se documenta ahí el porqué. Un aviso en el decodificador de JPEG, PNG o WebP no se suprime: obliga al upgrade.
   **Para el upgrade:** pedir la licencia Community (gratis por debajo de USD 1M de facturación anual; la condición la confirma
   el owner) en https://licensing.sixlabors.com/; guardar la clave como secreto en `Backend-prod` y pasarla al `docker build`
   como build-arg hacia la propiedad `SixLaborsLicenseKey`, nunca commiteada (un `sixlabors.lic` en el repo es la clave en
   claro); subir la versión en `Directory.Packages.props` con `dotnet restore --force-evaluate` de los lock files; quitar los
   `NuGetAuditSuppress` y su comentario; y verificar con un build `Release` local con la clave puesta. La 4.x es salto de mayor:
-  revisar la API en Storage y en `ImageSharpMessagingImageCompressor`.
+  revisar la API en `ImageSharpImageOptimizer`, el único adaptador.
 - **Un log nuevo con argumento calculado rompe el build, no avisa:** `Directory.Build.props` trata los warnings como errores.
   `CS9113` si el parámetro `ILogger` del primary constructor queda sin leer (no puedes agregar la dependencia en un paso y
   usarla en el siguiente) y `CA1873` si el argumento del log es una llamada, **aunque esté dentro de

@@ -29,7 +29,8 @@ public sealed partial class OutboundCancellation(
     TaskClosedNotifier closed,
     OutboundReturns returns,
     IClock clock,
-    ILogger<OutboundCancellation> logger) : IOutboundCancellation
+    ILogger<OutboundCancellation> logger,
+    IIncidentRepository incidents) : IOutboundCancellation
 {
     private const string CancelledReason = "Pedido de salida cancelado";
 
@@ -75,9 +76,12 @@ public sealed partial class OutboundCancellation(
             clock.UtcNow);
     }
 
-    // Por id, de a una, como manda el orden de bloqueos: la fila de la tarea y sus dependientes antes que cualquier saldo.
-    private async Task CancelOpenTasksAsync(OutboundOrder order, DateTimeOffset now, CancellationToken cancellationToken)
+    // Por id, de a una, como manda el orden de bloqueos: la fila de la tarea y sus dependientes antes que cualquier saldo. Devuelve las asignaciones
+    // del muelle que un CrossDock declaró cortas (riesgo T8 #4): se sueltan con las demás, pero no vuelven con un Putaway.
+    private async Task<HashSet<Guid>> CancelOpenTasksAsync(OutboundOrder order, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        // Primera pasada: todas las tareas que se van a tocar, bloqueadas por id con sus dependientes.
+        var open = new List<WarehouseTask>();
         foreach (var taskId in await tasks.ListOpenIdsBySourceAsync(order.TenantId, TaskSourceType.OutboundOrder, order.Id, cancellationToken))
         {
             if (!await tasks.LockAsync(order.TenantId, taskId, cancellationToken))
@@ -97,6 +101,20 @@ public sealed partial class OutboundCancellation(
                 await tasks.LockDependentsAsync(order.TenantId, taskId, cancellationToken);
             }
 
+            open.Add(task);
+        }
+
+        // Riesgo T8 R-b: si el Count de una línea corta sigue abierto, se espera a que termine con el mismo candado del cierre (las tareas → los
+        // Count). Una sola vez y en orden ascendente global, como Adjust: tarea por tarea tomaría los Count fuera de orden y se trabaría con el cierre
+        // de otro CrossDock que comparte esos Count del muelle.
+        await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, order.TenantId, open, cancellationToken);
+
+        var missing = new HashSet<Guid>();
+        foreach (var task in open)
+        {
+            // Riesgo T8 #3 (revisión M1): lo que el Count encontró sin diferencia sí está y vuelve con las demás filas.
+            missing.UnionWith(CrossDockShorts.MissingRows(
+                [task], await CrossDockShorts.FoundByCountAsync(incidents, order.TenantId, [task], cancellationToken)));
             var before = task.Status;
             // T6 §5.9 (D-8): un Pick con mercancía en la mano no se cancela: deja de tomar y sigue abierto para entregarla a almacenamiento
             // (DeliveryKind Storage); las filas que tiene en la mano se sueltan abajo con las demás.
@@ -123,6 +141,8 @@ public sealed partial class OutboundCancellation(
             task.Cancel(CancelledReason, Guid.Empty, now);
             await closed.NotifyIfClosedAsync(before, new TaskClosed(task, Guid.Empty, null, now, now), cancellationToken);
         }
+
+        return missing;
     }
 
     public async Task CancelAsync(OutboundOrder order, string reason, LedgerActor actor, CancellationToken cancellationToken)
@@ -132,12 +152,13 @@ public sealed partial class OutboundCancellation(
 
         var now = clock.UtcNow;
         order.Cancel(reason, now);
-        await CancelOpenTasksAsync(order, now, cancellationToken);
+        var missing = await CancelOpenTasksAsync(order, now, cancellationToken);
 
         var located = await reservations.ListOpenLocatedAsync(order.TenantId, order.OrderId, cancellationToken);
 
-        // T7 §5.11 (D-22): lo que estaba en estaciones o carriles vuelve por un Putaway por saldo. task-seq y las placas antes que los saldos.
-        var returning = await returns.OfOrderAsync(order, located, cancellationToken);
+        // T7 §5.11 (D-22): lo que estaba en estaciones o carriles vuelve por un Putaway por saldo. task-seq y las placas antes que los saldos. Lo que
+        // un CrossDock declaró corto no estaba en el muelle: se suelta abajo con el resto, sin Putaway (riesgo T8 #4).
+        var returning = await returns.OfOrderAsync(order, [.. located.Where(row => !missing.Contains(row.Id))], cancellationToken);
         await returns.CreateAsync(order, returning, now, cancellationToken);
         var boxes = await returns.BoxesOfAsync(order, cancellationToken);
         await returns.SealAsync(

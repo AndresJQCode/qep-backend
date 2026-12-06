@@ -9,7 +9,18 @@ namespace Modules.Store.Application;
 public sealed record PublicRegionalFormatDto(
     string TimeZone, string DateFormat, string NumberFormat, string DefaultCurrency, string Country);
 
-public sealed record PublicBannerDto(string? ImageUrl, string? Text);
+/// <summary>
+/// El banner de la tienda con la URL de cada versión (spec 2026-12-05). Si falta la de un dispositivo, ahí no se muestra imagen: el
+/// storefront elige por el tamaño de pantalla sin conocer las reglas de Storage (BFF). Las dos claves viajan siempre, en null si no hay.
+/// </summary>
+public sealed record PublicBannerDto(string? Text, string? DesktopImageUrl, string? MobileImageUrl);
+
+/// <summary>
+/// El icono de la app (PWA), con las tres variantes ya resueltas: el manifest pide 192×192 y 512×512 (Chrome/Android) y Safari/iOS usa
+/// un <c>apple-touch-icon</c> de 180×180. Viajan como URL para que el storefront no tenga que conocer la convención de variantes de
+/// Storage (BFF). Cuando viaja, las tres vienen siempre y cada una es un PNG cuadrado de exactamente ese lado.
+/// </summary>
+public sealed record PublicStoreIconDto(string Url192, string Url512, string Url180);
 
 /// <summary>
 /// El contacto como lo pinta la tienda: el del backoffice más el enlace <c>wa.me</c> ya armado, para que el storefront no tenga que
@@ -49,11 +60,16 @@ public sealed record PublicStoreContactDto(
 /// <param name="Currencies">Los códigos en el orden guardado; la principal se informa aparte y la tienda decide cuál muestra primero.</param>
 /// <param name="ShowPrices">Sólo visual: los montos siguen viajando en /products, /products/{id}, /cart/quote, el recibo y buyer/orders.</param>
 /// <param name="FeaturedCategories">Las destacadas que tienen productos en alguna de las monedas de la tienda; la app las cruza con la moneda elegida.</param>
+/// <param name="Icon">
+/// El icono para instalar la tienda como app, con sus tres tamaños ya resueltos (manifest y <c>apple-touch-icon</c>, BFF). null es «sin
+/// icono»: no hay, o el guardado ya no es un icono publicado con sus tres variantes.
+/// </param>
 public sealed record PublicStoreDto(
     string Name,
     string? LogoUrl,
     StoreColorsDto? Colors,
     PublicBannerDto Banner,
+    PublicStoreIconDto? Icon,
     PublicStoreContactDto Contact,
     string? DataPolicyUrl,
     string PricingMode,

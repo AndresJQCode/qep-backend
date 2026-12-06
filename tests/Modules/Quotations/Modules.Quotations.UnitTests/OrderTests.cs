@@ -1465,6 +1465,55 @@ public sealed class OrderTests
         Assert.Equal(("Shopify #1001", "Dejar en portería"), (order.Notes, order.BuyerNotes));
     }
 
+    private static Order NewShopifyOrderWithIp(string? browserIp) =>
+        Order.CreateExternal(
+            OrderId.New(), TenantId, "PED-2026-0003", Header(), QuotationParties.Empty, Account, [Line()],
+            OrderPaymentStatus.PaymentPending, null, ConvertedBy, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), OrderSource.Shopify, "#1001",
+            ShippingDetails.None, null, null, OrderLineCosts.None, browserIp: browserIp);
+
+    // Spec 2026-12-05 §3.1: la IP se guarda en forma canónica, para que la igualdad de texto del conteo sea igualdad de
+    // dirección (IPv4 mapeada a IPv4, IPv6 comprimida en minúsculas, sin ScopeId).
+    [Theory]
+    [InlineData(" 203.0.113.7 ", "203.0.113.7")]
+    [InlineData("2001:DB8:0:0:0:0:0:1", "2001:db8::1")]
+    [InlineData("::ffff:203.0.113.7", "203.0.113.7")]
+    [InlineData("fe80::1%eth0", "fe80::1")]
+    public void CreateExternalKeepsTheBrowserIpInCanonicalForm(string raw, string expected) =>
+        Assert.Equal(expected, NewShopifyOrderWithIp(raw).BrowserIp);
+
+    // Una IP rara de la plataforma no puede rechazar un pedido que ya se cobró: entra sin IP.
+    [Theory]
+    [InlineData("no-es-ip")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void CreateExternalLeavesAnInvalidBrowserIpEmptyWithoutThrowing(string? raw) =>
+        Assert.Null(NewShopifyOrderWithIp(raw).BrowserIp);
+
+    [Fact]
+    public void CreateExternalWithoutABrowserIpLeavesItEmpty() =>
+        Assert.Null(NewShopifyOrder().BrowserIp);
+
+    [Fact]
+    public void CreateManualLeavesTheBrowserIpEmpty() =>
+        Assert.Null(NewOrder().BrowserIp);
+
+    // Spec 2026-12-05 §3.1: sólo la creación escribe la IP; una edición de la plataforma no la toca.
+    [Fact]
+    public void ApplyExternalEditKeepsTheBrowserIp()
+    {
+        var order = NewShopifyOrderWithIp("203.0.113.7");
+
+        order.ApplyExternalEdit(Edit(lines: [SameLine(order.Items.Single(), quantity: 1m)]), OrderLineCosts.None, Now.AddHours(1));
+
+        Assert.Equal("203.0.113.7", order.BrowserIp);
+    }
+
+    [Fact]
+    public void TheBrowserIpColumnFitsEveryCanonicalAddress() =>
+        Assert.Equal(45, Order.BrowserIpMaxLength);
+
     [Fact]
     public void UpdateExternalBuyerNotesChangesOnlyBuyerNotesAndBumpsVersion()
     {
@@ -2248,7 +2297,7 @@ public sealed class OrderTests
     {
         var order = NewBuyerStoreOrder(Guid.CreateVersion7(), notes: "Entregar en portería");
 
-        order.SetShipping(new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false), Advisor, Now);
+        order.SetShipping(new ShippingDetails(null, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19), Advisor, Now);
         order.SetBilling(null, true, false, null, Advisor, Now);
 
         Assert.Equal("Entregar en portería", order.BuyerNotes);

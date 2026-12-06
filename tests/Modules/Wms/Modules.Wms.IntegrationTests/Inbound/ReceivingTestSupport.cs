@@ -215,7 +215,8 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         string condition = "Good",
         Guid[]? photos = null,
         bool unreadable = false,
-        bool lotUnknown = false) =>
+        bool lotUnknown = false,
+        Guid? handlingUnitId = null) =>
         new
         {
             variantId,
@@ -230,7 +231,21 @@ internal sealed class ReceivingFixture : IAsyncDisposable
             countedAt = DateTimeOffset.UtcNow,
             unreadableLabel = unreadable,
             lotUnknown,
+            handlingUnitId,
         };
+
+    /// <summary>T3b: lo que hay en el muelle dentro de una placa, por estado (todas las variantes y lotes).</summary>
+    public Task<decimal> OnHandInUnitAsync(Guid unitId, string status) =>
+        ScalarAsync<decimal>(
+            _database,
+            """
+            SELECT coalesce(sum(on_hand), 0) FROM wms.stock_balances
+            WHERE handling_unit_id = @u AND status = @s
+              AND location_id = (SELECT receiving_dock_id FROM wms.warehouses WHERE id = @w)
+            """,
+            ("u", unitId),
+            ("s", status),
+            ("w", WarehouseId));
 
     public Task<HttpResponseMessage> CountRawAsync(Guid receiptId, object body, string? key = null, HttpClient? client = null)
     {
@@ -290,6 +305,27 @@ internal sealed class ReceivingFixture : IAsyncDisposable
         Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
         return (await response.Content.ReadFromJsonAsync<ReceiptConfirmationDto>(TestContext.Current.CancellationToken))!;
     }
+
+    /// <summary>T3b §6.1: abre una placa (<c>Box</c> o <c>Pallet</c>) en la recepción. Ruta IK.</summary>
+    public Task<HttpResponseMessage> OpenUnitRawAsync(Guid receiptId, string kind = "Pallet", string? key = null, HttpClient? client = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{Url}/receipts/{receiptId}/handling-units")
+        {
+            Content = JsonContent.Create(new { kind }),
+        };
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return (client ?? Manager).SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    public async Task<HandlingUnitDto> OpenUnitAsync(Guid receiptId, string kind = "Pallet", HttpClient? client = null)
+    {
+        var response = await OpenUnitRawAsync(receiptId, kind, client: client);
+        Assert.True(response.IsSuccessStatusCode, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<HandlingUnitDto>(TestContext.Current.CancellationToken))!;
+    }
+
+    public Task<string> UnitStatusAsync(Guid unitId) =>
+        ScalarAsync<string>(_database, "SELECT status FROM wms.handling_units WHERE id = @u", ("u", unitId));
 
     public Task<HttpResponseMessage> DiscardRawAsync(Guid receiptId, long version, HttpClient? client = null) =>
         (client ?? Manager).PostAsJsonAsync($"{Url}/receipts/{receiptId}/discard", new { version }, TestContext.Current.CancellationToken);

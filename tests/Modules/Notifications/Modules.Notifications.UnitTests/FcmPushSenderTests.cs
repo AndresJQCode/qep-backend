@@ -16,6 +16,7 @@ public sealed class FcmPushSenderTests
     private static readonly Guid Task = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid Warehouse = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid Notification = Guid.Parse("44444444-4444-4444-4444-444444444444");
+    private static readonly Guid Conversation = Guid.Parse("55555555-5555-5555-5555-555555555555");
 
     [Fact]
     public void FcmMessageIsDataOnlyWithHighPriority()
@@ -47,6 +48,69 @@ public sealed class FcmPushSenderTests
         Assert.False(message.Data.ContainsKey("notificationId"));
     }
 
+    // Spec 2026-12-04 (push de mensaje entrante) §3: the inbound message's push names the conversation and, if there is one, the contact;
+    // never a task, a bell entry or the message text.
+    [Fact]
+    public void FcmConversationMessageIsDataOnlyWithConversationFields()
+    {
+        var message = FcmMessages.Build(ConversationPush("Ana Pérez"), "token-1");
+
+        Assert.Null(message.Notification);
+        Assert.Null(message.Android!.Notification);
+        Assert.Equal(Priority.High, message.Android.Priority);
+        Assert.Equal(
+            ["contactName", "conversationId", "kind", "tenantId"],
+            message.Data!.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("ConversationMessageReceived", message.Data["kind"]);
+        Assert.Equal(Tenant.ToString("D"), message.Data["tenantId"]);
+        Assert.Equal(Conversation.ToString("D"), message.Data["conversationId"]);
+        Assert.Equal("Ana Pérez", message.Data["contactName"]);
+    }
+
+    [Fact]
+    public void FcmConversationMessageCollapsesByConversationForOneHour()
+    {
+        var message = FcmMessages.Build(ConversationPush("Ana"), "token-1");
+
+        Assert.Equal(Conversation.ToString("D"), message.Android!.CollapseKey);
+        Assert.Equal(TimeSpan.FromHours(1), message.Android.TimeToLive);
+        Assert.Equal(TimeSpan.FromHours(1), FcmMessages.ConversationTimeToLive);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void FcmConversationMessageOmitsContactNameWhenThereIsNone(string? name)
+    {
+        var message = FcmMessages.Build(ConversationPush(name), "token-1");
+
+        Assert.False(message.Data!.ContainsKey("contactName"));
+        Assert.Equal(3, message.Data.Count);
+    }
+
+    [Fact]
+    public void FcmConversationMessageKeepsTheContactNameOnOneLineAndShort()
+    {
+        var multiline = FcmMessages.Build(ConversationPush("Ana\r\nPérez\nGómez"), "token-1");
+        var longName = FcmMessages.Build(ConversationPush(new string('a', 150)), "token-1");
+
+        // A cut in the middle of an emoji would leave half a surrogate pair, which FCM could refuse as INVALID_ARGUMENT (and that deletes
+        // the device).
+        var emojiAtTheCut = FcmMessages.Build(ConversationPush(new string('a', 99) + "\U0001F600 más"), "token-1");
+
+        Assert.Equal("Ana Pérez Gómez", multiline.Data!["contactName"]);
+        Assert.Equal(new string('a', 100), longName.Data!["contactName"]);
+        Assert.Equal(new string('a', 99), emojiAtTheCut.Data!["contactName"]);
+    }
+
+    [Fact]
+    public void FcmMessageWithoutTaskOrConversationIsRejected()
+    {
+        Assert.Throws<ArgumentException>(() => FcmMessages.Build(new PushMessage("WmsTaskAssigned", Tenant, null, null, null), "token-1"));
+        Assert.Throws<ArgumentException>(() => FcmMessages.Build(new PushMessage("WmsTaskAssigned", Tenant, Task, null, null), "token-1"));
+    }
+
     [Theory]
     [InlineData(MessagingErrorCode.Unregistered, ErrorCode.NotFound, PushTokenResult.DeleteDevice)]
     [InlineData(MessagingErrorCode.SenderIdMismatch, ErrorCode.PermissionDenied, PushTokenResult.DeleteDevice)]
@@ -67,4 +131,7 @@ public sealed class FcmPushSenderTests
         Assert.Equal(PushTokenResult.Retry, FcmErrorMapper.Map(null, ErrorCode.Unavailable));
         Assert.Equal(PushTokenResult.Retry, FcmErrorMapper.Map(null, ErrorCode.Unknown));
     }
+
+    private static PushMessage ConversationPush(string? contactName) =>
+        new("ConversationMessageReceived", Tenant, null, null, null, Conversation, contactName);
 }

@@ -379,6 +379,9 @@ internal static class PurchasesApiHarness
         return document.RootElement.GetProperty("id").GetGuid();
     }
 
+    /// <summary>La URL base del bucket público de las pruebas: la que arman las URLs públicas de las imágenes.</summary>
+    public const string PublicBaseUrl = "https://cdn.qep.test";
+
     /// <param name="configureServices">Sustituciones de servicios para la prueba; corre después del registro de la aplicación.</param>
     public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
         : WebApplicationFactory<Program>
@@ -392,6 +395,10 @@ internal static class PurchasesApiHarness
             builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
             builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
             builder.UseSetting("Storage:R2:Bucket", "test-bucket");
+            // Con el bucket público configurado, un archivo publicado tiene URL (imagen y miniatura del catálogo del mayorista). Sin
+            // un archivo publicado ninguna lectura cambia, así que las demás pruebas no lo notan.
+            builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
+            builder.UseSetting("Storage:R2:PublicBaseUrl", PublicBaseUrl);
             // Fijado, nunca heredado de appsettings.json: con "infobip" y las claves ausentes el validador de Notifications falla
             // al arrancar.
             builder.UseSetting("Notifications:EmailProvider", "log");

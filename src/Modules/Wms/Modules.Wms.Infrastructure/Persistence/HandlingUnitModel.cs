@@ -17,7 +17,7 @@ internal static class HandlingUnitModel
         var unit = modelBuilder.Entity<HandlingUnit>();
         unit.ToTable("handling_units", Schema, table =>
         {
-            table.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box')");
+            table.HasCheckConstraint("CK_handling_units_kind", "kind IN ('Box','Pallet')");
             table.HasCheckConstraint("CK_handling_units_status", "status IN ('Building','Active','Closed')");
             table.HasCheckConstraint("CK_handling_units_closed", "status <> 'Closed' OR closed_at IS NOT NULL");
         });

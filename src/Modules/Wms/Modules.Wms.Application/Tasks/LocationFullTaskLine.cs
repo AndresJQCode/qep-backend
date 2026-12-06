@@ -61,7 +61,6 @@ public sealed class LocationFullTaskLineValidator : AbstractValidator<LocationFu
 public sealed class LocationFullTaskLineHandler(
     OperatorLineRunner runner,
     IWarehouseRepository warehouses,
-    IIncidentRepository incidents,
     TaskIncidentRecorder recorder,
     PutawaySuggester suggester,
     IValidator<LocationFullTaskLineCommand> validator)
@@ -120,26 +119,38 @@ public sealed class LocationFullTaskLineHandler(
         task.ReportLocationFull(
             member, command.LeaseToken, command.DeviceId, line.Id, context.Now, occurredAt, context.MemberIsBusy);
 
-        // El sujeto es el bin lleno, no el origen de la línea: el Count que la novedad pide cuenta lo que hay ahí de verdad.
-        var subject = new IncidentSubject(task.Id, line.Id, bin.Id, line.VariantId, line.LotId, StockStatus.Available, null, null);
-        await recorder.ReportAsync(
-            task,
-            subject,
-            IncidentType.LocationFull,
-            command.Note,
-            command.PhotoFileIds,
-            member,
-            command.DeviceId,
-            context.OperationKey,
-            occurredAt,
-            context.Now,
-            cancellationToken);
+        // Un bin bloqueado o en conteo reportado lleno se ignora en silencio (decisión del owner, 2026-12-04): ya no recibe mercancía, así que
+        // ni la novedad ni su Count ciego de verificación aportan nada. Lo demás sigue igual (versión, lease y sugerencia recalculada), para
+        // que la respuesta tenga la forma de siempre y el operario reciba un destino nuevo sin ver un error.
+        if (bin.Status == LocationStatus.Active)
+        {
+            // El sujeto es el bin lleno, no el origen de la línea: el Count que la novedad pide cuenta lo que hay ahí de verdad. En una línea de
+            // placa (T4b §5.6, D-5) lleva la placa y no hay variante: sin Count (LockVerificationAsync no lo genera sin variante).
+            var subject = new IncidentSubject(
+                task.Id,
+                line.Id,
+                bin.Id,
+                line.VariantId,
+                line.LotId,
+                StockStatus.Available,
+                null,
+                null,
+                HandlingUnitId: line.IsHandlingUnitLine ? line.HandlingUnitId : null);
+            await recorder.ReportAsync(
+                task,
+                subject,
+                IncidentType.LocationFull,
+                command.Note,
+                command.PhotoFileIds,
+                member,
+                command.DeviceId,
+                context.OperationKey,
+                occurredAt,
+                context.Now,
+                cancellationToken);
+        }
 
-        // Todos los bins que se reportaron llenos para esta línea, no sólo éste: la novedad de arriba todavía no está guardada.
-        var excluded = (await incidents.ListFullLocationsOfLineAsync(command.TenantId, line.Id, cancellationToken))
-            .Append(bin.Id.Value)
-            .Select(id => new LocationId(id))
-            .ToHashSet();
-        await suggester.SuggestLineAsync(task, line, excluded, cancellationToken);
+        // El suggester ya descarta los bins guardados como llenos para la línea; falta éste, porque la novedad de arriba todavía no está guardada.
+        await suggester.SuggestLineAsync(task, line, new HashSet<LocationId> { bin.Id }, cancellationToken);
     }
 }

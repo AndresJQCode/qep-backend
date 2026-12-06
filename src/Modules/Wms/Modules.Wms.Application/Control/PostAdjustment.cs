@@ -3,6 +3,7 @@ using System.Globalization;
 using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
+using Modules.Wms.Domain.Control;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.Application.WmsAuditActions;
@@ -31,7 +32,9 @@ public sealed class PostAdjustmentHandler(
     IWmsConfirmMetrics metrics,
     AdjustmentDtoComposer composer,
     IIncidentRepository incidents,
-    CountVarianceFreshness freshness)
+    CountVarianceFreshness freshness,
+    CrossDockShortReturns shortReturns,
+    AdjustmentSerials serials)
     : ICommandHandler<PostAdjustmentCommand, AdjustmentDto>
 {
     public async Task<AdjustmentDto> HandleAsync(PostAdjustmentCommand command, CancellationToken cancellationToken)
@@ -70,8 +73,19 @@ public sealed class PostAdjustmentHandler(
         if (variance is not null)
         {
             await freshness.EnsureFreshAsync(adjustment, variance, now, cancellationToken);
+            // task-seq antes que los saldos: la devolución se numera aquí, con lo que el ajuste va a dejar.
+            await ReturnWhatSurvivesTheCountAsync(adjustment, variance, now, cancellationToken);
             await freshness.LockBalancesAsync(
                 adjustment, variance, [.. entries.SelectMany(entry => new[] { entry.From, entry.To })], cancellationToken);
+        }
+
+        // Spec serie §6.7: las series de cada línea (las desconocidas de un alta se registran en ADJUSTMENT) y el ledger las bloquea y verifica.
+        // Va después del conteo: su rechazo por saldo vencido se guarda antes del throw y no debe llevarse una serie registrada a medias. Las
+        // claves no cambian con las series, así que los saldos que el conteo bloqueó son los mismos.
+        var serialUnitIds = await serials.ResolveForPostingAsync(adjustment, adjustmentLocation, cancellationToken);
+        if (serialUnitIds.Count > 0)
+        {
+            entries = AdjustmentPosting.EntriesFor(adjustment, adjustmentLocation, occurredAt, MovementReason.Adjustment, serialUnitIds);
         }
 
         // El ledger vuelve a validar la ventana de occurredAt: un ajuste propuesto hace 29 días puede estar fuera al contabilizarse.
@@ -110,5 +124,39 @@ public sealed class PostAdjustmentHandler(
 
         metrics.RecordConfirmDuration(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return dto;
+    }
+
+    /// <summary>
+    /// Riesgo T8 R-a (owner, 2026-12-04): un conteo del muelle con diferencia no devuelve lo que una línea corta de un <c>CrossDock</c> declaró y sí
+    /// estaba; lo decide este ajuste. Lo que siga <c>Available</c> y sin reserva en el muelle después de contabilizarlo vuelve con la misma regla del
+    /// conteo sin diferencia (<see cref="CrossDockShortReturns"/>), sobre las novedades que el conteo resolvió con esta <c>CountVariance</c> como
+    /// madre. El saldo todavía no tiene el ajuste: lo que sus líneas mueven en esa clave se suma aparte.
+    /// </summary>
+    private async Task ReturnWhatSurvivesTheCountAsync(
+        Adjustment adjustment, Incident variance, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (variance.SourceTaskId is not { } countId || variance.LocationId is not { } location || variance.VariantId is not { } variant)
+        {
+            return;
+        }
+
+        var verified = (await incidents.ListVerifiedByAsync(adjustment.TenantId, countId, cancellationToken))
+            .Where(incident => incident.ParentIncidentId == variance.Id && incident.LocationId == location && incident.VariantId == variant)
+            .ToList();
+        if (verified.Count == 0)
+        {
+            return;
+        }
+
+        var pending = adjustment.Lines
+            .Where(line => line.Status == StockStatus.Available && line.LocationId == location && line.VariantId == variant && line.LotId == variance.LotId)
+            .Sum(line => line.QuantityDelta);
+        await shortReturns.ReturnFoundAsync(
+            adjustment.TenantId,
+            new StockKey(variance.OwnerId.Value, location.Value, variant, variance.LotId?.Value, StockStatus.Available),
+            verified,
+            pending,
+            now,
+            cancellationToken);
     }
 }

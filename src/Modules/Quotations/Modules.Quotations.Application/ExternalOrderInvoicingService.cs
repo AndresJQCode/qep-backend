@@ -45,7 +45,9 @@ public sealed class ExternalOrderInvoicingService(
         var shippingAddress = FirstNonBlank(order.Shipping?.Address, null);
         var shippingCity = await ShippingCityAsync(order.Shipping, cancellationToken);
         // «Los mismos del cliente» no guarda parte de envío: el despacho va a la ficha del cliente, la misma condición de BilledCustomerFieldsRequired.
-        if (order.Shipping is null && !order.IsStorePickup && order.ShippingDetails != ShippingDetails.None)
+        // La contraentrega cuenta como envío, como cuando vivía en ShippingDetails (spec 2026-12-05).
+        if (order.Shipping is null && !order.IsStorePickup
+            && (order.ShippingDetails != ShippingDetails.None || order.PaymentMode == PaymentMode.CashOnDelivery))
         {
             var customer = await customerLookup.FindAsync(tenantId, order.ClientId, cancellationToken);
             shippingAddress = FirstNonBlank(customer?.Address, null);

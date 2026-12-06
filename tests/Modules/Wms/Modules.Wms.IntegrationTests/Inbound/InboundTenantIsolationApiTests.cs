@@ -21,6 +21,8 @@ public sealed class InboundTenantIsolationApiTests
             { "POST", "/receipts/{id}/counts" },
             { "POST", "/receipts/{id}/confirm" },
             { "POST", "/receipts/{id}/discard" },
+            { "POST", "/receipts/{id}/handling-units" },
+            { "POST", "/receipts/{id}/handling-units/labels" },
             { "POST", "/incidents/{id}/resolve" },
         };
 
@@ -50,6 +52,8 @@ public sealed class InboundTenantIsolationApiTests
                 countedAt = DateTimeOffset.UtcNow,
                 resolution = "Accept",
                 acceptShortfall = false,
+                kind = "Pallet",
+                handlingUnitIds = new[] { Guid.NewGuid() },
             });
             request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         }

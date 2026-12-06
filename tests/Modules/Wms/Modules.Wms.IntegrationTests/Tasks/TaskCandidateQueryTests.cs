@@ -218,7 +218,7 @@ public sealed class TaskCandidateQueryTests
         var tasks = scope.ServiceProvider.GetRequiredService<IWarehouseTaskRepository>();
 
         Task<Guid?> FindAsync(Guid location, Guid? withLot, StockStatus status = StockStatus.Available) =>
-            tasks.FindOpenCountAsync(s.TenantId, s.WarehouseId, s.OwnerId, location, s.VariantId, withLot, status, Ct);
+            tasks.FindOpenCountAsync(s.TenantId, s.WarehouseId, s.OwnerId, location, s.VariantId, withLot, [status], Ct);
 
         Assert.Equal(count.Id, await FindAsync(s.BinA, null));
         // Lote nulo ≠ lote L1, otro estado y otra ubicación son otras claves; otro tenant no ve nada.
@@ -226,7 +226,12 @@ public sealed class TaskCandidateQueryTests
         Assert.Null(await FindAsync(s.BinA, null, StockStatus.Quarantine));
         Assert.Null(await FindAsync(a.Destination, null));
         Assert.Null(await tasks.FindOpenCountAsync(
-            Guid.CreateVersion7(), s.WarehouseId, s.OwnerId, s.BinA, s.VariantId, null, StockStatus.Available, Ct));
+            Guid.CreateVersion7(), s.WarehouseId, s.OwnerId, s.BinA, s.VariantId, null, [StockStatus.Available], Ct));
+        // Riesgo T8 #3 (M2): con varios estados basta que la línea tenga uno de ellos.
+        Assert.Equal(
+            count.Id,
+            await tasks.FindOpenCountAsync(
+                s.TenantId, s.WarehouseId, s.OwnerId, s.BinA, s.VariantId, null, [StockStatus.Received, StockStatus.Available], Ct));
 
         await ExecuteAsync(a.Database, "UPDATE wms.tasks SET status = 'Cancelled', cancelled_at = now() WHERE id = @id", ("id", count.Id));
         Assert.Null(await FindAsync(s.BinA, null));

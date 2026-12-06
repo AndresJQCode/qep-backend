@@ -133,7 +133,7 @@ public sealed class CreateQuotationHandlerTests
             CreateCommand(billingAccount: null) with
             {
                 Notes = "Entregar el lunes",
-                Shipping = new ShippingRequest(null, "Free", 0m, false),
+                Shipping = new ShippingRequest(null, "Free", 0m),
                 Items = [new(soy, 2m), new(beeswax, 1m)],
             },
             CancellationToken.None);
@@ -181,7 +181,7 @@ public sealed class CreateQuotationHandlerTests
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => handler.HandleAsync(
             CreateCommand(billingAccount: null) with
             {
-                Shipping = new ShippingRequest(null, "Free", 0m, false),
+                Shipping = new ShippingRequest(null, "Free", 0m),
                 Items = withItems ? [new(productId, 2m)] : null,
             },
             CancellationToken.None));

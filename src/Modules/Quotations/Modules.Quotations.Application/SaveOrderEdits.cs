@@ -29,7 +29,9 @@ public sealed record SaveOrderEditsCommand(
     IReadOnlyList<string>? ClearedWithholdingTypes = null,
     DateOnly? OrderDate = null,
     IReadOnlyList<OrderItemAddition>? Gifts = null,
-    OrderDeliveryEditRequest? Delivery = null) : ICommand<OrderDetailDto>, IOrderEdits;
+    OrderDeliveryEditRequest? Delivery = null,
+    // Spec 2026-12-05: el medio de pago del cuerpo, sin validar; ver PaymentModeChoice.
+    string? PaymentMode = null) : ICommand<OrderDetailDto>, IOrderEdits;
 
 public sealed class SaveOrderEditsValidator : OrderEditsValidator<SaveOrderEditsCommand>
 {
@@ -232,6 +234,7 @@ public sealed class SaveOrderEditsHandler(
             // La entrega (spec 2026-11-24 §10), antes de la facturación, las retenciones, el envío y el estado de pago.
             var deliveryBefore = OrderDeliveryState.Of(order);
             var shippingBeforeDelivery = order.ShippingDetails;
+            var paymentBeforeDelivery = order.PaymentMode;
             var deliveryChanged = await OrderDeliveryEdits.ApplyAsync(
                 order, command.Delivery, strict: true, customerLookup, geographyLookup, deliveryCheck, command.TenantId,
                 updatedBy, now, cancellationToken);
@@ -271,24 +274,36 @@ public sealed class SaveOrderEditsHandler(
             // El envío con la moneda del pedido, que no cambia después de creado (P5), y con la recogida que dejó la
             // entrega. Antes de RecalculatePaymentStatus, más abajo: un envío cobrado sube el neto que los comprobantes
             // cubren.
-            // Pasar a recoger ya limpió el envío en SetDelivery: ese cambio se cuenta contra lo que había antes.
-            var clearedByPickup = deliveryChanged && order.IsStorePickup && shippingBeforeDelivery != ShippingDetails.None;
+            // Pasar a recoger ya limpió el envío y la contraentrega en SetDelivery: ese cambio se cuenta contra lo que
+            // había antes.
+            var clearedByPickup = deliveryChanged && order.IsStorePickup
+                && (shippingBeforeDelivery != ShippingDetails.None || paymentBeforeDelivery == PaymentMode.CashOnDelivery);
             var shippingBefore = clearedByPickup ? shippingBeforeDelivery : order.ShippingDetails;
+            var paymentBefore = clearedByPickup ? paymentBeforeDelivery : order.PaymentMode;
+            // El medio de pago (spec 2026-12-05) se elige antes del envío: el resolver comprueba que la transportadora
+            // recaude si se prende la contraentrega, y el agregado lo fija después.
+            var payment = keepsProjectLine
+                ? PaymentModeChoice.Keep
+                : PaymentModeChoice.Resolve(command.PaymentMode, order.PaymentMode, order.IsStorePickup);
             var shipping = keepsProjectLine
                 ? null
                 : await shippingResolver.ResolveAsync(
-                    command.TenantId, command.Shipping, order.ShippingDetails, order.IsStorePickup, order.Currency,
-                    order.ChargesVat, "order.order", cancellationToken);
+                    command.TenantId, command.Shipping, order.ShippingDetails, payment, order.PaymentMode,
+                    order.IsStorePickup, order.Currency, order.ChargesVat, "order.order", cancellationToken);
             var shippingResolved = shipping is not null && shipping != order.ShippingDetails;
             if (shippingResolved)
             {
                 order.SetShipping(shipping!, updatedBy, now);
             }
 
-            var shippingChanged = clearedByPickup || shippingResolved;
+            var paymentChanged = payment.Mode is { } paymentMode
+                && order.SetPaymentMode(paymentMode, payment.ErrorFieldKey, updatedBy, now);
+            // La contraentrega sigue contando como parte del envío en el historial y en la auditoría: la salida no cambia.
+            var shippingChanged = clearedByPickup || shippingResolved || paymentChanged;
             // Contra lo que quedó en el agregado (ya validado), no contra lo que trajo el resolver.
             var shippingSummary = shippingChanged
-                ? OrderChangeSummary.ShippingChanged(shippingBefore, order.ShippingDetails, format)
+                ? OrderChangeSummary.ShippingChanged(
+                    shippingBefore, paymentBefore, order.ShippingDetails, order.PaymentMode, format)
                 : null;
 
             // Spec retenciones por UVT §5.4: la UVT vigente, después de las ediciones y antes de recalcular el estado de pago

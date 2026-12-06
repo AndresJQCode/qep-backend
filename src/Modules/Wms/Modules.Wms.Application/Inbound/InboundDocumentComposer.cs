@@ -12,7 +12,8 @@ public sealed class InboundDocumentComposer(
     IVariantProfileRepository profiles,
     IIdentifierRepository identifiers,
     IIncidentRepository incidents,
-    IWmsMemberDirectory members)
+    IWmsMemberDirectory members,
+    IHandlingUnitRepository units)
 {
     /// <summary>Los tipos de novedad que, abiertos (<c>Open</c> o <c>InReview</c>), impiden cerrar el documento
     /// (<c>wms.inbound.pending_incidents</c>, spec T3a §12 B3). <c>close</c> y <c>PendingIncidentCount</c> leen esta misma lista.</summary>
@@ -35,6 +36,8 @@ public sealed class InboundDocumentComposer(
             ? new Dictionary<Guid, string>()
             : await members.FindNamesAsync(document.TenantId, memberIds, cancellationToken);
         var pending = await incidents.CountOpenByInboundAsync(document.TenantId, document.Id, PendingIncidentTypes, cancellationToken);
+        var unitCounts = await units.CountBySourceAsync(
+            document.TenantId, HandlingUnitSources.Receipt, [.. history.Select(receipt => receipt.Id)], cancellationToken);
         return new InboundDocumentDto(
             document.Id,
             document.SourceType,
@@ -50,7 +53,7 @@ public sealed class InboundDocumentComposer(
             document.Version,
             history.FirstOrDefault(receipt => receipt.Status == ReceiptStatus.Counting)?.Id,
             lines,
-            [.. history.Select(receipt => ToSummary(receipt, names))],
+            [.. history.Select(receipt => ToSummary(receipt, names, unitCounts.GetValueOrDefault(receipt.Id)))],
             pending);
     }
 
@@ -107,7 +110,7 @@ public sealed class InboundDocumentComposer(
         ];
     }
 
-    private static ReceiptSummaryDto ToSummary(Receipt receipt, IReadOnlyDictionary<Guid, string> names) =>
+    private static ReceiptSummaryDto ToSummary(Receipt receipt, IReadOnlyDictionary<Guid, string> names, int handlingUnitCount) =>
         new(
             receipt.Id,
             receipt.Status.ToString(),
@@ -117,5 +120,6 @@ public sealed class InboundDocumentComposer(
             receipt.ConfirmedAt,
             receipt.Version,
             names.GetValueOrDefault(receipt.StartedBy),
-            receipt.ConfirmedBy is { } confirmedBy ? names.GetValueOrDefault(confirmedBy) : null);
+            receipt.ConfirmedBy is { } confirmedBy ? names.GetValueOrDefault(confirmedBy) : null,
+            handlingUnitCount);
 }

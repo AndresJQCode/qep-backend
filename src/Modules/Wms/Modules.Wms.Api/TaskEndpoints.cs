@@ -2,21 +2,14 @@ using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Logging;
 using Modules.Wms.Application;
 
 namespace Modules.Wms.Api;
 
 /// <summary>El motor de tareas (spec 2026-11-26 §6.11). El supervisor actúa con <c>wms.task.manage</c> y ve con
 /// <c>wms.document.read</c>. Crear una tarea es IK (header <c>Idempotency-Key</c>).</summary>
-internal static partial class TaskEndpoints
+internal static class TaskEndpoints
 {
-    private const string LogCategory = "Modules.Wms.Api.TaskEndpoints";
-
-    // Spec 2026-12-01 §6.3 (D-3): el latido queda sólo por la app vieja; este log dice cuándo deja de usarse para poder retirarlo (R2).
-    [LoggerMessage(Level = LogLevel.Information, Message = "Wms legacy task heartbeat called for tenant {TenantId}, task {TaskId}.")]
-    private static partial void LogLegacyHeartbeat(ILogger logger, Guid tenantId, Guid taskId);
-
     public static void Map(RouteGroupBuilder group)
     {
         ArgumentNullException.ThrowIfNull(group);
@@ -101,7 +94,6 @@ internal static partial class TaskEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         OperatorAction<ClaimTaskRequest, TaskDto>(group, "/tasks/{id:guid}/claim", ClaimAsync);
-        OperatorAction<HeartbeatTaskRequest, TaskLeaseDto>(group, "/tasks/{id:guid}/heartbeat", HeartbeatAsync);
         OperatorAction<UnclaimTaskRequest, TaskDto>(group, "/tasks/{id:guid}/unclaim", UnclaimAsync);
         OperatorAction<ConfirmTaskLineRequest, TaskDto>(group, "/tasks/{id:guid}/lines/{lineId:guid}/confirm", ConfirmAsync)
             .RequireIdempotencyKey()
@@ -229,19 +221,6 @@ internal static partial class TaskEndpoints
     private static async Task<IResult> ClaimAsync(
         Guid tenantId, Guid id, ClaimTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(ClaimTaskCommand.From(tenantId, id, request), cancellationToken));
-
-    private static async Task<IResult> HeartbeatAsync(
-        Guid tenantId,
-        Guid id,
-        HeartbeatTaskRequest request,
-        IRequestDispatcher dispatcher,
-        ILoggerFactory loggers,
-        CancellationToken cancellationToken)
-    {
-        var logger = loggers.CreateLogger(LogCategory);
-        LogLegacyHeartbeat(logger, tenantId, id);
-        return Results.Ok(await dispatcher.SendAsync(new HeartbeatTaskCommand(tenantId, id, request.LeaseToken), cancellationToken));
-    }
 
     private static async Task<IResult> UnclaimAsync(
         Guid tenantId, Guid id, UnclaimTaskRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

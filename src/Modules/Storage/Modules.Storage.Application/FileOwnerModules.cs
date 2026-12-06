@@ -34,6 +34,8 @@ public static class FileOwnerModules
             [FileOwnerType.HrDocument] = TenantModuleKeys.Hr,
             [FileOwnerType.WmsEvidence] = TenantModuleKeys.Wms,
             [FileOwnerType.WmsExport] = TenantModuleKeys.Wms,
+            [FileOwnerType.StoreIcon] = TenantModuleKeys.Store,
+            [FileOwnerType.StoreMobileBanner] = TenantModuleKeys.Store,
         }.ToFrozenDictionary();
 
     public static TenantModuleKey? ModuleOf(FileOwnerType ownerType) => ByOwnerType[ownerType];

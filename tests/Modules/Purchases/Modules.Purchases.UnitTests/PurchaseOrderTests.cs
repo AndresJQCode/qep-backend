@@ -101,6 +101,49 @@ public sealed class PurchaseOrderTests
             () => OrderIn(PurchaseOrderStatus.Draft).RecordEmail(PurchaseOrderEmailStatus.Sent, "a@b.co", Now));
 
     [Fact]
+    public void SendAutoConfirmedLeavesTheOrderConfirmedAsRequested()
+    {
+        var order = Order(lines: [Line(quantity: 2m, unitCost: 10m), Line(quantity: 1m, unitCost: 5m)]);
+        var later = Now.AddHours(1);
+        var sender = Guid.CreateVersion7();
+
+        var confirmed = order.SendAutoConfirmed(sender, later);
+
+        Assert.True(confirmed);
+        Assert.Equal(PurchaseOrderStatus.Confirmed, order.Status);
+        Assert.False(order.ConfirmedWithChanges);
+        Assert.All(order.Lines, line => Assert.Equal(PurchaseOrderLineStatus.Unchanged, line.Status));
+        Assert.Equal(
+            [PurchaseOrderStatus.Draft, PurchaseOrderStatus.Sent, PurchaseOrderStatus.Confirmed],
+            order.History.Select(entry => entry.Status));
+        Assert.Equal([sender, sender], order.History.Skip(1).Select(entry => entry.MemberId));
+        Assert.Equal(3, order.Version);
+    }
+
+    [Fact]
+    public void SendAutoConfirmedLeavesTheOrderSentWhenALineHasNoCost()
+    {
+        var order = Order(lines: [Line(), Line()]);
+        // Una orden externa siempre guarda costo (D-7): la línea sin costo se simula con reflexión para probar la defensa.
+        typeof(PurchaseOrderLine).GetProperty(nameof(PurchaseOrderLine.UnitCost))!.SetValue(order.Lines[1], null);
+
+        var confirmed = order.SendAutoConfirmed(MemberId, Now.AddHours(1));
+
+        Assert.False(confirmed);
+        Assert.Equal(PurchaseOrderStatus.Sent, order.Status);
+        Assert.Equal([PurchaseOrderStatus.Draft, PurchaseOrderStatus.Sent], order.History.Select(entry => entry.Status));
+    }
+
+    [Fact]
+    public void SendAutoConfirmedOnALinkedOrderThrowsLikeSend()
+    {
+        var order = LinkedOrder();
+
+        Assert.Throws<InvalidOperationException>(() => order.SendAutoConfirmed(MemberId, Now));
+        Assert.Equal(PurchaseOrderStatus.Draft, order.Status);
+    }
+
+    [Fact]
     public void SendMovesDraftToSentAndAppendsHistory()
     {
         var order = Order();

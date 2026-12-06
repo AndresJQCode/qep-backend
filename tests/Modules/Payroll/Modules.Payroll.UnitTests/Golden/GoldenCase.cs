@@ -30,7 +30,9 @@ public sealed record GoldenInput(
     IReadOnlyList<DeductionInput>? Deductions,
     IReadOnlyList<RecurringInput>? Recurring,
     MonthAccumulators? Prior,
-    IReadOnlyList<VacationInput>? Vacations = null)
+    IReadOnlyList<VacationInput>? Vacations = null,
+    IReadOnlyList<AbsenceInput>? Absences = null,
+    IReadOnlyList<CompensatedVacationInput>? CompensatedVacations = null)
 {
     public EngineInput ToEngineInput(LegalValueSet legal) =>
         new(
@@ -47,7 +49,9 @@ public sealed record GoldenInput(
             Deductions ?? [],
             Recurring ?? [],
             Prior ?? MonthAccumulators.Empty,
-            Vacations ?? []);
+            Vacations ?? [],
+            Absences ?? [],
+            CompensatedVacations ?? []);
 }
 
 public sealed record GoldenExpected(

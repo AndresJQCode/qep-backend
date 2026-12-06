@@ -139,6 +139,17 @@ internal sealed class FakeExternalOrderWriter : IExternalOrderWriter
         return Task.FromResult(ByExternalKey.GetValueOrDefault((tenantId, source, externalKey)));
     }
 
+    /// <summary>Spec 2026-12-05 §6: lo que pidió borrar <c>customers/redact</c>, por llamada.</summary>
+    public List<(Guid TenantId, OrderSource Source, IReadOnlyCollection<string> Keys)> Redacted { get; } = [];
+
+    public Task<int> RedactBrowserIpAsync(
+        Guid tenantId, OrderSource source, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        Calls++;
+        Redacted.Add((tenantId, source, externalKeys));
+        return Task.FromResult(externalKeys.Count);
+    }
+
     /// <summary>Lo que lee el recorrido de la historia previa, por pedido; el que no está no existe (<c>null</c>).</summary>
     public Dictionary<(Guid TenantId, Guid OrderId), ExternalShippingState> ShippingStates { get; } = [];
 

@@ -88,7 +88,8 @@ internal sealed class StoreSettingsFixture : IAsyncDisposable
             ["primaryColor"] = "#FFD400",
             ["onPrimaryColor"] = null,
             ["accentTextColor"] = null,
-            ["bannerFileId"] = null,
+            ["desktopBannerFileId"] = null,
+            ["mobileBannerFileId"] = null,
             ["bannerText"] = null,
             ["dataPolicyUrl"] = "https://demo.test/politica",
             ["pricingMode"] = "RetailOnly",
@@ -163,24 +164,64 @@ internal sealed class StoreSettingsFixture : IAsyncDisposable
     public static async Task<string> CodeAsync(HttpResponseMessage response) =>
         (string)(await JsonAsync(response))["code"]!;
 
-    /// <summary>Una imagen de cualquier dueño, ya disponible; con <paramref name="published"/> también en el bucket público.</summary>
-    public async Task<Guid> SeedImageAsync(FileOwnerType owner, bool published)
+    /// <summary>
+    /// Una imagen de cualquier dueño, ya disponible; con <paramref name="published"/> también en el bucket público, en
+    /// <see cref="PublicKeyOf"/>. <paramref name="tenant"/> arma el caso de otro tenant.
+    /// </summary>
+    public async Task<Guid> SeedImageAsync(FileOwnerType owner, bool published, Guid? tenant = null)
     {
+        var tenantId = tenant ?? Tenant;
         await using var scope = Factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IFileResourceRepository>();
         var now = DateTimeOffset.UtcNow;
         var file = FileResource.CreatePendingUpload(
-            FileResourceId.New(), Tenant, Tenant, owner, "banner.png", "image/png", 1024, $"staging/{Guid.CreateVersion7():N}", now);
+            FileResourceId.New(), tenantId, tenantId, owner, "banner.png", "image/png", 1024, $"staging/{Guid.CreateVersion7():N}", now);
         file.CompleteUpload("checksum", 1024, now);
         file.MarkClean(now);
         if (published)
         {
-            file.Publish($"public/{Guid.CreateVersion7():N}.png", now);
+            file.Publish(PublicKeyOf(file.Id.Value, tenantId), now);
         }
 
         repository.Add(file);
         await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
         return file.Id.Value;
+    }
+
+    /// <summary>La clave pública con que <see cref="SeedImageAsync"/> publica una imagen.</summary>
+    public static string PublicKeyOf(Guid fileId, Guid? tenant = null) =>
+        $"tenants/{(tenant ?? Tenant):N}/media/{fileId:N}/original.png";
+
+    /// <summary>
+    /// Spec 2026-12-05: un icono de la app ya procesado, con sus variantes <c>icon-192</c>, <c>icon-512</c> e <c>icon-180</c>; con
+    /// <paramref name="published"/> también en el bucket público. <paramref name="owner"/> y <paramref name="tenant"/> arman los casos que
+    /// no sirven de icono (un banner, otro tenant).
+    /// </summary>
+    public async Task<Guid> SeedIconAsync(bool published, FileOwnerType owner = FileOwnerType.StoreIcon, Guid? tenant = null)
+    {
+        var tenantId = tenant ?? Tenant;
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IFileResourceRepository>();
+        var now = DateTimeOffset.UtcNow;
+        var id = FileResourceId.New();
+        var file = FileResource.CreatePendingUpload(
+            id, tenantId, tenantId, owner, "icono.webp", "image/webp", 1024, $"staging/{Guid.CreateVersion7():N}", now);
+        file.CompleteUpload("checksum", 1024, now);
+        file.AddVariant("thumbnail", $"files/{id.Value:N}/variants/thumbnail.webp", "image/webp", 320, 320, 512);
+        foreach (var (name, side) in new[] { ("icon-192", 192), ("icon-512", 512), ("icon-180", 180) })
+        {
+            file.AddVariant(name, $"files/{id.Value:N}/variants/{name}.png", "image/png", side, side, 2048);
+        }
+
+        file.MarkClean(now);
+        if (published)
+        {
+            file.Publish($"tenants/{tenantId:N}/media/{id.Value:N}/original.webp", now);
+        }
+
+        repository.Add(file);
+        await scope.ServiceProvider.GetRequiredService<IStorageUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        return id.Value;
     }
 
     public async Task<List<string>> SubdomainHostnamesAsync(Guid tenant)

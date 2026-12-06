@@ -43,6 +43,15 @@ public sealed class UpdateVariantProfileValidatorTests
     [InlineData("Serial")]
     public void EveryTrackingNameIsValid(string tracking) => Assert.True(Validate(Valid with { Tracking = tracking }).IsValid);
 
+    // Spec serie §14: una serie no tiene lote, vencimiento ni fracción.
+    [Fact]
+    public void ASerialVariantCannotTrackExpiry() =>
+        AssertInvalid(Valid with { Tracking = "Serial", TracksExpiry = true }, "TracksExpiry");
+
+    [Fact]
+    public void ASerialVariantCannotHaveDecimals() =>
+        AssertInvalid(Valid with { Tracking = "Serial", BaseUomPrecision = 2 }, "BaseUomPrecision");
+
     [Theory]
     [InlineData(-1)]
     [InlineData(7)]

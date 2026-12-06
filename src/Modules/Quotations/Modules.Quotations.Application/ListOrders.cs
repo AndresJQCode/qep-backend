@@ -66,7 +66,20 @@ public sealed record OrderListItemDto(
     /// <summary>Mayorista fase 3: número de la orden y aprobación; null fuera de un pedido mayorista.</summary>
     OrderListWholesaleDto? Wholesale = null,
     /// <summary>Ver <see cref="OrderDto.Kind"/>.</summary>
-    string Kind = "Standard");
+    string Kind = "Standard",
+    /// <summary>Cómo llamó la tienda al envío (<see cref="Order.ExternalShippingTitle"/>); en la respuesta viaja dentro de
+    /// <c>shipping</c>, como en el detalle (spec 2026-12-05 §2.1).</summary>
+    string? ExternalShippingTitle = null,
+    /// <summary><see cref="Order.BrowserIp"/> tal como se guardó (spec 2026-12-05 §2.1).</summary>
+    string? BrowserIp = null,
+    /// <summary>Pedidos del tenant con la misma IP en los 30 días hasta la fecha de éste, él incluido; null sin IP
+    /// (spec 2026-12-05 §2.3). Resuelto por página.</summary>
+    int? BrowserIpOrderCount = null,
+    /// <summary>El nombre de la tienda de Shopify de la que vino; null en otro origen o sin conexión (spec 2026-12-05 §3.4).
+    /// Resuelto por página.</summary>
+    string? StoreName = null,
+    /// <summary>Ver <see cref="OrderDto.PaymentMode"/>.</summary>
+    string PaymentMode = OrderPaymentModes.Prepaid);
 
 /// <summary><c>PendingWholesaleApprovals</c>: el aviso «N pedidos de distribuidores esperan tu aprobación» (adenda), con los
 /// filtros vigentes salvo el de estado.</summary>
@@ -82,7 +95,8 @@ public sealed class ListOrdersHandler(
     IQuotationRepository quotationRepository,
     IQuotationCustomerLookup customerLookup,
     IQuotationAdvisorLookup advisorLookup,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IOrderStoreNameLookup storeNameLookup)
     : IQueryHandler<ListOrdersQuery, OrderPage>
 {
     public async Task<OrderPage> HandleAsync(
@@ -149,7 +163,8 @@ public sealed class ListOrdersHandler(
             cancellationToken);
 
         var items = await OrderListing.ToListItemsAsync(
-            customerLookup, advisorLookup, quotationRepository, repository, query.TenantId, rows, cancellationToken);
+            customerLookup, advisorLookup, quotationRepository, repository, storeNameLookup, query.TenantId, rows,
+            cancellationToken);
         return new OrderPage(items, total, page, pageSize, pendingWholesaleApprovals);
     }
 }

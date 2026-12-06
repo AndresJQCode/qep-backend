@@ -22,7 +22,9 @@ public static class EngineInputFactory
         IReadOnlyDictionary<Guid, decimal> appliedBefore,
         IReadOnlySet<Guid> retiredConcepts,
         MonthAccumulators prior,
-        IReadOnlyList<VacationInput> vacations)
+        IReadOnlyList<VacationInput> vacations,
+        IReadOnlyList<AbsenceInput> absences,
+        IReadOnlyList<CompensatedVacationInput>? compensatedVacations = null)
     {
         ArgumentNullException.ThrowIfNull(employee);
         ArgumentNullException.ThrowIfNull(eligibility);
@@ -60,9 +62,11 @@ public static class EngineInputFactory
             Overtime(mine, concepts),
             Incomes(mine, concepts),
             Deductions(mine, concepts),
-            RecurringOf(employee.EmployeeId, recurring, appliedBefore, retiredConcepts, concepts),
+            RecurringOf(employee.EmployeeId, period.Half, recurring, appliedBefore, retiredConcepts, concepts),
             prior,
-            vacations);
+            vacations,
+            absences,
+            compensatedVacations ?? []);
     }
 
     private static List<OvertimeInput> Overtime(List<PeriodInput> inputs, ConceptCatalogSnapshot concepts) => inputs
@@ -97,9 +101,11 @@ public static class EngineInputFactory
         .Select(input => new DeductionInput(input.ConceptId, Require(concepts, input.ConceptId).Name, input.Amount ?? 0m))
         .ToList();
 
-    // Only active, not exhausted ones of a concept that is not retired (decision 5); the order is fixed (creation, then id) so the fingerprint never depends on the database.
+    // Only active, not exhausted ones of a concept that is not retired (decision 5) and whose frequency covers this half (spec 2026-12-03);
+    // the order is fixed (creation, then id) so the fingerprint never depends on the database.
     private static List<RecurringInput> RecurringOf(
         Guid employeeId,
+        PayrollHalf half,
         IReadOnlyList<RecurringConcept> recurring,
         IReadOnlyDictionary<Guid, decimal> appliedBefore,
         IReadOnlySet<Guid> retiredConcepts,
@@ -111,7 +117,7 @@ public static class EngineInputFactory
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id.Value))
         {
-            if (retiredConcepts.Contains(item.ConceptId))
+            if (retiredConcepts.Contains(item.ConceptId) || !item.AppliesIn(half))
             {
                 continue;
             }

@@ -68,9 +68,10 @@ public sealed class WarehouseTaskRecoveryTests
 
         // Otra persona no la reclama, y nada la saca del estado salvo su reclamante o un supervisor.
         Assert.Throws<TaskTransitionException>(() => task.Claim(TaskWorld.OtherMember, TaskWorld.Device, Expired));
-        Assert.Throws<TaskTransitionException>(() => task.Hold(Supervisor, null, Expired));
-        Assert.Throws<TaskTransitionException>(() => task.Unassign(Supervisor, Expired));
-        // Spec §6.2 y §6.4: cancelarla con mercancía en la mano es 422 wms.task.stock_in_hand, no una transición inválida.
+        // Spec §5.3, §6.2 y §6.4: retenerla, desasignarla o cancelarla con mercancía en la mano es 422 wms.task.stock_in_hand, no una
+        // transición inválida.
+        Assert.Equal(2, Assert.Throws<TaskStockInHandException>(() => task.Hold(Supervisor, null, Expired)).QuantityInHand);
+        Assert.Equal(2, Assert.Throws<TaskStockInHandException>(() => task.Unassign(Supervisor, Expired)).QuantityInHand);
         var stockInHand = Assert.Throws<TaskStockInHandException>(() => task.Cancel("ya no", Supervisor, Expired));
         Assert.Equal(2, stockInHand.QuantityInHand);
         Assert.Throws<TaskTransitionException>(() => task.Publish(Supervisor, Expired));

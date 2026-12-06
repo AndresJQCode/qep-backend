@@ -122,6 +122,13 @@ internal sealed partial class WmsUnitOfWork(
             $"SELECT pg_advisory_xact_lock({WmsLockNamespace}, hashtext({key}))", cancellationToken);
     }
 
+    public void DiscardPendingChanges()
+    {
+        dbContext.ChangeTracker.Clear();
+        _taskNotices.Clear();
+        balanceChanges.ClearStaged();
+    }
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Antes de guardar: lo que el cambio dejó en la historia sólo se ve mientras es Added, y la instantánea de «antes» sólo mientras EF
@@ -587,6 +594,12 @@ internal sealed partial class WmsUnitOfWork(
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.LotCodeIndex))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The lot was created by another request.", exception);
+        }
+        // Spec serie §5.3.4: dos recepciones (o altas) registraron la misma serie a la vez. La otra ya la puso en stock.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.SerialUnitIndex))
+        {
+            throw new WmsDomainException(
+                WmsErrorCodes.SerialAlreadyInStock, "Esa serie ya está en el inventario: revisa el número.", exception);
         }
         // Último recurso: el lock bloqueante de la numeración serializa las propuestas, así que sólo llega si algo numeró por fuera.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AdjustmentNumberIndex))

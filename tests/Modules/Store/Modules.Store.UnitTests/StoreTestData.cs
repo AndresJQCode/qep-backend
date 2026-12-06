@@ -28,15 +28,20 @@ internal static class StoreTestData
         string? primaryCurrency = "COP",
         IReadOnlyList<string>? countries = null,
         Guid? advisorMembershipId = null,
-        bool showPrices = true) =>
+        bool showPrices = true,
+        Guid? iconFileId = null,
+        Guid? desktopBannerFileId = null,
+        Guid? mobileBannerFileId = null) =>
         new(
             slug,
             Name: null,
             PrimaryColor: "#1F4FD8",
             OnPrimaryColor: null,
             AccentTextColor: null,
-            BannerFileId: null,
+            DesktopBannerFileId: desktopBannerFileId,
+            MobileBannerFileId: mobileBannerFileId,
             BannerText: null,
+            IconFileId: iconFileId,
             Contact: new StoreContact(null, null, null, null, null, null),
             DataPolicyUrl: policy,
             PricingMode: StorePricingMode.RetailOnly,

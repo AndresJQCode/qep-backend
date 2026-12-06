@@ -27,8 +27,13 @@ public sealed record LedgerEntry
         DateTimeOffset? reversesOccurredAt = null,
         string? overrideReason = null,
         Guid? serialUnitId = null,
-        Guid? carriesReservation = null)
+        Guid? carriesReservation = null,
+        IReadOnlyList<Guid>? serialUnitIds = null)
     {
+        if (serialUnitId is not null && serialUnitIds is { Count: > 0 })
+        {
+            throw new ArgumentException("Pass the serial as serialUnitId or inside serialUnitIds, not both.", nameof(serialUnitIds));
+        }
         if (quantity <= 0)
         {
             throw new WmsDomainException(WmsErrorCodes.MovementQuantityInvalid, "La cantidad del movimiento tiene que ser mayor que cero.");
@@ -62,7 +67,7 @@ public sealed record LedgerEntry
         ReversesMovementId = reversesMovementId;
         ReversesOccurredAt = reversesOccurredAt?.ToUniversalTime();
         OverrideReason = overrideReason;
-        SerialUnitId = serialUnitId;
+        SerialUnitIds = serialUnitId is { } single ? [single] : serialUnitIds is null ? [] : [.. serialUnitIds];
         CarriesReservation = carriesReservation;
     }
 
@@ -87,7 +92,12 @@ public sealed record LedgerEntry
 
     public string? OverrideReason { get; }
 
-    public Guid? SerialUnitId { get; }
+    /// <summary>
+    /// Spec serie §5.1: las series que mueve la entrada, una por unidad. Una entrada por fila de reserva, no una por serie: las cuentas del
+    /// ledger (deltas, reservas llevadas) siguen por entrada, y sólo la escritura se abre en un movimiento de cantidad 1 por serie. Vacía
+    /// en una variante sin serie, y en una por serie sólo si el origen es una placa que viaja entera (§5.4: el ledger le asigna sus series).
+    /// </summary>
+    public IReadOnlyList<Guid> SerialUnitIds { get; }
 
     /// <summary>
     /// T5 D-11: el id de la asignación abierta (<see cref="Reservation"/> con ubicación) que viaja con la mercancía. En la misma
@@ -119,6 +129,6 @@ public sealed record LedgerEntry
             originalMovementId,
             originalOccurredAt,
             overrideReason,
-            original.SerialUnitId);
+            serialUnitIds: original.SerialUnitIds);
     }
 }

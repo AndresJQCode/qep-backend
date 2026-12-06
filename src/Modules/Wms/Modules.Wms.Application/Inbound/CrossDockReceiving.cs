@@ -43,10 +43,12 @@ public sealed class CrossDockReceiving(
     IExecutionContext executionContext,
     WmsNumberingDay numberingDay)
 {
+    // splitBudget: cuántas partes puede dejar partidas el cruce, lo que sobra del tope del lote del ledger (ver CrossDockPlanner).
     public async Task<CrossDockPlanning> PlanAsync(
         InboundDocument document,
         IReadOnlyList<ReceiptAllocation> allocations,
         Func<ReceiptAllocation, Lot?> lotOf,
+        int splitBudget,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -54,10 +56,12 @@ public sealed class CrossDockReceiving(
         ArgumentNullException.ThrowIfNull(allocations);
         ArgumentNullException.ThrowIfNull(lotOf);
 
-        // Sólo lo esperado: ni cuarentena, ni dañado, ni sobrante (no-meta del spec).
+        // Sólo lo esperado: ni cuarentena, ni dañado, ni sobrante (no-meta del spec). Tampoco lo de una placa (T3b D-4): espera en el muelle.
         var received = allocations
             .Select((allocation, index) => (Allocation: allocation, Index: index))
-            .Where(entry => entry.Allocation.Kind == ReceiptAllocationKind.Received && entry.Allocation.Quantity > 0m)
+            .Where(entry => entry.Allocation.Kind == ReceiptAllocationKind.Received
+                && entry.Allocation.Quantity > 0m
+                && entry.Allocation.HandlingUnitId is null)
             .ToList();
         if (received.Count == 0)
         {
@@ -102,7 +106,8 @@ public sealed class CrossDockReceiving(
                     ])),
             ],
             rules,
-            today);
+            today,
+            splitBudget);
         if (plan.Slices.Count == 0)
         {
             return CrossDockPlanning.None;

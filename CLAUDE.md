@@ -10,8 +10,9 @@ contenedora, que es local, no está versionado y puede no existir en un clon nue
 ## Topología
 
 `qep-backend` y `qep-frontend` son **repositorios git independientes**, cada uno con su
-remoto y **su propio developer**. La carpeta que los contiene **no es un repositorio**. Nunca
-se commitea desde ahí.
+remoto. Desde el 2026-12-04 el owner es el único developer de todos los repos de QEP: lo que
+los separa es el repo, no la persona. La carpeta que los contiene **no es un repositorio**.
+Nunca se commitea desde ahí.
 
 **Que el checkout hermano exista no alcanza: hay que verificar en qué rama está.** El
 2026-08-11 se leyó `qep-frontend` estando ese repo en `feature/catalog`, nueve commits detrás
@@ -85,12 +86,15 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   resuelve el `clientId` por el hash de la clave, así que compartirla mezclaría las pruebas de
   un desarrollador con el tráfico real en sus logs, y rotarla obligaría a tocar producción.
 
-- **IMPORTANTE: una migración nunca borra datos** (decisión del owner, 2026-12-02: «no se puede eliminar datos en
-  migraciones»). Si parece necesario, **no se escribe: se alerta al owner** con la tabla y lo que se perdería, y se espera
-  su respuesta. Cuenta como borrar `DELETE`, `TRUNCATE`, quitar una tabla o columna, acortar o convertir una columna con
-  pérdida y un `UPDATE` que pise un valor guardado. También frena los `DROP` de «Migraciones de contrato pendientes» de
-  `docs/estado.md`. **Antes de cada merge con migraciones y de cada despliegue** se revisan todas las nuevas y se le
-  informa el resultado al owner, aunque ninguna borre.
+- **IMPORTANTE: el `Up` de una migración nunca borra datos** (decisión del owner, 2026-12-02: «no se puede eliminar
+  datos en migraciones»; acotada al `Up` el 2026-12-03: «admite en down los drop y delete lo que no quiero es que en un
+  deploy me borre datos o información de registros de la tabla eso debe ser revisado por mi»). Lo que corre en un
+  despliegue es el `Up`. Si parece necesario borrar ahí, **no se escribe: se alerta al owner** con la tabla y lo que se
+  perdería, y se espera su respuesta. Cuenta como borrar `DELETE`, `TRUNCATE`, quitar una tabla o columna, acortar o
+  convertir una columna con pérdida y un `UPDATE` que pise un valor guardado. También frena los `DROP` de «Migraciones
+  de contrato pendientes» de `docs/estado.md`, que van en un `Up`. **El `Down` sí puede** traer `DROP` y `DELETE`: sólo
+  corre en un rollback manual, nunca en un despliegue. **Antes de cada merge con migraciones y de cada despliegue** se
+  revisan todos los `Up` nuevos y se le informa el resultado al owner, aunque ninguno borre.
 - **TDD obligatorio.** RED antes que GREEN, con evidencia literal de ambos.
 - **No inventar.** Campos, estados, rutas, permisos, roles y códigos de error deben existir en
   el código. Lo que falte se registra explícitamente como decisión pendiente, no se asume.
@@ -179,8 +183,8 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
 y se mandan con `-d "@archivo.json"`. Git Bash está instalado y es alternativa válida, pero se
 ofrece después de la versión de PowerShell.
 
-Esto vive acá y no en un archivo compartido porque **este repo tiene su propio developer**:
-declarar su entorno en su repo no le impone nada al del frontend.
+Esto vive acá y no en un archivo compartido porque **este repo se clona solo**: su
+`CLAUDE.md` tiene que bastarse sin la carpeta contenedora, que no está versionada.
 
 ## Cómo se escriben los mensajes
 
@@ -339,6 +343,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`storage-r2`](.claude/rules/storage-r2.md) | Storage y Cloudflare R2: AWSSDK v4, CORS del bucket privado, `AccessDenied` por la IP del token, URLs prefirmadas (`AbsoluteUri`, escapado en HTML) |
 | [`tenancy-y-servicios`](.claude/rules/tenancy-y-servicios.md) | Tenancy, Identidad, contratos de servicio y API externa: registro de tenant, roles asignables, módulo billing, claves de API |
 | [`siigo`](.claude/rules/siigo.md) | Siigo (facturación de pedidos): registro legal de facturas, DIAN apagado por defecto, retenciones, `error_detail`, bloqueo de marca manual y anulación |
+| [`coordinadora`](.claude/rules/coordinadora.md) | Coordinadora (guías de un pedido): contrato legacy sin verificar (V-1 a V-5), sin reenvío de guías, una cuenta por tenant, probador sin credenciales, recaudo apagado |
 | [`wms`](.claude/rules/wms.md) | WMS (bodegas, ledger y saldos): ledger inmutable, clave de `stock_balances`, particiones, ventana de `occurredAt`, idempotencia |
 | [`rrhh`](.claude/rules/rrhh.md) | RRHH (empleados, contratos y sus PDF): tablas con `document_file_id` en `IHrDocumentUsage`, `HrDocument` sólo `Deleted` por la purga, caminos que sueltan un PDF |
 
@@ -358,12 +363,14 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   que cierra la rama, una vez por rama o por lote de ramas, no el implementador ni el owner. No se corre el proyecto de
   integración completo de cada módulo tocado. Dos corridas de integración a la vez sólo con el visto bueno del owner;
   para esperar turno, `scripts\turno.ps1` del plugin.
-- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, de noche o antes
-  de llevar `develop` a `main` (decisión del owner, 2026-12-01). **No se lanza en el PC de desarrollo en horas de
-  trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la tarjeta de estado de las
-  pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7
-  (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con al menos 12 GB de RAM y el plugin `qcode-dev-ai`
-  (`turno.ps1`, `tablero-pruebas.ps1`).
+- **La suite completa** (`.\scripts\run-all-tests.ps1`) corre **en el Mac del owner, sobre `develop`**, **a mano**
+  cuando el owner la pide, sin horario fijo; siempre antes de llevar `develop` a `main` (decisión del owner, 2026-12-01;
+  el 2026-12-05 dejó de ir atada a la noche: «no debería estar sesgado a correr por la noche»). **No se lanza en el PC de
+  desarrollo en horas de trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la
+  tarjeta de estado de las pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El
+  Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, un motor de contenedores con al menos 12 GB
+  de RAM (hoy Kiri, con `run-all-tests.ps1 -Engine Kiri`) y el
+  plugin `qcode-dev-ai` (`turno.ps1`, `tablero-pruebas.ps1`).
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
 

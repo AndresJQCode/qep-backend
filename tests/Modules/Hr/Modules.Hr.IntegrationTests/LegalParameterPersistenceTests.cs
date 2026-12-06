@@ -86,6 +86,12 @@ public sealed class LegalParameterPersistenceTests : IClassFixture<LegalParamete
         Assert.Equal(
             1_750_905m,
             values.Single(row => row.Key == LegalParameterKey.Smmlv && row.EffectiveFrom == new DateOnly(2026, 1, 1)).Value);
+
+        // R-1 (spec 2026-12-03, ausencias): AddGeneralIllnessRates sólo amplía el CHECK. Una fila sembrada por la migración la leería
+        // un pod viejo, que no conoce la clave y responde 500; las dos las carga el operador por la consola.
+        Assert.DoesNotContain(
+            values,
+            row => row.Key is LegalParameterKey.GeneralIllnessFirst90DaysRate or LegalParameterKey.GeneralIllnessAfter90DaysRate);
     }
 
     [Fact]

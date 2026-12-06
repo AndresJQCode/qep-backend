@@ -92,6 +92,12 @@ data:
   Notifications__AppBaseUrl: "#{NOTIFICATIONS_APP_BASE_URL}#"
   Notifications__Infobip__BaseUrl: "#{NOTIFICATIONS_INFOBIP_BASE_URL}#"
   Notifications__Infobip__SenderEmail: "#{NOTIFICATIONS_INFOBIP_SENDER_EMAIL}#"
+  # Spec 2026-12-04 (push FCM en producción): la imagen trae "off" por defecto; producción declara "fcm" fijo, mismo criterio
+  # que Notifications__EmailProvider. El JSON de la cuenta de servicio está en prod-secret.yaml. Si falta la variable
+  # NOTIFICATIONS_PUSH_FCM_PROJECT_ID en el grupo Backend-prod, el token llega literal y NotificationsOptionsValidator deja el
+  # pod en crash-loop, a propósito: mejor que arrancar con el push roto.
+  Notifications__Push__Provider: "fcm"
+  Notifications__Push__Fcm__ProjectId: "#{NOTIFICATIONS_PUSH_FCM_PROJECT_ID}#"
   # Identificadores, no credenciales. El par de claves de R2 está en prod-secret.yaml.
   Storage__R2__AccountId: "#{STORAGE_R2_ACCOUNT_ID}#"
   Storage__R2__Bucket: "#{STORAGE_R2_BUCKET}#"

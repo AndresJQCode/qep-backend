@@ -155,7 +155,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         {
             table.HasCheckConstraint(
                 "CK_tenant_modules_module_key",
-                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','wms','projects')");
+                "module_key IN ('catalog','customers','companies','quotations','orders','reporting','pos','messaging','pipeline','shopify','automations','suppliers','billing','developer','loans','store','ai','copilot','support','purchases','wholesale','siigo','hr','payroll','scheduling','wms','projects','coordinadora')");
             table.HasCheckConstraint(
                 "CK_tenant_modules_source",
                 "source IN ('backfill','signup','seed','manual','operator','invitation')");
@@ -192,6 +192,10 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         module.Property(value => value.StatusChangedAt)
             .HasColumnName("status_changed_at")
             .HasDefaultValueSql("now()");
+        // Spec 2026-12-05: aditiva. HasDefaultValue(false) para que un pod viejo que inserta sin la columna no falle durante el rollout.
+        module.Property(value => value.HiddenInMenu)
+            .HasColumnName("hidden_in_menu")
+            .HasDefaultValue(false);
         module.HasOne<Tenant>().WithMany()
             .HasForeignKey(value => value.TenantId)
             .OnDelete(DeleteBehavior.Cascade);

@@ -61,7 +61,7 @@ internal static class FileResourceMapping
                     variant.Width,
                     variant.Height,
                     variant.SizeBytes,
-                    VariantPublicUrl(resource, variant, publicStorage)))
+                    FilePublicUrls.VariantUrlOf(resource, variant.Name, publicStorage)))
                 .ToArray(),
             resource.CreatedAt);
 
@@ -71,11 +71,5 @@ internal static class FileResourceMapping
         resource.Status is not FileResourceStatus.Purged
         && resource.PublicStorageKey is { } key && storage?.IsConfigured == true
             ? storage.GetUrl(key)
-            : null;
-
-    private static string? VariantPublicUrl(
-        FileResource resource, FileVariant variant, IPublicObjectStorage? storage) =>
-        resource.PublicStorageKey is { } key && storage?.IsConfigured == true
-            ? storage.GetUrl(StorageKey.PublicVariantFor(key, variant))
             : null;
 }

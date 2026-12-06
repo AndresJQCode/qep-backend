@@ -306,11 +306,15 @@ public static class OrderEndpoints
         order.Total,
         order.Source,
         order.ExternalReference,
-        ShippingResponse.From(order.Shipping),
+        OrderShippingResponse.From(order.Shipping, order.ExternalShippingTitle),
         order.OrderDate,
         order.RequiresShipping,
         order.Wholesale,
-        order.Kind);
+        order.Kind,
+        order.BrowserIp,
+        order.BrowserIpOrderCount,
+        order.StoreName,
+        order.PaymentMode);
 
     private static async Task<IResult> GetOrderAsync(
         Guid tenantId,
@@ -424,7 +428,7 @@ public static class OrderEndpoints
             new CreateOrderCommand(
                 tenantId, request.ClientId, request.PaymentMethod, request.Notes, request.IsRetail,
                 request.GlobalScaleFloor, request.Parties, request.BillingAccount, ToAdditions(request.Items),
-                request.PaymentProofs, request.Shipping, ToGiftAdditions(request.Gifts)),
+                request.PaymentProofs, request.Shipping, ToGiftAdditions(request.Gifts), request.PaymentMode),
             cancellationToken);
         return Results.Created(
             $"/api/v1/tenants/{tenantId}/orders/{detail.Order.Id}",
@@ -442,7 +446,8 @@ public static class OrderEndpoints
             new PreviewOrderQuery(
                 tenantId, request.ClientId, request.PaymentMethod, request.Notes, request.IsRetail,
                 request.GlobalScaleFloor, request.Parties, request.BillingAccount, ToAdditions(request.Items),
-                request.PaymentProofs, request.Shipping, request.BillingCompanyId, ToGiftAdditions(request.Gifts)),
+                request.PaymentProofs, request.Shipping, request.BillingCompanyId, ToGiftAdditions(request.Gifts),
+                request.PaymentMode),
             cancellationToken);
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
     }
@@ -495,7 +500,8 @@ public static class OrderEndpoints
                 tenantId, orderId, expectedVersion, items, proofs, request.Notes, request.GlobalScaleFloor,
                 request.IsRetail, request.Shipping, request.Billing, request.WithholdingTaxRateIds, request.BillingAccount,
                 OperationCityChoices.From(request.OperationCityId, "order"), request.WithholdingPercentages,
-                request.ClearedWithholdingTypes, request.OrderDate, ToGiftAdditions(request.Gifts), request.Delivery),
+                request.ClearedWithholdingTypes, request.OrderDate, ToGiftAdditions(request.Gifts), request.Delivery,
+                request.PaymentMode),
             cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{detail.Order.Version}\"";
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
@@ -555,7 +561,7 @@ public static class OrderEndpoints
                 request.Shipping, request.Billing, request.WithholdingTaxRateIds, request.BillingAccount,
                 OperationCityChoices.From(request.OperationCityId, "order"), request.WithholdingPercentages,
                 request.ClearedWithholdingTypes, request.OrderDate, request.BillingCompanyId,
-                ToGiftAdditions(request.Gifts), request.Delivery),
+                ToGiftAdditions(request.Gifts), request.Delivery, request.PaymentMode),
             cancellationToken);
         return Results.Ok(await composer.ComposeAsync(tenantId, detail, cancellationToken));
     }

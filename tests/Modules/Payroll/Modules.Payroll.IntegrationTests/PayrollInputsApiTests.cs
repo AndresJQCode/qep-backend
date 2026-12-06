@@ -110,6 +110,28 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Tarjeta B3BOggCG: la columna «Novedades» muestra el neto capturado, también antes de liquidar; nulo sin novedades.
+    [Fact]
+    public async Task ThePeriodRowsCarryTheInputsTotalBeforeLiquidating()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var withoutInputs = EmployeeIdOf(await HireAsync(scene.Tenant, scene.Setup, "1003"));
+        var body = InputsBody(
+            overtime: [new { conceptId = ExtraDay, hours = 4.5m }],
+            incomes: [new { conceptId = Commissions, amount = 500_000m, salaryConstitutive = true }],
+            deductions: [new { conceptId = OtherDeduction, amount = 20_000m }]);
+        await OkAsync(await PutInputsAsync(scene, body, $"\"{await VersionOfAsync(scene)}\""));
+
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{scene.PeriodId}", Ct));
+
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("period").GetProperty("totals").ValueKind);
+        var rows = detail.GetProperty("employees").EnumerateArray().ToDictionary(row => row.GetProperty("employeeId").GetGuid());
+        Assert.Equal(480_000m, rows[scene.EmployeeId].GetProperty("inputsTotal").GetDecimal());
+        Assert.False(rows[withoutInputs].GetProperty("hasInputs").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, rows[withoutInputs].GetProperty("inputsTotal").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task TheAnswerCarriesTheNewVersion()
     {
@@ -305,6 +327,29 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
         Assert.True(HasError(problem, "overtime[0].hours"));
         Assert.True(HasError(problem, "overtime[1].conceptId"));
         Assert.True(HasError(problem, "incomes[0].salaryConstitutive"));
+        scene.Tenant.Dispose();
+    }
+
+    // Spec 2026-12-03: a social benefit is never salary nor occasional (CST art. 128).
+    [Fact]
+    public async Task SeverancePaymentSalaryConstitutiveIs422()
+    {
+        var scene = await NewSceneAsync(_fixture);
+
+        var response = await PutInputsAsync(
+            scene,
+            InputsBody(incomes:
+            [
+                new { conceptId = Modules.Payroll.Domain.SystemConcepts.SeverancePaymentId, amount = 1_200_000m, salaryConstitutive = (bool?)true },
+                new { conceptId = Modules.Payroll.Domain.SystemConcepts.SeveranceInterestPaymentId, amount = 144_000m, salaryConstitutive = (bool?)false, occasional = true },
+            ]),
+            $"\"{await VersionOfAsync(scene)}\"");
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "incomes[0].salaryConstitutive"));
+        Assert.True(HasError(problem, "incomes[1].occasional"));
         scene.Tenant.Dispose();
     }
 

@@ -82,7 +82,8 @@ internal static class OrderMapping
         order.InvoiceNumber,
         order.IsEditable,
         order.Kind.ToString(),
-        ProjectScopeDto.From(order.ProjectScope, order.Currency));
+        ProjectScopeDto.From(order.ProjectScope, order.Currency),
+        order.PaymentMode.ToString());
 
     /// <summary>Mayorista fase 3: el vínculo del pedido con la orden del distribuidor; null fuera de un pedido mayorista.</summary>
     public static OrderWholesaleState? WholesaleOf(Order order) =>
@@ -112,13 +113,19 @@ internal static class OrderMapping
         order.FreightAmount,
         order.FreightTaxPercentage,
         order.FreightSubtotal,
-        order.FreightTaxAmount,
-        order.CashOnDelivery);
+        order.FreightTaxAmount);
 
     // requiresShipping llega resuelto por página: la búsqueda del listado no trae las líneas, así que order.Items acá
-    // está vacía y order.RequiresShipping diría siempre true.
+    // está vacía y order.RequiresShipping diría siempre true. El conteo por IP y el nombre de la tienda también llegan
+    // resueltos por página (spec 2026-12-05 §2.3 y §3.4).
     public static OrderListItemDto ToListItemDto(
-        this Order order, string? quotationNumber, string? clientName, string? advisorName, bool requiresShipping) => new(
+        this Order order,
+        string? quotationNumber,
+        string? clientName,
+        string? advisorName,
+        bool requiresShipping,
+        int? browserIpOrderCount = null,
+        string? storeName = null) => new(
         order.Id.Value,
         order.OrderNumber,
         order.QuotationId?.Value,
@@ -141,14 +148,12 @@ internal static class OrderMapping
         order.OrderDate,
         requiresShipping,
         WholesaleOf(order) is { } wholesale ? new OrderListWholesaleDto(wholesale.PurchaseOrderNumber, wholesale.Approval) : null,
-        order.Kind.ToString());
-
-    public static OrderHistoryEntryDto ToDto(this OrderHistoryEntry entry) => new(
-        entry.Id.Value,
-        entry.EventType.ToString(),
-        entry.EventAt,
-        entry.MemberId?.Value,
-        entry.Details);
+        order.Kind.ToString(),
+        order.ExternalShippingTitle,
+        order.BrowserIp,
+        order.BrowserIp is null ? null : browserIpOrderCount,
+        storeName,
+        order.PaymentMode.ToString());
 
     private static QuotationPartyDto ToDto(OrderParty party) => new(
         party.Id.Value,

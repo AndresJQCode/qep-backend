@@ -416,6 +416,55 @@ public sealed partial class QuotationTemplateTests
         Assert.DoesNotContain("Presupuesto", text, StringComparison.Ordinal);
     }
 
+    // Owner 2026-12-05: con una cuenta en dólares la tabla no decía la moneda. Cada celda de dinero lleva el símbolo,
+    // igual que los totales. Los importes de la línea no coinciden con ningún total para que éstos no satisfagan el assert.
+    [Fact]
+    public async Task TheItemsTablePrintsTheSymbolInEveryMoneyCellOfAQuotationWithoutDiscount()
+    {
+        var text = await RenderedTextAsync(Minimal() with
+        {
+            Items = [new QuotationPdfLine("Tornillo hexagonal 3/8", 2m, 17.25m, 0m, 17.25m, 34.5m)],
+        });
+
+        Assert.Contains("US$ 17,25", text, StringComparison.Ordinal);
+        Assert.Contains("US$ 34,50", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheItemsTablePrintsTheSymbolInEveryMoneyCellOfAQuotationWithDiscount()
+    {
+        var text = await RenderedTextAsync(Minimal() with
+        {
+            Items = [new QuotationPdfLine("Tornillo hexagonal 3/8", 2m, 20m, 10m, 18m, 36m)],
+        });
+
+        Assert.Contains("US$ 20,00", text, StringComparison.Ordinal);
+        Assert.Contains("US$ 18,00", text, StringComparison.Ordinal);
+        Assert.Contains("US$ 36,00", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheItemsTablePrintsTheSymbolInEveryMoneyCellOfAnOrder()
+    {
+        var text = await RenderedTextAsync(Minimal() with
+        {
+            Kind = QuotationPdfKind.Order,
+            Items = [new QuotationPdfLine("Tornillo hexagonal 3/8", 2m, 20m, 10m, 18m, 36m)],
+        });
+
+        Assert.Contains("US$ 18,00", text, StringComparison.Ordinal);
+        Assert.Contains("US$ 36,00", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheTemplateCompilesWithLargeDollarAmountsInTheItemsTable()
+    {
+        var items = new[] { new QuotationPdfLine("Tornillo hexagonal 3/8 con un nombre largo de producto", 1234m, 1234567.89m, 10m, 1111111.1m, 1371111087.4m) };
+        await AssertCompilesAsync(Minimal() with { Items = items });
+        await AssertCompilesAsync(Minimal() with { Items = items, Kind = QuotationPdfKind.Order });
+        await AssertCompilesAsync(Complete() with { Symbol = "US$", Decimals = 2, Items = items });
+    }
+
     // Spec 2026-10-23 D-R1: los separadores del tenant viajan en `data`; sin tocarlos, los colombianos.
     [Fact]
     public async Task ThePayloadCarriesTheSeparators()

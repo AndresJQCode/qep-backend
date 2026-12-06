@@ -6,7 +6,8 @@ namespace Modules.Wms.Application;
 /// <summary>
 /// Un conteo que no entró a <c>receipt_counts</c> y viaja en el <c>raw_payload</c> de una novedad: el de un <c>LateCount</c> (llegó con
 /// la recepción ya cerrada) y el de un <c>LotMissing</c> cuando se completa el lote. Va en camelCase, como la acción rechazada de un
-/// <c>SyncConflict</c>. <c>ToCounted</c> lo vuelve la entrada del reparto de <see cref="ReceiptAllocator"/>.
+/// <c>SyncConflict</c>. <c>ToCounted</c> lo vuelve la entrada del reparto de <see cref="ReceiptAllocator"/>. <c>HandlingUnitId</c> (T3b §5.5)
+/// es la placa del conteo; falta en los payloads anteriores a T3b, que se leen como suelto.
 /// </summary>
 public sealed record ReceivingCountPayload(
     Guid VariantId,
@@ -18,7 +19,9 @@ public sealed record ReceivingCountPayload(
     bool LotUnknown,
     IReadOnlyList<Guid> PhotoFileIds,
     DateTimeOffset CountedAt,
-    Guid CountedBy)
+    Guid CountedBy,
+    Guid? HandlingUnitId = null,
+    string? Serial = null)
 {
     public ReceiptCondition ConditionValue => Enum.Parse<ReceiptCondition>(Condition);
 
@@ -43,7 +46,34 @@ public sealed record ReceivingCountPayload(
     }
 
     public CountedQuantity ToCounted() =>
-        new(null, CountedBy, new ReceiptCountKey(VariantId, SourceLineId, LotCode, ExpiresOn, ConditionValue, LotUnknown), Delta, PhotoFileIds ?? []);
+        new(null, CountedBy, new ReceiptCountKey(VariantId, SourceLineId, LotCode, ExpiresOn, ConditionValue, LotUnknown, HandlingUnitId), Delta, PhotoFileIds ?? [], Serial);
+}
+
+/// <summary>
+/// Spec serie §6.1 (T3b §5.5): las series de una parte del reparto que abrió novedad (<c>OverReceipt</c>, <c>UnexpectedItem</c>,
+/// <c>DamagedOnReceipt</c>), en su <c>raw_payload</c>. Resolverla mueve cada serie: el ledger exige la serie de cada unidad.
+/// </summary>
+public sealed record ReceivingSerialsPayload(IReadOnlyList<string> Serials)
+{
+    public string ToJson() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
+
+    /// <summary>Las series del payload, o vacío si la novedad no las trae (una variante sin serie, o un payload de otra forma).</summary>
+    public static IReadOnlyList<string> SerialsOf(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ReceivingSerialsPayload>(json, JsonSerializerOptions.Web)?.Serials ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
 }
 
 /// <summary>A qué línea del documento cuenta un conteo (spec T3a, decisión 1 del plan): la que nombra, o, si no nombra ninguna, la

@@ -452,6 +452,28 @@ internal sealed class FakeOrderWriter(FakeUnitOfWork unitOfWork) : IShopifyOrder
 
     public Func<Exception>? OnCreate { get; set; }
 
+    /// <summary>Spec 2026-12-05 §6: cada borrado de IP pedido, con cuántos guardados había al llamarlo.</summary>
+    public List<(Guid TenantId, IReadOnlyCollection<string> Keys, int SavesSoFar)> Redactions { get; } = [];
+
+    /// <summary>Corre al recibir el borrado, antes de responder: deja mirar lo que había en ese momento.</summary>
+    public Action? BeforeRedact { get; set; }
+
+    /// <summary>Hace lanzar el borrado, como un fallo de Quotations.</summary>
+    public Func<Exception>? OnRedact { get; set; }
+
+    public Task<int> RedactBrowserIpAsync(Guid tenantId, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        Redactions.Add((tenantId, [.. externalKeys], unitOfWork.Saves));
+        Log.Add("redact");
+        BeforeRedact?.Invoke();
+        if (OnRedact is { } fail)
+        {
+            throw fail();
+        }
+
+        return Task.FromResult(externalKeys.Count);
+    }
+
     public Task<ShopifyOrderWriteResult> CreateAsync(ShopifyOrderDraft draft, CancellationToken cancellationToken)
     {
         Creates.Add((draft, unitOfWork.Saves));

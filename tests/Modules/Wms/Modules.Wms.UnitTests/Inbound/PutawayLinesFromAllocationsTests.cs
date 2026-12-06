@@ -57,6 +57,21 @@ public sealed class PutawayLinesFromAllocationsTests
     }
 
     [Fact]
+    public void WhatWasReceivedInsideAHandlingUnitWaitsInTheDock()
+    {
+        // T3b D-4: lo de una placa no genera Putaway (T4 mueve sólo suelto); espera en el muelle a T4b.
+        var lines = PutawayLines.FromAllocations(
+            [
+                Allocation(ReceiptAllocationKind.Received, VariantA, 4),
+                Allocation(ReceiptAllocationKind.Received, VariantA, 6) with { HandlingUnitId = Guid.NewGuid() },
+            ],
+            LotOf);
+
+        var line = Assert.Single(lines);
+        Assert.Equal((VariantA, 4m), (line.VariantId, line.Quantity));
+    }
+
+    [Fact]
     public void QuarantineAndDamagedGenerateNothing()
     {
         var lines = PutawayLines.FromAllocations(

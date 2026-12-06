@@ -1,0 +1,138 @@
+{
+  "name": "vacation-compensated-during-employment",
+  "source": "synthetic",
+  "description": "Vacaciones compensadas en dinero durante el contrato (CST art. 189): 7,5 días pagados el sábado 5 de diciembre. Pagan caja, ICBF y SENA, no salud, pensión ni ARL; no quitan días trabajados y salen del costo empresa (D-1).",
+  "legal": "legal/2026-11-01.json",
+  "covers": [
+    "WorkedDaysRule",
+    "SalaryRule",
+    "MonthIncomeRule",
+    "TransportAllowanceRule",
+    "IbcRule",
+    "EmployeeDeductionsRule",
+    "EmployerContributionsRule",
+    "ProvisionsRule",
+    "PayrollEngine",
+    "CompensatedVacationRule"
+  ],
+  "input": {
+    "employeeId": "11111111-1111-1111-1111-111111111111",
+    "period": {
+      "start": "2026-12-01",
+      "end": "2026-12-15",
+      "half": "First"
+    },
+    "settings": {
+      "transportFrequency": "Biweekly",
+      "transportCapBase": "SalaryOnly",
+      "overtimeBase": "SalaryOnly",
+      "exonerated": false
+    },
+    "contractStart": "2025-01-01",
+    "salaries": [
+      {
+        "effectiveDate": "2025-01-01",
+        "monthlyAmount": 3000000,
+        "teleworker": false
+      }
+    ],
+    "workplace": {
+      "name": "Sede principal",
+      "riskClass": "I",
+      "highRiskPension": false
+    },
+    "compensatedVacations": [
+      {
+        "vacationId": "01900000-0000-7000-8000-000000000c01",
+        "paymentDate": "2026-12-05",
+        "days": 7.5,
+        "salaryAtPayment": 3000000,
+        "salaryRecordDate": "2025-01-01"
+      }
+    ]
+  },
+  "expected": {
+    "workedDays": 15,
+    "vacationDays": 0,
+    "finalSettlementPending": false,
+    "negativeNet": false,
+    "lines": [
+      {
+        "code": "salary",
+        "amount": 1500000
+      },
+      {
+        "code": "vacation_compensation:01900000-0000-7000-8000-000000000c01",
+        "amount": 750000
+      },
+      {
+        "code": "transport_allowance",
+        "amount": 124548
+      },
+      {
+        "code": "ibc",
+        "amount": 1500000
+      },
+      {
+        "code": "health_employee",
+        "amount": 60000
+      },
+      {
+        "code": "pension_employee",
+        "amount": 60000
+      },
+      {
+        "code": "health_employer",
+        "amount": 127500
+      },
+      {
+        "code": "pension_employer",
+        "amount": 180000
+      },
+      {
+        "code": "arl",
+        "amount": 7900
+      },
+      {
+        "code": "compensation_fund",
+        "amount": 90000
+      },
+      {
+        "code": "icbf",
+        "amount": 67500
+      },
+      {
+        "code": "sena",
+        "amount": 45000
+      },
+      {
+        "code": "severance",
+        "amount": 135325
+      },
+      {
+        "code": "severance_interest",
+        "amount": 16245
+      },
+      {
+        "code": "premium",
+        "amount": 135325
+      },
+      {
+        "code": "vacation",
+        "amount": 62550
+      }
+    ],
+    "net": 2254548,
+    "employerCost": 2491893
+  },
+  "notes": [
+    "vacation_compensation = al peso(3 000 000 × 7,5 ÷ 30) = 750 000; la quincena conserva sus 15 días: salary = 3 000 000 ÷ 30 × 15 = 1 500 000",
+    "transport_allowance = al peso(249 095 ÷ 30 × 15 = 124 547,5) = 124 548",
+    "ibc = devengo salarial 1 500 000 (la compensada no entra: L-2); health_employee = pension_employee = 1 500 000 × 0,04 = 60 000",
+    "no exonerada: health_employer = techo100(1 500 000 × 0,085) = 127 500; pension_employer = 180 000; arl = techo100(1 500 000 × 0,00522 = 7 830) = 7 900",
+    "base de parafiscales = 1 500 000 + 750 000 = 2 250 000 (L-4): caja 90 000, ICBF 67 500, SENA 45 000",
+    "provisiones sobre 1 500 000 + 124 548 = 1 624 548 (L-9: la compensada no entra): cesantías 135 325, intereses 16 245, prima 135 325; vacaciones = 1 500 000 × 0,0417 = 62 550",
+    "devengado = 2 374 548; deducciones = 120 000; net = 2 254 548",
+    "employerCost = 2 374 548 − 750 000 (D-1) + aportes 517 900 + provisiones 349 445 = 2 491 893"
+  ]
+}

@@ -65,7 +65,7 @@ public sealed class OpenInboundDocumentHandler(
     public async Task<OpenedInboundDocument> HandleAsync(OpenInboundDocumentCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptPerform, ct: cancellationToken);
+        await authorization.EnsureAsync(executionContext, command.TenantId, WmsPermissions.ReceiptManage, ct: cancellationToken);
         await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
@@ -74,12 +74,16 @@ public sealed class OpenInboundDocumentHandler(
         await provisioner.EnsureAsync(command.TenantId, cancellationToken);
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync($"inbound-source:{command.SourceType}:{command.SourceId:N}", cancellationToken);
+        // Candado de tenant compartido con «apagar la recepción»: y se vuelve a mirar la compuerta ya con él, porque la de arriba pudo
+        // leerse justo antes de que un PUT la apagara. Sin esto quedaba un documento Open con la recepción apagada.
+        await unitOfWork.LockAsync(ReceivingGate.ToggleLockKey(command.TenantId), cancellationToken);
+        await gate.EnsureEnabledAsync(command.TenantId, cancellationToken);
 
         var existing = await documents.FindOpenBySourceAsync(command.TenantId, command.SourceType, command.SourceId, cancellationToken);
         if (existing is not null)
         {
             await authorization.EnsureAsync(
-                executionContext, command.TenantId, WmsPermissions.ReceiptPerform, existing.OwnerId, existing.WarehouseId, cancellationToken);
+                executionContext, command.TenantId, WmsPermissions.ReceiptManage, existing.OwnerId, existing.WarehouseId, cancellationToken);
             var current = await composer.ComposeAsync(existing, cancellationToken);
             receipts.Record(current);
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -88,7 +92,7 @@ public sealed class OpenInboundDocumentHandler(
 
         var owner = await owners.GetSelfAsync(command.TenantId, cancellationToken);
         await authorization.EnsureAsync(
-            executionContext, command.TenantId, WmsPermissions.ReceiptPerform, owner.Id.Value, command.WarehouseId, cancellationToken);
+            executionContext, command.TenantId, WmsPermissions.ReceiptManage, owner.Id.Value, command.WarehouseId, cancellationToken);
         var warehouse = await warehouses.GetAsync(command.TenantId, new WarehouseId(command.WarehouseId), cancellationToken)
             ?? throw WmsNotFound.Warehouse(command.WarehouseId);
         // Una bodega inactiva no recibe (decisión del owner, 2026-11-28, spec 6.1): 422 con su propio código, no 404.

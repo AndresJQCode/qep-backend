@@ -89,7 +89,8 @@ Assert-Equal "cero pruebas" $false (Test-StepPassed -Result ([pscustomobject]@{ 
 Assert-Equal "con fallas" $false (Test-StepPassed -Result ([pscustomobject]@{ Total = 3; Passed = 2; Failed = 1 }) -ExitCode 1)
 Assert-Equal "exit distinto de cero" $false (Test-StepPassed -Result $ok -ExitCode 1)
 
-$tmp = Join-Path $env:TEMP ("trx-" + [guid]::NewGuid())
+# GetTempPath y no $env:TEMP: en el Mac TEMP no existe (allá es TMPDIR) y Join-Path falla con la ruta nula.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("trx-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null
 Assert-Equal "directorio sin trx" $true ($null -eq (Read-TrxResult -Directory $tmp))
 @'
@@ -249,6 +250,24 @@ $me = $live | Where-Object ProcessId -eq $PID
 Assert-Equal "procesos portables: el actual aparece" $true ($null -ne $me)
 Assert-Equal "procesos portables: nombre con .exe como en Windows" $true ([string]$me.Name -like '*.exe')
 Assert-Equal "procesos portables: ruta y fecha" $true ([bool]$me.ExecutablePath -and $me.CreationDate -is [datetime])
+
+$docker = Get-ContainerEngine -Engine Docker -OnWindows $true
+Assert-Equal "motor docker: dotnet test sin variables" "" ($docker.TestArguments -join ",")
+Assert-Equal "motor docker: docker info sin contexto" "" ($docker.InfoArguments -join ",")
+Assert-Equal "motor docker: aviso de Docker Desktop" $true ($docker.Unavailable -like "*Docker Desktop*")
+$kiri = Get-ContainerEngine -Engine Kiri -OnWindows $true
+# Testcontainers (Docker.DotNet) sólo acepta la forma corta del npipe; el CLI de docker, sólo la de cuatro barras, que
+# viaja en su contexto `kiri`.
+Assert-Equal "motor kiri: DOCKER_HOST para Testcontainers" "-e,DOCKER_HOST=npipe://./pipe/kiri" ($kiri.TestArguments -join ",")
+Assert-Equal "motor kiri: docker info por su contexto" "--context,kiri" ($kiri.InfoArguments -join ",")
+Assert-Equal "motor kiri: aviso de kiri" $true ($kiri.Unavailable -like "*Kiri*")
+# En el Mac Kiri expone un socket Unix bajo ~/.kiri; esa forma la aceptan tanto Testcontainers como el CLI.
+$kiriMac = Get-ContainerEngine -Engine Kiri -OnWindows $false -KiriSocket "/Users/dev/.kiri/run/docker.sock"
+Assert-Equal "motor kiri en el Mac: DOCKER_HOST al socket unix" "-e,DOCKER_HOST=unix:///Users/dev/.kiri/run/docker.sock" ($kiriMac.TestArguments -join ",")
+Assert-Equal "motor kiri en el Mac: docker info por su contexto" "--context,kiri" ($kiriMac.InfoArguments -join ",")
+Assert-Equal "motor kiri en el Mac: nombre" "Kiri" $kiriMac.Name
+$kiriDefault = Get-ContainerEngine -Engine Kiri -OnWindows $false
+Assert-Equal "motor kiri en el Mac: socket por defecto en el home" "-e,DOCKER_HOST=unix://$(Join-Path $HOME '.kiri/run/docker.sock')" ($kiriDefault.TestArguments -join ",")
 
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green

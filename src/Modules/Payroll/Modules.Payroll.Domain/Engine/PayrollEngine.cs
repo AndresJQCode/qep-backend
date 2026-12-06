@@ -8,7 +8,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.12.1";
+    public const string Version = "2026.12.4";
 
     public static EmployeeLiquidation Liquidate(EngineInput input)
     {
@@ -17,9 +17,10 @@ public static class PayrollEngine
 
         var worked = WorkedDaysRule.Compute(input.Period, input.ContractStart, input.ContractEndedOn);
         var vacations = VacationDaysRule.Compute(input, worked);
-        var salary = SalaryRule.Compute(input, worked, vacations);
+        var absences = AbsenceDaysRule.Compute(input, worked);
+        var salary = SalaryRule.Compute(input, worked, vacations, absences);
         var incomes = IncomeRule.Compute(input);
-        var recurring = RecurringConceptRule.Compute(input, worked, vacations);
+        var recurring = RecurringConceptRule.Compute(input, worked, vacations, absences.Days);
         var salaryIncome = incomes.SalaryIncome + recurring.SalaryIncome;
         var nonSalaryIncome = incomes.NonSalaryIncome + recurring.NonSalaryIncome;
 
@@ -27,10 +28,12 @@ public static class PayrollEngine
         var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, prior.SalaryIncome + salaryIncome);
         var month = MonthIncomeRule.Compute(
             input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
-        var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations);
+        var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations, absences.Days);
         var vacationPay = VacationPayRule.Compute(input);
+        var compensated = CompensatedVacationRule.Compute(input);
+        var absencePay = AbsencePayRule.Compute(input, absences);
 
-        var ibc = IbcRule.Compute(input, worked, vacations, salary.Line.Amount, month);
+        var ibc = IbcRule.Compute(input, worked, vacations, salary.Line.Amount, month, absences, absencePay, compensated.Total);
         var workerLines = new List<PayrollLine>(EmployeeDeductionsRule.Compute(input, ibc, vacations));
         if (SolidarityFundRule.Compute(input, salary.SalaryInForce, ibc, vacations) is { } solidarity)
         {
@@ -40,12 +43,20 @@ public static class PayrollEngine
         var otherDeductions = DeductionRule.Compute(input);
         var employer = EmployerContributionsRule.Compute(input, ibc, month);
         var provisions = ProvisionsRule.Compute(
-            input, salary.Line.Amount, transport.Line.Amount, overtime.Total, salaryIncome, vacations.ServiceValue);
+            input,
+            salary.Line.Amount,
+            transport.Line.Amount,
+            overtime.Total,
+            salaryIncome,
+            vacations.ServiceValue,
+            absencePay.ServiceValue);
 
         // Fixed order (I-11): Earning, Info, Deduction, EmployerContribution, Provision; inside a group, the contract's code table
         // (a recurring deduction sits before health_employee there).
         var lines = new List<PayrollLine> { salary.Line };
         lines.AddRange(vacationPay.Lines);
+        lines.AddRange(compensated.Lines);
+        lines.AddRange(absencePay.Lines);
         lines.Add(transport.Line);
         lines.AddRange(overtime.Lines);
         lines.AddRange(incomes.Lines);
@@ -68,7 +79,7 @@ public static class PayrollEngine
         lines.AddRange(provisions);
 
         var summary = PayrollSummary.From(lines);
-        var workedDays = worked.Days - vacations.Days;
+        var workedDays = worked.Days - vacations.Days - absences.Days;
         var accumulators = new MonthAccumulators(
             prior.WorkedDays + workedDays,
             prior.SalaryRaw + salary.Raw,
@@ -88,7 +99,9 @@ public static class PayrollEngine
             prior.CompensationFund + summary.CompensationFund,
             prior.Icbf + summary.Icbf,
             prior.Sena + summary.Sena,
-            month.OccasionalIncomeMonth);
+            month.OccasionalIncomeMonth,
+            absencePay.Month,
+            prior.CompensatedVacationPay + compensated.Total);
 
         return new EmployeeLiquidation(
             input.EmployeeId,
@@ -100,7 +113,8 @@ public static class PayrollEngine
             accumulators,
             Version,
             vacations.Days,
-            advance.Photos);
+            advance.Photos,
+            absences.Days);
     }
 
     private static decimal Of(IEnumerable<PayrollLine> lines, string code) =>

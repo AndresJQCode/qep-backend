@@ -335,21 +335,235 @@ public sealed class StoreSettingsHandlerTests
         Assert.Equal("B-222", saved.Currencies[0].BillingAccount.AccountNumber);
     }
 
+    private static readonly StoreBannerImageDto NoImage = new(null, null);
+
+    // Spec 2026-12-05 (banner de escritorio y de celular): cada versión se valida con su propio puerto y su propio código. Un banner de
+    // escritorio no sirve de celular ni al revés: la regla del dueño la decide el puerto de cada versión.
     [Fact]
-    public async Task ABannerThatIsNotAPublicStoreImageIsRejectedAndAPublicOneSaves()
+    public async Task ADesktopBannerThatIsNotADesktopBannerIsRejectedWithItsOwnCode()
     {
         var rig = new SettingsRig();
-        var banner = Guid.NewGuid();
+        var mobileOnly = Guid.NewGuid();
+        rig.Files.MobileBanners[mobileOnly] = "https://cdn.test/mobile.webp";
 
         Assert.Equal(
-            StoreErrorCodes.BannerInvalid,
-            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(bannerFileId: banner)), Ct)));
-
-        rig.Files.PublicImages[banner] = "https://cdn.test/banner.png";
-        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(bannerFileId: banner)), Ct);
-
-        Assert.Equal(new StoreBannerDto(banner, "https://cdn.test/banner.png", null), saved.Banner);
+            StoreErrorCodes.DesktopBannerInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: Guid.NewGuid())), Ct)));
+        Assert.Equal(
+            StoreErrorCodes.DesktopBannerInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: mobileOnly)), Ct)));
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Audit.Entries);
     }
+
+    [Fact]
+    public async Task AMobileBannerThatIsNotAMobileBannerIsRejectedWithItsOwnCode()
+    {
+        var rig = new SettingsRig();
+        var desktopOnly = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktopOnly] = "https://cdn.test/desktop.webp";
+
+        Assert.Equal(
+            StoreErrorCodes.MobileBannerInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(mobileBannerFileId: Guid.NewGuid())), Ct)));
+        Assert.Equal(
+            StoreErrorCodes.MobileBannerInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(mobileBannerFileId: desktopOnly)), Ct)));
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task BothBannerVersionsSaveWithTheirUrlsAndAreAuditedByName()
+    {
+        var rig = new SettingsRig();
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        rig.Files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+        await rig.UpdateHandler().HandleAsync(Update(Body()), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body(desktopBannerFileId: desktop, mobileBannerFileId: mobile), version: 1), Ct);
+
+        Assert.Equal(
+            new StoreBannerDto(
+                null,
+                new StoreBannerImageDto(desktop, "https://cdn.test/desktop.webp"),
+                new StoreBannerImageDto(mobile, "https://cdn.test/mobile.webp")),
+            saved.Banner);
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(["desktopBannerFileId", "mobileBannerFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // null o ausente es «sin imagen» en esa versión, y la otra se conserva.
+    [Fact]
+    public async Task ANullVersionRemovesOnlyThatOneAndKeepsTheOther()
+    {
+        var rig = new SettingsRig();
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        rig.Files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+        await rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: desktop, mobileBannerFileId: mobile)), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: desktop), version: 1), Ct);
+
+        Assert.Equal(new StoreBannerImageDto(desktop, "https://cdn.test/desktop.webp"), saved.Banner.Desktop);
+        Assert.Equal(NoImage, saved.Banner.Mobile);
+        Assert.Equal(["mobileBannerFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // Simétrico: cambiar sólo la versión de escritorio también sube la versión de la tienda y se audita por su nombre.
+    [Fact]
+    public async Task ChangingOnlyTheDesktopBannerBumpsTheVersionAndIsAuditedByName()
+    {
+        var rig = new SettingsRig();
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        rig.Files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+        await rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: desktop, mobileBannerFileId: mobile)), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(mobileBannerFileId: mobile), version: 1), Ct);
+
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(NoImage, saved.Banner.Desktop);
+        Assert.Equal(new StoreBannerImageDto(mobile, "https://cdn.test/mobile.webp"), saved.Banner.Mobile);
+        Assert.Equal(["desktopBannerFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // BFF: las dos versiones viajan siempre, aunque vayan vacías, para que la pantalla no adivine cuál falta.
+    [Fact]
+    public async Task WithoutBannersBothVersionsTravelEmpty()
+    {
+        var rig = new SettingsRig();
+        await rig.UpdateHandler().HandleAsync(Update(Body()), Ct);
+
+        var read = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.Equal(new StoreBannerDto(null, NoImage, NoImage), read.Banner);
+    }
+
+    // Una versión guardada que dejó de ser una imagen pública de su dueño viaja con su id y sin URL.
+    [Fact]
+    public async Task ASavedBannerVersionThatIsNoLongerPublicComesWithoutUrl()
+    {
+        var rig = new SettingsRig();
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        rig.Files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        rig.Files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+        await rig.UpdateHandler().HandleAsync(Update(Body(desktopBannerFileId: desktop, mobileBannerFileId: mobile)), Ct);
+        rig.Files.MobileBanners.Clear();
+
+        var read = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.Equal(new StoreBannerImageDto(desktop, "https://cdn.test/desktop.webp"), read.Banner.Desktop);
+        Assert.Equal(new StoreBannerImageDto(mobile, null), read.Banner.Mobile);
+    }
+
+    // La ruta pública resuelve las dos URL, cada una con su puerto; la que falta viaja en null.
+    [Fact]
+    public async Task ThePublicStoreCarriesBothBannerUrls()
+    {
+        var desktop = Guid.NewGuid();
+        var mobile = Guid.NewGuid();
+        var files = new FakeFiles();
+        files.DesktopBanners[desktop] = "https://cdn.test/desktop.webp";
+        files.MobileBanners[mobile] = "https://cdn.test/mobile.webp";
+
+        var both = await PublicStoreAsync(files, Input(desktopBannerFileId: desktop, mobileBannerFileId: mobile));
+        var onlyDesktop = await PublicStoreAsync(files, Input(desktopBannerFileId: desktop));
+
+        Assert.Equal(new PublicBannerDto(null, "https://cdn.test/desktop.webp", "https://cdn.test/mobile.webp"), both.Banner);
+        Assert.Equal(new PublicBannerDto(null, "https://cdn.test/desktop.webp", null), onlyDesktop.Banner);
+
+        var onlyMobile = await PublicStoreAsync(files, Input(mobileBannerFileId: mobile));
+        Assert.Equal(new PublicBannerDto(null, null, "https://cdn.test/mobile.webp"), onlyMobile.Banner);
+    }
+
+    private static Task<PublicStoreDto> PublicStoreAsync(FakeFiles files, StoreSettingsInput input)
+    {
+        var log = new CallLog();
+        var store = ConfiguredStore(input);
+        store.Publish(Member, Now);
+        var domains = new FakeDomains(log) { Seeded = StoreDomain.CreateSubdomain(TenantId, "acme", "lulocrm.com", Now) };
+        var handler = new GetPublicStoreHandler(
+            new StorefrontResolver(domains, new FakeStores(log, store), new FakeTenants(), FakeTenantModules.AllEnabled()),
+            files,
+            new FakeCatalog());
+        return handler.HandleAsync(new GetPublicStoreQuery("acme.lulocrm.com"), Ct);
+    }
+
+    // Spec 2026-12-05: el icono de la app pasa por FindPublicIconAsync, que devuelve null para todo lo que no sea un icono publicado del
+    // tenant con sus tres variantes (otro tenant, un banner, uno sin publicar). Rechazado, no se guarda nada.
+    [Fact]
+    public async Task AnIconThatIsNotAPublicStoreIconIsRejectedWithoutSaving()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        // Un banner publicado no sirve de icono: la regla la decide el puerto de iconos, no el de los banners.
+        rig.Files.DesktopBanners[icon] = "https://cdn.test/banner.png";
+
+        Assert.Equal(
+            StoreErrorCodes.IconInvalid,
+            await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct)));
+
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task APublicIconSavesAndIsAuditedAsIconFileId()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body()), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon), version: 1), Ct);
+
+        Assert.Equal(new StoreIconDto(icon, "https://cdn.test/a/original.webp"), saved.Icon);
+        Assert.Equal(2, saved.Version);
+        Assert.Equal(["iconFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // null o ausente es «sin icono»: a diferencia de showPrices, no conserva lo guardado (lo fija el contrato).
+    [Fact]
+    public async Task ANullIconRemovesTheSavedOne()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct);
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: null), version: 1), Ct);
+
+        Assert.Equal(new StoreIconDto(null, null), saved.Icon);
+        Assert.Equal(["iconFileId"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
+    // Un icono guardado que dejó de ser un icono publicado viaja con su id y sin URL, como el banner.
+    [Fact]
+    public async Task ASavedIconThatIsNoLongerPublicComesWithoutUrl()
+    {
+        var rig = new SettingsRig();
+        var icon = Guid.NewGuid();
+        rig.Files.PublicIcons[icon] = Icon("a");
+        await rig.UpdateHandler().HandleAsync(Update(Body(iconFileId: icon)), Ct);
+        rig.Files.PublicIcons.Clear();
+
+        var read = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.Equal(new StoreIconDto(icon, null), read.Icon);
+    }
+
+    private static StoreIconUrls Icon(string folder) => new(
+        $"https://cdn.test/{folder}/original.webp",
+        $"https://cdn.test/{folder}/variants/icon-192.png",
+        $"https://cdn.test/{folder}/variants/icon-512.png",
+        $"https://cdn.test/{folder}/variants/icon-180.png");
 
     [Fact]
     public async Task AFeaturedCategoryThatDoesNotExistIsRejectedAndDeletedOnesDropOnRead()

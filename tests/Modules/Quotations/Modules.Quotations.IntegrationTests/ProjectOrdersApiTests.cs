@@ -28,7 +28,7 @@ public sealed class ProjectOrdersApiTests(SharedQuotationsHost sharedHost)
         // La línea tal cual, y de paso lo que el pedido de proyecto ignora: detal, piso y envío.
         var request = new SaveOrderEditsRequest(
             [new OrderEditItemRequest(setup.ServiceId, 1m)], null, "Nota nueva", GlobalScaleFloor: 6, IsRetail: true,
-            Shipping: new ShippingRequest(null, "Charged", 15_000m, false));
+            Shipping: new ShippingRequest(null, "Charged", 15_000m));
         var preview = await ReadDetailAsync(await PreviewAsync(setup, order.Id, request));
         var saved = await ReadDetailAsync(await PutAsync(setup, order.Id, order.Version, request));
 
@@ -111,7 +111,7 @@ public sealed class ProjectOrdersApiTests(SharedQuotationsHost sharedHost)
         var order = await ConvertProjectAsync(setup);
         var request = new SaveOrderEditsRequest(
             [new OrderEditItemRequest(setup.ServiceId, 1m)], null, "Con un envío mal escrito",
-            Shipping: new ShippingRequest(null, "Teleport", 15_000.123m, false));
+            Shipping: new ShippingRequest(null, "Teleport", 15_000.123m));
 
         var preview = await ReadDetailAsync(await PreviewAsync(setup, order.Id, request));
         var saved = await ReadDetailAsync(await PutAsync(setup, order.Id, order.Version, request));

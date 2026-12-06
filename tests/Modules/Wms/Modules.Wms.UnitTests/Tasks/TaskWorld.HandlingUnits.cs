@@ -10,6 +10,8 @@ internal sealed partial class TaskWorld
 
     public IHandlingUnitRepository HandlingUnitRepository() => new FakeHandlingUnits(this);
 
+    public HandlingUnitPutawayMover HandlingUnitMover() => new(HandlingUnitRepository(), Ledger(), UnitOfWork());
+
     public IOutboundOrderRepository OutboundRepository() => new FakeOutbound(this);
 
     /// <summary>Las pruebas de tareas no tienen Pack: el planificador no se alcanza.</summary>
@@ -19,7 +21,7 @@ internal sealed partial class TaskWorld
     public ExchangeCancellationReleaser ExchangeReleaser() => new(new FakeOutbound(this), null!, null!, null!, null!, null!, null!, null!, null!);
 
     private HandlingUnitDtoComposer HandlingUnitComposer() =>
-        new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this));
+        new(new FakeHandlingUnits(this), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeTasks(this), new FakeIncidents(this), SerialUnits());
 
     private sealed class FakeHandlingUnits(TaskWorld world) : IHandlingUnitRepository
     {
@@ -51,8 +53,20 @@ internal sealed partial class TaskWorld
                     .GroupBy(unit => unit.SourceId!.Value)
                     .ToDictionary(group => group.Key, group => group.Count()));
 
+        public Task<IReadOnlyDictionary<Guid, int>> CountBySourceAsync(
+            Guid tenantId, string sourceType, IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, int>>(
+                world.HandlingUnits
+                    .Where(unit => unit.TenantId == tenantId && unit.SourceType == sourceType && unit.SourceId is { } id && sourceIds.Contains(id))
+                    .GroupBy(unit => unit.SourceId!.Value)
+                    .ToDictionary(group => group.Key, group => group.Count()));
+
         public Task<IReadOnlyList<HandlingUnitContent>> ListContentsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<HandlingUnitContent>>([]);
+
+        public Task<IReadOnlyList<HandlingUnitStatusContent>> ListContentsByStatusAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<HandlingUnitStatusContent>>([]);
     }
 }

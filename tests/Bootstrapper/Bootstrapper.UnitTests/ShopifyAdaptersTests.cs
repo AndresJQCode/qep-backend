@@ -224,6 +224,20 @@ public sealed class ShopifyAdaptersTests
         Assert.Null(missing);
     }
 
+    // Spec 2026-12-05 §6: customers/redact llega a Quotations con el origen Shopify, el tenant y las claves tal cual.
+    [Fact]
+    public async Task OrderWriterRedactBrowserIpGoesToQuotationsAsShopify()
+    {
+        var writer = new FakeExternalOrderWriter();
+
+        var cleared = await OrderWriter(writer).RedactBrowserIpAsync(TenantId, ["954889:1", "954889:2"], Ct);
+
+        var call = Assert.Single(writer.Redacted);
+        Assert.Equal((TenantId, OrderSource.Shopify), (call.TenantId, call.Source));
+        Assert.Equal(["954889:1", "954889:2"], call.Keys);
+        Assert.Equal(2, cleared);
+    }
+
     [Fact]
     public async Task OrderWriterDomainExceptionReturnsRejectedWithCode()
     {
@@ -273,7 +287,7 @@ public sealed class ShopifyAdaptersTests
         Assert.Equal("#1001", sent.ExternalReference);
         Assert.Equal("123:456", sent.ExternalKey);
         Assert.Equal(OrderPaymentStatus.FullPaymentReceived, sent.PaymentStatus);
-        Assert.Equal(new ShippingDetails(carrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19, false), sent.Shipping);
+        Assert.Equal(new ShippingDetails(carrierId, "Coordinadora", FreightChargeMode.Charged, 15_000m, 19), sent.Shipping);
         Assert.Equal(new QuotationBillingAccountRequest(draft.BillingAccount.CompanyId, "Bancolombia", "CTA-1", "COP"), sent.BillingAccount);
         Assert.NotNull(sent.Parties);
         Assert.Null(sent.Parties.Billing);
@@ -285,6 +299,20 @@ public sealed class ShopifyAdaptersTests
         Assert.Equal([new ExternalOrderLine(draft.Lines[0].VariantId, draft.Lines[0].ProductId, 2m, 11_900m, 10.5m, 19)], sent.Lines);
         Assert.False(result.AlreadyExisted);
         Assert.Equal(writer.LastResult!.OrderId, result.OrderId);
+    }
+
+    // Spec 2026-12-05 §3.2: la IP del borrador de Shopify llega al de Quotations tal cual; la normaliza el dominio del pedido.
+    [Theory]
+    [InlineData("203.0.113.7")]
+    [InlineData("no-es-ip")]
+    [InlineData(null)]
+    public async Task OrderWriterCreateCarriesTheBrowserIp(string? browserIp)
+    {
+        var writer = new FakeExternalOrderWriter();
+
+        await OrderWriter(writer).CreateAsync(Draft() with { BrowserIp = browserIp }, Ct);
+
+        Assert.Equal(browserIp, Assert.Single(writer.Created).BrowserIp);
     }
 
     [Fact]
@@ -319,7 +347,10 @@ public sealed class ShopifyAdaptersTests
 
         await OrderWriter(writer).CreateAsync(draft, Ct);
 
-        Assert.Equal(OrderPaymentStatus.PaymentPending, Assert.Single(writer.Created).PaymentStatus);
+        var sent = Assert.Single(writer.Created);
+        Assert.Equal(OrderPaymentStatus.PaymentPending, sent.PaymentStatus);
+        // Sin esto, un escritor que pase Prepaid deja la guía de Coordinadora sin recaudo y ninguna prueba se entera.
+        Assert.Equal(PaymentMode.CashOnDelivery, sent.PaymentMode);
     }
 
     [Theory]

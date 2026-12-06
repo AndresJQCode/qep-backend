@@ -1,8 +1,9 @@
 namespace Modules.Messaging.Application;
 
 /// <summary>
-/// Messaging-media-reply R12: toda imagen del asesor se recomprime antes de ir a Meta (lado mayor 1600 px, JPEG q80, sin
-/// metadatos). El adaptador usa ImageSharp en Bootstrapper; Application no referencia SixLabors.
+/// Messaging-media-reply R12: toda imagen del asesor se recomprime antes de ir a Meta (lado mayor 1600 px, JPEG, sin metadatos).
+/// El adaptador de Bootstrapper pide el perfil «WhatsApp» al motor compartido (spec 2026-12-03, R0); Application no referencia
+/// SixLabors.
 /// </summary>
 public interface IMessagingImageCompressor
 {

@@ -43,4 +43,28 @@ public sealed class WmsDbContextMappingTests
         Assert.Contains("'Handling'", roles, StringComparison.Ordinal);
         Assert.Contains("'Packing'", roles, StringComparison.Ordinal);
     }
+
+    // Spec 2026-12-05 (país de la bodega) §4.5: country con default CO en la base (la fila de un pod viejo y las bodegas que ya
+    // existen quedan colombianas, D-7), city_name escrito y region_id como referencia blanda, sin FK.
+    [Fact]
+    public void TheWarehouseLocalityColumnsAreMapped()
+    {
+        using var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql("Host=localhost;Database=none", npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options);
+        var warehouse = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Warehouse))!;
+
+        var country = warehouse.FindProperty(nameof(Warehouse.Country))!;
+        Assert.Equal(
+            ("country", "character varying(2)", false, (object?)"CO"),
+            (country.GetColumnName(), country.GetColumnType(), country.IsNullable, country.GetDefaultValue()));
+
+        var cityName = warehouse.FindProperty(nameof(Warehouse.CityName))!;
+        Assert.Equal(("city_name", "character varying(120)", true), (cityName.GetColumnName(), cityName.GetColumnType(), cityName.IsNullable));
+
+        var region = warehouse.FindProperty(nameof(Warehouse.RegionId))!;
+        Assert.Equal(("region_id", "uuid", true), (region.GetColumnName(), region.GetColumnType(), region.IsNullable));
+        Assert.DoesNotContain(warehouse.GetForeignKeys(), fk => fk.Properties.Contains(region));
+    }
 }

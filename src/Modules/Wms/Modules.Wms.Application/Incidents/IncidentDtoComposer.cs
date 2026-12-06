@@ -43,7 +43,8 @@ internal static class IncidentResolutionRules
             && incident.ActualQty is > 0
             && incident.SourceTaskLineId is not null
             && incident.LocationId is not null
-            && incident.VariantId is not null
+            // T4b §5.6: la línea de placa no tiene variante; lo que se vuelve a mover es la placa entera.
+            && (incident.VariantId is not null || (incident.HandlingUnitId is not null && facts.LineTaskType == WarehouseTaskType.Putaway))
             && incident.StockStatus is not null
             && facts.LineDestination is { } destination
             && !PayloadTargetsAnotherDestination(incident.RawPayload, destination)

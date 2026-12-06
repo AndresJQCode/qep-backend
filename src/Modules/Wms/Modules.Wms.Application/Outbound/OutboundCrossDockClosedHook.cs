@@ -28,7 +28,8 @@ public sealed class OutboundCrossDockClosedHook(
     OutboundPickPlanner pickPlanner,
     OutboundPackPlanner packPlanner,
     IWmsAuditRecorder auditRecorder,
-    IExecutionContext executionContext) : ITaskClosedHook
+    IExecutionContext executionContext,
+    IIncidentRepository incidents) : ITaskClosedHook
 {
     public async Task OnClosedAsync(TaskClosed closed, CancellationToken cancellationToken)
     {
@@ -47,6 +48,11 @@ public sealed class OutboundCrossDockClosedHook(
             return;
         }
 
+        // Riesgo T8 #3 (revisión M1): una línea corta cuyo Count ya terminó sin diferencia sí tenía su mercancía y se devuelve. Si ese conteo sigue
+        // abierto, se espera a que termine bloqueando su fila (la tarea → el Count, el mismo orden del faltante que lo enlazó, y antes de task-seq):
+        // si no, el conteo vería la tarea abierta y no devolvería, y aquí la novedad todavía no estaría resuelta.
+        await CrossDockShorts.LockPendingCountsAsync(incidents, tasks, task.TenantId, [task], cancellationToken);
+        var foundByCount = await CrossDockShorts.FoundByCountAsync(incidents, task.TenantId, [task], cancellationToken);
         await tasks.LockNumberingAsync(task.TenantId, cancellationToken);
         var held = await reservations.GetManyAsync(
             task.TenantId,
@@ -66,24 +72,20 @@ public sealed class OutboundCrossDockClosedHook(
                 continue;
             }
 
-            var left = reservation.Status == ReservationStatus.Open && reservation.LocationId == line.FromLocationId.Value
-                ? reservation.Quantity
-                : 0m;
+            var released = CrossDockShorts.ReleaseAtDock(line, reservation, foundByCount);
+            var left = released?.Quantity ?? 0m;
             var (confirmed, covered) = results.GetValueOrDefault(orderLine.Id);
             results[orderLine.Id] = (confirmed + line.QuantityConfirmed, covered + line.QuantityConfirmed + left);
-            if (left == 0m)
+            if (released is null)
             {
                 continue;
             }
 
-            var key = new StockKey(
-                reservation.OwnerId, line.FromLocationId.Value, reservation.VariantId, reservation.LotId?.Value, StockStatus.Available);
-            releases[key] = releases.GetValueOrDefault(key) + left;
+            releases[released.Key] = releases.GetValueOrDefault(released.Key) + left;
             restored[orderLine.OrderLineId] = restored.GetValueOrDefault(orderLine.OrderLineId) + left;
-            reservation.Close();
-            if (line.CancelReason is not null)
+            if (released.Return is { } returned)
             {
-                returning.Add(new ReturnStock(line.FromLocationId.Value, reservation.VariantId, reservation.LotId?.Value, null, left));
+                returning.Add(returned);
             }
         }
 

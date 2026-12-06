@@ -56,6 +56,11 @@ public sealed class MigratedDatabaseTests
             start.ArgumentList.Add(argument);
         }
 
+        if (MigratedPostgres.CliDockerHost(Environment.GetEnvironmentVariable("DOCKER_HOST")) is { } cliHost)
+        {
+            start.Environment["DOCKER_HOST"] = cliHost;
+        }
+
         using var process = System.Diagnostics.Process.Start(start)!;
         var output = await process.StandardOutput.ReadToEndAsync(Ct);
         await process.WaitForExitAsync(Ct);
@@ -101,5 +106,16 @@ public sealed class MigratedDatabaseTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    // Testcontainers lee `npipe://./pipe/kiri`; el CLI de docker, sólo `npipe:////./pipe/kiri`. Lo demás se hereda tal cual.
+    [Theory]
+    [InlineData("npipe://./pipe/kiri", "npipe:////./pipe/kiri")]
+    [InlineData("npipe:////./pipe/kiri", null)]
+    [InlineData("tcp://localhost:2375", null)]
+    [InlineData(null, null)]
+    public void TheDockerCliGetsTheNamedPipeInItsOwnForm(string? dockerHost, string? expected)
+    {
+        Assert.Equal(expected, MigratedPostgres.CliDockerHost(dockerHost));
     }
 }

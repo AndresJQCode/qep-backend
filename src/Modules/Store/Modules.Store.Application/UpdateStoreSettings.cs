@@ -107,7 +107,7 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
 
 /// <summary>
 /// Orden de las comprobaciones: autorizar; forma del cuerpo; las puras (slug, URLs, monedas, países), que no tocan nada; la versión;
-/// las que consultan (slug ajeno, monedas con precio, cada cuenta, banner, categorías); y sólo entonces el dominio arma la tienda.
+/// las que consultan (slug ajeno, monedas con precio, cada cuenta, banner, icono, categorías); y sólo entonces el dominio arma la tienda.
 /// El subdominio se reemplaza en la misma unidad de trabajo que la tienda: no hay restricción en la base que garantice una sola
 /// fila <c>Subdomain</c> por tenant, así que dos guardados separados podrían dejar un hostname viejo apuntando a la tienda.
 /// </summary>
@@ -172,7 +172,9 @@ public sealed class UpdateStoreSettingsHandler(
         }
 
         var resolvedEntries = await ResolveCurrenciesAsync(command.TenantId, entries, cancellationToken);
-        await EnsureBannerAsync(command.TenantId, body.BannerFileId, cancellationToken);
+        await EnsureDesktopBannerAsync(command.TenantId, body.DesktopBannerFileId, cancellationToken);
+        await EnsureMobileBannerAsync(command.TenantId, body.MobileBannerFileId, cancellationToken);
+        await EnsureIconAsync(command.TenantId, body.IconFileId, cancellationToken);
         await EnsureCategoriesAsync(command.TenantId, body.FeaturedCategoryIds!, cancellationToken);
         // Sólo un asesor nuevo se valida: si el guardado se desactivó, el checkout ya cae al owner y conservarlo no debe trabar
         // cualquier otro cambio de los ajustes.
@@ -190,8 +192,10 @@ public sealed class UpdateStoreSettingsHandler(
             body.PrimaryColor,
             body.OnPrimaryColor,
             body.AccentTextColor,
-            body.BannerFileId,
+            body.DesktopBannerFileId,
+            body.MobileBannerFileId,
             body.BannerText,
+            body.IconFileId,
             new StoreContact(body.WhatsApp, body.Address, body.Schedule, body.InstagramUrl, body.FacebookUrl, body.TiktokUrl),
             body.DataPolicyUrl,
             StorePricingModeNames.TryParse(body.PricingMode, out var pricingMode) ? pricingMode : default,
@@ -292,12 +296,33 @@ public sealed class UpdateStoreSettingsHandler(
         return resolved;
     }
 
-    private async Task EnsureBannerAsync(Guid tenantId, Guid? fileId, CancellationToken cancellationToken)
+    // Spec 2026-12-05: cada versión del banner se valida con su puerto (que exige su dueño en Storage) y responde su propio código, para
+    // que el backoffice marque el campo que corresponde. El null único del puerto no distingue «no existe» de «no es tuyo».
+    private async Task EnsureDesktopBannerAsync(Guid tenantId, Guid? fileId, CancellationToken cancellationToken)
     {
-        if (fileId is { } id && await files.FindPublicImageAsync(tenantId, id, cancellationToken) is null)
+        if (fileId is { } id && await files.FindDesktopBannerAsync(tenantId, id, cancellationToken) is null)
         {
             throw new StoreDomainException(
-                StoreErrorCodes.BannerInvalid, "El banner debe ser una imagen pública de la tienda.");
+                StoreErrorCodes.DesktopBannerInvalid, "El banner de escritorio debe ser una imagen pública de la tienda.");
+        }
+    }
+
+    private async Task EnsureMobileBannerAsync(Guid tenantId, Guid? fileId, CancellationToken cancellationToken)
+    {
+        if (fileId is { } id && await files.FindMobileBannerAsync(tenantId, id, cancellationToken) is null)
+        {
+            throw new StoreDomainException(
+                StoreErrorCodes.MobileBannerInvalid, "El banner de celular debe ser una imagen pública de la tienda.");
+        }
+    }
+
+    // Spec 2026-12-05: se valida en cada guardado, igual que el banner. El null único del puerto no distingue «no existe» de «no es tuyo».
+    private async Task EnsureIconAsync(Guid tenantId, Guid? fileId, CancellationToken cancellationToken)
+    {
+        if (fileId is { } id && await files.FindPublicIconAsync(tenantId, id, cancellationToken) is null)
+        {
+            throw new StoreDomainException(
+                StoreErrorCodes.IconInvalid, "El icono debe ser una imagen pública de la tienda.");
         }
     }
 
@@ -325,8 +350,10 @@ public sealed class UpdateStoreSettingsHandler(
         ["primaryColor"] = store.PrimaryColor,
         ["onPrimaryColor"] = store.OnPrimaryColor,
         ["accentTextColor"] = store.AccentTextColor,
-        ["bannerFileId"] = store.BannerFileId?.ToString(),
+        ["desktopBannerFileId"] = store.DesktopBannerFileId?.ToString(),
+        ["mobileBannerFileId"] = store.MobileBannerFileId?.ToString(),
         ["bannerText"] = store.BannerText,
+        ["iconFileId"] = store.IconFileId?.ToString(),
         ["whatsApp"] = store.Contact.WhatsApp,
         ["address"] = store.Contact.Address,
         ["schedule"] = store.Contact.Schedule,

@@ -29,6 +29,13 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
             throw new InvalidOperationException(
                 "Two purchase orders got the same number; the order number counter is broken.", exception);
         }
+        // Spec 2026-12-03: dos PUT que crean el ajuste del tenant a la vez (los dos leyeron «sin fila», versión 0): la perdedora es el
+        // mismo 412 de una versión vieja, no un 500. Por nombre de la clave primaria y no sólo por 23505.
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception, PurchasesDbContext.SettingsPrimaryKey))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "The purchases settings were created by another request.", exception);
+        }
     }
 
     // Copia de SupportUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo, también el número emitido.

@@ -354,6 +354,92 @@ public sealed class ListOrdersHandlerTests
             page.Items.Select(item => (item.Wholesale!.PurchaseOrderNumber, item.Wholesale.Approval)));
     }
 
+    // Spec 2026-12-05 §2.3 (CA-6): el conteo por IP se pide una vez por página y sólo con las filas que tienen IP.
+    [Fact]
+    public async Task ListCountsTheBrowserIpOncePerPageWithOnlyTheRowsThatHaveIt()
+    {
+        var first = NewShopifyRow("PED-2026-0001", "shop-1:1001", browserIp: "203.0.113.7");
+        var second = NewShopifyRow("PED-2026-0002", "shop-1:1002", browserIp: "203.0.113.7");
+        var manual = NewRow("PED-2026-0003", ClientId);
+        var repository = new StubOrderListRepository(first, second, manual);
+        var handler = NewHandler(NewCustomerLookup(), repository);
+
+        var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(repository.BrowserIpCountRequests);
+        Assert.Equal(
+            new[] { first.Id.Value, second.Id.Value }.Order(), request.Select(id => id.Value).Order());
+        Assert.Equal(
+            [("PED-2026-0001", "203.0.113.7", 2), ("PED-2026-0002", "203.0.113.7", 2), ("PED-2026-0003", null, null)],
+            page.Items.Select(item => (item.OrderNumber, item.BrowserIp, item.BrowserIpOrderCount)));
+    }
+
+    [Fact]
+    public async Task ListDoesNotCountTheBrowserIpWhenNoRowHasIt()
+    {
+        var repository = new StubOrderListRepository(
+            NewRow("PED-2026-0001", ClientId), NewShopifyRow("PED-2026-0002", "shop-1:1002", browserIp: null));
+        var handler = NewHandler(NewCustomerLookup(), repository);
+
+        var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
+
+        Assert.Empty(repository.BrowserIpCountRequests);
+        Assert.All(page.Items, item => Assert.Equal((null, null), (item.BrowserIp, item.BrowserIpOrderCount)));
+    }
+
+    // Spec 2026-12-05 §3.4 (CA-8): el nombre de la tienda se resuelve una vez por página y sólo con las claves de Shopify;
+    // otro origen y una clave sin tienda responden null.
+    [Fact]
+    public async Task ListResolvesTheStoreNamesOncePerPageWithOnlyTheShopifyKeys()
+    {
+        var stores = new StubOrderStoreNameLookup();
+        stores.Names["shop-1:1001"] = "Mi Tienda";
+        var repository = new StubOrderListRepository(
+            NewShopifyRow("PED-2026-0001", "shop-1:1001"),
+            NewShopifyRow("PED-2026-0002", "shop-9:1002"),
+            NewRow("PED-2026-0003", ClientId));
+        var handler = NewHandler(NewCustomerLookup(), repository, storeNames: stores);
+
+        var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
+
+        var (source, keys) = Assert.Single(stores.Requests);
+        Assert.Equal(OrderSource.Shopify, source);
+        Assert.Equal(["shop-1:1001", "shop-9:1002"], keys.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [("PED-2026-0001", "Mi Tienda"), ("PED-2026-0002", null), ("PED-2026-0003", null)],
+            page.Items.Select(item => (item.OrderNumber, item.StoreName)));
+    }
+
+    [Fact]
+    public async Task ListDoesNotLookUpStoreNamesWithoutShopifyRows()
+    {
+        var stores = new StubOrderStoreNameLookup();
+        var handler = NewHandler(
+            NewCustomerLookup(), new StubOrderListRepository(NewRow("PED-2026-0001", ClientId)), storeNames: stores);
+
+        var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
+
+        Assert.Empty(stores.Requests);
+        Assert.Null(Assert.Single(page.Items).StoreName);
+    }
+
+    // Spec 2026-12-05 §2.1 (CA-9 y CA-10): el título del envío de la tienda y el modo de pago viajan en la fila.
+    [Fact]
+    public async Task ListCarriesTheExternalShippingTitleAndThePaymentMode()
+    {
+        var cashOnDelivery = NewShopifyRow(
+            "PED-2026-0001", "shop-1:1001", externalShippingTitle: "Envío estándar",
+            paymentMode: PaymentMode.CashOnDelivery);
+        var handler = NewHandler(NewCustomerLookup(), cashOnDelivery, NewRow("PED-2026-0002", ClientId));
+
+        var page = await handler.HandleAsync(NewQuery(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [("PED-2026-0001", "Envío estándar", "CashOnDelivery"), ("PED-2026-0002", null, "Prepaid")],
+            page.Items.Select(item =>
+                (item.OrderNumber, item.ExternalShippingTitle, item.PaymentMode)));
+    }
+
     private static ListOrdersQuery NewQuery() =>
         new(TenantId, null, null, null, null, null, null, null, null, Source: null, Page: 1, PageSize: 10);
 
@@ -375,13 +461,52 @@ public sealed class ListOrdersHandlerTests
     private static ListOrdersHandler NewHandler(
         StubQuotationCustomerLookup customers,
         StubOrderListRepository repository,
-        StubQuotationAdvisorLookup? advisors = null) =>
+        StubQuotationAdvisorLookup? advisors = null,
+        StubOrderStoreNameLookup? storeNames = null) =>
         new(
             repository,
             new StubQuotationRepository(AnyQuotation()),
             customers,
             advisors ?? new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
-            new StubExecutionContext(SubjectId, TenantId));
+            new StubExecutionContext(SubjectId, TenantId),
+            storeNames ?? new StubOrderStoreNameLookup());
+
+    // Un pedido de Shopify con su clave externa, del mismo cliente y la misma fecha que NewRow.
+    private static Order NewShopifyRow(
+        string orderNumber,
+        string externalKey,
+        string? browserIp = null,
+        ShippingDetails? shipping = null,
+        string? externalShippingTitle = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid) =>
+        Order.CreateExternal(
+            OrderId.New(),
+            TenantId,
+            orderNumber,
+            new OrderHeader(ClientId, AdvisorId, "COP", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty,
+            new QuotationBillingAccount
+            {
+                CompanyId = Guid.CreateVersion7(),
+                BankName = "Bancolombia",
+                AccountNumber = "7542",
+                Currency = "COP",
+            },
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 2m, 11_900m, 0m, 19)],
+            OrderPaymentStatus.PaymentPending,
+            notes: null,
+            AdvisorId,
+            [],
+            Now,
+            DateOnly.FromDateTime(Now.UtcDateTime),
+            OrderSource.Shopify,
+            "#" + orderNumber[^4..],
+            shipping ?? ShippingDetails.None,
+            externalKey,
+            externalShippingTitle,
+            OrderLineCosts.None,
+            paymentMode: paymentMode,
+            browserIp: browserIp);
 
     // Una cotización cualquiera: el doble de IQuotationRepository exige una, y los pedidos de estas
     // pruebas son manuales, así que nunca se consulta su número.

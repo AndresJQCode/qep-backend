@@ -6,11 +6,16 @@ namespace Modules.Wms.Application;
 
 /// <summary>De un ajuste aprobado a los movimientos del ledger. La ubicación virtual <c>ADJUSTMENT</c> hace de contrapartida: un delta
 /// positivo trae stock desde ella y uno negativo lo devuelve, con el mismo estado de saldo de cada lado (el ajuste cambia cuánto hay,
-/// no en qué estado está).</summary>
+/// no en qué estado está). Spec serie §6.7: <paramref name="serialUnitIds"/> trae, por id de línea, las series ya resueltas de esa línea (una
+/// entrada con todas, el ledger escribe un movimiento por serie); una línea sin entrada va sin series.</summary>
 public static class AdjustmentPosting
 {
     public static IReadOnlyList<LedgerEntry> EntriesFor(
-        Adjustment adjustment, Location adjustmentLocation, DateTimeOffset occurredAt, MovementReason reason)
+        Adjustment adjustment,
+        Location adjustmentLocation,
+        DateTimeOffset occurredAt,
+        MovementReason reason,
+        IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? serialUnitIds = null)
     {
         ArgumentNullException.ThrowIfNull(adjustment);
         ArgumentNullException.ThrowIfNull(adjustmentLocation);
@@ -35,7 +40,8 @@ public static class AdjustmentPosting
                 captured,
                 reason,
                 new LedgerDocument("Adjustment", adjustment.Id, line.Id),
-                occurredAt));
+                occurredAt,
+                serialUnitIds: serialUnitIds?.GetValueOrDefault(line.Id)));
         }
 
         return entries;

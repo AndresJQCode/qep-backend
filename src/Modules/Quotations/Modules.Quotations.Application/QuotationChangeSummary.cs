@@ -245,7 +245,7 @@ public static class QuotationChangeSummary
         // sería ruido.
         if (!after.IsStorePickup)
         {
-            AppendFreight(changes, before.Freight, after.Freight, format);
+            AppendFreight(changes, before.Freight, before.PaymentMode, after.Freight, after.PaymentMode, format);
         }
 
         if (before.BillingAccount != after.BillingAccount)
@@ -295,10 +295,15 @@ public static class QuotationChangeSummary
 
     // Spec 2026-10-17 §5.4: transportadora, modo, valor y contraentrega. El valor se dice porque es la
     // noticia, como la cantidad de una línea; cambiar a gratis o quitar el modo ya lleva el valor a 0 y no
-    // se repite.
+    // se repite. La contraentrega es el medio de pago desde el spec 2026-12-05, pero el texto es el mismo.
     // Interno porque el historial del pedido cuenta el mismo cambio con los mismos textos (OrderChangeSummary).
     internal static void AppendFreight(
-        List<string> changes, ShippingDetails before, ShippingDetails after, HistoryFormat format)
+        List<string> changes,
+        ShippingDetails before,
+        PaymentMode paymentBefore,
+        ShippingDetails after,
+        PaymentMode paymentAfter,
+        HistoryFormat format)
     {
         if (before.CarrierId != after.CarrierId)
         {
@@ -327,9 +332,9 @@ public static class QuotationChangeSummary
             }
         }
 
-        if (before.CashOnDelivery != after.CashOnDelivery)
+        if (paymentBefore != paymentAfter)
         {
-            changes.Add(after.CashOnDelivery ? "contraentrega" : "quitó la contraentrega");
+            changes.Add(paymentAfter == PaymentMode.CashOnDelivery ? "contraentrega" : "quitó la contraentrega");
         }
     }
 
@@ -397,12 +402,13 @@ public sealed record QuotationHeaderSnapshot(
     string? CarrierName = null,
     FreightChargeMode? FreightChargeMode = null,
     decimal FreightAmount = 0m,
-    bool CashOnDelivery = false,
+    PaymentMode PaymentMode = PaymentMode.Prepaid,
     ProjectScope? ProjectScope = null)
 {
-    /// <summary>Lo que el historial compara del envío. La tasa no va: no es una elección de quien edita.</summary>
+    /// <summary>Lo que el historial compara del envío. La tasa no va: no es una elección de quien edita. La contraentrega
+    /// se compara aparte, con <see cref="PaymentMode"/>.</summary>
     internal ShippingDetails Freight =>
-        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, 0, CashOnDelivery);
+        new(CarrierId, CarrierName, FreightChargeMode, FreightAmount, 0);
 
     public static QuotationHeaderSnapshot Of(Quotation quotation) => new(
         quotation.ValidUntil,
@@ -425,7 +431,7 @@ public sealed record QuotationHeaderSnapshot(
         quotation.CarrierName,
         quotation.FreightChargeMode,
         quotation.FreightAmount,
-        quotation.CashOnDelivery,
+        quotation.PaymentMode,
         quotation.ProjectScope);
 
     private static string? Describe(QuotationParty? party) =>

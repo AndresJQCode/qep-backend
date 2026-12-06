@@ -265,7 +265,7 @@ public sealed class OrderPdfDocumentMapperTests
     {
         var shipping = new OrderShippingResponse(
             false, new ShippingCarrierResponse(Guid.CreateVersion7(), "Servientrega"), "Charged",
-            15000m, 19, 12605.04m, 2394.96m, true, null);
+            15000m, 19, 12605.04m, 2394.96m, null);
         var order = new OrderResponse(
             Guid.CreateVersion7(), "PED-2026-0042", "Manual", null, null, Guid.CreateVersion7(), Guid.CreateVersion7(),
             "Open", "PaymentPending", "NotPrepared", false, "Transferencia", "COP", false, null, false, false, false, null, null, false,
@@ -276,6 +276,8 @@ public sealed class OrderPdfDocumentMapperTests
             new DateTimeOffset(2026, 10, 20, 15, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 20, 15, 0, 0, TimeSpan.Zero),
             1, [], shipping, 12605.04m, 2394.96m, [], [], [], null, null, null, null, 381180m, null, [],
             new DateOnly(2026, 10, 20));
+        // Spec 2026-12-05, fase 2: la contraentrega la dice el medio de pago del pedido, no el envío.
+        order = order with { PaymentMode = OrderPaymentModes.CashOnDelivery };
         var client = new QuotationClientResponse(
             order.ClientId, "CUC-0042", "Comercializadora del Norte S.A.S.", "3001234567", "compras@ejemplo.co",
             "Calle 100 #15-20", Guid.CreateVersion7(), "Bogotá", Guid.CreateVersion7(), "Cundinamarca", null, false, false,

@@ -190,10 +190,21 @@ internal sealed class FakeBillingAccounts : IStoreBillingAccounts
 
 internal sealed class FakeFiles : IStoreFileLookup
 {
-    public Dictionary<Guid, string> PublicImages { get; } = [];
+    // Cada versión del banner tiene su propio puerto (su dueño en Storage): un id que sólo está en uno no sirve para el otro.
+    public Dictionary<Guid, string> DesktopBanners { get; } = [];
 
-    public Task<string?> FindPublicImageAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
-        Task.FromResult(PublicImages.GetValueOrDefault(fileId));
+    public Dictionary<Guid, string> MobileBanners { get; } = [];
+
+    public Dictionary<Guid, StoreIconUrls> PublicIcons { get; } = [];
+
+    public Task<string?> FindDesktopBannerAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(DesktopBanners.GetValueOrDefault(fileId));
+
+    public Task<string?> FindMobileBannerAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(MobileBanners.GetValueOrDefault(fileId));
+
+    public Task<StoreIconUrls?> FindPublicIconAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(PublicIcons.GetValueOrDefault(fileId));
 }
 
 internal sealed class FakeTenants : IStoreTenantLookup
@@ -317,19 +328,22 @@ internal sealed class SettingsRig
         string? primaryCurrency = "COP",
         IReadOnlyList<string?>? salesCountries = null,
         IReadOnlyList<Guid>? featured = null,
-        Guid? bannerFileId = null,
+        Guid? desktopBannerFileId = null,
+        Guid? mobileBannerFileId = null,
         string? name = null,
         string? dataPolicyUrl = "https://acme.test/politica",
         string? instagramUrl = null,
         Guid? advisorMembershipId = null,
-        bool? showPrices = null) =>
+        bool? showPrices = null,
+        Guid? iconFileId = null) =>
         new(
             slug,
             name,
             primaryColor,
             onPrimaryColor,
             AccentTextColor: null,
-            bannerFileId,
+            desktopBannerFileId,
+            mobileBannerFileId,
             BannerText: null,
             WhatsApp: null,
             Address: null,
@@ -344,7 +358,8 @@ internal sealed class SettingsRig
             salesCountries ?? ["co", "es"],
             featured ?? [],
             advisorMembershipId,
-            showPrices);
+            showPrices,
+            iconFileId);
 
     public static StoreCurrencyRequest Entry(string currency, string account, string? accountCurrency = null) =>
         new(currency, new StoreBillingAccountRequest(CompanyId, "Bancolombia", account, accountCurrency ?? currency));

@@ -44,12 +44,13 @@ public sealed class WarehouseTests
     {
         var warehouse = NewWarehouse();
 
-        // Las cuatro virtuales, la zona de recepción, su muelle y HANDLING (T6).
+        // Las cuatro virtuales, la zona de recepción, su muelle y la mano del operario (T6). Códigos en español (spec
+        // 2026-12-04, semilla inicial, D-3): se escriben literales para que un cambio de LocationCodes no pase en silencio.
         Assert.Equal(7, warehouse.Locations.Count);
         foreach (var (code, role) in new[]
         {
-            ("SUPPLIER", LocationRole.Supplier), ("CUSTOMER", LocationRole.Customer),
-            ("ADJUSTMENT", LocationRole.Adjustment), ("TRANSIT", LocationRole.Transit),
+            ("PROVEEDOR", LocationRole.Supplier), ("CLIENTE", LocationRole.Customer),
+            ("AJUSTE", LocationRole.Adjustment), ("TRANSITO", LocationRole.Transit),
         })
         {
             var virtualLocation = warehouse.VirtualLocation(role);
@@ -62,17 +63,17 @@ public sealed class WarehouseTests
             Assert.Equal($"BOG/{code}", virtualLocation.Path);
         }
 
-        var zone = Assert.Single(warehouse.Locations, l => l.Code == "RECEIVING");
+        var zone = Assert.Single(warehouse.Locations, l => l.Code == "RECEPCION");
         Assert.Equal(LocationKind.Zone, zone.Kind);
         Assert.Equal(LocationRole.Receiving, zone.Role);
         Assert.False(zone.IsVirtual);
-        Assert.Equal("BOG/RECEIVING", zone.Path);
+        Assert.Equal("BOG/RECEPCION", zone.Path);
 
         var dock = Assert.Single(warehouse.Locations, l => l.Code == "REC-01");
         Assert.Equal(LocationKind.Dock, dock.Kind);
         Assert.Equal(LocationRole.Receiving, dock.Role);
         Assert.Equal(zone.Id, dock.ParentId);
-        Assert.Equal("BOG/RECEIVING/REC-01", dock.Path);
+        Assert.Equal("BOG/RECEPCION/REC-01", dock.Path);
         Assert.True(dock.AllowsStorage);
     }
 
@@ -96,8 +97,8 @@ public sealed class WarehouseTests
     }
 
     [Theory]
-    [InlineData("RECEIVING")]
-    [InlineData("REC-01")]
+    [InlineData(LocationCodes.ReceivingZone)]
+    [InlineData(LocationCodes.ReceivingDock)]
     public void RemovingTheReceivingZoneOrItsDockIsRejectedAsImmutable(string code)
     {
         var warehouse = NewWarehouse();
@@ -115,11 +116,27 @@ public sealed class WarehouseTests
     {
         var warehouse = NewWarehouse();
 
-        var zone = warehouse.Locations.Single(l => l.Code == "RECEIVING");
+        var zone = warehouse.Locations.Single(l => l.Code == LocationCodes.ReceivingZone);
         var dock = warehouse.Locations.Single(l => l.Code == "REC-01");
 
         Assert.Equal(zone.Id, warehouse.ReceivingZoneId);
         Assert.Equal(dock.Id, warehouse.ReceivingDockId);
+    }
+
+    [Fact]
+    public void TheReceivingDockIsNeverAPackingStationEvenWithThePackingRole()
+    {
+        var warehouse = NewWarehouse();
+        var dock = warehouse.Locations.Single(l => l.Code == "REC-01");
+
+        warehouse.UpdateLocation(
+            dock.Id, dock.ParentId, dock.Code, dock.Kind, LocationRole.Packing, false, false,
+            dock.Capacity, dock.PutawayPriority, [], dock.Status, Now);
+
+        // Riesgo T8 #5: la recepción sigue descargando en el muelle aunque le editen el rol; si contara como estación, el
+        // picking entregaría ahí y la mercancía surtida se mezclaría con la recibida que espera cross-docking.
+        Assert.False(warehouse.IsPackingStation(dock.Id));
+        Assert.False(warehouse.HasActivePackingStation);
     }
 
     [Theory]
@@ -128,7 +145,7 @@ public sealed class WarehouseTests
     public void TheReceivingZoneAndDockStayProtectedAfterBeingRenamed(bool renameTheDock)
     {
         var warehouse = NewWarehouse();
-        var zone = warehouse.Locations.Single(l => l.Code == "RECEIVING");
+        var zone = warehouse.Locations.Single(l => l.Code == LocationCodes.ReceivingZone);
         var dock = warehouse.Locations.Single(l => l.Code == "REC-01");
         var target = renameTheDock ? dock : zone;
 
@@ -146,7 +163,7 @@ public sealed class WarehouseTests
     public void ANewLocationCalledLikeTheOriginalDockIsNotProtected()
     {
         var warehouse = NewWarehouse();
-        var zone = warehouse.Locations.Single(l => l.Code == "RECEIVING");
+        var zone = warehouse.Locations.Single(l => l.Code == LocationCodes.ReceivingZone);
         var dock = warehouse.Locations.Single(l => l.Code == "REC-01");
         warehouse.UpdateLocation(
             dock.Id, dock.ParentId, "MUELLE-1", dock.Kind, dock.Role, dock.AllowsStorage, dock.AllowsPicking,
@@ -292,30 +309,36 @@ public sealed class WarehouseTests
         var warehouse = NewWarehouse();
 
         var handling = Assert.Single(warehouse.Locations, l => l.Role == LocationRole.Handling);
-        Assert.Equal("HANDLING", handling.Code);
+        Assert.Equal("EN-MANO", handling.Code);
         Assert.Equal(LocationKind.Bin, handling.Kind);
         Assert.False(handling.IsVirtual);
         Assert.False(handling.AllowsStorage);
         Assert.False(handling.AllowsPicking);
         Assert.False(handling.AllowsNegative);
         Assert.Null(handling.ParentId);
-        Assert.Equal("BOG/HANDLING", handling.Path);
+        Assert.Equal("BOG/EN-MANO", handling.Path);
         Assert.Equal(handling.Id, warehouse.HandlingLocationId);
     }
 
     [Fact]
     public void HandlingTakesTheFirstFreeCode()
     {
-        // Una bodega de un pod viejo (V-20): sin HANDLING, y el usuario ya usó HANDLING y HANDLING-1.
+        // Una bodega de un pod viejo (V-20): sin la mano del operario, y el usuario ya usó EN-MANO.
         var warehouse = WithoutHandling(NewWarehouse());
-        warehouse.AddLocation(LocationId.New(), null, "HANDLING", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
-        warehouse.AddLocation(LocationId.New(), null, "HANDLING-1", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+        warehouse.AddLocation(LocationId.New(), null, "EN-MANO", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
 
-        var handling = warehouse.EnsureHandlingLocation(Now);
+        Assert.Equal("EN-MANO-1", warehouse.EnsureHandlingLocation(Now).Code);
 
-        Assert.Equal("HANDLING-2", handling.Code);
+        // Y si también usó EN-MANO-1, la siguiente libre.
+        var other = WithoutHandling(NewWarehouse("MED"));
+        other.AddLocation(LocationId.New(), null, "EN-MANO", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+        other.AddLocation(LocationId.New(), null, "EN-MANO-1", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+        var handling = other.EnsureHandlingLocation(Now);
+
+        Assert.Equal("EN-MANO-2", handling.Code);
         Assert.Equal(LocationRole.Handling, handling.Role);
-        Assert.Equal(handling.Id, warehouse.HandlingLocationId);
+        Assert.Equal(handling.Id, other.HandlingLocationId);
     }
 
     [Fact]
@@ -359,10 +382,10 @@ public sealed class WarehouseTests
         // Se protege por identidad, no por código: una ubicación del usuario llamada HANDLING se edita y se borra.
         var old = WithoutHandling(NewWarehouse("MED"));
         var impostor = old.AddLocation(
-            LocationId.New(), null, "HANDLING", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+            LocationId.New(), null, LocationCodes.Handling, LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
         old.EnsureHandlingLocation(Now);
         old.UpdateLocation(
-            impostor.Id, null, "HANDLING", LocationKind.Zone, LocationRole.Picking, false, false, LocationCapacity.None, 1, [],
+            impostor.Id, null, LocationCodes.Handling, LocationKind.Zone, LocationRole.Picking, false, false, LocationCapacity.None, 1, [],
             LocationStatus.Active, Now);
         old.RemoveLocation(impostor.Id);
         Assert.Null(old.FindLocation(impostor.Id));
@@ -406,6 +429,89 @@ public sealed class WarehouseTests
             pack.Id, zone.Id, "PACK-1", LocationKind.Bin, LocationRole.Packing, allowsStorage, allowsPicking,
             LocationCapacity.None, 0, [], LocationStatus.Active, Now));
         Assert.Equal(WmsErrorCodes.LocationRoleNotAllowed, update.Code);
+    }
+
+    // Spec 2026-12-05 (país de la bodega) §4.1: la firma con Guid? cityId es el atajo del carril colombiano.
+    [Fact]
+    public void CreateWithoutLocalityIsColombian()
+    {
+        var cityId = Guid.CreateVersion7();
+
+        var warehouse = Warehouse.Create(WarehouseId.New(), Tenant, "BOG", "Bogotá", cityId, Now);
+
+        Assert.Equal("CO", warehouse.Country);
+        Assert.Equal(Warehouse.ColombiaCountryCode, warehouse.Country);
+        Assert.Equal(cityId, warehouse.CityId);
+        Assert.Null(warehouse.CityName);
+        Assert.Null(warehouse.RegionId);
+    }
+
+    [Fact]
+    public void ACountryIsStoredUppercase()
+    {
+        var warehouse = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality(" es ", null, null, null), Now);
+
+        Assert.Equal("ES", warehouse.Country);
+    }
+
+    [Fact]
+    public void AForeignCityNameIsTrimmedAndBlankIsNull()
+    {
+        var regionId = Guid.CreateVersion7();
+
+        var named = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, "  Madrid  ", regionId), Now);
+        var blank = Warehouse.Create(
+            WarehouseId.New(), Tenant, "SEV", "Sevilla", new WarehouseLocality("ES", null, "   ", null), Now);
+
+        Assert.Equal(("Madrid", regionId), (named.CityName, named.RegionId));
+        Assert.Null(named.CityId);
+        Assert.Null(blank.CityName);
+        Assert.Null(blank.RegionId);
+    }
+
+    // Red del dominio: el validador cubre cada caso con su campo, así que acá basta una ArgumentException (no un código nuevo).
+    [Fact]
+    public void AColombianLocalityRejectsCityNameAndRegion()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, "Bogotá", null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, null, Guid.CreateVersion7()), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "BOG", "Bogotá", new WarehouseLocality("CO", null, null, Guid.Empty), Now));
+    }
+
+    [Fact]
+    public void AForeignLocalityRejectsACityId()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", Guid.CreateVersion7(), null, null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, null, Guid.Empty), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, new string('a', 121), null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("E1", null, null, null), Now));
+        Assert.ThrowsAny<ArgumentException>(() => Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ESP", null, null, null), Now));
+    }
+
+    [Fact]
+    public void UpdateMovesAWarehouseFromSpainToColombiaAndClearsCityNameAndRegion()
+    {
+        var warehouse = Warehouse.Create(
+            WarehouseId.New(), Tenant, "MAD", "Madrid", new WarehouseLocality("ES", null, "Madrid", Guid.CreateVersion7()), Now);
+        var before = warehouse.Version;
+        var cityId = Guid.CreateVersion7();
+
+        warehouse.Update("Bogotá", WarehouseLocality.Colombian(cityId), true, Now.AddHours(1));
+
+        Assert.Equal(("CO", cityId), (warehouse.Country, warehouse.CityId));
+        Assert.Null(warehouse.CityName);
+        Assert.Null(warehouse.RegionId);
+        Assert.Equal(before + 1, warehouse.Version);
     }
 
     /// <summary>Simula una bodega que guardó un pod viejo después de la migración (V-20): sin la ubicación HANDLING ni su id.</summary>

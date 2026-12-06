@@ -315,9 +315,9 @@ public sealed class TaskOperatorApiTests
         Assert.True(again.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(10));
     }
 
-    // Fija el comportamiento de hoy: CheckLease es Valid mientras la tarea esté InProgress, aunque el lease ya haya vencido.
+    // R2 (spec 2026-12-01 §6.3): el latido HTTP se retiró; una app vieja que lo llame recibe 404 de ruta, no un 200 ni un 409.
     [Fact]
-    public async Task AHeartbeatAfterTheLeaseExpiredWithoutASweepRenewsIt()
+    public async Task TheHeartbeatRouteIsGoneAfterR2()
     {
         var (database, factory) = await OpenAsync();
         await using var _ = database;
@@ -325,35 +325,10 @@ public sealed class TaskOperatorApiTests
         var floor = await ArrangeFloorAsync(database, factory);
         using var _c = floor.Client;
         var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        await ExecuteAsync(database, ExpireLeaseSql, ("id", first.Id));
 
         var response = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var lease = await ReadAsync<TaskLeaseDto>(response);
-        Assert.True(lease.LeaseExpiresAt > DateTimeOffset.UtcNow.AddMinutes(10));
-    }
-
-    [Fact]
-    public async Task AHeartbeatAfterTheSweepIs409Resumable()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var first = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-        await ExecuteAsync(database, ExpireLeaseSql, ("id", first.Id));
-        var sweeper = factory.Services.GetServices<IHostedService>().OfType<TaskLeaseSweeper>().Single();
-        await sweeper.RunOnceAsync(DateTimeOffset.UtcNow, Ct);
-
-        var response = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("wms.task.lease_lost", await CodeOfAsync(response));
-        Assert.True(await ResumableOfAsync(response));
-        var resumed = await ActionAsync(floor.Client, first.Id, "claim", new { deviceId = "zebra-01" });
-        Assert.Equal(first.LeaseToken, resumed.LeaseToken);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     // Soltar tras el barrido no se reanuda: sólo una confirmación trae un hecho físico. Responde 409 y la app puede retomar con claim.
@@ -377,6 +352,9 @@ public sealed class TaskOperatorApiTests
         Assert.Equal("wms.task.lease_lost", await CodeOfAsync(response));
         Assert.True(await ResumableOfAsync(response));
         Assert.Equal("Ready", (await GetAsync(floor.Setup.Manager, first.Id)).Status);
+        // Sigue reanudable: la misma persona la retoma con claim y conserva el token.
+        var resumed = await ActionAsync(floor.Client, first.Id, "claim", new { deviceId = "zebra-01" });
+        Assert.Equal(first.LeaseToken, resumed.LeaseToken);
     }
 
     [Fact]
@@ -515,24 +493,6 @@ public sealed class TaskOperatorApiTests
     }
 
     [Fact]
-    public async Task HeartbeatExtendsTheLeaseWithoutChangingTheVersion()
-    {
-        var (database, factory) = await OpenAsync();
-        await using var _ = database;
-        using var __ = factory;
-        var floor = await ArrangeFloorAsync(database, factory);
-        using var _c = floor.Client;
-        var task = await NextAsync(floor.Client, floor.Setup.WarehouseId);
-
-        var response = await ActionRawAsync(floor.Client, task.Id, "heartbeat", new { leaseToken = task.LeaseToken });
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var lease = await ReadAsync<TaskLeaseDto>(response);
-        Assert.True(lease.LeaseExpiresAt >= task.LeaseExpiresAt);
-        Assert.Equal(task.Version, (await GetAsync(floor.Setup.Manager, task.Id)).Version);
-    }
-
-    [Fact]
     public async Task ClaimingATaskTakenBySomeoneElseIs422()
     {
         var (database, factory) = await OpenAsync();
@@ -573,7 +533,7 @@ public sealed class TaskOperatorApiTests
     }
 
     // Dos celulares, opción A (owner, 2026-11-27): «siguiente» desde otro celular mueve la tarea con un token nuevo; el primero recibe 409
-    // lease_lost no reanudable en confirmar y en latir.
+    // lease_lost no reanudable en confirmar y en soltar (el latido HTTP se retiró en R2).
     [Fact]
     public async Task NextFromAnotherDeviceMovesTheTaskAndTheFirstDeviceGets409NotResumable()
     {
@@ -592,10 +552,12 @@ public sealed class TaskOperatorApiTests
         Assert.Equal(HttpStatusCode.Conflict, confirm.StatusCode);
         Assert.Equal("wms.task.lease_lost", await CodeOfAsync(confirm));
         Assert.False(await ResumableOfAsync(confirm));
-        var beat = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = first.LeaseToken });
-        Assert.Equal(HttpStatusCode.Conflict, beat.StatusCode);
-        Assert.False(await ResumableOfAsync(beat));
-        var current = await ActionRawAsync(floor.Client, first.Id, "heartbeat", new { leaseToken = second.LeaseToken });
+        var release = await ActionRawAsync(
+            floor.Client, first.Id, "unclaim", new { leaseToken = first.LeaseToken, reason = "ShiftEnd" });
+        Assert.Equal(HttpStatusCode.Conflict, release.StatusCode);
+        Assert.False(await ResumableOfAsync(release));
+        var current = await ActionRawAsync(
+            floor.Client, first.Id, "unclaim", new { leaseToken = second.LeaseToken, reason = "ShiftEnd" });
         Assert.Equal(HttpStatusCode.OK, current.StatusCode);
     }
 

@@ -49,6 +49,9 @@ public sealed record TaskInHandRef(
 /// estaciones y <see cref="Since"/>, cuándo cerró el más antiguo de sus <c>CrossDock</c> pasados del umbral.</summary>
 public sealed record CrossDockWaitingRef(Guid OutboundOrderId, string OrderNumber, string Status, decimal Quantity, DateTimeOffset Since);
 
+/// <summary>Spec T4b §6.3: el <c>Putaway</c> de placa abierto de una placa (<c>putawayTaskId</c>, <c>putawayTaskNumber</c>).</summary>
+public sealed record HandlingUnitPutawayRef(Guid TaskId, string Number);
+
 /// <summary>Las tareas de bodega (spec 2026-11-26 §6). Todo se pide por tenant, salvo <see cref="LockRenewableAsync"/>, que es del
 /// barrido. Todas las lecturas traen las líneas en orden de recorrido. Las que sólo alimentan una pantalla vienen sin rastreo: así
 /// no se cuelan en un <c>SaveChangesAsync</c> ni se quedan viejas en el contexto si después se bloquea y se recarga la misma
@@ -108,6 +111,11 @@ public interface IWarehouseTaskRepository
     /// <summary>Spec T7 §5.10 (D-17): el último <c>LineTaken</c> de una línea (quién, con qué celular y cuándo escaneó); <c>null</c> si nunca se tomó.</summary>
     Task<TaskLineTake?> FindLastTakeAsync(Guid tenantId, Guid taskId, Guid lineId, CancellationToken cancellationToken);
 
+    /// <summary>Spec T4b §5.2 punto 5 y §6.3: el <c>Putaway</c> de placa abierto (ni <c>Done</c> ni <c>Cancelled</c>, con su línea de placa
+    /// <c>Open</c>) de cada una de esas placas, leído de la base y sin rastreo. La placa sin ninguno no viene.</summary>
+    Task<IReadOnlyDictionary<Guid, HandlingUnitPutawayRef>> FindOpenHandlingUnitPutawaysAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> handlingUnitIds, CancellationToken cancellationToken);
+
     /// <summary>Spec T6 §5.6 (D-2): si el pedido de salida tiene algún <c>Replenish</c> abierto, leído de la base.</summary>
     Task<bool> HasOpenReplenishAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 
@@ -115,12 +123,15 @@ public interface IWarehouseTaskRepository
     Task<bool> HasCrossDockUnderwayAsync(Guid tenantId, Guid outboundOrderId, CancellationToken cancellationToken);
 
     /// <summary>T8 §5.7: los pedidos de salida de la bodega sin empacar (<see cref="CrossDockWaiting.Statuses"/>) con un <c>CrossDock</c> <c>Done</c> que
-    /// llevó algo y cerró antes de <paramref name="completedBefore"/>, en orden de <see cref="CrossDockWaitingRef.Since"/>. Todos, sin paginar.</summary>
+    /// llevó algo y cerró antes de <paramref name="completedBefore"/>, en orden de <see cref="CrossDockWaitingRef.Since"/>. Todos, sin paginar. Riesgo
+    /// T8 #6: sólo los que todavía tienen algo cruzado en una estación, suelto o en cajas (el empaque en curso sigue esperando); lo soltado o devuelto
+    /// ya no. <c>Quantity</c> cuenta sólo lo suelto, así que puede ser 0 con todo en cajas.</summary>
     Task<IReadOnlyList<CrossDockWaitingRef>> ListCrossDockWaitingAsync(
         Guid tenantId, Guid warehouseId, DateTimeOffset completedBefore, CancellationToken cancellationToken);
 
     /// <summary>T8 §5.7: de esos pedidos de salida, cuándo cerró el más antiguo de sus <c>CrossDock</c> <c>Done</c> que llevó algo; el que no tiene
-    /// ninguno no viene. El umbral y el estado del pedido los mira quien llama.</summary>
+    /// ninguno, o ya no tiene nada cruzado en una estación, suelto o en cajas (la misma regla que <see cref="ListCrossDockWaitingAsync"/>), no viene. El umbral y
+    /// el estado del pedido los mira quien llama.</summary>
     Task<IReadOnlyDictionary<Guid, DateTimeOffset>> FindCrossDockedAtAsync(
         Guid tenantId, IReadOnlyCollection<Guid> outboundOrderIds, CancellationToken cancellationToken);
 
@@ -188,8 +199,9 @@ public interface IWarehouseTaskRepository
     Task<IReadOnlyDictionary<Guid, TaskLineFacts>> FindLineFactsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> lineIds, CancellationToken cancellationToken);
 
-    /// <summary>El id del <c>Count</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) que verifica esa clave; <c>null</c> si no hay
-    /// (DA-44). Sin bloqueo: quien lo va a enlazar lo bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
+    /// <summary>El id del <c>Count</c> abierto (ni <c>Done</c> ni <c>Cancelled</c>) que verifica esa clave con alguno de esos estados; <c>null</c>
+    /// si no hay (DA-44). En el muelle se le pasan <c>Available</c> y <c>Received</c> juntos (riesgo T8 #3, <c>BlindCount</c>): un solo conteo
+    /// por bin. Sin bloqueo: quien lo va a enlazar lo bloquea después con <see cref="LockAsync"/> y vuelve a mirar su estado.</summary>
     Task<Guid?> FindOpenCountAsync(
         Guid tenantId,
         Guid warehouseId,
@@ -197,7 +209,7 @@ public interface IWarehouseTaskRepository
         Guid locationId,
         Guid variantId,
         Guid? lotId,
-        StockStatus stockStatus,
+        IReadOnlyCollection<StockStatus> stockStatuses,
         CancellationToken cancellationToken);
 
     /// <summary>Sin rastreo.</summary>

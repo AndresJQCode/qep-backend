@@ -154,7 +154,8 @@ public sealed class SupportOpeningSender(
         var text = ThreadText(ticket.DisplayNumber, ticket.TypeName, ticket.DueOn, dateFormat ?? string.Empty, consultUrl, pin);
         var result = await channels.SendThreadAsync(
             new SupportChannelThreadSend(
-                ticket.TenantId, conversationId, ClientIdFor(ticket.Id, issuedAt), author, text, UploadId: null),
+                ticket.TenantId, conversationId, ClientIdFor(ticket.Id, issuedAt), author, text, UploadId: null,
+                Purpose: SupportThreadSendPurpose.Opening),
             cancellationToken);
         return Outcome(ThreadChannel, result);
     }

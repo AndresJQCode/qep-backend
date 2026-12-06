@@ -37,18 +37,24 @@ public sealed class InboundRoutesTests
 
         const string read = WmsPermissions.DocumentRead;
         const string perform = WmsPermissions.ReceiptPerform;
+        // Spec 2026-12-04: abrir, iniciar, confirmar y descartar son del supervisor; el operario sólo cuenta.
+        const string manage = WmsPermissions.ReceiptManage;
         (string Method, string Route, string Policy)[] expected =
         [
             ("GET", "/inbound-documents", read),
-            ("POST", "/inbound-documents", perform),
+            ("POST", "/inbound-documents", manage),
             ("GET", "/inbound-documents/{id:guid}", read),
             ("POST", "/inbound-documents/{id:guid}/close", WmsPermissions.DiscrepancyResolve),
-            ("POST", "/inbound-documents/{id:guid}/receipts", perform),
+            ("POST", "/inbound-documents/{id:guid}/receipts", manage),
             ("GET", "/inbound/receivable-orders", perform),
             ("GET", "/receipts/{id:guid}", read),
-            ("POST", "/receipts/{id:guid}/confirm", perform),
+            ("POST", "/receipts/{id:guid}/confirm", manage),
             ("POST", "/receipts/{id:guid}/counts", perform),
-            ("POST", "/receipts/{id:guid}/discard", perform),
+            ("POST", "/receipts/{id:guid}/discard", manage),
+            // T3b §7: abrir una placa es del operario que recibe.
+            ("POST", "/receipts/{id:guid}/handling-units", perform),
+            // T3b D-8: reimprimir las etiquetas de las placas de la recepción.
+            ("POST", "/receipts/{id:guid}/handling-units/labels", perform),
         ];
         Assert.Equal(expected, routes);
     }

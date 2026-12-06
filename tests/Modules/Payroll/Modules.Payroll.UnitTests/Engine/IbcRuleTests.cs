@@ -222,4 +222,72 @@ public sealed class IbcRuleTests
         Assert.Contains(line.Trace.LegalValues, value => value.Key == "IbcCapSmmlv");
         Assert.Contains(line.Trace.LegalValues, value => value.Key == "Smmlv");
     }
+
+    // L-2, L-3, L-4 (spec 2026-12-03): a compensated vacation pays parafiscals only. The first half's travels in the prior.
+    [Fact]
+    public void CompensatedEntersOnlyTheParafiscalBase()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 12, 16), 3_000_000m) with
+        {
+            Prior = MonthAccumulators.Empty with { WorkedDays = 15, SalaryRaw = 1_500_000m, Salary = 1_500_000m, CompensatedVacationPay = 100_000m },
+        };
+        var chain = EngineTestData.Earnings(input);
+
+        var without = IbcRule.Compute(input, chain.Worked, chain.Vacations, chain.Salary.Line.Amount, chain.Month);
+        var with = IbcRule.Compute(input, chain.Worked, chain.Vacations, chain.Salary.Line.Amount, chain.Month, compensatedVacationPay: 750_000m);
+
+        Assert.Equal(without.SocialSecurityIbc, with.SocialSecurityIbc);
+        Assert.Equal(without.ArlBase, with.ArlBase);
+        Assert.Equal(3_000_000m + 850_000m, with.ParafiscalBase);
+        Assert.Contains(with.Line.Trace.Inputs, item => item.Name == "Vacaciones compensadas del mes (sólo parafiscales)" && Equals(item.Value, 850_000m));
+        Assert.DoesNotContain(
+            IbcRule.Compute(EngineTestData.Input(new DateOnly(2026, 12, 1)), chain.Worked, chain.Salary.Line.Amount, chain.Month).Line.Trace.Inputs,
+            item => item.Name.StartsWith("Vacaciones compensadas", StringComparison.Ordinal));
+    }
+
+    // L-5: neither the numerator nor the total of the 40 %. With 1 100 000 non-salary on 1 500 000 of salary the excess is added;
+    // counting the compensation in the total would hide it.
+    [Fact]
+    public void CompensatedStaysOutOfFortyPercent()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 12, 1), 3_000_000m) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 1_100_000m, false)],
+        };
+
+        var without = PayrollEngine.Liquidate(plain).Lines.Single(line => line.Code == "ibc");
+        var with = PayrollEngine.Liquidate(CompensatedVacationRuleTests.WithCompensated(plain)).Lines.Single(line => line.Code == "ibc");
+
+        Assert.Equal(without.Amount, with.Amount);
+        Assert.Contains("superan el 40 %", with.Trace.Note, StringComparison.Ordinal);
+    }
+
+    // L-6, L-7: a paid severance or its interest is in no base, not even the total of the 40 %.
+    [Fact]
+    public void SeverancePaymentStaysOutOfFortyPercent()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2027, 1, 1), 3_000_000m) with
+        {
+            Incomes = [EngineTestData.Income(SystemConceptKey.OtherIncome, 1_100_000m, false)],
+        };
+        var paid = plain with
+        {
+            Incomes =
+            [
+                .. plain.Incomes,
+                EngineTestData.Income(SystemConceptKey.SeverancePayment, 3_000_000m, false),
+                EngineTestData.Income(SystemConceptKey.SeveranceInterestPayment, 360_000m, false),
+            ],
+        };
+
+        var without = PayrollEngine.Liquidate(plain);
+        var with = PayrollEngine.Liquidate(paid);
+
+        foreach (var code in new[] { "ibc", "health_employee", "pension_employee", "compensation_fund", "arl" })
+        {
+            Assert.Equal(without.Lines.Single(line => line.Code == code).Amount, with.Lines.Single(line => line.Code == code).Amount);
+        }
+
+        Assert.Equal(without.Month, with.Month);
+    }
 }

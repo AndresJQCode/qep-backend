@@ -426,7 +426,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
     {
         var setup = await SetUpAsync();
         using var _ = setup.Client;
-        var shipping = new ShippingRequest(null, "Charged", 15_000m, true);
+        var shipping = new ShippingRequest(null, "Charged", 15_000m);
 
         var created = await ReadAsync(
             await PostAsync(
@@ -436,13 +436,14 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
                     IsRetail = true,
                     GlobalScaleFloor = 6,
                     Shipping = shipping,
+                    PaymentMode = "CashOnDelivery",
                 }),
             HttpStatusCode.Created);
         var saved = await ReadAsync(
             await PutAsync(
                 setup,
                 created,
-                Save(Global(setup.ServiceId, 100_000m)) with { IsRetail = true, GlobalScaleFloor = 6, Shipping = shipping }),
+                Save(Global(setup.ServiceId, 100_000m)) with { IsRetail = true, GlobalScaleFloor = 6, Shipping = shipping, PaymentMode = "CashOnDelivery" }),
             HttpStatusCode.OK);
 
         foreach (var document in new[] { created, saved })
@@ -450,7 +451,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
             Assert.False(document.IsRetail);
             Assert.Null(document.GlobalScaleFloor);
             Assert.Null(document.Shipping.ChargeMode);
-            Assert.Equal((0m, false), (document.Shipping.FreightAmount, document.Shipping.CashOnDelivery));
+            Assert.Equal((0m, "Prepaid"), (document.Shipping.FreightAmount, document.PaymentMode));
             Assert.Equal(100_000m, document.Total);
         }
     }
@@ -461,7 +462,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
     {
         var setup = await SetUpAsync();
         using var _ = setup.Client;
-        var invalid = new ShippingRequest(null, "Teleport", 15_000.123m, false);
+        var invalid = new ShippingRequest(null, "Teleport", 15_000.123m);
         var create = Create(setup, Global(setup.ServiceId, 100_000m)) with { Shipping = invalid };
 
         var created = await ReadAsync(await PostAsync(setup, create), HttpStatusCode.Created);

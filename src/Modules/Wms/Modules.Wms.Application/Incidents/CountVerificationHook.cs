@@ -15,6 +15,12 @@ namespace Modules.Wms.Application;
 /// un ajuste <c>CountVariance</c> (nunca toca el ledger: el movimiento lo hace el ajuste una vez aprobado) y deja una novedad
 /// <c>CountVariance</c> que lo sigue. Con el conteo <c>Cancelled</c>, desenlaza esas novedades y quedan abiertas. <b>Nunca toma el
 /// <c>count-key</c></b>: ya tiene la fila del <c>Count</c> (orden de bloqueos); numera ajuste y novedad al final.
+/// <para>Riesgo T8 #3: lo esperado y el reparto de la diferencia siguen <see cref="BlindCount"/> (Available y Received se cuentan juntos), y sin
+/// diferencia devuelve con un <c>Putaway</c> lo que un <c>CrossDock</c> ya cerrado declaró corto y sí estaba (<see cref="CrossDockShortReturns"/>).</para>
+/// <para><b>Excepción de candados:</b> lee la bodega, el <c>CrossDock</c> de origen y su pedido sin el candado del documento del pedido. La fila del
+/// <c>Count</c> ya está tomada y pedir después <c>inventory-document:Order</c> invertiría el orden. Lo que decide son campos que no cambian (tipo,
+/// origen, pedido, muelle) y el estado de la tarea: el cierre del <c>CrossDock</c> bloquea la fila de este <c>Count</c> antes de mirar sus
+/// novedades (<see cref="CrossDockShorts.PendingCountsAsync"/>), así que o el cierre ve la novedad resuelta, o este gancho ve la tarea cerrada.</para>
 /// </summary>
 public sealed class CountVerificationHook(
     IIncidentRepository incidents,
@@ -22,7 +28,9 @@ public sealed class CountVerificationHook(
     IAdjustmentRepository adjustments,
     IWmsAuditRecorder auditRecorder,
     IExecutionContext executionContext,
-    WmsNumberingDay numberingDay)
+    WmsNumberingDay numberingDay,
+    CrossDockShortReturns shortReturns,
+    IWarehouseRepository warehouses)
     : ITaskClosedHook
 {
     public async Task OnClosedAsync(TaskClosed closed, CancellationToken cancellationToken)
@@ -65,19 +73,27 @@ public sealed class CountVerificationHook(
         var counted = line.QuantityCounted!.Value;
         var key = new StockKey(
             task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, line.StockStatus);
-        // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39).
-        var expected = await stock.FindOnHandAsync(task.TenantId, key, cancellationToken);
+        // Lo esperado se calcula ahora, con el saldo de la clave, y no se guarda en la línea: el conteo es a ciegas (DA-39). El operario cuenta
+        // todo lo del bin sin ver el estado, así que en el muelle de recepción lo esperado suma los estados que se ven juntos (Available y Received,
+        // riesgo T8 #3). Fuera del muelle cuenta sólo su clave, como siempre.
+        var atDock = await BlindCountOnHand.AtReceivingDockAsync(
+            warehouses, task.TenantId, task.WarehouseId.Value, line.FromLocationId.Value, cancellationToken);
+        var onHand = await BlindCountOnHand.ReadAsync(stock, task.TenantId, key, atDock, cancellationToken);
+        var expected = onHand.Values.Sum();
         var delta = counted - expected;
 
-        // Las novedades que este conteo verifica sobre esta ubicación y variante (el lote lo completa el escaneo del operario).
+        // Las novedades que este conteo verifica sobre esta ubicación y variante (el lote lo completa el escaneo del operario). En el muelle un solo
+        // Count verifica el bin entero, así que también las de los estados que cuenta junto con el suyo (revisión M2).
+        var statuses = BlindCount.StatusesCountedWith(line.StockStatus, atDock);
         var mine = verified
             .Where(incident => incident.LocationId == line.FromLocationId
                 && incident.VariantId == line.VariantId
-                && (incident.StockStatus ?? StockStatus.Available) == line.StockStatus)
+                && statuses.Contains(incident.StockStatus ?? StockStatus.Available))
             .ToList();
 
         if (delta == 0)
         {
+            await ReturnWhatACrossDockShortDidFindAsync(closed, line, mine, cancellationToken);
             foreach (var incident in mine)
             {
                 incident.ResolveBySystem(
@@ -97,7 +113,11 @@ public sealed class CountVerificationHook(
             AdjustmentReason.CountVariance,
             task.Number,
             closed.OccurredAt,
-            [AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, line.StockStatus, delta, null, null)],
+            // La diferencia se reparte entre los estados con la regla de BlindCount: el faltante sale primero de la clave verificada.
+            [
+                .. BlindCount.Split(line.StockStatus, atDock, onHand, delta)
+                    .Select(share => AdjustmentLine.Create(line.FromLocationId, line.RequireVariant(), line.LotId, share.Status, share.Delta, null, null)),
+            ],
             closed.ActorMemberId,
             closed.Now);
         adjustments.Add(adjustment);
@@ -148,5 +168,23 @@ public sealed class CountVerificationHook(
             incident.ResolveBySystem(
                 IncidentResolution.Accept, $"Verificada por {task.Number}: ver {variance.Number}.", variance.Id, closed.Now);
         }
+    }
+
+    /// <summary>
+    /// Riesgo T8 #3: un conteo del muelle sin diferencia dice que lo que el operario declaró corto en un <c>CrossDock</c> sí estaba; lo devuelve
+    /// <see cref="CrossDockShortReturns"/>. Con diferencia no hace nada aquí: lo devuelve el ajuste al contabilizarse (R-a). Numera con
+    /// <c>task-seq</c>: aquí no se tomó ninguna otra numeración ni saldos.
+    /// </summary>
+    private Task ReturnWhatACrossDockShortDidFindAsync(
+        TaskClosed closed, WarehouseTaskLine line, IReadOnlyList<Incident> mine, CancellationToken cancellationToken)
+    {
+        var task = closed.Task;
+        return shortReturns.ReturnFoundAsync(
+            task.TenantId,
+            new StockKey(task.OwnerId.Value, line.FromLocationId.Value, line.RequireVariant(), line.LotId?.Value, StockStatus.Available),
+            mine,
+            0m,
+            closed.Now,
+            cancellationToken);
     }
 }

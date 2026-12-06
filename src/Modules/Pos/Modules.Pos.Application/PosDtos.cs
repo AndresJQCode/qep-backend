@@ -79,6 +79,10 @@ public sealed record PosPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, 
 /// <param name="Name">El nombre visible ya armado («Camiseta – M / Azul»; el del producto si no tiene opciones). El carrito y el ticket lo pintan tal cual: el frontend no concatena.</param>
 /// <param name="TaxPercentage">Siempre presente: 0 sin tasa o con tasa inexistente (PosProductRef.TaxPercentage es int), igual que el tipo del frontend. Sólo la línea NotFound del preview lo lleva en null. Es la tasa con que cobra la caja abierta: 0 en una caja de empresa sin IVA (spec 2026-11-17 R4).</param>
 /// <param name="UnsellableReason">Inactive, PriceMissing o NotFound (este último sólo en el preview). Un producto no vendible se muestra marcado en vez de esconderse: el cajero escanearía un código existente y vería "no existe".</param>
+/// <param name="ThumbnailUrl">BFF: la miniatura (320 px, WebP) del **mismo** archivo que <c>ImageUrl</c>: la foto de la variante o, sin ella, la
+/// portada. La cuadrícula y el carrito pintan tarjetas chicas y la foto original pesa hasta 8 MB, así que la pantalla usa ésta y cae a
+/// <c>ImageUrl</c> si falta. null si el archivo no tiene miniatura (nunca se sustituye por el original ni por la de otra foto). Spec
+/// 2026-12-03 miniaturas-pos-mayorista.</param>
 public sealed record PosProductResponse(
     Guid VariantId,
     Guid ProductId,
@@ -88,6 +92,7 @@ public sealed record PosProductResponse(
     decimal? UnitPrice,
     int TaxPercentage,
     string? ImageUrl,
+    string? ThumbnailUrl,
     bool Sellable,
     string? UnsellableReason);
 
@@ -101,12 +106,16 @@ public sealed record PosProductResponse(
 /// <param name="Name">El nombre del producto, sin opciones: es el título de la tarjeta.</param>
 /// <param name="HasOptions">true: tocar la tarjeta abre el selector. false: <see cref="Variants"/> trae una sola y va directo al carrito. Viaja aparte para que la pantalla no lo deduzca del número de variantes.</param>
 /// <param name="ImageUrl">La portada del producto (la foto principal).</param>
+/// <param name="ThumbnailUrl">BFF: la miniatura (320 px, WebP) de la portada. La cuadrícula pinta una tarjeta por producto y la foto original
+/// pesa hasta 8 MB, así que la pantalla usa ésta y cae a <c>ImageUrl</c> si falta. null si la portada no tiene miniatura. Spec 2026-12-03
+/// miniaturas-pos-mayorista.</param>
 /// <param name="Variants">Las variantes activas, en el orden del producto.</param>
 public sealed record PosCatalogProductResponse(
     Guid ProductId,
     string Name,
     bool HasOptions,
     string? ImageUrl,
+    string? ThumbnailUrl,
     IReadOnlyList<PosProductResponse> Variants);
 
 /// <summary>

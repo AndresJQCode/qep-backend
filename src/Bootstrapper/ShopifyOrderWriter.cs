@@ -118,6 +118,16 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
             : ShopifyOrderWriteResult.Written(result.OrderId, result.OrderNumber, result.Total, alreadyExisted: true, result.ClientId);
     }
 
+    /// <summary>Spec 2026-12-05 §6 (customers/redact): sólo pedidos de origen Shopify. Los errores se propagan: la entrega vuelve
+    /// con su lease y el reintento es idempotente.</summary>
+    public async Task<int> RedactBrowserIpAsync(
+        Guid tenantId, IReadOnlyCollection<string> externalKeys, CancellationToken cancellationToken)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>();
+        return await writer.RedactBrowserIpAsync(tenantId, OrderSource.Shopify, externalKeys, cancellationToken);
+    }
+
     public async Task<ShopifyOrderState?> ReadStateAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -146,12 +156,14 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
                     ? ShippingDetails.None
                     : new ShippingDetails(
                         shipping.CarrierId, shipping.CarrierName, ToChargeMode(shipping.ChargeMode), shipping.FreightAmount,
-                        shipping.FreightTaxPercentage, shipping.CashOnDelivery),
+                        shipping.FreightTaxPercentage),
             draft.ShippingParty is not { } party ? null : ToExternalParty(party),
             draft.ReplaceBuyerNotes,
             draft.BuyerNotes,
             ShopifyOrderImporter.RawAddressLabel,
-            draft.OccurredAt);
+            draft.OccurredAt,
+            // Spec 2026-12-05: el medio de pago va aparte del envío; Shopify lo sigue mandando dentro de su borrador.
+            draft.Shipping is { } paid ? PaymentModeOf(paid) : null);
         await using var scope = scopes.CreateAsyncScope();
         var writer = scope.ServiceProvider.GetRequiredService<IExternalOrderWriter>();
         try
@@ -191,7 +203,7 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
                 state.Shipping.ChargeMode?.ToString(),
                 state.Shipping.FreightAmount,
                 state.Shipping.FreightTaxPercentage,
-                state.Shipping.CashOnDelivery),
+                state.PaymentMode == PaymentMode.CashOnDelivery),
             Fingerprint(state.ShippingParty),
             state.ShippingCountry,
             state.BuyerNotes,
@@ -234,11 +246,19 @@ internal sealed class ShopifyOrderWriter(IServiceScopeFactory scopes) : IShopify
                 ? ShippingDetails.None
                 : new ShippingDetails(
                     shipping.CarrierId, shipping.CarrierName, ToChargeMode(shipping.ChargeMode), shipping.FreightAmount,
-                    shipping.FreightTaxPercentage, shipping.CashOnDelivery),
+                    shipping.FreightTaxPercentage),
             draft.ExternalKey,
             draft.ExternalShippingTitle,
-            draft.BuyerNotes);
+            draft.BuyerNotes,
+            // Spec 2026-12-05: el medio de pago aparte del envío, con la misma regla de recogida (D-S28).
+            cashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
+            // Spec 2026-12-05 §3.2: tal cual; Order.CreateExternal la guarda canónica o null.
+            draft.BrowserIp);
     }
+
+    // Con recogida no hay contraentrega, como no hay envío (D-S28).
+    private static PaymentMode PaymentModeOf(ShopifyShippingDraft shipping) =>
+        !shipping.IsStorePickup && shipping.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid;
 
     /// <summary>El borrador de la parte como lo recibe Quotations. Lo usan los tres adaptadores que la escriben: un campo que no
     /// pase por acá se pierde en la edición, la corrección del asesor o la de ciudad.</summary>

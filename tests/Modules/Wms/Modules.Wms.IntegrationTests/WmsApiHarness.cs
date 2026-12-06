@@ -41,6 +41,7 @@ internal static partial class WmsApiHarness
         WmsPermissions.TransferManage,
         WmsPermissions.TransferDispatch,
         WmsPermissions.ReceiptPerform,
+        WmsPermissions.ReceiptManage,
         WmsPermissions.PutawayPerform,
         WmsPermissions.DiscrepancyResolve,
         WmsPermissions.CountPerform,
@@ -236,6 +237,24 @@ internal static partial class WmsApiHarness
         }
 
         throw new InvalidOperationException("No seeded DIVIPOLA department has at least one city.");
+    }
+
+    /// <summary>El id de Madrid (código 28) en el catálogo de regiones de España que siembra Geography. Copia de
+    /// <c>SuppliersApiHarness.MadridRegionIdAsync</c>.</summary>
+    public static async Task<Guid> MadridRegionIdAsync(HttpClient client)
+    {
+        var regions = await client.GetFromJsonAsync<JsonElement>("/api/v1/countries/ES/regions", TestContext.Current.CancellationToken);
+        return regions.EnumerateArray()
+            .Single(region => region.GetProperty("code").GetString() == "28")
+            .GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Un departamento colombiano tal como lo devuelve <c>GET /countries/CO/regions</c>: el id que el formulario puede conservar
+    /// al cambiar de país. Copia de <c>SuppliersApiHarness.ColombianDepartmentRegionIdAsync</c>.</summary>
+    public static async Task<Guid> ColombianDepartmentRegionIdAsync(HttpClient client)
+    {
+        var regions = await client.GetFromJsonAsync<JsonElement>("/api/v1/countries/CO/regions", TestContext.Current.CancellationToken);
+        return regions.EnumerateArray().First().GetProperty("id").GetGuid();
     }
 
     private sealed record IdDto(Guid Id);
