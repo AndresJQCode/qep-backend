@@ -842,25 +842,78 @@ public sealed class AutomationInboxTests
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
-        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w1", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600, "wamid.AAA", "❤️"));
+        // Owner, 2026-12-05: una reacción sólo se encola si el asistente ya atendía la conversación.
+        await PostTextAsync(f, "w1");
+        await SetAttendingAsync(f);
+        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w2", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 590, "wamid.AAA", "❤️"));
 
         Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
-        Assert.Equal(1L, await InboxCountAsync(f));
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.automation_inbox AS i JOIN messaging.messages AS m ON m.id = i.message_id WHERE m.wamid = 'w2'"));
     }
 
     [Fact]
-    public async Task AReactionWithoutEmojiIsNotEnqueued()
+    public async Task AReactionWithoutAnAttendingBotIsNotEnqueued()
     {
         await using var database = await StartDatabaseAsync();
         var f = await ArrangeAsync(database);
         using var _ = f.Factory;
 
-        // Sin emoji: Meta avisa que el contacto quitó su reacción. El mensaje se guarda como siempre; sólo no despierta al bot.
-        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w1", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600, "wamid.AAA", null));
+        // Conversación abierta, sin asesor y con el asistente en None: la reacción no arranca un flujo.
+        await PostTextAsync(f, "w1");
+        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w2", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 590, "wamid.AAA", "❤️"));
 
         Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
-        Assert.Equal(0L, await InboxCountAsync(f));
+        Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.automation_inbox AS i JOIN messaging.messages AS m ON m.id = i.message_id WHERE m.wamid = 'w2'"));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task AReactionWithoutEmojiIsNotEnqueued(string? emoji)
+    {
+        await using var database = await StartDatabaseAsync();
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+
+        // Sin emoji (ausente o vacío): Meta avisa que el contacto quitó su reacción. El mensaje se guarda como siempre; sólo no despierta
+        // al bot, aunque esté atendiendo.
+        await PostTextAsync(f, "w1");
+        await SetAttendingAsync(f);
+        await PostAsync(f, MetaPayloads.InboundReaction("111", "573001234567", "w2", DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 590, "wamid.AAA", emoji));
+
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
+        Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.automation_inbox AS i JOIN messaging.messages AS m ON m.id = i.message_id WHERE m.wamid = 'w2'"));
+    }
+
+    // Owner, 2026-12-05: en Instagram ninguna reacción se encola, ni con el agente de IA atendiendo (un ❤️ no lo despierta).
+    [Fact]
+    public async Task AnInstagramReactionIsNotEnqueuedEvenWithTheAgentAttending()
+    {
+        await using var database = await StartDatabaseAsync();
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+        var connectionId = await SeedInstagramConnectionAsync(f.Host, f.Tenant.TenantId, "Instagram Ventas", InstagramPayloads.DefaultAccountId);
+        await ExecuteAsync(f.ConnectionString,
+            "INSERT INTO messaging.connection_bots (connection_id, tenant_id, bot_kind, bot_id, bot_name, reserved_at) VALUES (@c, @t, 2, gen_random_uuid(), 'Agente', now())",
+            ("c", connectionId), ("t", f.Tenant.TenantId));
+        f.Factory.MetaHandler.Respond($@"^/v24\.0/{InstagramPayloads.DefaultUserId}\?", System.Net.HttpStatusCode.OK, """{"name":"Laura","username":"laura","id":"1234567890123456"}""");
+        var sent = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 600;
+
+        await PostInstagramWebhookAsync(f.Client, InstagramPayloads.Text("m1", sent, "hola"));
+        await DrainDeliveriesAsync(f.Host);
+        await ExecuteAsync(f.ConnectionString,
+            "UPDATE messaging.conversations SET automation_status = 'Active', automation_started_at = now(), automation_bot_kind = 2, automation_agent_id = gen_random_uuid()");
+        await PostInstagramWebhookAsync(f.Client, InstagramPayloads.Reaction("m_react", sent + 10, "❤️"));
+        await DrainDeliveriesAsync(f.Host);
+
+        Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 1 AND kind = 9"));
+        Assert.Equal(1L, await InboxCountAsync(f));
+    }
+
+    private static async Task SetAttendingAsync(Fixture f) =>
+        await ExecuteAsync(f.ConnectionString,
+            "UPDATE messaging.conversations SET automation_status = 'Active', automation_started_at = now(), automation_chatbot_id = @c, automation_bot_kind = 1",
+            ("c", Guid.CreateVersion7()));
 
     // Owner, 2026-11-16: el toque de un botón de la encuesta de Soporte no despierta al bot. Entra y cita a la plantilla como siempre
     // (Soporte lo lee del hilo); sólo no se encola. El toque de cualquier otra plantilla sí se encola. La plantilla se reconoce por el
