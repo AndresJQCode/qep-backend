@@ -174,14 +174,32 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
     {
         var tenantId = Guid.CreateVersion7();
 
-        var response = TenantModulesResponse.From(tenantId, modules: null, isDevelopmentStub);
+        var response = TenantModulesResponse.From(tenantId, modules: null, isDevelopmentStub, new HashSet<TenantModuleKey>());
 
         Assert.Equal(TenantModuleKeys.All.Count, response.Modules.Count);
         Assert.All(response.Modules, module =>
         {
+            Assert.False(module.HiddenInMenu);
             Assert.Equal(isDevelopmentStub, module.Enabled);
             Assert.Equal(isDevelopmentStub, module.Contracted);
             Assert.Empty(module.MissingDependencies);
+        });
+    }
+
+    // Spec 2026-12-05: sin HTTP. Esconder la entrada no apaga el módulo: hiddenInMenu viaja aparte de enabled.
+    [Fact]
+    public void TheHiddenSetOnlyMarksItsKeysAndNeverTurnsAModuleOff()
+    {
+        var all = TenantModuleSet.FromStored(TenantModuleKeys.All);
+
+        var response = TenantModulesResponse.From(
+            Guid.CreateVersion7(), all, isDevelopmentStub: false, new HashSet<TenantModuleKey> { TenantModuleKeys.Catalog });
+
+        Assert.Equal(TenantModuleKeys.All.Select(key => key.Value), response.Modules.Select(module => module.Key));
+        Assert.All(response.Modules, module =>
+        {
+            Assert.Equal(module.Key == "catalog", module.HiddenInMenu);
+            Assert.True(module.Enabled);
         });
     }
 

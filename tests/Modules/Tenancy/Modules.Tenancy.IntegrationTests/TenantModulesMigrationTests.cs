@@ -155,6 +155,26 @@ public sealed class TenantModulesMigrationTests
             $"SELECT count(*) FROM tenancy.tenant_modules WHERE tenant_id = '{LegacyTenantId}' AND module_key = 'pos' AND status_changed_at IS NOT NULL"));
     }
 
+    // Spec 2026-12-05: la migración es aditiva. Las filas existentes quedan en false y un insert sin la columna (pod viejo) también.
+    [Fact]
+    public async Task HiddenInMenuIsAnAdditiveColumnThatDefaultsToFalse()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = await MigratedWithLegacyTenantAsync(database, AddTenantModules);
+        await using (var context = NewContext(connectionString))
+        {
+            await context.GetService<IMigrator>().MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        await ExecuteAsync(connectionString,
+            $"INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source) VALUES ('{LegacyTenantId}', 'pos', now(), 'manual');");
+
+        Assert.Equal(7L, await ScalarAsync<long>(connectionString,
+            $"SELECT count(*) FROM tenancy.tenant_modules WHERE tenant_id = '{LegacyTenantId}' AND hidden_in_menu = false"));
+        Assert.Equal("NO", await ScalarAsync<string>(connectionString,
+            "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'tenancy' AND table_name = 'tenant_modules' AND column_name = 'hidden_in_menu'"));
+    }
+
     [Theory]
     [InlineData("UPDATE tenancy.tenant_modules SET status = 'read_only';")]
     [InlineData("INSERT INTO tenancy.tenant_changes (id, tenant_id, batch_id, kind, module_key, to_status, reason, actor_user_id, occurred_at) VALUES (gen_random_uuid(), '01900000-0000-7000-8000-00000000e001', gen_random_uuid(), 'tenant_status', 'pos', 'Suspended', 'nonpayment', gen_random_uuid(), now());")]

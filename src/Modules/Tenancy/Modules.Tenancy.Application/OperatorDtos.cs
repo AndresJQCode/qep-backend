@@ -44,9 +44,11 @@ public sealed record OperatorWorkspaceCreationDto(string Status, DateTimeOffset?
 /// <param name="Dependencies">Directas: la consola calcula la cascada sin duplicar el grafo del backend.</param>
 /// <param name="Since"><c>status_changed_at</c>; null sin fila.</param>
 /// <param name="LastReason">Del último cambio de este módulo en el historial; null si nunca lo tocó la consola.</param>
+/// <param name="HiddenInMenu">Spec 2026-12-05: la entrada del módulo se esconde del menú del tenant. <c>false</c> sin fila.
+/// Sólo presentación: no cambia <paramref name="Enabled"/>.</param>
 public sealed record OperatorTenantModuleDto(
     string Key, string Status, bool Enabled, IReadOnlyList<string> Dependencies,
-    DateTimeOffset? Since, string? Source, string? LastReason)
+    DateTimeOffset? Since, string? Source, string? LastReason, bool HiddenInMenu)
 {
     public const string NoRowStatus = "none";
 }

@@ -61,8 +61,9 @@ public sealed record OperatorTenantSnapshot(
     bool AllowMemberWorkspaceCreation,
     TenantStatusChange? LastWorkspaceCreationChange);
 
+/// <param name="HiddenInMenu">Spec 2026-12-05. Con default para no romper a quien lo construye por posición.</param>
 public sealed record TenantModuleState(
-    TenantModuleKey Key, TenantModuleStatus Status, DateTimeOffset StatusChangedAt, string Source);
+    TenantModuleKey Key, TenantModuleStatus Status, DateTimeOffset StatusChangedAt, string Source, bool HiddenInMenu = false);
 
 public sealed record TenantProviderState(string Key, TenantModuleStatus Status, DateTimeOffset StatusChangedAt);
 
