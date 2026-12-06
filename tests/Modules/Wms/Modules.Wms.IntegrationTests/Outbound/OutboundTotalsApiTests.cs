@@ -349,24 +349,28 @@ public sealed class OutboundTotalsApiTests
         var cancel = await f.CancelRawAsync(cancelledAllocated.Id, cancelledAllocated.Version);
         Assert.True(cancel.IsSuccessStatusCode, await BodyAsync(cancel));
         var packedAllocated = await FinishedWithOtherPeopleAsync(f, 4);
+        // Un pedido en espera ya en la página chica: la espera del cross-dock (T8 §5.7) es una consulta en lote que sólo se paga si la página
+        // trae pedidos que podrían esperar. Sin él, la página grande pagaría una consulta que la chica no y la comparación mediría eso.
+        var (_, waitingOne) = await AllocatedAsync(f, 1, 1);
 
         counter.Clear();
         var before = await ListAsync(f);
         var small = counter.Texts;
 
-        var (_, waitingOne) = await AllocatedAsync(f, 1, 1);
         var (_, waitingTwo) = await AllocatedAsync(f, 1, 1);
+        var (_, waitingThree) = await AllocatedAsync(f, 1, 1);
         var (_, cancelledLater) = await AllocatedAsync(f, 1, 1);
         Assert.True((await f.CancelRawAsync(cancelledLater.Id, cancelledLater.Version)).IsSuccessStatusCode);
         counter.Clear();
         var after = await ListAsync(f);
         var large = counter.Texts;
 
-        Assert.Equal(3, before.Items.Count);
-        Assert.Equal(6, after.Items.Count);
+        Assert.Equal(4, before.Items.Count);
+        Assert.Equal(7, after.Items.Count);
         Assert.Equal(
-            (2, 0, 1, 0, 0, 0),
-            (Count(after, shipped.Id), Count(after, cancelledAllocated.Id), Count(after, packedAllocated.Id), Count(after, waitingOne.Id), Count(after, waitingTwo.Id), Count(after, cancelledLater.Id)));
+            (2, 0, 1, 0, 0, 0, 0),
+            (Count(after, shipped.Id), Count(after, cancelledAllocated.Id), Count(after, packedAllocated.Id), Count(after, waitingOne.Id),
+             Count(after, waitingTwo.Id), Count(after, waitingThree.Id), Count(after, cancelledLater.Id)));
         Assert.True(small.Count > 0, "El interceptor no vio ningún comando.");
         Assert.True(
             small.Count(text => text.Contains("handling_units", StringComparison.Ordinal)) == 1,
