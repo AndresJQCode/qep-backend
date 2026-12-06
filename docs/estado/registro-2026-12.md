@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-06 — Mergeado a `develop`, sin push: **8 pruebas de integración de Wms otra vez en verde**; 7 rebobinaban migraciones y
+  `DeleteExistingWarehouses` les borraba lo sembrado (rama `fix/wms-pruebas-migracion`, pedido directo del owner, sin tarjeta).
 - 2026-12-05 — Mergeado a `develop`, sin push: **el chatbot responde a stickers, y a reacciones sólo si ya atendía**
   (WhatsApp; nunca arrancan un flujo): la ingesta no los encolaba (rama `fix/chatbot-emoji`, tarjeta `uFOT8PQV`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **el operador puede esconder `catalog` del menú de un tenant** sin apagarlo (Compras
