@@ -2856,6 +2856,92 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.LayoutElement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("DepthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("depth_m");
+
+                    b.Property<decimal>("HeightM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("height_m");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("kind");
+
+                    b.Property<int?>("Levels")
+                        .HasColumnType("integer")
+                        .HasColumnName("levels");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("Positions")
+                        .HasColumnType("integer")
+                        .HasColumnName("positions");
+
+                    b.Property<decimal>("RotationDeg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("rotation_deg");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.Property<decimal>("XM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("x_m");
+
+                    b.Property<decimal>("ZM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("z_m");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "LocationId" }, "IX_layout_elements_location")
+                        .IsUnique()
+                        .HasFilter("location_id IS NOT NULL");
+
+                    b.HasIndex(new[] { "WarehouseId" }, "IX_layout_elements_warehouse");
+
+                    b.ToTable("layout_elements", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_layout_elements_grid", "(levels IS NULL OR levels > 0) AND (positions IS NULL OR positions > 0)");
+
+                            t.HasCheckConstraint("CK_layout_elements_kind", "kind IN ('Rack','Zone','Dock')");
+
+                            t.HasCheckConstraint("CK_layout_elements_size", "width_m > 0 AND depth_m > 0 AND height_m > 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.Location", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3346,6 +3432,52 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.WarehouseLayout", b =>
+                {
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("HeightM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("height_m");
+
+                    b.Property<decimal>("LengthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("length_m");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<decimal>("WidthM")
+                        .HasPrecision(9, 3)
+                        .HasColumnType("numeric(9,3)")
+                        .HasColumnName("width_m");
+
+                    b.HasKey("WarehouseId");
+
+                    b.ToTable("warehouse_layouts", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_warehouse_layouts_dimensions", "width_m > 0 AND length_m > 0 AND height_m > 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Infrastructure.Persistence.AssignmentWakeupRow", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -3707,6 +3839,16 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_task_lines_to_location");
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.LayoutElement", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Warehousing.WarehouseLayout", null)
+                        .WithMany("Elements")
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_layout_elements_layout");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.Location", b =>
                 {
                     b.HasOne("Modules.Wms.Domain.Warehousing.Location", null)
@@ -3775,6 +3917,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.Warehouse", b =>
                 {
                     b.Navigation("Locations");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.WarehouseLayout", b =>
+                {
+                    b.Navigation("Elements");
                 });
 #pragma warning restore 612, 618
         }

@@ -1494,6 +1494,16 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CancelTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CancelTaskLineHandler>();
+        // Spec 2026-12-06 (plano de la bodega para el visor). El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseLayoutQuery, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.GetWarehouseLayoutHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListLayoutBinsQuery, Modules.Wms.Application.LayoutBinsDto>,
+            Modules.Wms.Application.ListLayoutBinsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetLayoutBinQuery, Modules.Wms.Application.LayoutBinDetailDto>,
+            Modules.Wms.Application.GetLayoutBinHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();

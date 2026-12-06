@@ -86,6 +86,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
 
     public DbSet<Location> Locations => Set<Location>();
 
+    public DbSet<WarehouseLayout> WarehouseLayouts => Set<WarehouseLayout>();
+
     public DbSet<Owner> Owners => Set<Owner>();
 
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
@@ -133,6 +135,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         AssignmentWakeupModel.Configure(modelBuilder);
         ShiftModel.Configure(modelBuilder);
         HandlingUnitModel.Configure(modelBuilder);
+        WarehouseLayoutModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
