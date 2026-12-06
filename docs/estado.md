@@ -284,6 +284,9 @@ Registro.
   y el que pierde su último número muestra «Sin conexión».
 - [ ] **Historial de versiones del chatbot** (`b850d1b7`, frontend `1bb2177d`): restaurar una versión como borrador.
 - [ ] **Mensaje con multimedia en chatbots** (`05e2ee3fb`): verificar el frontend.
+- [ ] **El bot responde a stickers y reacciones** (`35513faf1`, `e119f5acf`, contra Meta real): un sticker arranca el flujo en una
+  conexión con chatbot «conversación nueva»; una reacción con el bot esperando respuesta le llega (respuesta inválida, reenvía el
+  bloque); una reacción a la despedida de una resuelta, quitar la reacción o un ❤️ en Instagram no despiertan al bot.
 - [ ] **Bloque «Política de datos»** (`bdd8cbb4`, frontend `3dcf0269`).
 - [ ] **Importar y exportar agentes IA**: exportar un agente con traspaso a un miembro y borrador de cotización,
   importarlo en otro tenant y ver que el editor pide elegirlos.
