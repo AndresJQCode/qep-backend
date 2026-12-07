@@ -15,6 +15,27 @@ public sealed class WarehouseLayoutApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private sealed record Plan(
+        LedgerSetup Setup,
+        Guid Zone,
+        Guid Aisle,
+        Guid Rack,
+        Guid Level1,
+        Guid Level2,
+        Guid Bin1A,
+        Guid Bin1B,
+        Guid Bin2A,
+        Guid RackElement,
+        Guid ZoneElement);
+
+    private static readonly string[] SevenStates =
+        ["available", "occupied", "partial", "reserved", "blocked", "inactive", "quarantine"];
+
+    private static readonly string[] TheTenLeafFields =
+    [
+        "locationId", "code", "elementId", "level", "position", "role", "displayState", "occupancyPct", "units", "handlingUnitCount",
+    ];
+
     private static string LayoutUrl(Guid warehouseId) => $"{WmsUrl()}/warehouses/{warehouseId}/layout";
 
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string url)
@@ -191,6 +212,103 @@ public sealed class WarehouseLayoutApiTests
     }
 
     [Fact]
+    public async Task RepeatedKeysFilterWithOrAndDifferentKeysWithAnd()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        await StockAsync(factory, p.Setup, p.Bin1A, 10);
+        await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", p.Setup.BinA));
+        var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
+
+        var either = await GetJsonAsync(p.Setup.Manager, $"{url}?displayState=Occupied&displayState=Blocked");
+        var eitherInTheRack = await GetJsonAsync(
+            p.Setup.Manager, $"{url}?rackId={p.Rack}&displayState=Occupied&displayState=Blocked");
+        var zones = await GetJsonAsync(p.Setup.Manager, $"{url}?zoneId={p.Zone}&zoneId={Guid.NewGuid()}");
+
+        Assert.Equal(
+            new[] { p.Bin1A, p.Setup.BinA }.Order().ToList(),
+            either.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("locationId").GetGuid()).Order().ToList());
+        Assert.Equal(p.Bin1A, Assert.Single(eitherInTheRack.GetProperty("items").EnumerateArray()).GetProperty("locationId").GetGuid());
+        Assert.Equal(4, zones.GetProperty("items").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task TheTotalsKeepTheirFieldsAndAddEachStateTheGroupsAndTheAttention()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        await StockAsync(factory, p.Setup, p.Bin1A, 4);
+        await StockAsync(factory, p.Setup, p.Bin2A, 2);
+        await ExecuteAsync(database, "UPDATE wms.locations SET status = 'Blocked' WHERE id = @id", ("id", p.Setup.BinA));
+
+        var bins = await GetJsonAsync(p.Setup.Manager, LayoutUrl(p.Setup.WarehouseId) + "/bins");
+
+        // Los campos de hoy, con los mismos números que antes.
+        var totals = bins.GetProperty("totals");
+        Assert.Equal(4, totals.GetProperty("all").GetInt32());
+        Assert.Equal(1, totals.GetProperty("available").GetInt32());
+        Assert.Equal(2, totals.GetProperty("occupied").GetInt32());
+        Assert.Equal(1, totals.GetProperty("blocked").GetInt32());
+        Assert.Equal(50m, totals.GetProperty("occupancyPct").GetDecimal());
+        // Lo nuevo: los siete estados (también en cero), con su propio conteo.
+        var states = totals.GetProperty("byDisplayState");
+        foreach (var name in SevenStates)
+        {
+            Assert.True(states.TryGetProperty(name, out var count) && count.ValueKind == JsonValueKind.Number, name);
+        }
+
+        Assert.Equal(1, states.GetProperty("blocked").GetInt32());
+        Assert.Equal(1, states.GetProperty("available").GetInt32());
+        Assert.Equal(1, states.GetProperty("partial").GetInt32());
+        Assert.Equal(1, states.GetProperty("occupied").GetInt32());
+        Assert.Equal(0, states.GetProperty("reserved").GetInt32());
+        Assert.Equal(2, totals.GetProperty("withStock").GetInt32());
+
+        var zone = Assert.Single(bins.GetProperty("byZone").EnumerateArray());
+        Assert.Equal(p.Zone, zone.GetProperty("locationId").GetGuid());
+        Assert.Equal("Zona A", zone.GetProperty("name").GetString());
+        Assert.Equal(4, zone.GetProperty("locations").GetInt32());
+        Assert.Equal(2, zone.GetProperty("withStock").GetInt32());
+        var aisle = Assert.Single(bins.GetProperty("byAisle").EnumerateArray());
+        Assert.Equal("AI-01", aisle.GetProperty("code").GetString());
+        Assert.Equal(p.Aisle, aisle.GetProperty("locationId").GetGuid());
+        var rack = Assert.Single(bins.GetProperty("byRack").EnumerateArray());
+        Assert.Equal("RK-1", rack.GetProperty("code").GetString());
+        Assert.Equal("Estantería 1", rack.GetProperty("name").GetString());
+        Assert.Equal(p.RackElement, rack.GetProperty("elementId").GetGuid());
+
+        var attention = Assert.Single(bins.GetProperty("attention").EnumerateArray());
+        Assert.Equal("Blocked", attention.GetProperty("kind").GetString());
+        Assert.Equal(1, attention.GetProperty("count").GetInt32());
+
+        // Los diez campos de cada hoja siguen igual.
+        var fields = BinOf(bins, p.Bin1A).EnumerateObject().Select(property => property.Name).Order().ToList();
+        Assert.Equal(TheTenLeafFields.Order().ToList(), fields);
+    }
+
+    [Fact]
+    public async Task TheLevelAndOccupancyBandFiltersNarrowTheItems()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        await StockAsync(factory, p.Setup, p.Bin1A, 4);
+        var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
+
+        var levelTwo = await GetJsonAsync(p.Setup.Manager, $"{url}?level=2");
+        var low = await GetJsonAsync(p.Setup.Manager, $"{url}?occupancyBand=Low");
+
+        Assert.Equal(p.Bin2A, Assert.Single(levelTwo.GetProperty("items").EnumerateArray()).GetProperty("locationId").GetGuid());
+        Assert.Equal(p.Bin1A, Assert.Single(low.GetProperty("items").EnumerateArray()).GetProperty("locationId").GetGuid());
+        Assert.Equal(4, low.GetProperty("totals").GetProperty("all").GetInt32());
+    }
+
+    [Fact]
     public async Task TheVariantFilterKeepsOnlyTheBinsHoldingIt()
     {
         var (database, factory) = await OpenAsync();
@@ -218,8 +336,14 @@ public sealed class WarehouseLayoutApiTests
 
         var role = await p.Setup.Manager.GetAsync($"{url}?role=Nope", Ct);
         var state = await p.Setup.Manager.GetAsync($"{url}?displayState=3", Ct);
+        var oneBadState = await p.Setup.Manager.GetAsync($"{url}?displayState=Blocked&displayState=Nope", Ct);
+        var level = await p.Setup.Manager.GetAsync($"{url}?level=0", Ct);
+        var band = await p.Setup.Manager.GetAsync($"{url}?occupancyBand=Full", Ct);
 
-        foreach (var (response, field) in new[] { (role, "Role"), (state, "DisplayState") })
+        foreach (var (response, field) in new[]
+        {
+            (role, "Role"), (state, "DisplayState"), (oneBadState, "DisplayState"), (level, "Level"), (band, "OccupancyBand"),
+        })
         {
             var body = await BodyAsync(response);
             Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, body);
@@ -254,6 +378,7 @@ public sealed class WarehouseLayoutApiTests
         Assert.Equal(10, detail.GetProperty("maxUnits").GetInt32());
         Assert.Equal(10m, detail.GetProperty("units").GetDecimal());
         Assert.Equal("Occupied", detail.GetProperty("displayState").GetString());
+        Assert.Equal(JsonValueKind.Array, detail.GetProperty("recentMovements").ValueKind);
         var stock = detail.GetProperty("stock").EnumerateArray().ToList();
         Assert.Equal(2, stock.Count);
         Assert.Equal(10m, stock.Sum(line => line.GetProperty("onHand").GetDecimal()));
@@ -261,6 +386,78 @@ public sealed class WarehouseLayoutApiTests
         Assert.Equal(unit, Assert.Single(detail.GetProperty("handlingUnits").EnumerateArray()).GetProperty("id").GetGuid());
         var counted = await GetJsonAsync(p.Setup.Manager, $"{LayoutUrl(p.Setup.WarehouseId)}/bins");
         Assert.Equal(1, BinOf(counted, p.Bin1A).GetProperty("handlingUnitCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task TheDetailListsTheTenMostRecentMovementsNewestFirst()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var s = p.Setup;
+        var now = DateTimeOffset.UtcNow;
+        // Del más viejo al más nuevo: una recepción, un traslado hacia otro bin y once entradas más hacia Bin1A.
+        await PostAsync(factory, Batch(s, Entry(
+            s, s.Supplier, StockStatus.Available, p.Bin1A, StockStatus.Available, 4, MovementReason.Receipt, occurredAt: now - TimeSpan.FromHours(3))));
+        await PostAsync(factory, Batch(s, Entry(
+            s, p.Bin1A, StockStatus.Available, p.Bin1B, StockStatus.Available, 1, MovementReason.InternalMove, occurredAt: now - TimeSpan.FromHours(2))));
+        for (var i = 0; i < 11; i++)
+        {
+            await PostAsync(factory, Batch(s, Entry(
+                s,
+                s.Supplier,
+                StockStatus.Available,
+                p.Bin1A,
+                StockStatus.Available,
+                1,
+                MovementReason.Putaway,
+                occurredAt: now - TimeSpan.FromHours(1) + TimeSpan.FromSeconds(i))));
+        }
+
+        var detail = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1A}");
+
+        var movements = detail.GetProperty("recentMovements").EnumerateArray().ToList();
+        Assert.Equal(10, movements.Count);
+        var dates = movements.Select(movement => movement.GetProperty("occurredAt").GetDateTimeOffset()).ToList();
+        Assert.Equal(dates.OrderByDescending(date => date).ToList(), dates);
+        Assert.All(movements, movement => Assert.Equal("Putaway", movement.GetProperty("reason").GetString()));
+        var newest = movements[0];
+        Assert.Equal(1m, newest.GetProperty("quantity").GetDecimal());
+        Assert.Equal("RK-1-L1-B1", newest.GetProperty("toLocationCode").GetString());
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("fromLocationCode").GetString()));
+        Assert.Equal(s.VariantId, newest.GetProperty("variantId").GetGuid());
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("productName").GetString()));
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("variantCode").GetString()));
+        // La recepción y el traslado quedaron fuera del límite de diez.
+        Assert.DoesNotContain(movements, movement => movement.GetProperty("reason").GetString() is "Receipt" or "InternalMove");
+    }
+
+    [Fact]
+    public async Task TheDetailOfAMoveShowsBothEndsAndTheDetailOfABinWithoutMovementsHasAnEmptyList()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var s = p.Setup;
+        await PostAsync(factory, Batch(s, Entry(
+            s, s.Supplier, StockStatus.Available, p.Bin1A, StockStatus.Available, 4, MovementReason.Receipt)));
+        await PostAsync(factory, Batch(s, Entry(
+            s, p.Bin1A, StockStatus.Available, p.Bin1B, StockStatus.Available, 1, MovementReason.InternalMove)));
+
+        var from = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1A}");
+        var to = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1B}");
+        var untouched = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin2A}");
+
+        // Un movimiento entra a una ubicación y sale de la otra: aparece en las dos fichas, con origen y destino.
+        var move = from.GetProperty("recentMovements").EnumerateArray()
+            .Single(movement => movement.GetProperty("reason").GetString() == "InternalMove");
+        Assert.Equal("RK-1-L1-B1", move.GetProperty("fromLocationCode").GetString());
+        Assert.Equal("RK-1-L1-B2", move.GetProperty("toLocationCode").GetString());
+        Assert.Equal(2, from.GetProperty("recentMovements").GetArrayLength());
+        Assert.Equal("InternalMove", Assert.Single(to.GetProperty("recentMovements").EnumerateArray()).GetProperty("reason").GetString());
+        Assert.Empty(untouched.GetProperty("recentMovements").EnumerateArray());
     }
 
     [Fact]
@@ -360,6 +557,9 @@ public sealed class WarehouseLayoutApiTests
 
         Assert.Equal(5004, bins.GetProperty("items").GetArrayLength());
         Assert.Equal(5004, bins.GetProperty("totals").GetProperty("all").GetInt32());
+        var rack = Assert.Single(bins.GetProperty("byRack").EnumerateArray());
+        Assert.Equal("RK-1", rack.GetProperty("code").GetString());
+        Assert.Equal(5003, rack.GetProperty("locations").GetInt32());
         // Una pasada por ubicación (5.000 idas y vueltas) tardaría decenas de segundos; las tres consultas, una fracción.
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
     }

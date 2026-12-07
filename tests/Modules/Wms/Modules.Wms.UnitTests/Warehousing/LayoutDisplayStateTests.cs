@@ -89,4 +89,15 @@ public sealed class LayoutDisplayStateTests
         Assert.Equal(100m, LayoutDisplayStates.OccupancyPct(null, 3));
         Assert.Equal(100m, LayoutDisplayStates.OccupancyPct(0, 3));
     }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(0.1, LayoutOccupancyBand.Low)]
+    [InlineData(49.9, LayoutOccupancyBand.Low)]
+    [InlineData(50, LayoutOccupancyBand.Mid)]
+    [InlineData(89.9, LayoutOccupancyBand.Mid)]
+    [InlineData(90, LayoutOccupancyBand.High)]
+    [InlineData(100, LayoutOccupancyBand.High)]
+    public void TheOccupancyBandFollowsThePrototypeThresholds(double occupancyPct, LayoutOccupancyBand? expected) =>
+        Assert.Equal(expected, LayoutDisplayStates.BandOf((decimal)occupancyPct));
 }

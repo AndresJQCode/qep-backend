@@ -161,7 +161,7 @@ public sealed class SendTemplateMessageHandlerTests
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 72);
         var details = TemplateDetailsJson.Serialize("hola", "es", "UTILITY", new Dictionary<string, string> { ["1"] = "Ana", ["2"] = "A-1" });
         bed.Outbound.Committed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "Hola Ana, tu pedido A-1 salió", Kind: MessageKind.Template, DetailsJson: details);
+            Guid.CreateVersion7(), MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "Hola Ana, tu pedido A-1 salió", null, Kind: MessageKind.Template, DetailsJson: details);
 
         var message = await bed.SendTemplateHandler().HandleAsync(Command(bed, conversation, name: "otra"), Ct);
 
@@ -180,7 +180,7 @@ public sealed class SendTemplateMessageHandlerTests
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var details = TemplateDetailsJson.Serialize("hola", "es", "UTILITY", new Dictionary<string, string> { ["1"] = "Ana", ["2"] = "A-1" });
         bed.Outbound.Existing = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "ya salió", Kind: MessageKind.Template, DetailsJson: details);
+            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "ya salió", null, Kind: MessageKind.Template, DetailsJson: details);
 
         var message = await bed.SendTemplateHandler().HandleAsync(Command(bed, conversation), Ct);
 

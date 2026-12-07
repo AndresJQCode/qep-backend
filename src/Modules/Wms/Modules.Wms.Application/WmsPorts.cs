@@ -87,6 +87,9 @@ public static class WmsAuditActions
         public const string OutboundRule = "wms.outbound_rule";
         public const string ShiftSchedule = "wms.shift_schedule";
 
+        /// <summary>El plano de la bodega (spec 2026-12-06); el id del recurso es el de la bodega.</summary>
+        public const string WarehouseLayout = "wms.warehouse_layout";
+
         /// <summary>La productividad de una persona; el id del recurso es su membresía.</summary>
         public const string OperatorProductivity = "wms.operator_productivity";
 
@@ -115,6 +118,15 @@ public static class WmsAuditActions
 
     /// <summary>Spec 2026-12-01 §7.1: el reemplazo del horario de turnos de una bodega (recurso = la bodega), con lo que cambió.</summary>
     public const string ShiftScheduleUpdated = "wms.shift_schedule.updated";
+
+    /// <summary>Spec 2026-12-06 §2.6: el reemplazo del plano (recurso = la bodega), con <c>building</c> y <c>elements</c> sólo si cambiaron.</summary>
+    public const string LayoutUpdated = "wms.layout.updated";
+
+    /// <summary>Spec 2026-12-06 §2.6: una generación de estanterías. Una fila por generación, no una por ubicación (pueden ser 5 000).</summary>
+    public const string LayoutRacksGenerated = "wms.layout.racks_generated";
+
+    /// <summary>Spec 2026-12-06 §2.6: el borrado de un elemento del plano con sus ubicaciones.</summary>
+    public const string LayoutElementDeleted = "wms.layout.element_deleted";
 
     // Pedidos de salida (spec T5 §7): liberar, asignar, cancelar y cambiar una regla. Lo automático audita con actor System.
     public const string OutboundReleased = "wms.outbound.released";

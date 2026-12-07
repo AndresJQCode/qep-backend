@@ -1,0 +1,324 @@
+using System.Globalization;
+using BuildingBlocks.Application;
+using FluentValidation;
+using FluentValidation.Results;
+using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Warehousing;
+using static Modules.Wms.Application.WmsAuditActions;
+
+namespace Modules.Wms.Application;
+
+public sealed record ReplaceWarehouseLayoutCommand(
+    Guid TenantId, Guid WarehouseId, long Version, LayoutBuildingRequest? Building, IReadOnlyList<LayoutElementRequest?> Elements)
+    : ICommand<LayoutDto>
+{
+    public static ReplaceWarehouseLayoutCommand From(Guid tenantId, Guid warehouseId, ReplaceLayoutRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return new(tenantId, warehouseId, request.Version, request.Building, request.Elements ?? []);
+    }
+}
+
+/// <summary>
+/// Spec 2026-12-06 §4: claves de <c>errors</c> <c>Version</c>, <c>Building</c> (ausente), <c>Building.WidthM</c>/<c>LengthM</c>/<c>HeightM</c> (no positiva o
+/// que no cabe en <c>numeric(9,3)</c>) y, por elemento, <c>elements[i].id</c> (repetido), <c>kind</c> (no es <c>Rack</c>, <c>Zone</c> o <c>Dock</c>),
+/// <c>name</c> (vacío o de más de 80), <c>x</c>, <c>z</c>, <c>widthM</c>, <c>depthM</c>, <c>heightM</c>, <c>rotationDeg</c> (fuera de <c>[0, 360)</c>) y
+/// <c>locationId</c> (repetido). Que el id sea de este plano y que la ubicación sirva lo dice el handler, que es quien las lee.
+/// </summary>
+public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceWarehouseLayoutCommand>
+{
+    public ReplaceWarehouseLayoutValidator()
+    {
+        RuleFor(command => command.Version).GreaterThanOrEqualTo(0);
+
+        RuleFor(command => command.Building)
+            .NotNull()
+            .WithMessage("El plano necesita las medidas del edificio.");
+        When(command => command.Building is not null, () =>
+        {
+            RuleFor(command => command.Building!.WidthM).MustBeASize();
+            RuleFor(command => command.Building!.LengthM).MustBeASize();
+            RuleFor(command => command.Building!.HeightM).MustBeASize();
+        });
+
+        RuleFor(command => command.Elements).Custom((items, context) =>
+        {
+            var ids = new HashSet<Guid>();
+            var locations = new HashSet<Guid>();
+            for (var index = 0; index < items.Count; index++)
+            {
+                var item = items[index];
+                var prefix = $"elements[{index}]";
+                if (item is null)
+                {
+                    context.AddFailure($"{prefix}.kind", "Cada elemento necesita tipo, nombre y medidas.");
+                    continue;
+                }
+
+                if (item.Id is { } id && !ids.Add(id))
+                {
+                    context.AddFailure($"{prefix}.id", "El elemento está repetido.");
+                }
+
+                if (!LocationRules.TryParse<LayoutElementKind>(item.Kind, out _))
+                {
+                    context.AddFailure($"{prefix}.kind", $"Elige uno de: {string.Join(", ", Enum.GetNames<LayoutElementKind>())}.");
+                }
+
+                var name = item.Name?.Trim() ?? string.Empty;
+                if (name.Length is 0 or > LayoutElement.NameMaxLength)
+                {
+                    context.AddFailure($"{prefix}.name", $"El nombre va de 1 a {LayoutElement.NameMaxLength} caracteres.");
+                }
+
+                AddIf(context, !LayoutMeasureRules.IsPosition(item.X), $"{prefix}.x", LayoutMeasureRules.PositionMessage);
+                AddIf(context, !LayoutMeasureRules.IsPosition(item.Z), $"{prefix}.z", LayoutMeasureRules.PositionMessage);
+                AddIf(context, !LayoutMeasureRules.IsSize(item.WidthM), $"{prefix}.widthM", LayoutMeasureRules.SizeMessage);
+                AddIf(context, !LayoutMeasureRules.IsSize(item.DepthM), $"{prefix}.depthM", LayoutMeasureRules.SizeMessage);
+                AddIf(context, !LayoutMeasureRules.IsSize(item.HeightM), $"{prefix}.heightM", LayoutMeasureRules.SizeMessage);
+                AddIf(context, !LayoutMeasureRules.IsDegreeTurn(item.RotationDeg), $"{prefix}.rotationDeg", LayoutMeasureRules.DegreeMessage);
+
+                if (item.LocationId is { } location && !locations.Add(location))
+                {
+                    context.AddFailure($"{prefix}.locationId", "La ubicación ya está atada a otro elemento de este plano.");
+                }
+            }
+        });
+    }
+
+    private static void AddIf(ValidationContext<ReplaceWarehouseLayoutCommand> context, bool failed, string key, string message)
+    {
+        if (failed)
+        {
+            context.AddFailure(key, message);
+        }
+    }
+}
+
+/// <summary>
+/// <c>PUT /warehouses/{warehouseId}/layout</c> (spec 2026-12-06 §2.3): reemplaza la geometría del plano con <c>wms.warehouse.manage</c>. Mismo patrón que
+/// el horario de turnos (<see cref="ReplaceWarehouseShiftsHandler"/>), el otro reemplazo versionado del módulo.
+/// <list type="bullet">
+/// <item>Permiso → bodega propia (ajena o inexistente es 403, nunca 404) → validador → transacción con el candado <c>warehouse-layout:{id}</c>, el
+/// mismo de las tres escrituras del plano, y la <c>version</c> se compara bajo él (vieja, 412; <c>0</c> crea la fila).</item>
+/// <item>Un <c>id</c> que no es de este plano, un cambio de <c>kind</c> y una ubicación que no es de esta bodega, es virtual o no corresponde al tipo del
+/// elemento son 422 <c>validation.failed</c> con el campo del elemento.</item>
+/// <item>Una ubicación que pasa de un elemento a otro se suelta primero y se guarda sin confirmar
+/// (<see cref="WarehouseLayout.ReleaseLocations"/>): el índice único <c>IX_layout_elements_location</c> puede chocar a mitad del guardado.</item>
+/// <item>Repetir lo mismo es 200 sin subir la versión ni auditar. <b>Nunca toca una ubicación</b>: mover una estantería no cambia sus códigos ni sus ids.</item>
+/// </list>
+/// </summary>
+public sealed class ReplaceWarehouseLayoutHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
+    IWarehouseLayoutRepository layouts,
+    IWmsUnitOfWork unitOfWork,
+    IWmsAuditRecorder auditRecorder,
+    IClock clock,
+    IValidator<ReplaceWarehouseLayoutCommand> validator)
+    : ICommandHandler<ReplaceWarehouseLayoutCommand, LayoutDto>
+{
+    public async Task<LayoutDto> HandleAsync(ReplaceWarehouseLayoutCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await authorization.EnsureAsync(
+            executionContext, command.TenantId, WmsPermissions.WarehouseManage, warehouseId: command.WarehouseId, ct: cancellationToken);
+        await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, command.TenantId, command.WarehouseId, cancellationToken);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockAsync(LayoutLocks.Of(command.WarehouseId), cancellationToken);
+
+        var layout = await layouts.FindForUpdateAsync(command.TenantId, command.WarehouseId, cancellationToken);
+        WmsVersions.Ensure(layout?.Version ?? 0, command.Version);
+
+        var requests = command.Elements.Select(element => element!).ToList();
+        var failures = await FindFailuresAsync(command, layout, requests, cancellationToken);
+        if (failures.Count > 0)
+        {
+            throw new ValidationException(failures);
+        }
+
+        var building = new LayoutBuilding(command.Building!.WidthM, command.Building.LengthM, command.Building.HeightM);
+        var drafts = requests.Select(Draft).ToList();
+        var now = clock.UtcNow;
+        var before = Describe(layout);
+
+        bool changed;
+        if (layout is null)
+        {
+            layout = WarehouseLayout.Create(command.TenantId, command.WarehouseId, building, drafts, now);
+            layouts.Add(layout);
+            changed = true;
+        }
+        else
+        {
+            if (layout.ReleaseLocations(drafts))
+            {
+                await unitOfWork.FlushAsync(cancellationToken);
+            }
+
+            changed = layout.Replace(building, drafts, now);
+        }
+
+        if (changed)
+        {
+            var after = Describe(layout);
+            var changedFields = new Dictionary<string, string?>();
+            if (before.Building != after.Building)
+            {
+                changedFields["building"] = after.Building;
+            }
+
+            if (before.Elements != after.Elements)
+            {
+                changedFields["elements"] = after.Elements;
+            }
+
+            auditRecorder.Record(
+                command.TenantId,
+                executionContext.SubjectId,
+                WmsActorType.Human,
+                LayoutUpdated,
+                Resources.WarehouseLayout,
+                command.WarehouseId.ToString(),
+                changedFields,
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        return LayoutDtoMapper.ToDto(layout);
+    }
+
+    /// <summary>Lo que sólo se sabe leyendo: ids que no son de este plano, tipos que cambian y ubicaciones que no sirven.</summary>
+    private async Task<List<ValidationFailure>> FindFailuresAsync(
+        ReplaceWarehouseLayoutCommand command, WarehouseLayout? layout, List<LayoutElementRequest> requests, CancellationToken cancellationToken)
+    {
+        var failures = new List<ValidationFailure>();
+        var known = layout?.Elements.ToDictionary(element => element.Id, element => element.Kind) ?? [];
+        for (var index = 0; index < requests.Count; index++)
+        {
+            if (requests[index].Id is not { } id)
+            {
+                continue;
+            }
+
+            if (!known.TryGetValue(id, out var kind))
+            {
+                failures.Add(new ValidationFailure($"elements[{index}].id", "El elemento no es de este plano."));
+            }
+            else if (LocationRules.Parse<LayoutElementKind>(requests[index].Kind!) != kind)
+            {
+                failures.Add(new ValidationFailure($"elements[{index}].kind", "Un elemento conserva su tipo: crea uno nuevo en vez de cambiarlo."));
+            }
+        }
+
+        if (requests.All(request => request.LocationId is null))
+        {
+            return failures;
+        }
+
+        var warehouse = await warehouses.GetAsync(command.TenantId, new WarehouseId(command.WarehouseId), cancellationToken)
+            ?? throw WmsAuthorization.Denied();
+        for (var index = 0; index < requests.Count; index++)
+        {
+            if (requests[index].LocationId is not { } locationId)
+            {
+                continue;
+            }
+
+            var location = warehouse.FindLocation(new LocationId(locationId));
+            if (location is not { IsVirtual: false } || location.Kind != LocationKindOf(LocationRules.Parse<LayoutElementKind>(requests[index].Kind!)))
+            {
+                failures.Add(new ValidationFailure(
+                    $"elements[{index}].locationId", "La ubicación debe ser de esta bodega, no virtual, y del mismo tipo que el elemento."));
+            }
+        }
+
+        return failures;
+    }
+
+    private static LayoutElementDraft Draft(LayoutElementRequest request) =>
+        new(
+            request.Id,
+            LocationRules.Parse<LayoutElementKind>(request.Kind!),
+            request.LocationId,
+            request.Name ?? string.Empty,
+            request.X,
+            request.Z,
+            request.WidthM,
+            request.DepthM,
+            request.HeightM,
+            request.RotationDeg);
+
+    /// <summary>La ubicación que corresponde a cada tipo de elemento: <c>Rack</c>→<c>Rack</c>, <c>Zone</c>→<c>Zone</c>, <c>Dock</c>→<c>Dock</c>.</summary>
+    private static LocationKind LocationKindOf(LayoutElementKind kind) =>
+        kind switch
+        {
+            LayoutElementKind.Rack => LocationKind.Rack,
+            LayoutElementKind.Zone => LocationKind.Zone,
+            _ => LocationKind.Dock,
+        };
+
+    /// <summary>La foto que va a la auditoría: el edificio y los elementos en texto legible (tipo, nombre, posición, medidas y giro).</summary>
+    private static (string Building, string Elements) Describe(WarehouseLayout? layout)
+    {
+        if (layout is null)
+        {
+            return (string.Empty, string.Empty);
+        }
+
+        static string Number(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+        return (
+            $"{Number(layout.WidthM)}×{Number(layout.LengthM)}×{Number(layout.HeightM)} m",
+            string.Join(
+                "; ",
+                layout.Elements
+                    .OrderBy(element => element.Name, StringComparer.Ordinal)
+                    .ThenBy(element => element.Id)
+                    .Select(element =>
+                        $"{element.Kind} {element.Name} en ({Number(element.XM)}, {Number(element.ZM)}) "
+                        + $"{Number(element.WidthM)}×{Number(element.DepthM)}×{Number(element.HeightM)} m, {Number(element.RotationDeg)}°")));
+    }
+}
+
+/// <summary>El candado de las tres escrituras del plano de una bodega: la misma clave en todas, o se pisarían entre sí (spec 2026-12-06 §2.3).</summary>
+internal static class LayoutLocks
+{
+    public static string Of(Guid warehouseId) => $"warehouse-layout:{warehouseId:N}";
+}
+
+/// <summary>Las medidas que se guardan en <c>numeric(9,3)</c> y el giro de <c>numeric(6,2)</c>: lo que cabe en la columna, una sola vez para el
+/// <c>PUT</c> y para el generador.</summary>
+internal static class LayoutMeasureRules
+{
+    public static readonly string SizeMessage = $"La medida va de {LayoutGeometry.MinSizeM} a {LayoutGeometry.MaxMeters} metros.";
+    public static readonly string PositionMessage = $"La medida no puede pasar de {LayoutGeometry.MaxMeters} metros.";
+    public static readonly string GapMessage = $"La medida va de 0 a {LayoutGeometry.MaxMeters} metros.";
+    public const string DegreeMessage = "El giro va de 0 a menos de 360 grados.";
+
+    /// <summary>Una medida positiva (al menos un milímetro) que cabe en la columna.</summary>
+    public static bool IsSize(decimal value) => value is >= LayoutGeometry.MinSizeM and <= LayoutGeometry.MaxMeters;
+
+    /// <summary>Una coordenada: puede ser negativa (el dominio la rechaza por fuera del edificio), pero cabe en la columna.</summary>
+    public static bool IsPosition(decimal value) => Math.Abs(value) <= LayoutGeometry.MaxMeters;
+
+    /// <summary>Una separación que puede ser cero.</summary>
+    public static bool IsGap(decimal value) => value is >= 0m and <= LayoutGeometry.MaxMeters;
+
+    public static bool IsDegreeTurn(decimal value) => value is >= 0m and < 360m;
+
+    public static IRuleBuilderOptions<T, decimal> MustBeASize<T>(this IRuleBuilder<T, decimal> rule) =>
+        rule.Must(IsSize).WithMessage(SizeMessage);
+
+    public static IRuleBuilderOptions<T, decimal> MustBeAPosition<T>(this IRuleBuilder<T, decimal> rule) =>
+        rule.Must(IsPosition).WithMessage(PositionMessage);
+
+    public static IRuleBuilderOptions<T, decimal> MustBeAGap<T>(this IRuleBuilder<T, decimal> rule) =>
+        rule.Must(IsGap).WithMessage(GapMessage);
+
+    public static IRuleBuilderOptions<T, decimal> MustBeADegreeTurn<T>(this IRuleBuilder<T, decimal> rule) =>
+        rule.Must(IsDegreeTurn).WithMessage(DegreeMessage);
+}
