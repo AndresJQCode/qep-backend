@@ -364,6 +364,7 @@ Pruebas (`tests/Modules/Wms/`):
 | `Modules.Wms.IntegrationTests/WmsLedgerSeeding.cs` | `LedgerSetup` suma `Guid MemberId` al final: la membresía que `ArrangeAsync` ya siembra (paso 10). |
 | `Modules.Wms.IntegrationTests/RelocationTestSupport.cs` | `ActivateProfileAsync(QepApiFactory factory, Site site)` activa con `Picker(site.Setup.MemberId)` (paso 10). |
 | `Modules.Wms.IntegrationTests/RelocationProposalApiTests.cs`, `RelocationProposalApiTests.Approve.cs`, `RelocationProposalApiTests.AiAssisted.cs`, `IntelligenceAiApiTests.cs`, `IntelligenceSummaryApiTests.cs` | Sólo la llamada: `ActivateProfileAsync(factory, site)` en vez de `(factory, site.Warehouse)` (17 llamadas; paso 10). |
+| `Modules.Wms.IntegrationTests/OperatingProfileLayoutApiTests.cs` | Llegó de `develop` (merge `65982e006`) activando perfiles sin operario: con D-3 sus dos pruebas que activan usan `Picker(plan.Setup.MemberId)` (paso 10). |
 
 Quedan como están, a propósito (son datos guardados, no pasan por el validador, y prueban que una versión vieja se lee):
 `WmsDbContextMappingTests.cs`, `OperatingProfileVersionTests.cs`, `RelocationSnapshotLoaderTests.cs`, `IntelligenceAiWorld.cs`,
