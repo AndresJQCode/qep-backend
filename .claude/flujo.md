@@ -65,7 +65,7 @@ plugin `qcode-dev-ai` (`turno.ps1`).
 | Clave                                                                     | Valor                                                                                                       |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Máximo de ramas esperando el gate antes de dejar de tomar tarjetas nuevas | `0` (sin tope; decisión del owner, 2026-12-04: «quitar límite de ramas». `topes.ps1 -Max 0` nunca da lleno) |
-| Máximo de implementadores a la vez                                        | `2`                                                                                                         |
+| Máximo de implementadores a la vez                                        | `6` (decisión del owner, 2026-12-07: «ampliar el tope a 6»; antes `2`)                                      |
 
 ## Despachador
 
