@@ -3446,6 +3446,223 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.RelocationMove", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AbcClass")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)")
+                        .HasColumnName("abc_class");
+
+                    b.Property<Guid>("FromLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_location_id");
+
+                    b.Property<Guid?>("HandlingUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handling_unit_id");
+
+                    b.Property<string>("Lines")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("integer")
+                        .HasColumnName("ordinal");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<int>("PickLines")
+                        .HasColumnType("integer")
+                        .HasColumnName("pick_lines");
+
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("Rejection")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("rejection");
+
+                    b.Property<decimal>("SavedMetersPerDay")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("saved_meters_per_day");
+
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<Guid>("ToLocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_location_id");
+
+                    b.Property<decimal>("Units")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("units");
+
+                    b.Property<bool>("Valid")
+                        .HasColumnType("boolean")
+                        .HasColumnName("valid");
+
+                    b.Property<Guid>("VariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("variant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProposalId", "Ordinal")
+                        .IsUnique()
+                        .HasDatabaseName("IX_relocation_moves_ordinal");
+
+                    b.ToTable("relocation_moves", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_relocation_moves_rejection", "valid = (rejection IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.RelocationProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("After")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("after");
+
+                    b.Property<int>("BasedOnProfileVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("based_on_profile_version");
+
+                    b.Property<string>("Before")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("before");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<long>("LayoutVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("layout_version");
+
+                    b.Property<int>("MaxMoves")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_moves");
+
+                    b.Property<string>("Objective")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("objective");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origin");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
+                    b.Property<string>("Rules")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rules");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TravelOrigin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("travel_origin");
+
+                    b.Property<int>("ValidCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("valid_count");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.Property<int>("WindowDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("window_days");
+
+                    b.Property<DateTimeOffset>("WindowFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_from");
+
+                    b.Property<DateTimeOffset>("WindowTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "CreatedAt" }, "IX_relocation_proposals_warehouse")
+                        .IsDescending(false, false, true);
+
+                    b.ToTable("relocation_proposals", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_relocation_proposals_max_moves", "max_moves BETWEEN 1 AND 200");
+
+                            t.HasCheckConstraint("CK_relocation_proposals_objective", "objective IN ('LessTravel','Ergonomics','Balance')");
+
+                            t.HasCheckConstraint("CK_relocation_proposals_origin", "origin IN ('Rules')");
+
+                            t.HasCheckConstraint("CK_relocation_proposals_resolved", "(status = 'Draft' AND resolved_at IS NULL AND resolved_by IS NULL) OR (status IN ('Approved','Discarded') AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL) OR (status = 'Stale' AND resolved_at IS NOT NULL AND resolved_by IS NULL)");
+
+                            t.HasCheckConstraint("CK_relocation_proposals_scope", "scope IN ('ClassA','ClassAB','All')");
+
+                            t.HasCheckConstraint("CK_relocation_proposals_status", "status IN ('Draft','Approved','Discarded','Stale')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.UomConversion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4173,6 +4390,16 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_locations_warehouse");
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.RelocationMove", b =>
+                {
+                    b.HasOne("Modules.Wms.Domain.Warehousing.RelocationProposal", null)
+                        .WithMany("Moves")
+                        .HasForeignKey("ProposalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_relocation_moves_proposal");
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.UomConversion", b =>
                 {
                     b.HasOne("Modules.Wms.Domain.Warehousing.VariantLogisticsProfile", null)
@@ -4215,6 +4442,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Navigation("Events");
 
                     b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.RelocationProposal", b =>
+                {
+                    b.Navigation("Moves");
                 });
 
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.VariantLogisticsProfile", b =>
