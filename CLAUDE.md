@@ -143,15 +143,19 @@ en [`.claude/flujo.md`](.claude/flujo.md) y lo anuncia en `.claude/settings.json
   5. comenta en la tarjeta la rama, el merge, qué se probó y qué no, la mueve a «Code Review» y, si habilita al otro
      repo, crea su tarjeta con el contrato.
 
-  **Sigue pidiendo la decisión del owner** cuando hay un aviso «Requiere autorización del owner», un contrato HTTP sin
-  spec aprobado o una desviación del spec aprobado. Nunca hace push ni toca `main`.
-- **Un cambio de arquitectura lo autoriza el owner antes del merge** (decisión del owner, 2026-11-25). Es cambio de
-  arquitectura cualquier aviso «Requiere autorización del owner» de `.\scripts\test-feature.ps1` (una prueba de
-  `tests/ArchitectureTests/` modificada o una referencia nueva entre módulos) y, aunque el script no lo vea, un contrato
-  HTTP que cambia (ruta, campo, código de error o permiso) sin un spec aprobado que lo diga. Se le muestra cada
-  desviación con su archivo y el motivo, y se espera su respuesta: una prueba en verde no es autorización, y aprobar
-  una no aprueba las demás. La revisión final de la rama la hace un subagente de solo lectura, sin el contexto de quien
-  implementó.
+  **Sigue pidiendo la decisión del owner** sólo en lo que enumera «Specs, planes y contratos no piden aprobación»
+  (abajo). Nunca hace push ni toca `main`.
+- **Specs, planes y contratos no piden aprobación** (decisión del owner, 2026-12-06: eligió «quitar toda aprobación» de
+  los specs y planes de las tarjetas de los tres repos; **manda sobre** el 2026-11-25 de «un cambio de arquitectura lo
+  autoriza el owner» y sobre la regla de aprobación de la skill `tarjeta` y de `cerrar-rama` §4). El agente decide, publica
+  el spec como comentario de la tarjeta y sigue: un contrato HTTP nuevo o cambiado, un aviso «Requiere autorización del
+  owner» de `.\scripts\test-feature.ps1` (prueba de `tests/ArchitectureTests/` modificada, referencia nueva entre módulos)
+  y una desviación del spec no mandan la tarjeta a «Bloqueadas» ni frenan el merge. Eso sí **se registra**: cada una se
+  nombra, con su archivo y el motivo, en el comentario de cierre («Probado» / «No probado») y en el spec, para que el owner
+  la vea en «Code Review». La revisión final la hace un subagente de solo lectura, sin el contexto de quien implementó, y
+  un hallazgo grave suyo sigue frenando el merge. **Sigue pidiendo la decisión del owner:** una decisión de producto (qué
+  se construye), un `Up` que borre datos (regla dura de arriba), un secreto y toda acción irreversible o externa
+  (push, `main`, despliegue).
 - **[`docs/estado.md`](docs/estado.md) se actualiza en `develop`, al mergear.** Es el estado global
   del proyecto, y sin esta regla se queda viejo. El 2026-10-21, a un día de creado, decía «sin empezar» para
   variantes con el backend ya mergeado, y once specs construidos seguían en «Por verificar». Cada merge a

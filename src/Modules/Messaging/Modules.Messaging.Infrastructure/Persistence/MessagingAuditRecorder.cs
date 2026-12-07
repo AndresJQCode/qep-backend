@@ -112,6 +112,20 @@ internal sealed class MessagingAuditRecorder(MessagingDbContext dbContext) : IMe
             Source,
             occurredAt));
 
+    // Spec 2026-12-06 §2: siempre una persona (el admin en la pantalla de equipos). changed_fields vacío, como el resto del módulo.
+    public void RecordTeam(Guid tenantId, Guid actorId, string action, Guid teamId, DateTimeOffset occurredAt) =>
+        dbContext.AuditEntries.Add(AuditEntry.Create(
+            tenantId,
+            actorId,
+            AuditActorType.Human,
+            action,
+            MessagingAuditActions.TeamResourceType,
+            teamId.ToString(),
+            Outcome,
+            NoChangedFields,
+            Source,
+            occurredAt));
+
     // Spec 2026-10-14 §4.6: siempre una persona (el admin en la pantalla de plantillas). changed_fields vacío salvo que quien llama
     // diga qué cambió (la adopción manda ["kind"]).
     public void RecordTemplate(

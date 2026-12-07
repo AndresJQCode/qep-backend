@@ -104,6 +104,11 @@ public interface IConversationQueries
     /// Sin <paramref name="memberId"/> (quien llama no tiene membresía activa), <c>mine</c> es 0.</summary>
     Task<ConversationCountsDto> CountsAsync(Guid tenantId, Guid? memberId, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-12-06 §2: las conversaciones abiertas de cada persona, en una sola consulta agrupada (sin una por persona). La misma
+    /// definición que <c>mine</c> de <see cref="CountsAsync"/>: <c>Open</c> y asignada. Sólo trae a quien tiene al menos una; la persona que
+    /// no aparece tiene cero. Lo usa <c>GET /messaging/assignees</c> para que quien transfiere vea la carga de cada asesor.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountOpenByAssigneeAsync(Guid tenantId, CancellationToken cancellationToken);
+
     /// <summary>Una conversación del tenant; <c>null</c> si no existe o es de otro tenant.</summary>
     Task<ConversationRow?> FindAsync(Guid tenantId, Guid conversationId, CancellationToken cancellationToken);
 

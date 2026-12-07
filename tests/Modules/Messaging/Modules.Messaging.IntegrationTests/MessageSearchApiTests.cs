@@ -107,6 +107,25 @@ public sealed class MessageSearchApiTests
         Assert.Equal("Text", hit.GetProperty("kind").GetString());
     }
 
+    // Spec 2026-12-06: la búsqueda comparte la proyección del hilo, así que el resultado con medio trae su tamaño guardado.
+    [Fact]
+    public async Task AHitWithMediaCarriesItsSize()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = await ArrangeAsync(database);
+        using var _ = f.Factory;
+        await ExecuteAsync(
+            f.ConnectionString,
+            "UPDATE messaging.message_media SET size_bytes = 4096 WHERE message_id = (SELECT id FROM messaging.messages WHERE wamid = 'w4')");
+
+        var hit = (await SearchAsync(f, "q=foto")).GetProperty("items")[0];
+
+        Assert.Equal("Image", hit.GetProperty("kind").GetString());
+        Assert.Equal(4096L, hit.GetProperty("media").GetProperty("sizeBytes").GetInt64());
+        Assert.Equal("foto del pedido", hit.GetProperty("media").GetProperty("caption").GetString());
+    }
+
     [Fact]
     public async Task ItPagesWithBeforeAndFiltersByConversationAndDates()
     {

@@ -33,4 +33,8 @@ public static class MessagingPermissions
     /// <summary>Spec 2026-10-21 D-H8: crear, editar, duplicar, borrar y asignar los horarios de atención del tenant. Leerlos no lo pide
     /// (basta <see cref="ConversationRead"/>). De núcleo y de fábrica sólo en <c>admin</c>, como <see cref="CampaignManage"/>.</summary>
     public const string BusinessHoursManage = "messaging.business_hours.manage";
+
+    /// <summary>Spec 2026-12-06 D3: crear, editar y borrar los equipos de la bandeja y elegir quién pertenece a cada uno. Leerlos no lo pide
+    /// (basta <see cref="ConversationRead"/>). De núcleo y de fábrica sólo en <c>admin</c>, como <see cref="BusinessHoursManage"/>.</summary>
+    public const string TeamManage = "messaging.team.manage";
 }

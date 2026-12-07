@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Modules.Wms.Application;
 
@@ -81,19 +82,33 @@ internal static class LayoutEndpoints
     private static async Task<IResult> ListBinsAsync(
         Guid tenantId,
         Guid warehouseId,
-        Guid? zoneId,
-        Guid? aisleId,
-        Guid? rackId,
-        string? role,
-        string? displayState,
+        // Los filtros de lista van con la clave repetida (?displayState=Reserved&displayState=Blocked), no con comas: como TaxRateEndpoints.
+        [FromQuery] Guid[]? zoneId,
+        [FromQuery] Guid[]? aisleId,
+        [FromQuery] Guid[]? rackId,
+        [FromQuery] string[]? role,
+        [FromQuery] string[]? displayState,
         Guid? variantId,
         bool? onlyWithStock,
         bool? onlyEmpty,
+        int? level,
+        string? occupancyBand,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(
             new ListLayoutBinsQuery(
-                tenantId, warehouseId, zoneId, aisleId, rackId, role, displayState, variantId, onlyWithStock is true, onlyEmpty is true),
+                tenantId,
+                warehouseId,
+                zoneId ?? [],
+                aisleId ?? [],
+                rackId ?? [],
+                role ?? [],
+                displayState ?? [],
+                variantId,
+                onlyWithStock is true,
+                onlyEmpty is true,
+                level,
+                occupancyBand),
             cancellationToken));
 
     private static async Task<IResult> ReplaceAsync(

@@ -16,6 +16,12 @@ public interface IReceiptRepository
     /// documento <b>antes</b> del de la fila de la recepción. <c>null</c> si la recepción no existe en el tenant.</summary>
     Task<Guid?> FindDocumentIdAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken);
 
+    /// <summary>El número del documento de entrada (<c>InboundDocument.SourceNumber</c>) de cada recepción pedida, sin rastreo y por lote: id de
+    /// la recepción → número. Las recepciones que no existen en el tenant no aparecen. Lo usa la composición de tareas para no leer una
+    /// recepción y su documento por tarea.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindDocumentNumbersAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken);
+
     /// <summary>Rastreada.</summary>
     Task<Receipt?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 

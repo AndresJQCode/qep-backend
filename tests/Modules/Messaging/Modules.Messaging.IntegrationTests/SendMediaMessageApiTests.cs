@@ -157,6 +157,8 @@ public sealed class SendMediaMessageApiTests
         var media = message.GetProperty("media");
         Assert.Equal(("application/pdf", "contrato.pdf", "Te adjunto el contrato"),
             (media.GetProperty("mimeType").GetString(), media.GetProperty("fileName").GetString(), media.GetProperty("caption").GetString()));
+        // Spec 2026-12-06: la respuesta trae el mismo largo que queda guardado en message_media.size_bytes (más abajo se lee de la base).
+        Assert.Equal(pdf.Length, media.GetProperty("sizeBytes").GetInt64());
 
         // Meta: el multipart lleva un nombre genérico y el real viaja en document.filename.
         var upload = Assert.Single(f.Factory.MetaHandler.Requests, request => request.Uri!.AbsolutePath == "/v24.0/111/media");
@@ -295,6 +297,9 @@ public sealed class SendMediaMessageApiTests
         var second = await again.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
         Assert.Equal("Document", second.GetProperty("kind").GetString());
+        // Spec 2026-12-06: la respuesta idempotente sale del SELECT crudo del reclamo y trae el mismo tamaño que la primera.
+        Assert.NotEqual(JsonValueKind.Null, first.GetProperty("media").GetProperty("sizeBytes").ValueKind);
+        Assert.Equal(first.GetProperty("media").GetProperty("sizeBytes").GetInt64(), second.GetProperty("media").GetProperty("sizeBytes").GetInt64());
         Assert.Equal(2, MetaCalls(f.Factory.MetaHandler));
         Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.messages WHERE direction = 2"));
     }

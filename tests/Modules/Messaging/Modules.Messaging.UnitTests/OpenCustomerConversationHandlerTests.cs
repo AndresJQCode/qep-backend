@@ -388,6 +388,8 @@ internal sealed class RecordingConversationAudit : IMessagingAuditRecorder
 
     public void RecordBusinessHours(Guid tenantId, Guid actorId, string action, Guid scheduleId, DateTimeOffset occurredAt) => throw new NotSupportedException();
 
+    public void RecordTeam(Guid tenantId, Guid actorId, string action, Guid teamId, DateTimeOffset occurredAt) => throw new NotSupportedException();
+
     public void RecordTemplate(
         Guid tenantId, Guid actorId, string action, Guid templateId, DateTimeOffset occurredAt, IReadOnlyCollection<string>? changedFields = null) =>
         throw new NotSupportedException();
