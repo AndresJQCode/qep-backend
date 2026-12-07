@@ -49,8 +49,9 @@ tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma
 del owner, sobre `develop`**, **a mano** cuando el owner la pide, y siempre antes de llevar `develop` a `main`; no va atada
 a la noche. **No se lanza en el PC de desarrollo en horas de trabajo.** El resultado se refleja en la tarjeta de estado, en
 su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija
-`global.json`, un motor de contenedores con al menos 12 GB de RAM (hoy Kiri, con `run-all-tests.ps1 -Engine Kiri`) y el
-plugin `qcode-dev-ai` (`turno.ps1`).
+`global.json`, un motor de contenedores con al menos 12 GB de RAM y el
+plugin `qcode-dev-ai` (`turno.ps1`). El motor es Docker Desktop, en Windows y en el Mac (por defecto en los dos scripts);
+Kiri sólo con `-Engine Kiri` (decisión del owner, 2026-12-07).
 `run-all-tests.ps1` ya no depende de CIM (`Get-LiveProcesses` usa `Get-Process` fuera de Windows) y compara rutas con
 `/` o `\`; **falta la primera corrida real en el Mac** para darlo por verificado, igual que `turno.ps1` en macOS.
 
