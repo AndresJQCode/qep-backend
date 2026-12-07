@@ -50,6 +50,46 @@ internal static class RelocationTestSupport
     public static string ProposalsUrl(Guid warehouseId, string tenantId = TenantId) =>
         $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/relocation-proposals";
 
+    public static string ProposalUrl(Guid warehouseId, Guid id, string tenantId = TenantId) =>
+        $"{ProposalsUrl(warehouseId, tenantId)}/{id}";
+
+    /// <summary>El cuerpo por defecto: menos recorrido, todo y hasta diez movimientos, sin reglas prendidas.</summary>
+    public static object ProposalBody(
+        string objective = "LessTravel",
+        string scope = "All",
+        int maxMoves = 10,
+        bool comfortLevelsOnly = false,
+        bool sameAisleOnly = false) =>
+        new { objective, scope, maxMoves, rules = new { comfortLevelsOnly, sameAisleOnly } };
+
+    public static HttpRequestMessage Post(string url, object? body = null, string? key = null)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, url);
+        request.Content = body is null ? null : JsonContent.Create(body);
+        request.Headers.Add("X-Qep-Client", "web");
+        if (key is not null)
+        {
+            request.Headers.Add("Idempotency-Key", key);
+        }
+
+        return request;
+    }
+
+    /// <summary>Calcula con una clave nueva y devuelve la propuesta.</summary>
+    public static async Task<JsonElement> CalculateAsync(HttpClient client, Guid warehouseId, object? body = null) =>
+        await JsonAsync(
+            await client.SendAsync(
+                Post(ProposalsUrl(warehouseId), body ?? ProposalBody(), Guid.NewGuid().ToString()), Ct),
+            HttpStatusCode.Created);
+
+    public static async Task<JsonElement> ReadProposalAsync(HttpClient client, Guid warehouseId, Guid id) =>
+        await JsonAsync(await client.GetAsync(ProposalUrl(warehouseId, id), Ct), HttpStatusCode.OK);
+
+    public static List<JsonElement> MovesOf(JsonElement proposal) => [.. proposal.GetProperty("moves").EnumerateArray()];
+
+    public static (Guid From, Guid To)[] RouteOf(JsonElement proposal) =>
+        [.. MovesOf(proposal).Select(move => (move.GetProperty("fromLocationId").GetGuid(), move.GetProperty("toLocationId").GetGuid()))];
+
     /// <summary>Quien calcula, aprueba y descarta.</summary>
     public static HttpClient CreatePlanner(QepApiFactory factory) =>
         CreateClient(

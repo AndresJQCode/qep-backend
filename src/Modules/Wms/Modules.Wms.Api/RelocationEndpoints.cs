@@ -21,7 +21,40 @@ internal static class RelocationEndpoints
             .Produces<IntelligenceSummaryDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // IK: repetir con la misma clave y cuerpo devuelve la propuesta guardada con 200 y no calcula otra.
+        group.MapPost("/warehouses/{warehouseId:guid}/relocation-proposals", CreateAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.IntelligenceManage)
+            .Accepts<CreateRelocationProposalRequest>("application/json")
+            .Produces<RelocationProposalDto>(StatusCodes.Status201Created)
+            .Produces<RelocationProposalDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/warehouses/{warehouseId:guid}/relocation-proposals/{id:guid}", GetAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceRead)
+            .Produces<RelocationProposalDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    private static async Task<IResult> CreateAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        CreateRelocationProposalRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var dto = await dispatcher.SendAsync(CreateRelocationProposalCommand.From(tenantId, warehouseId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/warehouses/{warehouseId}/relocation-proposals/{dto.Id}", dto);
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid tenantId, Guid warehouseId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetRelocationProposalQuery(tenantId, warehouseId, id), cancellationToken));
 
     private static async Task<IResult> SummaryAsync(
         Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

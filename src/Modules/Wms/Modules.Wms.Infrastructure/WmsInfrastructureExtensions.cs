@@ -49,6 +49,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IRelocationProposalRepository, RelocationProposalRepository>();
         services.AddScoped<IRelocationReadStore, RelocationReadStore>();
         services.AddScoped<RelocationSnapshotLoader>();
+        services.AddScoped<RelocationComposer>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
