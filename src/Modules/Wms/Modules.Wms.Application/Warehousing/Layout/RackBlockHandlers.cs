@@ -11,7 +11,8 @@ namespace Modules.Wms.Application;
 /// <summary><c>POST …/layout/racks/preview</c>: no escribe. Es una consulta (<c>IQuery</c>) aunque la ruta sea <c>POST</c>, porque lleva un cuerpo.</summary>
 public sealed record PreviewRackBlockQuery(Guid TenantId, Guid WarehouseId, RackBlockRequest Request) : IQuery<RackBlockPreviewDto>;
 
-/// <summary><c>POST …/layout/racks</c> (ruta IK): crea el árbol <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> y su geometría en una transacción.</summary>
+/// <summary><c>POST …/layout/racks</c> (ruta IK): crea el árbol <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> (y la <c>Zone</c> encima, con
+/// <c>newZone</c>) y su geometría en una transacción.</summary>
 public sealed record GenerateRackBlockCommand(Guid TenantId, Guid WarehouseId, RackBlockRequest Request) : ICommand<LayoutDto>;
 
 /// <summary>
@@ -178,9 +179,26 @@ public sealed class GenerateRackBlockHandler(
         // Las ubicaciones primero, dentro de la transacción: la FK de layout_elements.location_id la creó la migración a mano y EF no la conoce, así
         // que no sabe que tiene que insertar las ubicaciones antes que los elementos.
         await unitOfWork.FlushAsync(cancellationToken);
-        plane.AddRacks(plan.Elements, now);
+        plane.AddRacks(plan.Elements, plan.ZoneElement, now);
 
         var bins = plan.Nodes.Where(node => node.Kind == LocationKind.Bin).ToList();
+        var changes = new Dictionary<string, string?>
+        {
+            ["zoneId"] = plan.ZoneId.Value.ToString(),
+            ["aisleId"] = plan.AisleId.Value.ToString(),
+            ["aisleCode"] = plan.Aisle.Code,
+            ["rackElementIds"] = string.Join(',', plan.Elements.Select(element => element.Id)),
+            ["locationCount"] = plan.LocationCount.ToString(CultureInfo.InvariantCulture),
+            ["firstCode"] = bins[0].Code,
+            ["lastCode"] = bins[^1].Code,
+        };
+        // Sólo cuando el bloque crea su zona: con una existente la auditoría queda como siempre.
+        if (plan.ZoneElement is { } zoneElement)
+        {
+            changes["zoneCode"] = zoneElement.Name;
+            changes["zoneElementId"] = zoneElement.Id.ToString();
+        }
+
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,
@@ -188,16 +206,7 @@ public sealed class GenerateRackBlockHandler(
             LayoutRacksGenerated,
             Resources.WarehouseLayout,
             command.WarehouseId.ToString(),
-            new Dictionary<string, string?>
-            {
-                ["zoneId"] = command.Request.ZoneId.ToString(),
-                ["aisleId"] = plan.AisleId.Value.ToString(),
-                ["aisleCode"] = plan.Nodes[0].Code,
-                ["rackElementIds"] = string.Join(',', plan.Elements.Select(element => element.Id)),
-                ["locationCount"] = plan.LocationCount.ToString(CultureInfo.InvariantCulture),
-                ["firstCode"] = bins[0].Code,
-                ["lastCode"] = bins[^1].Code,
-            },
+            changes,
             now);
 
         await unitOfWork.FlushAsync(cancellationToken);
