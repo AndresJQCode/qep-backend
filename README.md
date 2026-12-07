@@ -1037,15 +1037,18 @@ dejaría un módulo activo sin una dependencia se rechaza con
 
 **Copiar los módulos de otro tenant** (spec [2026-12-07](docs/superpowers/specs/2026-12-07-copiar-modulos-entre-tenants-design.md)).
 `POST …/operator/tenants/{targetTenantId}/modules/copy` (`operator.modules.manage`, sin `If-Match`) con
-`{ "sourceTenantId": "…", "reason": "contract" | "courtesy" | "correction", "note": "…" | null }` prende en el destino lo que el origen
-tiene **efectivo** y el destino no tiene activo. **Sólo agrega:** no apaga nada, y no copia la visibilidad en el menú, los proveedores,
-la creación de workspaces, roles, configuración ni datos. Responde 200 con el detalle del destino; queda como un solo lote
-(`kind: "module"`) en su historial y como `tenancy.tenant_modules.copied` (con `source:<id del origen>`) en auditoría. El origen no
-cambia. La vista previa es `GET …/operator/tenants/{targetTenantId}/modules/copy-preview?sourceTenantId=…` (`operator.tenants.read`):
-`{ sourceTenantId, sourceDisplayName, toActivate, alreadyActive }`, con `toActivate` vacío cuando no hay nada que copiar. Errores:
+`{ "sourceTenantId": "…", "activationReason": "…", "deactivationReason": "…", "note": "…" | null }` deja las claves activas del destino
+iguales a las **efectivas** del origen: **prende lo que falta y apaga lo que sobra** (los usuarios del destino pierden esos módulos al
+instante; los datos no se borran). Un origen sin módulos efectivos apaga todo. `activationReason` (`contract`, `courtesy`,
+`correction`) y `deactivationReason` (`nonpayment`, `cancellation`, `correction`) son obligatorios sólo si hay cambios en su dirección.
+No copia la visibilidad en el menú, los proveedores, la creación de workspaces, roles, configuración ni datos. Responde 200 con el
+detalle del destino; queda como un solo lote (`kind: "module"`) en su historial, cada fila con el motivo de su dirección (el `reason`
+del lote en `history` es el de su primera fila), y como `tenancy.tenant_modules.copied` (con `source:<id del origen>`) en auditoría. El
+origen no cambia. La vista previa es `GET …/operator/tenants/{targetTenantId}/modules/copy-preview?sourceTenantId=…`
+(`operator.tenants.read`): `{ sourceTenantId, sourceDisplayName, toActivate, toDeactivate, unchanged }`. Errores:
 `404 tenancy.tenant.not_found` (destino), `422 tenancy.modules.copy_source_not_found` (origen), `422 validation.failed`
-(`sourceTenantId` ausente o igual al destino, `reason`, `note`) y, sólo en el `POST`, `422 tenancy.modules.reason_not_allowed` y
-`422 tenancy.modules.no_changes` (el destino ya tiene todo).
+(`sourceTenantId` ausente o igual al destino, `activationReason`, `deactivationReason`, `note`) y, sólo en el `POST`,
+`422 tenancy.modules.reason_not_allowed` (motivo de la otra dirección) y `422 tenancy.modules.no_changes` (ya son iguales).
 
 **Proveedores por tenant.** Un proveedor de Integraciones que exige habilitación (hoy sólo `zenvia`)
 también lo prende y apaga la consola, con `POST …/operator/tenants/{targetTenantId}/providers/changes`
