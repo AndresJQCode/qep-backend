@@ -664,6 +664,39 @@ public sealed class WarehouseLayoutApiTests
     }
 
     [Fact]
+    public async Task StationLocationsShowTheBinANewStationCreated()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
+        var put = await manager.PutAsJsonAsync(
+            LayoutUrl(warehouse),
+            new
+            {
+                version = 0,
+                building = new { widthM = 40m, lengthM = 60m, heightM = 8m },
+                elements = new[]
+                {
+                    new
+                    {
+                        kind = "Station", name = "Mesa 1", x = 2m, z = 2m, widthM = 2m, depthM = 1m, heightM = 1m, rotationDeg = 0m,
+                        newLocation = new { zoneId = zone },
+                    },
+                },
+            },
+            Ct);
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        var station = JsonDocument.Parse(await BodyAsync(put)).RootElement.GetProperty("elements")[0];
+
+        var body = await GetJsonAsync(manager, StationLocationsUrl(warehouse));
+
+        Assert.Equal(
+            [(station.GetProperty("locationId").GetGuid(), "MESA-01", station.GetProperty("id").GetGuid())],
+            StationItems(body));
+    }
+
+    [Fact]
     public async Task StationLocationsIgnoreTheStatus()
     {
         var (database, factory) = await OpenAsync();
