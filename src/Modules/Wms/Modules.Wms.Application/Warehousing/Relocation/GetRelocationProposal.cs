@@ -32,14 +32,29 @@ public sealed class GetRelocationProposalHandler(
         var proposal = await proposals.FindUntrackedAsync(query.TenantId, query.WarehouseId, query.ProposalId, cancellationToken)
             ?? throw RelocationFailures.NotFound();
 
-        var status = proposal.Status;
-        if (status == RelocationProposalStatus.Draft)
+        var status = await RelocationEffectiveStatus.OfAsync(proposal, layouts, profiles, clock.UtcNow, cancellationToken);
+        return await composer.ComposeAsync(proposal, status, cancellationToken);
+    }
+}
+
+/// <summary>El estado que se muestra (§6.10), para el <c>GET</c> y para la explicación de la IA. Sólo un borrador puede salir
+/// <c>Stale</c>, y no se escribe nada.</summary>
+internal static class RelocationEffectiveStatus
+{
+    public static async Task<RelocationProposalStatus> OfAsync(
+        RelocationProposal proposal,
+        IWarehouseLayoutReadStore layouts,
+        IOperatingProfileRepository profiles,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (proposal.Status != RelocationProposalStatus.Draft)
         {
-            var layout = await layouts.GetLayoutAsync(query.TenantId, query.WarehouseId, cancellationToken);
-            var active = await profiles.FindActiveAsync(query.TenantId, query.WarehouseId, cancellationToken);
-            status = proposal.EffectiveStatus(clock.UtcNow, layout.Version, active?.Number);
+            return proposal.Status;
         }
 
-        return await composer.ComposeAsync(proposal, status, cancellationToken);
+        var layout = await layouts.GetLayoutAsync(proposal.TenantId, proposal.WarehouseId, cancellationToken);
+        var active = await profiles.FindActiveAsync(proposal.TenantId, proposal.WarehouseId, cancellationToken);
+        return proposal.EffectiveStatus(now, layout.Version, active?.Number);
     }
 }

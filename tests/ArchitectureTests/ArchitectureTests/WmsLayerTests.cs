@@ -61,6 +61,8 @@ public sealed class WmsLayerTests
     [InlineData("Modules.Suppliers")]
     [InlineData("Modules.Storage")]
     [InlineData("Modules.Identity")]
+    // Spec 2026-12-07 (reubicación asistida por IA): el WMS pide la IA por su puerto IWarehouseAiAnalyst; el adaptador está en Bootstrapper.
+    [InlineData("Modules.Ai")]
     public void NoLayerReferencesTheModulesBehindThePorts(string forbiddenPrefix)
     {
         foreach (var assembly in new[] { Domain, Application, Infrastructure, Api })

@@ -166,6 +166,18 @@ public sealed class AiOptionsTests
         Assert.Contains(options.Validate(), failure => failure.Contains("Ai:Providers:openai:Models:0:Effort", StringComparison.Ordinal));
     }
 
+    // Spec 2026-12-07 §5.4: un cero dejaría el análisis estructurado sin poder contestar nunca.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void AnalysisMaxOutputTokensMustBePositive(int tokens)
+    {
+        var options = Valid();
+        options.Analysis.MaxOutputTokens = tokens;
+
+        Assert.Contains(options.Validate(), failure => failure.Contains("Ai:Analysis:MaxOutputTokens", StringComparison.Ordinal));
+    }
+
     internal static AiOptions Valid() => new()
     {
         DefaultProvider = "anthropic",

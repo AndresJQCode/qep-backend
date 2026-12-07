@@ -508,3 +508,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   **`aisle_direction_undefined` está declarado y no se emite** hasta que algo guarde el sentido de un pasillo (las rutas suponen doble
   sentido). **`x, z` de un elemento del plano son la esquina mínima de su huella ya girada**: si el editor del plano usa otra convención,
   se cambia `LayoutRouteIndex`.
+- **IA de la reubicación (spec 2026-12-07 `wms-reubicacion-ia`): la IA sólo propone parámetros; el motor de la rebanada 7 calcula y una
+  persona aprueba.** Ni las rutas de IA ni `IntelligenceAiRunner` reciben tareas, ledger ni recibos, y sólo la explicación lee propuestas
+  (`IntelligenceAiHandlerDependenciesTests`). Lo que sale hacia el proveedor es `IntelligenceBrief`: ningún `Guid`, nombre, documento ni
+  texto libre guardado, y los códigos de pasillo y ubicación pasan por `IntelligenceBriefText.Code` (si no son «planos», alias por
+  posición). Un campo nuevo ahí se decide contra `IntelligenceAiApiTests.NothingPersonalTravelsToTheAi`. La evidencia de una respuesta
+  sale de los hechos del servidor: el modelo sólo cita sus ids. La pregunta libre viaja y se guarda redactada.
+- **Una llamada de IA son dos transacciones con la llamada en medio, fuera de ambas:** la primera deja la fila `Pending` bajo el candado
+  del miembro; la segunda la completa y audita. La llamada y el cierre van con `CancellationToken.None` (lo pagado queda registrado
+  aunque el cliente corte). El 422 de IA no disponible y el 429 del tope del miembro **no** escriben fila ni auditoría; el tope cuenta las
+  filas de `wms.intelligence_ai_requests`, así que borrar filas lo reinicia. Una fila `Pending` vieja es un proceso que murió o una
+  falla inesperada a mitad de la llamada.
+- **`answer` (jsonb) es el DTO mostrado sin `aiRequestId`** y lo leen el registro y la confirmación de una propuesta `AiAssisted`
+  (`IntelligenceAiStoredAnswer`): renombrar un campo de esos DTO deja sin párrafos las filas ya guardadas. Postgres reescribe el jsonb,
+  así que no se compara el string. `FK_intelligence_ai_requests_warehouse` va a mano en la migración (el snapshot no la conoce),
+  `member_id` está en `WmsUserReferenceProbe` y `CK_relocation_proposals_ai` exige explicación e id juntos en `AiAssisted` y ninguno en
+  `Rules`.

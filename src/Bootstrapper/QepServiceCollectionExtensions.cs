@@ -1536,6 +1536,22 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DiscardRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
             Modules.Wms.Application.DiscardRelocationProposalHandler>();
+        // Spec 2026-12-07 (reubicación asistida por IA): ninguno escribe en tareas, ledger ni propuestas.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceAiStatusQuery, Modules.Wms.Application.IntelligenceAiStatusDto>,
+            Modules.Wms.Application.GetIntelligenceAiStatusHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecommendRelocationCommand, Modules.Wms.Application.RelocationRecommendationDto>,
+            Modules.Wms.Application.RecommendRelocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExplainRelocationProposalCommand, Modules.Wms.Application.RelocationExplanationDto>,
+            Modules.Wms.Application.ExplainRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AskIntelligenceQuestionCommand, Modules.Wms.Application.IntelligenceAnswerDto>,
+            Modules.Wms.Application.AskIntelligenceQuestionHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListIntelligenceAiLogQuery, Modules.Wms.Application.IntelligenceAiLogPage>,
+            Modules.Wms.Application.ListIntelligenceAiLogHandler>();
         // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,
@@ -3436,6 +3452,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
         // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
         services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
+        // Spec 2026-12-07 (reubicación asistida por IA): la IA del módulo Ai vista desde el WMS, sin referencia entre los dos módulos.
+        services.AddScoped<Modules.Wms.Application.IWarehouseAiAnalyst, WmsAiAnalyst>();
         services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.

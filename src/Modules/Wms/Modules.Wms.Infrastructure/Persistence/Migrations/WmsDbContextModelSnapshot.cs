@@ -3036,6 +3036,104 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.IntelligenceAiRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("error_code");
+
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("model");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("Provider")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Question")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("question");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "MemberId", "CreatedAt" }, "IX_intelligence_ai_requests_member")
+                        .IsDescending(false, false, true);
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "CreatedAt", "Id" }, "IX_intelligence_ai_requests_warehouse")
+                        .IsDescending(false, false, true, true);
+
+                    b.ToTable("intelligence_ai_requests", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_answer", "(status = 'Ok') = (answer IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_completed", "(status = 'Pending') = (completed_at IS NULL)");
+
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_kind", "kind IN ('Recommendation','Explanation','Question')");
+
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_proposal", "(kind = 'Explanation') = (proposal_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_question", "(kind = 'Question') = (question IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_intelligence_ai_requests_status", "status IN ('Pending','Ok','InvalidAnswer','ProviderFailed','RateLimited','Unavailable')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.LayoutElement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3541,6 +3639,14 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("after");
 
+                    b.Property<string>("AiExplanation")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("ai_explanation");
+
+                    b.Property<Guid?>("AiRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_request_id");
+
                     b.Property<int>("BasedOnProfileVersion")
                         .HasColumnType("integer")
                         .HasColumnName("based_on_profile_version");
@@ -3649,11 +3755,13 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("relocation_proposals", "wms", t =>
                         {
+                            t.HasCheckConstraint("CK_relocation_proposals_ai", "(origin = 'Rules' AND ai_explanation IS NULL AND ai_request_id IS NULL) OR (origin = 'AiAssisted' AND ai_explanation IS NOT NULL AND ai_request_id IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_relocation_proposals_max_moves", "max_moves BETWEEN 1 AND 200");
 
                             t.HasCheckConstraint("CK_relocation_proposals_objective", "objective IN ('LessTravel','Ergonomics','Balance')");
 
-                            t.HasCheckConstraint("CK_relocation_proposals_origin", "origin IN ('Rules')");
+                            t.HasCheckConstraint("CK_relocation_proposals_origin", "origin IN ('Rules','AiAssisted')");
 
                             t.HasCheckConstraint("CK_relocation_proposals_resolved", "(status = 'Draft' AND resolved_at IS NULL AND resolved_by IS NULL) OR (status IN ('Approved','Discarded') AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL) OR (status = 'Stale' AND resolved_at IS NOT NULL AND resolved_by IS NULL)");
 

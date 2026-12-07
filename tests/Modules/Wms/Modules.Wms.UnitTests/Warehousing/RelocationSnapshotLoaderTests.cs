@@ -35,7 +35,7 @@ public sealed class RelocationSnapshotLoaderTests
     private static LayoutElementDto Element(int n, Guid location, decimal x, string kind = "Rack") =>
         new(BinId(500 + n), kind, location, $"E{n}", x, 0, 2, 1, 2, 0, null, null);
 
-    private static FakeStores Warehouse()
+    internal static FakeStores Warehouse()
     {
         var stores = new FakeStores
         {
@@ -172,7 +172,7 @@ public sealed class RelocationSnapshotLoaderTests
         Assert.Equal("wms.relocation.no_layout", error.Code);
     }
 
-    private sealed class FakeStores : IWarehouseLayoutReadStore, IRelocationReadStore, IOperatingProfileRepository
+    internal sealed class FakeStores : IWarehouseLayoutReadStore, IRelocationReadStore, IOperatingProfileRepository
     {
         public LayoutDto Layout { get; set; } = new(0, null, []);
 

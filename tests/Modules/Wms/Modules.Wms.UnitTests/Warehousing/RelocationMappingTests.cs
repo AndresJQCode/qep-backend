@@ -56,6 +56,7 @@ public sealed class RelocationMappingTests
         Assert.True(proposal.FindProperty(nameof(RelocationProposal.Version))!.IsConcurrencyToken);
         Assert.Equal(
             [
+                "CK_relocation_proposals_ai",
                 "CK_relocation_proposals_max_moves",
                 "CK_relocation_proposals_objective",
                 "CK_relocation_proposals_origin",
