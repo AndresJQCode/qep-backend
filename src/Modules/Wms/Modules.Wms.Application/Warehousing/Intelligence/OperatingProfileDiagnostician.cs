@@ -4,6 +4,9 @@ using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
 
+/// <summary>Lo que el diagnóstico encontró y los modos de lote que los equipos del perfil permiten usar.</summary>
+public sealed record DiagnosisOutcome(IReadOnlyList<DiagnosisFinding> Findings, IReadOnlyList<string> UsableModes);
+
 /// <summary>
 /// Junta lo que <see cref="DiagnosisRules"/> mira (árbol, plano, equipos, membresías activas e historial de 90 días) y lo evalúa (spec
 /// 2026-12-07 §5). Sólo lee: ningún <c>Add</c>, ningún guardado, ninguna siembra. Usa la bodega que le pasan, con su árbol cargado.
@@ -15,7 +18,7 @@ public sealed class OperatingProfileDiagnostician(
     IWarehouseIntelligenceReader history,
     IClock clock)
 {
-    public async Task<IReadOnlyList<DiagnosisFinding>> DiagnoseAsync(
+    public async Task<DiagnosisOutcome> DiagnoseAsync(
         Guid tenantId, Warehouse warehouse, OperatingProfileSettings profile, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(warehouse);
@@ -33,7 +36,9 @@ public sealed class OperatingProfileDiagnostician(
         var sample = await history.ReadDiagnosisHistoryAsync(
             tenantId, warehouseId, now.AddDays(-OperatingProfileFactsCalculator.WindowDays), now, cancellationToken);
 
-        return DiagnosisRules.Evaluate(new DiagnosisInput(profile, index, items, active, sample));
+        return new DiagnosisOutcome(
+            DiagnosisRules.Evaluate(new DiagnosisInput(profile, index, items, active, sample)),
+            DiagnosisRules.UsableModes(profile, items));
     }
 
     /// <summary>La compuerta de activar (spec §3.3 y §2.4 de la simulación), la misma para guardar activando y para activar una versión:
@@ -47,7 +52,7 @@ public sealed class OperatingProfileDiagnostician(
         string? profileFingerprint,
         CancellationToken cancellationToken)
     {
-        var findings = await DiagnoseAsync(tenantId, warehouse, profile, cancellationToken);
+        var findings = (await DiagnoseAsync(tenantId, warehouse, profile, cancellationToken)).Findings;
         if (DiagnosisRules.IsBlocking(findings))
         {
             throw new OperatingProfileBlockedException(findings);
