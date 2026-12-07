@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **mesa de trabajo (`Station`) en el plano de la bodega** (el `PUT` crea su ubicación `Packing`; migración aditiva; habilita dibujarla en Warehouse Studio)
+  (rama `feature/wms-plano-mesa-trabajo`, tarjeta `j1dovKOd`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **`binCount` en la vista previa del bloque de estanterías** (la pantalla dibuja las posiciones sin calcularlas; campo aditivo, sin migración)
   (rama `feature/wms-preview-bincount`, tarjeta `lIMpgNYl`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **el generador de estanterías puede crear la zona del bloque** (`newZone` en vez de `zoneId`, misma transacción); además corrige una prueba que dejó `develop` sin compilar
