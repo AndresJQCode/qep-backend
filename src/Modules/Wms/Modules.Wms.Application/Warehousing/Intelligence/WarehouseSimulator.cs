@@ -9,10 +9,11 @@ internal sealed record SimulationOperator(
     Guid? MemberId,
     string? Name,
     IReadOnlyList<Guid> ZoneLocationIds,
-    IReadOnlyList<Guid> EquipmentTypeIds);
+    IReadOnlyList<Guid> EquipmentTypeIds,
+    Guid? ShiftId = null);
 
-/// <summary>Lo que no cambia entre corridas. <c>Equipment</c> son los de la bodega (el perfil elige cuáles cuentan) y <c>Operators</c>
-/// los que recogen, en el orden del perfil.</summary>
+/// <summary>Lo que no cambia entre corridas. <c>Equipment</c> son los de la bodega (el perfil elige cuáles cuentan), <c>Operators</c>
+/// los que recogen, en el orden del perfil, y <c>Shifts</c> los turnos del horario de la bodega (vacío sin horario).</summary>
 internal sealed record SimulationSetup(
     OperatingProfileSettings Profile,
     LayoutRouteIndex Index,
@@ -22,7 +23,8 @@ internal sealed record SimulationSetup(
     SimulationGrouping Grouping,
     SimulationRoute Route,
     SimulationAssignment Assignment,
-    TimeZoneInfo Zone);
+    TimeZoneInfo Zone,
+    IReadOnlyList<WarehouseShift> Shifts);
 
 /// <summary>Un día del conjunto. Todas las líneas tienen que ser de ubicaciones que estén en el plano.</summary>
 internal sealed record SimulationDay(
@@ -30,7 +32,9 @@ internal sealed record SimulationDay(
     IReadOnlyList<SimulationOrderFact> Orders,
     IReadOnlyList<SimulationLineFact> Lines);
 
-/// <summary>Un viaje simulado. <c>FinishedAt</c> incluye la clasificación: es cuando sus pedidos quedan listos.</summary>
+/// <summary>Un viaje simulado. <c>FinishedAt</c> incluye la clasificación: es cuando sus pedidos quedan listos. <c>ReadyAt</c> es cuando su
+/// grupo quedó listo, <c>BusyMinutes</c> lo que ocupa a quien recoge (con la clasificación si es en el equipo), <c>PickingMinutes</c> su
+/// recorrido y <c>Units</c> las unidades que lleva a clasificar: la hora pico se mide con ellos.</summary>
 internal sealed record SimulationTrip(
     IReadOnlyList<Guid> OrderIds,
     IReadOnlyList<Guid> LineIds,
@@ -38,7 +42,21 @@ internal sealed record SimulationTrip(
     Guid? MemberId,
     decimal DistanceM,
     DateTimeOffset StartedAt,
-    DateTimeOffset FinishedAt);
+    DateTimeOffset FinishedAt,
+    DateTimeOffset ReadyAt,
+    decimal BusyMinutes,
+    decimal PickingMinutes,
+    int Units);
+
+/// <summary>Lo que la hora pico de un día pide y lo que hay: operarios cuyo turno la cubre, unidades de equipo de la modalidad y las
+/// unidades que llegan a clasificar.</summary>
+internal sealed record PeakUse(
+    DateOnly Day,
+    int OperatorsNeeded,
+    int OperatorsAvailable,
+    int EquipmentNeeded,
+    int EquipmentAvailable,
+    int SortingUnits);
 
 internal sealed record OperatorDayLoad(Guid? MemberId, string? Name, int Trips, int Lines, decimal Minutes);
 
@@ -59,7 +77,8 @@ internal sealed record DayRun(
     IReadOnlyList<SimulationTrip> Trips,
     int Groups,
     int GroupedOrders,
-    IReadOnlyDictionary<string, int> Shortfalls)
+    IReadOnlyDictionary<string, int> Shortfalls,
+    PeakUse? Peak)
 {
     /// <summary>Nulo sin horarios de corte: no hay cumplimiento que medir.</summary>
     public decimal? CutoffCompliancePct => CutoffOrders == 0 ? null : CutoffMet * 100m / CutoffOrders;
@@ -164,6 +183,33 @@ internal static class WarehouseSimulator
             .ThenByDescending(item => item.MaxWeightKg)
             .ThenBy(item => item.Code, StringComparer.Ordinal)
             .ThenBy(item => item.Id)];
+
+    /// <summary>La duración de unos minutos con fracción.</summary>
+    public static TimeSpan Minutes(decimal minutes) => TimeSpan.FromTicks((long)(minutes * TimeSpan.TicksPerMinute));
+
+    /// <summary>Quien cuenta como disponible en una hora: los operarios reales (el anónimo de un perfil sin operarios no) sin turno, con
+    /// un turno que ya no está en el horario (el perfil tolera ids borrados) o cuyo turno la cubre entera, empezando ese día o el
+    /// anterior.</summary>
+    private static int OperatorsCovering(SimulationSetup setup, DateOnly day, SimulationPeak hour) =>
+        setup.Operators.Count(who =>
+        {
+            var shift = setup.Shifts.FirstOrDefault(item => item.Id == who.ShiftId);
+            return shift is null
+                || new[] { day.AddDays(-1), day }
+                    .SelectMany(start => ShiftScheduleCalculator.OccurrencesOn([shift], start, setup.Zone))
+                    .Any(occurrence => occurrence.Start <= hour.Start && occurrence.End >= hour.End);
+        });
+
+    private static PeakUse? PeakOf(SimulationSetup setup, DateOnly day, IReadOnlyList<SimulationTrip> trips) =>
+        SimulationPeakHour.Find(day, trips, setup.Zone) is { } hour
+            ? new PeakUse(
+                day,
+                hour.Trips,
+                OperatorsCovering(setup, day, hour),
+                hour.EquipmentTrips,
+                Candidates(setup).Sum(item => item.Quantity),
+                hour.SortingUnits)
+            : null;
 
     private static DayRun Simulate(
         SimulationSetup setup, SimulationDay day, int groupSize, PickRouteKind route, bool enforceConstraints)
@@ -422,6 +468,7 @@ internal static class WarehouseSimulator
     private sealed class RunState
     {
         private readonly SimulationSetup _setup;
+        private readonly DateOnly _day;
         private readonly int _groupSize;
         private readonly bool _enforceConstraints;
         private readonly List<Picker> _pickers;
@@ -435,6 +482,7 @@ internal static class WarehouseSimulator
         public RunState(SimulationSetup setup, DateOnly day, int groupSize, bool enforceConstraints)
         {
             _setup = setup;
+            _day = day;
             _groupSize = groupSize;
             _enforceConstraints = enforceConstraints;
             var start = ShiftScheduleCalculator.ToUtc(day, TimeOnly.MinValue, setup.Zone);
@@ -619,7 +667,11 @@ internal static class WarehouseSimulator
                 picker.Who.MemberId,
                 distance,
                 start,
-                finish));
+                finish,
+                ready,
+                busy,
+                picking,
+                (int)lines.Sum(line => Math.Ceiling(line.Fact.Quantity))));
         }
 
         public DayRun Result(List<SimOrder> orders, List<List<SimOrder>> groups, Dictionary<string, int> shortfalls)
@@ -641,10 +693,9 @@ internal static class WarehouseSimulator
                 _trips,
                 groups.Count,
                 groups.Sum(group => group.Count),
-                shortfalls);
+                shortfalls,
+                PeakOf(_setup, _day, _trips));
         }
-
-        private static TimeSpan Minutes(decimal minutes) => TimeSpan.FromTicks((long)(minutes * TimeSpan.TicksPerMinute));
 
         private void Break(string constraint)
         {

@@ -90,7 +90,11 @@ public sealed record OperatingProfileSimulationDto(
 /// de esconder la fila. <c>DiscardReasons</c> son sólo códigos, nunca claves de regla: las restricciones fijas
 /// (<c>equipment_capacity</c>, <c>equipment_restrictions</c>, <c>operator_zones</c>, <c>operator_equipment</c>) y después los de M-12,
 /// en ese orden. <c>Groups</c> (por día), <c>AverageGroupSize</c> y <c>LimitedBy</c> (la causa que más acortó los grupos) salen de los
-/// grupos simulados: la pantalla no puede calcularlos. Son <c>null</c> en la línea base y en una descartada.
+/// grupos simulados: la pantalla no puede calcularlos. Son <c>null</c> en la línea base y en una descartada. <c>DistanceKm</c>,
+/// <c>PickingHours</c> y <c>SortingHours</c> son las filas de la tabla en las unidades que muestra, redondeadas desde el promedio sin
+/// redondear. <c>PeakOperators</c> y <c>PeakEquipment</c> (a pie no hay: <c>null</c> en la línea base) comparan lo que pide la hora pico
+/// del peor día con lo que hay; los dos <c>Sorting…UsedPct</c> sólo se llenan clasificando después. Todo sale de los viajes simulados,
+/// así que la pantalla no lo puede calcular. <c>ExceedsPeakResources</c> dice si algún uso se pasa.
 /// </summary>
 public sealed record SimulationRunDto(
     int GroupSize,
@@ -105,7 +109,21 @@ public sealed record SimulationRunDto(
     IReadOnlyList<string> DiscardReasons,
     decimal? Groups,
     decimal? AverageGroupSize,
-    SimulationLimitDto? LimitedBy);
+    SimulationLimitDto? LimitedBy,
+    decimal? DistanceKm,
+    decimal? PickingHours,
+    decimal? SortingHours,
+    SimulationPeakUseDto? PeakOperators,
+    SimulationPeakUseDto? PeakEquipment,
+    SimulationUsePctDto? SortingPositionsUsedPct,
+    SimulationUsePctDto? SortingRateUsedPct,
+    bool ExceedsPeakResources);
+
+/// <summary>Cuántos hacen falta en la hora pico y cuántos hay.</summary>
+public sealed record SimulationPeakUseDto(int Needed, int Available, bool Exceeded);
+
+/// <summary>El porcentaje usado de una capacidad; <c>Value</c> es <c>null</c> cuando no hay contra qué dividir (nadie clasifica).</summary>
+public sealed record SimulationUsePctDto(decimal? Value, bool Exceeded);
 
 /// <summary>Por qué los grupos quedaron más cortos que el tamaño pedido: <c>max_wait</c>, <c>sorting_capacity</c>,
 /// <c>equipment_weight</c>, <c>equipment_volume</c> o <c>equipment_compartments</c>. <c>EquipmentName</c> sólo en las tres de equipo.</summary>

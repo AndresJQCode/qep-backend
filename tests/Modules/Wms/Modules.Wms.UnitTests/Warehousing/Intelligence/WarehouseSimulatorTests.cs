@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Shifts;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.UnitTests.Warehousing.Intelligence;
@@ -42,6 +43,8 @@ public sealed class WarehouseSimulatorTests
 
         public List<SimulationOperator> Operators { get; } = [];
 
+        public List<WarehouseShift> Shifts { get; } = [];
+
         public OperatingProfileSettings Profile { get; set; } = ProfileSamples.Settings();
 
         public PickingMode Mode { get; set; } = PickingMode.BatchSortAfter;
@@ -82,7 +85,8 @@ public sealed class WarehouseSimulatorTests
                 Grouping,
                 SimulationRoute.Shortest,
                 Assignment,
-                TimeZoneInfo.Utc);
+                TimeZoneInfo.Utc,
+                Shifts);
 
         public SimulationDay Facts() => new(Day, _orders, _lines);
 
@@ -605,5 +609,92 @@ public sealed class WarehouseSimulatorTests
         Assert.Equal(
             JsonSerializer.Serialize(WarehouseSimulator.Run(setup, floor.Facts(), 3)),
             JsonSerializer.Serialize(WarehouseSimulator.Run(setup, floor.ReversedFacts(), 3)));
+    }
+
+    private static WarehouseShift Shift(string startsAt, string endsAt) =>
+        WarehouseShift.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Turno",
+            TimeOnly.Parse(startsAt, System.Globalization.CultureInfo.InvariantCulture),
+            TimeOnly.Parse(endsAt, System.Globalization.CultureInfo.InvariantCulture),
+            Enum.GetValues<DayOfWeek>(), 0);
+
+    /// <summary>Cuántos operarios cuentan en la hora pico de un único pedido liberado a esa hora.</summary>
+    private static int AvailableAt(string releasedAt, Guid? shiftId, params WarehouseShift[] shifts)
+    {
+        var floor = new Floor();
+        floor.Shifts.AddRange(shifts);
+        floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [], [], shiftId));
+        floor.Line(floor.Order(1, releasedAt), floor.A[0]);
+
+        return floor.Run(1).Peak!.OperatorsAvailable;
+    }
+
+    [Fact]
+    public void AvailableOperatorsAreThePickersWhoseShiftCoversTheHour()
+    {
+        var morning = Shift("06:00", "14:00");
+        var night = Shift("22:00", "06:00");
+
+        Assert.Equal(1, AvailableAt("10:00", null, morning));
+        Assert.Equal(1, AvailableAt("10:00", morning.Id, morning));
+        Assert.Equal(0, AvailableAt("15:00", morning.Id, morning));
+        // El turno de la noche del día anterior cubre las 02:00.
+        Assert.Equal(1, AvailableAt("02:00", night.Id, night));
+        // Un turno que ya no está en el horario no deja a nadie por fuera.
+        Assert.Equal(1, AvailableAt("15:00", Guid.NewGuid(), morning));
+    }
+
+    [Fact]
+    public void AvailableEquipmentIsTheQuantityOfTheUsableEquipmentOfTheMode()
+    {
+        var floor = new Floor();
+        floor.Equipment[0] = ProfileSamples.Equipment("A", quantity: 3);
+        floor.Equipment.Add(ProfileSamples.Equipment("B", quantity: 2));
+        floor.Equipment.Add(ProfileSamples.Equipment("C", quantity: 9, status: EquipmentStatus.Maintenance));
+        floor.Equipment.Add(ProfileSamples.Equipment("D", quantity: 9, modes: [PickingMode.SingleOrder]));
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        var peak = floor.Run(2).Peak!;
+
+        Assert.Equal((1, 5), (peak.EquipmentNeeded, peak.EquipmentAvailable));
+    }
+
+    [Fact]
+    public void TheBaselineHasNoPeakEquipment()
+    {
+        var floor = new Floor();
+        floor.Line(floor.Order(1), floor.A[0]);
+        var setup = floor.Setup();
+
+        var baseline = SimulationRecommender.Combine(setup, [WarehouseSimulator.Baseline(setup, floor.Facts())], baseline: true);
+
+        Assert.Null(baseline.PeakEquipment);
+        Assert.NotNull(baseline.PeakOperators);
+    }
+
+    [Fact]
+    public void AProfileWithoutOperatorsHasNoneAvailable()
+    {
+        var floor = new Floor();
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        var run = SimulationRecommender.Combine(floor.Setup(), [floor.Run(2)], baseline: false);
+
+        Assert.Equal(new SimulationPeakUseDto(1, 0, true), run.PeakOperators);
+        Assert.True(run.ExceedsPeakResources);
+    }
+
+    [Fact]
+    public void TheTripCarriesItsDemandAndItsUnits()
+    {
+        var floor = new Floor { Sorting = ProfileSamples.Sorting(null, unitsPerHour: 120) };
+        var order = floor.Order(1);
+        floor.Line(order, floor.A[0], quantity: 2.5m);
+
+        var run = floor.Run(1);
+
+        var trip = Assert.Single(run.Trips);
+        Assert.Equal(new DateTimeOffset(2026, 12, 6, 8, 0, 0, TimeSpan.Zero), trip.ReadyAt);
+        Assert.Equal((run.PickingMinutes, run.PickingMinutes, 3), (trip.BusyMinutes, trip.PickingMinutes, trip.Units));
     }
 }

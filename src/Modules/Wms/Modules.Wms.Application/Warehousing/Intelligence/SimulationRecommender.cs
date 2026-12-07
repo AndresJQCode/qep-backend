@@ -1,3 +1,5 @@
+using Modules.Wms.Domain.Warehousing;
+
 namespace Modules.Wms.Application;
 
 /// <summary>Junta los días de una corrida (spec 2026-12-07, M-21) y elige el tamaño de grupo recomendado (M-14). Puro.</summary>
@@ -5,7 +7,8 @@ internal static class SimulationRecommender
 {
     /// <summary><paramref name="days"/> son los días con pedidos, todos de la misma corrida. Distancia, minutos y grupos se promedian;
     /// líneas por hora, cumplimiento, reparto y tamaño promedio salen del total; viajes, líneas de cada operario y pedidos faltantes se
-    /// suman. La línea base (<paramref name="baseline"/>) no arma grupos, así que no los lleva.</summary>
+    /// suman; los usos de la hora pico son los del peor día. La línea base (<paramref name="baseline"/>) no arma grupos, va a pie y no
+    /// clasifica, así que no lleva grupos, equipos ni usos de clasificación.</summary>
     public static SimulationRunDto Combine(SimulationSetup setup, IReadOnlyList<DayRun> days, bool baseline)
     {
         ArgumentNullException.ThrowIfNull(setup);
@@ -17,7 +20,9 @@ internal static class SimulationRecommender
         var reasons = WarehouseSimulator.OrderReasons(days.SelectMany(day => day.DiscardReasons));
         if (reasons.Count > 0)
         {
-            return new SimulationRunDto(groupSize, null, null, null, null, null, [], rulesBroken, true, reasons, null, null, null);
+            return new SimulationRunDto(
+                groupSize, null, null, null, null, null, [], rulesBroken, true, reasons,
+                null, null, null, null, null, null, null, null, null, null, false);
         }
 
         var minutes = days.Sum(day => day.PickingMinutes + day.SortingMinutes);
@@ -39,11 +44,33 @@ internal static class SimulationRecommender
             .ToList();
 
         var groups = days.Sum(day => day.Groups);
+        // Sin redondear: kilómetros y horas salen de estos promedios, no de las cifras ya redondeadas.
+        var distance = days.Average(day => day.DistanceM);
+        var picking = days.Average(day => day.PickingMinutes);
+        var sorting = days.Average(day => day.SortingMinutes);
+        decimal? groupAverage = baseline || groups == 0 ? null : (decimal)days.Sum(day => day.GroupedOrders) / groups;
+
+        // El peor día: el de más operarios de más, luego equipos de más y, en empate, el más reciente.
+        var worst = days
+            .Select(day => day.Peak)
+            .OfType<PeakUse>()
+            .OrderByDescending(peak => peak.OperatorsNeeded - peak.OperatorsAvailable)
+            .ThenByDescending(peak => peak.EquipmentNeeded - peak.EquipmentAvailable)
+            .ThenByDescending(peak => peak.Day)
+            .FirstOrDefault();
+        var operators = worst is null ? null : Use(worst.OperatorsNeeded, worst.OperatorsAvailable);
+        var equipment = worst is null || baseline ? null : Use(worst.EquipmentNeeded, worst.EquipmentAvailable);
+        var zone = !baseline && setup.Mode == PickingMode.BatchSortAfter ? setup.Profile.Sorting : null;
+        var positions = zone is null || groupAverage is not { } average
+            ? null
+            : PositionsUsed(average, zone);
+        var rate = zone is null || worst is null ? null : RateUsed(worst.SortingUnits, zone);
+
         return new SimulationRunDto(
             groupSize,
-            Round(days.Average(day => day.DistanceM)),
-            Round(days.Average(day => day.PickingMinutes)),
-            Round(days.Average(day => day.SortingMinutes)),
+            Round(distance),
+            Round(picking),
+            Round(sorting),
             minutes == 0 ? null : Round(days.Sum(day => day.Lines) * 60m / minutes),
             cutoffOrders == 0 ? null : Round(days.Sum(day => day.CutoffMet) * 100m / cutoffOrders),
             load,
@@ -51,8 +78,36 @@ internal static class SimulationRecommender
             false,
             [],
             baseline ? null : Round((decimal)groups / days.Count),
-            baseline || groups == 0 ? null : Round((decimal)days.Sum(day => day.GroupedOrders) / groups),
-            baseline ? null : LimitOf(setup, days));
+            groupAverage is { } size ? Round(size) : null,
+            baseline ? null : LimitOf(setup, days),
+            Round(distance / 1000m),
+            Round(picking / 60m),
+            Round(sorting / 60m),
+            operators,
+            equipment,
+            positions,
+            rate,
+            operators is { Exceeded: true }
+                || equipment is { Exceeded: true }
+                || positions is { Exceeded: true }
+                || rate is { Exceeded: true });
+    }
+
+    private static SimulationPeakUseDto Use(int needed, int available) => new(needed, available, needed > available);
+
+    private static SimulationUsePctDto PositionsUsed(decimal averageGroupSize, SortingSettings sorting)
+    {
+        var value = averageGroupSize * sorting.SimultaneousGroups * 100m / sorting.Positions;
+        return new SimulationUsePctDto(Round(value), value > 100m);
+    }
+
+    /// <summary><c>UnitsPerHour</c> es lo que clasifica una persona. Sin personas no hay ritmo contra qué dividir (DV-14).</summary>
+    private static SimulationUsePctDto RateUsed(int units, SortingSettings sorting)
+    {
+        var capacity = (decimal)sorting.Staff * sorting.UnitsPerHour;
+        return capacity == 0
+            ? new SimulationUsePctDto(null, units > 0)
+            : new SimulationUsePctDto(Round(units * 100m / capacity), units > capacity);
     }
 
     /// <summary>La causa que más pedidos le quitó a los grupos; en empate, la primera de <see cref="WarehouseSimulator.LimitOrder"/>.</summary>

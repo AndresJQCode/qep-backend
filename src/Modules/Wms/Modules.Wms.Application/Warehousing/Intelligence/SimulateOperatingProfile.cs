@@ -148,7 +148,8 @@ public sealed class SimulateOperatingProfileHandler(
             Enum.Parse<SimulationGrouping>(query.Grouping!),
             Enum.Parse<SimulationRoute>(query.Route!),
             Enum.Parse<SimulationAssignment>(query.Assignment!),
-            zone);
+            zone,
+            schedule?.Shifts ?? []);
 
         var baseline = SimulationRecommender.Combine(setup, [.. days.Select(day => WarehouseSimulator.Baseline(setup, day))], true);
         var runs = WarehouseSimulator.GroupSizes(mode, query.GroupSizes)
@@ -221,7 +222,8 @@ public sealed class SimulateOperatingProfileHandler(
                 picker.MemberId,
                 names.TryGetValue(picker.MemberId, out var name) ? name : null,
                 picker.ZoneLocationIds,
-                picker.EquipmentTypeIds)),
+                picker.EquipmentTypeIds,
+                picker.ShiftId)),
         ];
     }
 

@@ -22,32 +22,43 @@ public sealed class SimulationRecommenderTests
             [],
             null,
             null,
-            null);
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            false);
 
     private static SimulationRunDto Discarded(int groupSize) =>
-        new(groupSize, null, null, null, null, null, [], 1, true, ["equipment_capacity"], null, null, null);
+        new(
+            groupSize, null, null, null, null, null, [], 1, true, ["equipment_capacity"],
+            null, null, null, null, null, null, null, null, null, null, false);
 
     private static readonly Equipment Cart = ProfileSamples.Equipment("CARRO");
 
     /// <summary>La corrida que se junta: clasificando después, con un carro en el perfil.</summary>
-    private static SimulationSetup Setup(SortingSettings? sorting = null) =>
+    private static SimulationSetup Setup(SortingSettings? sorting = null, PickingMode mode = PickingMode.BatchSortAfter) =>
         new(
             ProfileSamples.Settings() with { EquipmentIds = [Cart.Id], Sorting = sorting ?? ProfileSamples.Sorting(null) },
             new PlanBuilder().Index(),
             [Cart],
             [],
-            PickingMode.BatchSortAfter,
+            mode,
             SimulationGrouping.Proximity,
             SimulationRoute.Shortest,
             SimulationAssignment.Balanced,
-            TimeZoneInfo.Utc);
+            TimeZoneInfo.Utc,
+            []);
 
     private static SimulationRunDto Combine(params DayRun[] days) => SimulationRecommender.Combine(Setup(), days, baseline: false);
 
     private static DayRun Day(
         decimal distance, decimal picking, int lines, int cutoffOrders, int met, decimal anaMinutes, decimal betoMinutes,
         int rulesBroken = 0, string[]? reasons = null, int groups = 1, int groupedOrders = 1,
-        Dictionary<string, int>? shortfalls = null) =>
+        Dictionary<string, int>? shortfalls = null, PeakUse? peak = null) =>
         new(
             4,
             lines,
@@ -65,7 +76,8 @@ public sealed class SimulationRecommenderTests
             [],
             groups,
             groupedOrders,
-            shortfalls ?? []);
+            shortfalls ?? [],
+            peak);
 
     private static DayRun Plain(int groups = 1, int groupedOrders = 1, Dictionary<string, int>? shortfalls = null) =>
         Day(100, 20, 3, 0, 0, 20, 0, groups: groups, groupedOrders: groupedOrders, shortfalls: shortfalls);
@@ -173,5 +185,117 @@ public sealed class SimulationRecommenderTests
         var run = Combine(Plain(groups: 4, groupedOrders: 12), Plain(groups: 2, groupedOrders: 4));
 
         Assert.Equal((3.0m, 2.7m), (run.Groups, run.AverageGroupSize));
+    }
+
+    private static PeakUse Peak(
+        int day = 6, int operators = 1, int availableOperators = 2, int equipment = 1, int availableEquipment = 2, int units = 0) =>
+        new(new DateOnly(2026, 12, day), operators, availableOperators, equipment, availableEquipment, units);
+
+    private static SimulationRunDto CombineWith(SortingSettings sorting, params DayRun[] days) =>
+        SimulationRecommender.Combine(Setup(sorting), days, baseline: false);
+
+    private static SortingSettings Sorting(int positions = 20, int simultaneous = 1, int staff = 1, int unitsPerHour = 600) =>
+        ProfileSamples.Sorting(null, positions, unitsPerHour: unitsPerHour) with { SimultaneousGroups = simultaneous, Staff = staff };
+
+    [Fact]
+    public void SevenDaysTakeThePeakFiguresOfTheWorstDay()
+    {
+        var run = CombineWith(
+            Sorting(unitsPerHour: 100),
+            Day(100, 20, 3, 0, 0, 20, 0, peak: Peak(day: 4, operators: 5, availableOperators: 2, equipment: 4, units: 50)),
+            Day(300, 20, 3, 0, 0, 20, 0, peak: Peak(day: 5, operators: 3, availableOperators: 2, equipment: 9, units: 90)),
+            Day(200, 20, 3, 0, 0, 20, 0, peak: Peak(day: 6, operators: 5, availableOperators: 2, equipment: 1, units: 10)));
+
+        // El peor es el de más operarios de más; en empate, el de más equipos de más.
+        Assert.Equal(new SimulationPeakUseDto(5, 2, true), run.PeakOperators);
+        Assert.Equal(new SimulationPeakUseDto(4, 2, true), run.PeakEquipment);
+        Assert.Equal(new SimulationUsePctDto(50.0m, false), run.SortingRateUsedPct);
+        Assert.Equal(200m, run.DistanceM);
+
+        // Empate en los dos: gana el más reciente, venga en el orden que venga.
+        var tie = CombineWith(
+            Sorting(unitsPerHour: 100),
+            Day(100, 20, 3, 0, 0, 20, 0, peak: Peak(day: 6, units: 70)),
+            Day(100, 20, 3, 0, 0, 20, 0, peak: Peak(day: 4, units: 30)));
+        Assert.Equal(new SimulationUsePctDto(70.0m, false), tie.SortingRateUsedPct);
+    }
+
+    [Fact]
+    public void SortingRateUsesStaffTimesUnitsPerHour()
+    {
+        SimulationUsePctDto? RateOf(int units, int staff) => CombineWith(
+            Sorting(staff: staff, unitsPerHour: 900), Day(100, 20, 3, 0, 0, 20, 0, peak: Peak(units: units))).SortingRateUsedPct;
+
+        Assert.Equal(new SimulationUsePctDto(100.0m, false), RateOf(1_800, 2));
+        Assert.True(RateOf(1_801, 2)!.Exceeded);
+        Assert.Equal(new SimulationUsePctDto(null, true), RateOf(1, 0));
+        Assert.Equal(new SimulationUsePctDto(null, false), RateOf(0, 0));
+    }
+
+    [Fact]
+    public void SortingPositionsUseTheAverageGroupSize()
+    {
+        var run = CombineWith(
+            Sorting(positions: 8, simultaneous: 2), Day(100, 20, 3, 0, 0, 20, 0, groups: 2, groupedOrders: 8, peak: Peak()));
+
+        Assert.Equal(new SimulationUsePctDto(100.0m, false), run.SortingPositionsUsedPct);
+    }
+
+    [Fact]
+    public void SortingUsesAreNullOutsideSortAfter()
+    {
+        var onCart = SimulationRecommender.Combine(
+            Setup(Sorting(), PickingMode.BatchSortOnCart), [Day(100, 20, 3, 0, 0, 20, 0, peak: Peak(units: 5))], baseline: false);
+
+        Assert.Null(onCart.SortingPositionsUsedPct);
+        Assert.Null(onCart.SortingRateUsedPct);
+    }
+
+    [Fact]
+    public void ExceedsPeakResourcesIsAnyExceededUse()
+    {
+        SimulationRunDto With(PeakUse peak, SortingSettings? sorting = null) =>
+            CombineWith(sorting ?? Sorting(), Day(100, 20, 3, 0, 0, 20, 0, peak: peak));
+
+        Assert.False(With(Peak()).ExceedsPeakResources);
+        Assert.True(With(Peak(operators: 3)).ExceedsPeakResources);
+        Assert.True(With(Peak(equipment: 3)).ExceedsPeakResources);
+        Assert.True(With(Peak(units: 601)).ExceedsPeakResources);
+    }
+
+    [Fact]
+    public void UnitsAreKilometersAndHoursFromTheUnroundedAverages()
+    {
+        var run = Combine(Day(distance: 1_250, picking: 2.96m, lines: 3, cutoffOrders: 0, met: 0, anaMinutes: 1, betoMinutes: 0));
+
+        Assert.Equal((3.0m, 0.0m, 1.3m), (run.PickingMinutes, run.PickingHours, run.DistanceKm));
+        // Los 10 minutos de clasificación del helper.
+        Assert.Equal(0.2m, run.SortingHours);
+    }
+
+    [Fact]
+    public void TheBaselineHasNoGroupsNoAverageNoLimitNoPeakEquipment()
+    {
+        var baseline = SimulationRecommender.Combine(
+            Setup(),
+            [Day(100, 20, 3, 0, 0, 20, 0, shortfalls: new() { ["max_wait"] = 1 }, peak: Peak(operators: 3))],
+            baseline: true);
+
+        Assert.Equal((null, null, null, null), (baseline.Groups, baseline.AverageGroupSize, baseline.LimitedBy, baseline.PeakEquipment));
+        Assert.Null(baseline.SortingPositionsUsedPct);
+        Assert.Null(baseline.SortingRateUsedPct);
+        Assert.Equal(new SimulationPeakUseDto(3, 2, true), baseline.PeakOperators);
+        Assert.True(baseline.ExceedsPeakResources);
+    }
+
+    [Fact]
+    public void ADiscardedRunHasNullMetricsAndDoesNotExceed()
+    {
+        var run = Combine(Day(100, 20, 3, 0, 0, 20, 0, rulesBroken: 1, reasons: ["operator_zones"], peak: Peak(operators: 9)));
+
+        Assert.Equal((null, null, null, null), (run.Groups, run.AverageGroupSize, run.LimitedBy, run.DistanceKm));
+        Assert.Equal((null, null), (run.PickingHours, run.SortingHours));
+        Assert.Equal((null, null, null, null), (run.PeakOperators, run.PeakEquipment, run.SortingPositionsUsedPct, run.SortingRateUsedPct));
+        Assert.False(run.ExceedsPeakResources);
     }
 }
