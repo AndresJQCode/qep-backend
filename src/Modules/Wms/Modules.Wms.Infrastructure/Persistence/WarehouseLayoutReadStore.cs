@@ -33,6 +33,13 @@ internal sealed class WarehouseLayoutReadStore(WmsDbContext dbContext) : IWareho
         return LayoutDtoMapper.ToDto(layout);
     }
 
+    public Task<DateTimeOffset?> GetLayoutUpdatedAtAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+        dbContext.WarehouseLayouts
+            .AsNoTracking()
+            .Where(value => value.TenantId == tenantId && value.WarehouseId == warehouseId)
+            .Select(value => (DateTimeOffset?)value.UpdatedAt)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyList<LayoutLocationFact>> ListLocationsAsync(
         Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {

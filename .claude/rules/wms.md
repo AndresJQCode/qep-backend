@@ -511,6 +511,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   **`aisle_direction_undefined` está declarado y no se emite** hasta que algo guarde el sentido de un pasillo (las rutas suponen doble
   sentido). **`x, z` de un elemento del plano son la esquina mínima de su huella ya girada**: si el editor del plano usa otra convención,
   se cambia `LayoutRouteIndex`.
+- **El `layout` del perfil operativo lo arma sólo `OperatingProfileLayoutSummarizer`, desde `LayoutBinProjector`** (spec 2026-12-07
+  `wms-perfil-operativo-resumen-plano`): un conteo o un aviso nuevo va ahí, no en un handler, porque leer, guardar y activar lo componen por
+  `OperatingProfileComposer`. «Estar en el plano» es `IsDrawableLeaf` más un elemento propio o de un ancestro. `changedSinceActive` compara
+  `warehouse_layouts.updated_at` con el `created_at` de la versión activa: **un camino que cambie el plano sin `Bump` lo deja mintiendo**, y
+  una prueba que siembre `updated_at` con `now()` de SQL mezcla dos relojes. Conexiones entre pasillos y sentido de circulación no viajan
+  hasta que algo los guarde.
 - **IA de la reubicación (spec 2026-12-07 `wms-reubicacion-ia`): la IA sólo propone parámetros; el motor de la rebanada 7 calcula y una
   persona aprueba.** Ni las rutas de IA ni `IntelligenceAiRunner` reciben tareas, ledger ni recibos, y sólo la explicación lee propuestas
   (`IntelligenceAiHandlerDependenciesTests`). Lo que sale hacia el proveedor es `IntelligenceBrief`: ningún `Guid`, nombre, documento ni

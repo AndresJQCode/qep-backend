@@ -7,12 +7,13 @@ namespace Modules.Wms.Application;
 /// <summary>
 /// La lectura entera del asistente: la activa con su perfil (para precargar los pasos 1 a 8), la lista de versiones del paso 10 y los
 /// catálogos con sus textos, para que la pantalla no escriba ni un texto de regla, objetivo o modalidad. La responden también guardar y
-/// activar: la lista se repinta sin otra llamada.
+/// activar: la lista se repinta sin otra llamada. <c>Layout</c> es lo que el paso 1 muestra del plano de la bodega.
 /// </summary>
 public sealed record OperatingProfileDto(
     OperatingProfileActiveDto? Active,
     IReadOnlyList<OperatingProfileVersionDto> Versions,
-    OperatingProfileCatalogsDto Catalogs);
+    OperatingProfileCatalogsDto Catalogs,
+    OperatingProfileLayoutDto Layout);
 
 /// <summary>
 /// Una fila de la lista del paso 10, de la más nueva a la más vieja. Los nombres los resuelve el servidor (la pantalla no ve
