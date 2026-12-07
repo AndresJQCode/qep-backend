@@ -113,6 +113,7 @@ public sealed class PreviewRackBlockHandler(
         return new RackBlockPreviewDto(
             [.. plan.ElementsToCreate.Select(LayoutDtoMapper.ToDto)],
             plan.LocationCount,
+            plan.BinCount,
             plan.SampleCodes(RackBlockPlan.SampleSize),
             [.. conflicts.Select(RackBlockConflicts.ToDto)]);
     }

@@ -87,12 +87,15 @@ public sealed record RackBlockConflictDto(string Code, Guid? ElementId, string? 
 /// <summary>
 /// La vista previa de una generación, sin escribir nada: <c>Elements</c> son los elementos que se dibujarían (la zona nueva primero, si se pide
 /// <c>newZone</c>, y las estanterías; sus ids son de muestra, no se guardan), <c>LocationCount</c> cuántas ubicaciones crearía, la zona nueva
-/// incluida (la pantalla no multiplica niveles por posiciones ni suma la zona), <c>SampleCodes</c> los primeros
+/// incluida (la pantalla no multiplica niveles por posiciones ni suma la zona), <c>BinCount</c> cuántas de ellas son posiciones (<c>Bin</c>),
+/// sin la zona, el pasillo, las estanterías ni los niveles: el editor las cita en su aviso, su resumen y su leyenda y no calcula cifras. Ambas
+/// vienen también por encima del tope. <c>SampleCodes</c> son los primeros
 /// códigos de bin en orden de generación y <c>Conflicts</c> todos los problemas a la vez (vacía si se puede generar). Un conflicto no es un error:
 /// la respuesta es 200.
 /// </summary>
 public sealed record RackBlockPreviewDto(
     IReadOnlyList<LayoutElementDto> Elements,
     long LocationCount,
+    long BinCount,
     IReadOnlyList<string> SampleCodes,
     IReadOnlyList<RackBlockConflictDto> Conflicts);
