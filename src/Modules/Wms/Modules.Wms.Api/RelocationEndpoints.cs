@@ -51,7 +51,19 @@ internal static class RelocationEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/warehouses/{warehouseId:guid}/relocation-proposals/{id:guid}/discard", DiscardAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceManage)
+            .Produces<RelocationProposalDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
     }
+
+    private static async Task<IResult> DiscardAsync(
+        Guid tenantId, Guid warehouseId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DiscardRelocationProposalCommand(tenantId, warehouseId, id), cancellationToken));
 
     private static async Task<IResult> ApproveAsync(
         Guid tenantId, Guid warehouseId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
