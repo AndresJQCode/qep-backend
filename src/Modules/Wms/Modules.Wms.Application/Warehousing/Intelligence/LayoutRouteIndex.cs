@@ -112,12 +112,8 @@ internal sealed class LayoutRouteIndex
         }
 
         var shapes = layout.Elements.ToDictionary(element => element.Id, Shape.Of);
-        var elementByLocation = layout.Elements
-            .Where(element => element.LocationId is not null)
-            .GroupBy(element => element.LocationId!.Value)
-            .ToDictionary(
-                group => group.Key,
-                group => group.OrderBy(element => element.Name, StringComparer.Ordinal).ThenBy(element => element.Id).First().Id);
+        var elementByLocation = LayoutBinProjector.ElementByLocation(layout.Elements)
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Id);
 
         var facts = locations.Select(Fact).ToList();
         var noStock = new Dictionary<Guid, LayoutStockFact>();

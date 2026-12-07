@@ -8,7 +8,8 @@ namespace Modules.Wms.Application;
 /// textos. La usan la lectura, guardar y activar: la pantalla repinta sin otra llamada. Lee sin rastreo, así que ve lo que el
 /// <c>FlushAsync</c> de la misma transacción ya envió.
 /// </summary>
-public sealed class OperatingProfileComposer(IOperatingProfileRepository repository, IWmsMemberDirectory members)
+public sealed class OperatingProfileComposer(
+    IOperatingProfileRepository repository, IWmsMemberDirectory members, IWarehouseLayoutReadStore layouts)
 {
     public async Task<OperatingProfileDto> ComposeAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
@@ -25,6 +26,9 @@ public sealed class OperatingProfileComposer(IOperatingProfileRepository reposit
         string? NameOf(Guid? id) => id is { } member && names.TryGetValue(member, out var name) ? name : null;
 
         var active = versions.FirstOrDefault(version => version.Status == OperatingProfileStatus.Active);
+        var layout = await layouts.GetLayoutAsync(tenantId, warehouseId, cancellationToken);
+        var layoutUpdatedAt = await layouts.GetLayoutUpdatedAtAsync(tenantId, warehouseId, cancellationToken);
+        var locations = await layouts.ListLocationsAsync(tenantId, warehouseId, cancellationToken);
         return new OperatingProfileDto(
             active is null
                 ? null
@@ -45,7 +49,8 @@ public sealed class OperatingProfileComposer(IOperatingProfileRepository reposit
                 NameOf(version.ActivatedBy),
                 version.SupersededAt,
                 NameOf(version.SupersededBy)))],
-            Catalogs());
+            Catalogs(),
+            OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt));
     }
 
     /// <summary>Las listas que ofrece el asistente, con clave y texto y en el orden canónico del dominio. Pública y sin estado: la

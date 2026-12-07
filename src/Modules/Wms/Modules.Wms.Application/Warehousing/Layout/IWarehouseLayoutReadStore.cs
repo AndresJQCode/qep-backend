@@ -46,6 +46,9 @@ public interface IWarehouseLayoutReadStore
     /// <summary>El plano de la bodega; sin fila: versión 0, sin edificio y sin elementos.</summary>
     Task<LayoutDto> GetLayoutAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>Cuándo cambió el plano por última vez; <c>null</c> sin plano.</summary>
+    Task<DateTimeOffset?> GetLayoutUpdatedAtAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
+
     /// <summary>Todas las ubicaciones de la bodega, también las virtuales y los nodos intermedios (el árbol se recorre hacia arriba).</summary>
     Task<IReadOnlyList<LayoutLocationFact>> ListLocationsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 

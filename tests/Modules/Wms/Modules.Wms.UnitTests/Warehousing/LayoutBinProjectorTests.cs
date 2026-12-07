@@ -57,6 +57,24 @@ public sealed class LayoutBinProjectorTests
     private static IReadOnlyList<LayoutLeaf> Project(Warehouse w, params LayoutStockFact[] stock) =>
         LayoutBinProjector.Project(w.Locations(), w.Elements(), stock.ToDictionary(fact => fact.LocationId));
 
+    [Theory]
+    [InlineData(LocationKind.Zone, false, false)]
+    [InlineData(LocationKind.Zone, true, false)]
+    [InlineData(LocationKind.Aisle, false, false)]
+    [InlineData(LocationKind.Aisle, true, false)]
+    [InlineData(LocationKind.Rack, false, false)]
+    [InlineData(LocationKind.Rack, true, false)]
+    [InlineData(LocationKind.Level, false, false)]
+    [InlineData(LocationKind.Level, true, false)]
+    [InlineData(LocationKind.Bin, false, true)]
+    [InlineData(LocationKind.Bin, true, false)]
+    [InlineData(LocationKind.Dock, false, true)]
+    [InlineData(LocationKind.Dock, true, false)]
+    [InlineData(LocationKind.Virtual, false, false)]
+    [InlineData(LocationKind.Virtual, true, false)]
+    public void IsDrawableLeafIsTrueOnlyForNonVirtualBinsAndDocks(LocationKind kind, bool isVirtual, bool expected) =>
+        Assert.Equal(expected, LayoutBinProjector.IsDrawableLeaf(Loc(Guid.NewGuid(), null, "X", kind, isVirtual: isVirtual)));
+
     [Fact]
     public void OnlyNonVirtualBinsAndDocksWithAnElementAreDrawnAndEachOnce()
     {

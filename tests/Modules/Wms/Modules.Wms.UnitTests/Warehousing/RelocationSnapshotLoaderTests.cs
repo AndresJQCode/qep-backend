@@ -199,6 +199,9 @@ public sealed class RelocationSnapshotLoaderTests
         public Task<LayoutDto> GetLayoutAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult(Layout);
 
+        public Task<DateTimeOffset?> GetLayoutUpdatedAtAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult<DateTimeOffset?>(null);
+
         Task<IReadOnlyList<LayoutLocationFact>> IWarehouseLayoutReadStore.ListLocationsAsync(
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LayoutLocationFact>>(Locations);

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **resumen del plano (`layout`) en el perfil operativo del WMS**; el paso 1 del asistente ya no necesita contar el plano en el navegador
+  (rama `feature/wms-resumen-plano-perfil`, tarjeta `O3mBBexo`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **mesa de trabajo (`Station`) en el plano de la bodega** (el `PUT` crea su ubicación `Packing`; migración aditiva; habilita dibujarla en Warehouse Studio)
   (rama `feature/wms-plano-mesa-trabajo`, tarjeta `j1dovKOd`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **reubicación asistida por IA y analista de la bodega (WMS)**; la IA sólo propone parámetros y explica, no toca inventario. Merge `6b2ff02a5`,
