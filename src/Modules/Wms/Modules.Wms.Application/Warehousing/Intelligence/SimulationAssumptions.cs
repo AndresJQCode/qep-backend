@@ -5,4 +5,17 @@ internal static class SimulationAssumptions
 {
     /// <summary>Con más paradas la ruta corta se queda en el vecino más cercano, sin 2-opt.</summary>
     public const int MaxTwoOptStops = 200;
+
+    /// <summary>1,0 m/s.</summary>
+    public const decimal WalkingMetersPerMinute = 60m;
+
+    public const decimal MinutesPerTrip = 1.0m;
+    public const decimal MinutesPerStop = 0.25m;
+    public const decimal MinutesPerLine = 0.15m;
+
+    /// <summary>Clasificar sobre el carro: lo hace quien recoge.</summary>
+    public const decimal OnCartSortingMinutesPerLine = 0.10m;
+
+    public const int MaxOrders = 5_000;
+    public const int MaxLines = 50_000;
 }
