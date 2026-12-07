@@ -51,9 +51,10 @@ public sealed class SimulateOperatingProfileValidator : AbstractValidator<Simula
 
     private static void CheckGroupSizes(IReadOnlyList<int>? sizes, ValidationContext<SimulateOperatingProfileQuery> context)
     {
-        if (sizes is null || sizes.Count is 0 or > MaxGroupSizes)
+        // Ninguno también vale: la pantalla pide sólo la línea base.
+        if (sizes is null || sizes.Count > MaxGroupSizes)
         {
-            context.AddFailure("groupSizes", $"Indica de 1 a {MaxGroupSizes} tamaños de grupo.");
+            context.AddFailure("groupSizes", $"Indica hasta {MaxGroupSizes} tamaños de grupo.");
             return;
         }
 

@@ -302,14 +302,29 @@ public sealed class OperatingProfileSimulationApiTests
             client, warehouse.Id, Body(ValidProfile(), groupSizes: [4, 101, 4]), "validation.failed");
         var tooMany = await RejectedAsync(
             client, warehouse.Id, Body(ValidProfile(), groupSizes: [1, 2, 3, 4, 5, 6]), "validation.failed");
-        var none = await RejectedAsync(client, warehouse.Id, Body(ValidProfile(), groupSizes: []), "validation.failed");
         var draft = await RejectedAsync(client, warehouse.Id, Body(null), "wms.operating_profile.invalid");
 
         Assert.Equal(["assignment", "dataset", "grouping", "mode", "route"], ErrorKeysOf(names));
         Assert.Equal(["groupSizes[1]", "groupSizes[2]"], ErrorKeysOf(repeated));
         Assert.Equal(["groupSizes"], ErrorKeysOf(tooMany));
-        Assert.Equal(["groupSizes"], ErrorKeysOf(none));
         Assert.Equal(["profile"], ErrorKeysOf(draft));
+    }
+
+    [Fact]
+    public async Task BatchWithoutGroupSizesAnswersOnlyTheBaseline()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        using var client = CreateIntelligenceReader(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, groupSizes: []));
+
+        Assert.Empty(simulation.GetProperty("runs").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, simulation.GetProperty("recommendedGroupSize").ValueKind);
+        Assert.True(simulation.GetProperty("baseline").GetProperty("distanceM").GetDecimal() > 0);
     }
 
     [Fact]
