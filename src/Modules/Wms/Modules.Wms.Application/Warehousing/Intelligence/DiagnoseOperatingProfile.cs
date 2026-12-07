@@ -32,6 +32,6 @@ public sealed class DiagnoseOperatingProfileHandler(
         var settings = await drafts.ValidateAsync(query.TenantId, warehouse, query.Profile, cancellationToken);
         var outcome = await diagnostician.DiagnoseAsync(query.TenantId, warehouse, settings, cancellationToken);
 
-        return OperatingProfileDiagnosisDto.Of(outcome.Findings);
+        return OperatingProfileDiagnosisDto.Of(outcome);
     }
 }

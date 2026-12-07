@@ -9,20 +9,44 @@ public sealed record DiagnoseOperatingProfileRequest(OperatingProfileSettingsReq
 
 /// <summary>
 /// El paso 9 dibuja una tarjeta por hallazgo y el texto lo pone el frontend por código. <c>Blocking</c> ya viene calculado: el botón
-/// «Aprobar y activar» se apaga con él.
+/// «Aprobar y activar» se apaga con él. <c>Summary</c> y <c>Steps</c> viajan para que la pantalla no cuente (<c>Warnings</c> es todo lo
+/// que no bloquea, <c>Info</c> incluido; <c>Steps</c> sólo trae los pasos con <c>Blocking</c> o <c>Warning</c>) y <c>UsableModes</c> para
+/// que no cruce equipos con modos.
 /// </summary>
-public sealed record OperatingProfileDiagnosisDto(IReadOnlyList<DiagnosisFindingDto> Findings, bool Blocking)
+public sealed record OperatingProfileDiagnosisDto(
+    IReadOnlyList<DiagnosisFindingDto> Findings,
+    bool Blocking,
+    DiagnosisSummaryDto Summary,
+    IReadOnlyList<DiagnosisStepIssuesDto> Steps,
+    IReadOnlyList<string> UsableModes)
 {
-    internal static OperatingProfileDiagnosisDto Of(IReadOnlyList<DiagnosisFinding> findings) =>
-        new(
+    internal static OperatingProfileDiagnosisDto Of(DiagnosisOutcome outcome)
+    {
+        var findings = outcome.Findings;
+        var blocking = findings.Count(finding => finding.Severity == DiagnosisSeverity.Blocking);
+        return new OperatingProfileDiagnosisDto(
             [.. findings.Select(finding => new DiagnosisFindingDto(
-                finding.Code, finding.Severity.ToString(), finding.Step, finding.Params))],
-            DiagnosisRules.IsBlocking(findings));
+                finding.Code, finding.Severity.ToString(), finding.Step, finding.Params, finding.Group))],
+            DiagnosisRules.IsBlocking(findings),
+            new DiagnosisSummaryDto(blocking, findings.Count - blocking),
+            [.. findings
+                .Where(finding => finding.Severity != DiagnosisSeverity.Info)
+                .GroupBy(finding => finding.Step)
+                .OrderBy(step => step.Key)
+                .Select(step => new DiagnosisStepIssuesDto(step.Key, step.Count()))],
+            outcome.UsableModes);
+    }
 }
 
+public sealed record DiagnosisSummaryDto(int Blocking, int Warnings);
+
+public sealed record DiagnosisStepIssuesDto(int Step, int Issues);
+
 /// <summary><c>Params</c> (claves camelCase escritas a mano) lleva lo que el texto nombra (zona, cuántas ubicaciones) para que la pantalla
-/// no consulte nada más; <c>Step</c> es el paso donde se corrige.</summary>
-public sealed record DiagnosisFindingDto(string Code, string Severity, int Step, IReadOnlyDictionary<string, object?> Params);
+/// no consulte nada más; <c>Step</c> es el paso donde se corrige y <c>Group</c> la clave de <c>catalogs.diagnosisGroups</c> bajo la que
+/// la pantalla la dibuja.</summary>
+public sealed record DiagnosisFindingDto(
+    string Code, string Severity, int Step, IReadOnlyDictionary<string, object?> Params, string Group);
 
 /// <summary>Cuerpo de la simulación: el borrador y la estrategia, con los enums por nombre.</summary>
 public sealed record SimulateOperatingProfileRequest(
