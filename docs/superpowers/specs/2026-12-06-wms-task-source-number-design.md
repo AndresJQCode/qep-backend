@@ -92,9 +92,10 @@ origen existen antes que sus tareas).
 `Stage`, `Exchange`, `CrossDock` y el `Putaway` de devolución. Como la tarjeta define nulo = «la tarea no viene de un documento», y estas sí
 vienen de un pedido, llevan el número del pedido. El conteo sí queda nulo: su origen es `Incident` o `Manual`.
 
-**Contrato: cambia (campo aditivo sourceNumber) → requiere aprobación del owner.**
+**Contrato: cambia (campo aditivo sourceNumber). Aprobado por el owner el 2026-12-07 («aprobadas todas»), con D-1 y D-2 como se recomendaron
+abajo: `Incident` queda `null` y `Replenish` lleva el número del pedido. El paso 5 no se hizo.**
 
-Decisiones abiertas del owner:
+Decisiones del owner (cerradas):
 
 - **D-1. `Putaway` con origen `Incident`** (sobrante de recepción aceptado, o lo que quedó en el muelle tras un faltante). La novedad
   guarda `InboundDocumentId` (`Incident.cs:94`), así que el número del documento de entrada se podría resolver con una tercera consulta por
