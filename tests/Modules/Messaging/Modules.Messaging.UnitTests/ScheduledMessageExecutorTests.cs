@@ -53,7 +53,7 @@ public sealed class ScheduledMessageExecutorTests
         Media(conversation, MessageKind.Image, ".jpg", Jpeg, "image/jpeg", "foto.jpg", caption);
 
     private static ExistingOutbound Row(MessageStatus status, bool retryDisabled = false) =>
-        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", RetryDisabled: retryDisabled);
+        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", null, RetryDisabled: retryDisabled);
 
     private string FinalKey(Guid messageId) => MessagingMediaKeys.For(_bed.TenantId, messageId);
 

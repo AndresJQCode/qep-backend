@@ -31,6 +31,7 @@ internal sealed partial class WmsUnitOfWork(
     WmsWarehouseNoticeCoalescer warehouseNotices,
     IWmsEventPublisher events,
     IBalanceChangeQueue balanceChanges,
+    WmsStockMovedBuffer stockMoved,
     IClock clock,
     IWmsMemberDirectory members,
     IRealtimePublisher topicPublisher) : IWmsUnitOfWork
@@ -39,12 +40,19 @@ internal sealed partial class WmsUnitOfWork(
     /// with thousands of members must not turn one priority change into thousands of outbox rows in the supervisor's request.</summary>
     internal const int MaxUrgentFreeRecipients = 200;
 
+    /// <summary>Spec 2026-12-07 §2.1 regla 6: most <c>wmsStockMoved</c> routes one commit notices per warehouse. Past it they stop and a
+    /// warning says so: a receipt or an adjustment of hundreds of lines must not flood the topic, and the viewer rereads the bins anyway.</summary>
+    internal const int MaxStockMovedPerCommit = 100;
+
     private static readonly TaskAssignmentMode[] KnownAssignmentModes = Enum.GetValues<TaskAssignmentMode>();
 
     private readonly WmsTaskNoticeBuffer _taskNotices = new();
 
     /// <summary>Si la unidad guarda algo visto sin commitear; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
     internal bool HasPendingTaskNotices => !_taskNotices.IsEmpty;
+
+    /// <summary>Si el ledger anotó movimientos que todavía no se avisaron; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
+    internal bool HasPendingStockMoved => !stockMoved.IsEmpty;
 
     /// <summary>Primera clave del lock de dos claves de Bodegas, distinta de las de Automations, Identity y Pos. La numeración de
     /// ajustes la comparte con su propio lock bloqueante.</summary>
@@ -60,13 +68,15 @@ internal sealed partial class WmsUnitOfWork(
         // Una transacción nueva es una unidad nueva: lo que la anterior vio sin commitear (disposed sin guardar) no sale.
         _taskNotices.Clear();
         balanceChanges.ClearStaged();
+        stockMoved.Clear();
         var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        return new NoticeScopedTransaction(transaction, _taskNotices, balanceChanges);
+        return new NoticeScopedTransaction(transaction, _taskNotices, balanceChanges, stockMoved);
     }
 
     /// <summary>Al disponer la transacción (commiteada o deshecha) lo que la unidad vio sin commitear se descarta: un rollback no deja
     /// avisos esperando al próximo commit del mismo scope.</summary>
-    private sealed class NoticeScopedTransaction(IDbContextTransaction inner, WmsTaskNoticeBuffer notices, IBalanceChangeQueue balanceChanges)
+    private sealed class NoticeScopedTransaction(
+        IDbContextTransaction inner, WmsTaskNoticeBuffer notices, IBalanceChangeQueue balanceChanges, WmsStockMovedBuffer stockMoved)
         : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
@@ -79,6 +89,7 @@ internal sealed partial class WmsUnitOfWork(
             {
                 notices.Clear();
                 balanceChanges.ClearStaged();
+                stockMoved.Clear();
             }
         }
     }
@@ -127,6 +138,7 @@ internal sealed partial class WmsUnitOfWork(
         dbContext.ChangeTracker.Clear();
         _taskNotices.Clear();
         balanceChanges.ClearStaged();
+        stockMoved.Clear();
     }
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
@@ -167,6 +179,7 @@ internal sealed partial class WmsUnitOfWork(
             // Un guardado que falla no deja los avisos rastreados: quien reintente en este mismo contexto no los escribiría dos veces.
             DiscardUnsavedBellNotices();
             balanceChanges.ClearStaged();
+            stockMoved.Clear();
             // Las instantáneas viejas no sirven a un reintento del mismo scope: lo que se relea parte de otro «antes».
             _taskNotices.Clear();
             throw;
@@ -174,7 +187,9 @@ internal sealed partial class WmsUnitOfWork(
 
         // Después del commit: quien relee por HTTP ya ve el cambio. La unidad queda en blanco para lo que venga.
         _taskNotices.Clear();
+        var stockMovedPlan = WmsStockMovedPlanner.Plan(stockMoved.Drain(), MaxStockMovedPerCommit);
         await PublishLiveAsync(plan);
+        await PublishStockMovedAsync(stockMovedPlan);
         await PublishAvailabilityAsync(availabilityPlan, plan.OperatorBoards, plan.OperatorWorkers);
         return written;
     }
@@ -337,6 +352,40 @@ internal sealed partial class WmsUnitOfWork(
 
     // Después del commit y sin romper la escritura, como las tareas: un try por publicación y log sólo con ids. El tablero va uno por bodega
     // y por commit (spec §7.4), sin pasar por el coalescedor del tópico de la bodega.
+    // Spec 2026-12-07 §2.1: directo por el publicador del hub y sin el coalescedor: cada aviso lleva ids distintos y fundirlos perdería las
+    // rutas. Va después del commit, un try por aviso, y el log sólo lleva ids.
+    private async Task PublishStockMovedAsync(StockMovedPlan plan)
+    {
+        foreach (var capped in plan.Capped)
+        {
+            WmsRealtimeLog.StockMovedCapped(logger, capped.TenantId, capped.WarehouseId, capped.Total, MaxStockMovedPerCommit);
+        }
+
+        foreach (var notice in plan.Notices)
+        {
+            try
+            {
+                // reason por nombre: con JsonSerializerDefaults.Web un enum sin ToString() saldría como número.
+                await topicPublisher.PublishAsync(
+                    notice.TenantId, WmsRealtimeTopics.WarehouseOf(notice.WarehouseId), WmsRealtimeEvents.StockMoved,
+                    new
+                    {
+                        movementId = notice.MovementId,
+                        reason = notice.Reason.ToString(),
+                        fromLocationId = notice.FromLocationId,
+                        toLocationId = notice.ToLocationId,
+                        handlingUnitCode = notice.HandlingUnitCode,
+                        occurredAt = notice.OccurredAt,
+                    },
+                    CancellationToken.None);
+            }
+            catch (Exception exception)
+            {
+                WmsRealtimeLog.StockMovedNoticeFailed(logger, notice.TenantId, notice.WarehouseId, notice.MovementId, exception);
+            }
+        }
+    }
+
     private async Task PublishAvailabilityAsync(
         AvailabilityNoticePlan plan, IReadOnlySet<WarehouseTouch> taskBoards, IReadOnlySet<MemberTouch> workers)
     {

@@ -4231,7 +4231,10 @@ está copiado responde 404 sin código. Responde `Accept-Ranges: bytes` y un `Ra
 fuera del objeto es **416** con `Content-Range: bytes */total`; varios tramos o un valor que no se entiende se ignoran y se
 sirve el archivo entero (200). El campo `sha256` de Meta se acepta en hex (64) o base64 (44); si
 llega en otro formato el medio se guarda **sin verificar** y queda un warning `stored without
-verification` por fila en el log.
+verification` por fila en el log. Cada `media` de un mensaje (hilo, búsqueda y la respuesta de los envíos) trae
+`sizeBytes`: los bytes de `message_media.size_bytes` (spec 2026-12-06), para que la burbuja de documento dibuje
+«nombre · tipo · tamaño» sin descargar el archivo. Es `null` (nunca `0`) mientras el entrante no se copió o si la copia se
+rindió; el saliente siempre lo trae. Viaja sólo en el mensaje: los eventos de tiempo real llevan ids y el cliente relee el hilo.
 
 **Respuestas rápidas.** Textos del tenant con un atajo (`horarios`, sin `/`) que el asesor inserta en el compositor
 (spec 2026-10-12). Leerlas pide `messaging.conversation.read`; crearlas, editarlas y borrarlas,

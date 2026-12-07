@@ -247,7 +247,7 @@ public sealed class SendMediaMessageHandler(
         return await _guards.ToDtoAsync(
             command.TenantId,
             new MessageRow(claim.MessageId, conversation.Id, MessageDirection.Outbound, kind, null, caption, null, MessageStatus.Sent, null, answeredAt, target.Member,
-                clientId, new MessageMediaRow(prepared.MimeType, prepared.FileName), permit.Quoted?.Id),
+                clientId, new MessageMediaRow(prepared.MimeType, prepared.FileName, null, prepared.SizeBytes), permit.Quoted?.Id),
             CancellationToken.None);
     }
 
