@@ -107,8 +107,11 @@ public sealed partial class OperatingProfileApiTests
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        // Activar un perfil que agrupa pide zona de clasificación y un equipo de lote (spec 2026-12-07 diagnóstico, DV-10).
+        var (zone, cart) = await ArrangeBatchAsync(manager, warehouse.Id);
         var body = ValidProfile(profile =>
         {
+            profile["equipmentIds"] = new[] { cart };
             // Fuera de orden a propósito: los cortes vuelven ascendentes, los tipos de ubicación y las reglas en el orden canónico y
             // los objetivos en el orden que se eligió (es el dato).
             profile["cutoffTimes"] = UnsortedCutoffs;
@@ -120,7 +123,7 @@ public sealed partial class OperatingProfileApiTests
             profile["overrides"] = new { ordersPerDay = 12.5m, linesPerOrder = (decimal?)null, unitsPerLine = (decimal?)null, urgentPercent = 7.5m, productsByClass = new { a = 1, b = 2, c = 3 } };
             profile["sorting"] = new
             {
-                zoneLocationId = (Guid?)null,
+                zoneLocationId = zone,
                 positions = 10,
                 simultaneousGroups = 2,
                 maxOrdersPerGroup = 5,
@@ -147,7 +150,8 @@ public sealed partial class OperatingProfileApiTests
         var sorting = profile.GetProperty("sorting");
         Assert.Equal(("PutToLight", 300), (sorting.GetProperty("idMethod").GetString(), sorting.GetProperty("unitsPerHour").GetInt32()));
         Assert.Equal(["CountUnits", "ScanEachUnit"], StringsOf(sorting.GetProperty("checks")));
-        Assert.Empty(profile.GetProperty("equipmentIds").EnumerateArray());
+        Assert.Equal(cart, Assert.Single(profile.GetProperty("equipmentIds").EnumerateArray()).GetGuid());
+        Assert.Equal(zone, sorting.GetProperty("zoneLocationId").GetGuid());
         Assert.Empty(profile.GetProperty("operators").EnumerateArray());
         // Lo que lee GET es lo mismo que respondió guardar.
         Assert.Equal(profile.GetRawText(), (await ReadProfileAsync(client, warehouse.Id)).GetProperty("active").GetProperty("profile").GetRawText());

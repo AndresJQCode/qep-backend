@@ -1,0 +1,426 @@
+using System.Text.Json;
+using Modules.Wms.Application;
+using Modules.Wms.Domain.Warehousing;
+
+namespace Modules.Wms.UnitTests.Warehousing.Intelligence;
+
+/// <summary>Spec 2026-12-07 (diagnóstico y simulación) §6.3 y M-10 a M-13: cómo se arma, se reparte y se mide una corrida.</summary>
+public sealed class WarehouseSimulatorTests
+{
+    private static readonly DateOnly Day = new(2026, 12, 6);
+
+    /// <summary>Dos zonas con una estantería cada una; el depósito es la esquina (0, 0). A1..A4 quedan en x = 1, 3, 5, 7 y C1 en x = 21,
+    /// todos en z = 10,5.</summary>
+    private sealed class Floor
+    {
+        private readonly List<SimulationOrderFact> _orders = [];
+        private readonly List<SimulationLineFact> _lines = [];
+
+        public Floor()
+        {
+            ZoneA = Plan.Location("ZA", LocationKind.Zone);
+            ZoneC = Plan.Location("ZC", LocationKind.Zone);
+            var rackA = Plan.Location("RA", LocationKind.Rack, ZoneA);
+            var rackC = Plan.Location("RC", LocationKind.Rack, ZoneC);
+            A = [.. Enumerable.Range(1, 4).Select(i => Plan.Location($"A{i}", LocationKind.Bin, rackA, allowsPicking: true))];
+            C = Plan.Location("C1", LocationKind.Bin, rackC, allowsPicking: true);
+            Plan.Element(rackA, 0, 10, width: 8, depth: 1, positions: 4);
+            Plan.Element(rackC, 20, 10, width: 2, depth: 1, positions: 1);
+        }
+
+        public PlanBuilder Plan { get; } = new();
+
+        public Guid ZoneA { get; }
+
+        public Guid ZoneC { get; }
+
+        public List<Guid> A { get; }
+
+        public Guid C { get; }
+
+        public List<Equipment> Equipment { get; } = [ProfileSamples.Equipment()];
+
+        public List<SimulationOperator> Operators { get; } = [];
+
+        public OperatingProfileSettings Profile { get; set; } = ProfileSamples.Settings();
+
+        public PickingMode Mode { get; set; } = PickingMode.BatchSortAfter;
+
+        public SimulationGrouping Grouping { get; set; } = SimulationGrouping.Proximity;
+
+        public SimulationAssignment Assignment { get; set; } = SimulationAssignment.Balanced;
+
+        public bool WithSorting { get; set; } = true;
+
+        public SortingSettings Sorting { get; set; } = ProfileSamples.Sorting(null);
+
+        public static Guid Id(int number) => new($"00000000-0000-0000-0000-{number:D12}");
+
+        public Guid Order(int number, string releasedAt = "08:00", bool urgent = false)
+        {
+            var release = new DateTimeOffset(Day.ToDateTime(TimeOnly.Parse(releasedAt, System.Globalization.CultureInfo.InvariantCulture)), TimeSpan.Zero);
+            _orders.Add(new SimulationOrderFact(Id(number), release, urgent));
+            return Id(number);
+        }
+
+        public Guid Line(
+            Guid order, Guid location, decimal quantity = 1, decimal? weightKg = null, Guid? variant = null, bool fragile = false,
+            decimal? volumeM3 = null)
+        {
+            var id = Id(1000 + _lines.Count);
+            _lines.Add(new SimulationLineFact(id, order, variant ?? Guid.NewGuid(), location, quantity, weightKg, volumeM3, fragile));
+            return id;
+        }
+
+        public SimulationSetup Setup() =>
+            new(
+                Profile with { EquipmentIds = [.. Equipment.Select(item => item.Id)], Sorting = WithSorting ? Sorting : null },
+                Plan.Index(),
+                Equipment,
+                Operators,
+                Mode,
+                Grouping,
+                SimulationRoute.Shortest,
+                Assignment,
+                TimeZoneInfo.Utc);
+
+        public SimulationDay Facts() => new(Day, _orders, _lines);
+
+        public SimulationDay ReversedFacts() => new(Day, [.. Enumerable.Reverse(_orders)], [.. Enumerable.Reverse(_lines)]);
+
+        public DayRun Run(int groupSize) => WarehouseSimulator.Run(Setup(), Facts(), groupSize);
+    }
+
+    private static List<string> Groups(DayRun run) =>
+        [.. run.Trips.Select(trip => string.Join("+", trip.OrderIds.Select(id => int.Parse(id.ToString()[24..], System.Globalization.CultureInfo.InvariantCulture)).Order()))];
+
+    [Fact]
+    public void TheBaselineIsOneOrderPerTripByPath()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity", "OperatorsOnlyInTheirZones"] } };
+        floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [Guid.NewGuid()], []));
+        var first = floor.Order(1);
+        floor.Line(first, floor.C, weightKg: 900);
+        floor.Line(first, floor.A[0], weightKg: 900);
+        var second = floor.Order(2);
+        floor.Line(second, floor.A[1]);
+
+        var baseline = WarehouseSimulator.Baseline(floor.Setup(), floor.Facts());
+
+        Assert.Equal(["1", "2"], Groups(baseline));
+        Assert.Equal((1, 3, 0), (baseline.GroupSize, baseline.Lines, baseline.RulesBroken));
+        Assert.Empty(baseline.DiscardReasons);
+        Assert.All(baseline.Trips, trip => Assert.Null(trip.EquipmentId));
+        // Pedido 1 por Path (ZA/A1 antes que ZC/C1): 11,5 + 20 + 31,5 = 63. Pedido 2: ida y vuelta a (3; 10,5) = 27.
+        Assert.Equal(90m, baseline.DistanceM);
+        Assert.Equal(0m, baseline.SortingMinutes);
+    }
+
+    [Fact]
+    public void MinutesFollowTheAssumptions()
+    {
+        var floor = new Floor { Sorting = ProfileSamples.Sorting(null, unitsPerHour: 120) };
+        var order = floor.Order(1);
+        floor.Line(order, floor.A[0], quantity: 2.5m);
+        floor.Line(order, floor.A[0], quantity: 1);
+
+        var after = floor.Run(1);
+
+        // 23 m a 60 m/min, 1 de alistar, 0,25 por la parada y 0,15 por cada línea; 4 unidades a 120 por hora son 2 min.
+        Assert.Equal(23m, after.DistanceM);
+        Assert.Equal((23m / 60m) + 1m + 0.25m + 0.30m, after.PickingMinutes);
+        Assert.Equal(2m, after.SortingMinutes);
+
+        floor.Mode = PickingMode.BatchSortOnCart;
+        floor.Equipment[0] = ProfileSamples.Equipment(modes: [PickingMode.BatchSortOnCart]);
+        Assert.Equal(0.20m, floor.Run(1).SortingMinutes);
+    }
+
+    [Fact]
+    public void UrgentOrdersGoAlone()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["UrgentNeverWaitsForGroup"] } };
+        floor.Line(floor.Order(1), floor.A[0]);
+        floor.Line(floor.Order(2, urgent: true), floor.A[0]);
+        floor.Line(floor.Order(3), floor.A[0]);
+
+        Assert.Equal(["1+3", "2"], Groups(floor.Run(3)));
+
+        floor.Profile = floor.Profile with { Rules = [] };
+        Assert.Equal(["1+2+3"], Groups(floor.Run(3)));
+    }
+
+    [Fact]
+    public void GroupsNeverMixCutoffsWhenTheRuleIsOn()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { CutoffTimes = ["10:00", "15:00"] } };
+        floor.Line(floor.Order(1, "09:50"), floor.A[0]);
+        floor.Line(floor.Order(2, "10:10"), floor.A[0]);
+
+        Assert.Equal(["1+2"], Groups(floor.Run(2)));
+
+        floor.Grouping = SimulationGrouping.Cutoff;
+        Assert.Equal(["1", "2"], Groups(floor.Run(2)));
+
+        floor.Grouping = SimulationGrouping.Proximity;
+        floor.Profile = floor.Profile with { Rules = ["NoGroupPastCutoff"] };
+        Assert.Equal(["1", "2"], Groups(floor.Run(2)));
+    }
+
+    [Fact]
+    public void AGroupOnlyTakesOrdersReleasedWithinTheWaitOfItsSeed()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { MaxGroupWaitMin = 15 } };
+        floor.Line(floor.Order(1, "08:00"), floor.A[0]);
+        floor.Line(floor.Order(2, "08:15"), floor.A[0]);
+        floor.Line(floor.Order(3, "08:16"), floor.A[0]);
+
+        Assert.Equal(["1+2", "3"], Groups(floor.Run(3)));
+    }
+
+    [Fact]
+    public void TheGroupingStrategyChoosesTheCompanionOfTheSeed()
+    {
+        var floor = new Floor();
+        var shared = Guid.NewGuid();
+        floor.Line(floor.Order(1), floor.A[0], variant: shared);
+        floor.Line(floor.Order(2), floor.C, variant: shared);
+        floor.Line(floor.Order(3), floor.A[1]);
+
+        Assert.Equal(["1+3", "2"], Groups(floor.Run(2)));
+
+        floor.Grouping = SimulationGrouping.SharedProducts;
+        Assert.Equal(["1+2", "3"], Groups(floor.Run(2)));
+    }
+
+    [Fact]
+    public void ByZoneMakesOneTripPerZoneOfTheGroup()
+    {
+        var floor = new Floor { Assignment = SimulationAssignment.ByZone };
+        var first = floor.Order(1);
+        floor.Line(first, floor.A[0]);
+        floor.Line(first, floor.C);
+        floor.Line(floor.Order(2), floor.A[1]);
+
+        var run = floor.Run(2);
+
+        Assert.Equal(["1+2", "1"], Groups(run));
+        Assert.Equal([2, 1], run.Trips.Select(trip => trip.LineIds.Count));
+    }
+
+    [Fact]
+    public void CapacitySplitsTripsAndAnUnsplittableOrderBreaksTheRule()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity"] } };
+        floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 10, maxVolumeL: 1000);
+        floor.Line(floor.Order(1), floor.A[0], weightKg: 6);
+        floor.Line(floor.Order(2), floor.A[1], weightKg: 6);
+
+        var split = floor.Run(2);
+
+        Assert.Equal(["1", "2"], Groups(split));
+        Assert.Equal(0, split.RulesBroken);
+
+        var heavy = floor.Order(3);
+        floor.Line(heavy, floor.A[0], weightKg: 8);
+        floor.Line(heavy, floor.A[1], quantity: 2, weightKg: 4);
+        var byLines = floor.Run(1);
+        Assert.Equal(["1", "2", "3", "3"], Groups(byLines));
+        Assert.Equal(0, byLines.RulesBroken);
+
+        floor.Profile = floor.Profile with { SplitPolicy = "KeepAllWhole" };
+        var whole = floor.Run(1);
+        Assert.Equal(["1", "2", "3"], Groups(whole));
+        Assert.Equal(1, whole.RulesBroken);
+        Assert.Equal(["RespectEquipmentCapacity"], whole.DiscardReasons);
+
+        // Una línea que sola no cabe rompe la regla aunque se pueda partir.
+        floor.Profile = floor.Profile with { SplitPolicy = "SplitAny" };
+        floor.Line(floor.Order(4), floor.A[0], volumeM3: 2);
+        Assert.Equal(1, floor.Run(1).RulesBroken);
+    }
+
+    [Fact]
+    public void KeepUrgentWholeOnlySplitsWhatIsNotUrgent()
+    {
+        var floor = new Floor
+        {
+            Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity"], SplitPolicy = "KeepUrgentWhole" },
+        };
+        floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 10);
+        var urgent = floor.Order(1, urgent: true);
+        floor.Line(urgent, floor.A[0], weightKg: 8);
+        floor.Line(urgent, floor.A[1], weightKg: 8);
+        var normal = floor.Order(2);
+        floor.Line(normal, floor.A[0], weightKg: 8);
+        floor.Line(normal, floor.A[1], weightKg: 8);
+
+        var run = floor.Run(1);
+
+        Assert.Equal(["1", "2", "2"], Groups(run));
+        Assert.Equal(1, run.RulesBroken);
+    }
+
+    [Fact]
+    public void TheEquipmentMustRespectItsRestrictionsWhenTheRuleIsOn()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentRestrictions"] } };
+        floor.Equipment[0] = ProfileSamples.Equipment("GRANDE", restrictions: [EquipmentRestriction.NoRackAisles]);
+        floor.Equipment.Add(ProfileSamples.Equipment("CHICO", maxWeightKg: 5, restrictions: [EquipmentRestriction.NoFragile]));
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        var run = floor.Run(1);
+
+        Assert.Equal(floor.Equipment[1].Id, Assert.Single(run.Trips).EquipmentId);
+        Assert.Equal(0, run.RulesBroken);
+
+        floor.Line(floor.Order(2), floor.A[0], fragile: true);
+        var broken = floor.Run(1);
+        Assert.Equal(1, broken.RulesBroken);
+        Assert.Equal(["RespectEquipmentRestrictions"], broken.DiscardReasons);
+    }
+
+    [Fact]
+    public void AZoneWithoutQualifiedOperatorBreaksTheRuleAndDiscardsTheRun()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["OperatorsOnlyInTheirZones"] } };
+        var member = Guid.NewGuid();
+        floor.Operators.Add(new SimulationOperator(member, "Ana", [floor.ZoneA], []));
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        Assert.Equal(0, floor.Run(1).RulesBroken);
+
+        floor.Line(floor.Order(2), floor.C);
+        var run = floor.Run(1);
+
+        Assert.Equal(1, run.RulesBroken);
+        Assert.Equal(["OperatorsOnlyInTheirZones"], run.DiscardReasons);
+        Assert.All(run.Trips, trip => Assert.Equal(member, trip.MemberId));
+    }
+
+    [Fact]
+    public void AnOperatorOnlyTakesTheEquipmentTypesTheyKnow()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["OperatorsOnlyWithTheirEquipment"] } };
+        var able = Guid.NewGuid();
+        floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [], [Guid.NewGuid()]));
+        floor.Operators.Add(new SimulationOperator(able, "Beto", [], [floor.Equipment[0].TypeId]));
+        floor.Line(floor.Order(1), floor.A[0]);
+        floor.Line(floor.Order(2), floor.A[0]);
+
+        var run = floor.Run(1);
+
+        Assert.All(run.Trips, trip => Assert.Equal(able, trip.MemberId));
+        Assert.Equal(0, run.RulesBroken);
+
+        floor.Operators.RemoveAt(1);
+        Assert.Equal(["OperatorsOnlyWithTheirEquipment"], floor.Run(1).DiscardReasons);
+    }
+
+    [Fact]
+    public void AGroupLargerThanTheSortingPositionsIsDiscarded()
+    {
+        var floor = new Floor { Sorting = ProfileSamples.Sorting(null, positions: 2, maxOrders: 3) };
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        Assert.Empty(floor.Run(2).DiscardReasons);
+        Assert.Equal(["sorting_positions"], floor.Run(3).DiscardReasons);
+        Assert.Equal(["max_orders_per_group", "sorting_positions"], floor.Run(4).DiscardReasons);
+        Assert.Equal(0, floor.Run(4).RulesBroken);
+
+        floor.Mode = PickingMode.BatchSortOnCart;
+        floor.Equipment[0] = ProfileSamples.Equipment(modes: [PickingMode.BatchSortOnCart], compartments: 2);
+        Assert.Empty(floor.Run(2).DiscardReasons);
+        Assert.Equal(["equipment_compartments"], floor.Run(3).DiscardReasons);
+    }
+
+    [Fact]
+    public void BatchWithoutEquipmentForTheModeIsDiscarded()
+    {
+        var floor = new Floor { WithSorting = false };
+        floor.Equipment[0] = ProfileSamples.Equipment(modes: [PickingMode.SingleOrder]);
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        Assert.Equal(["no_sorting_zone", "no_equipment_for_mode"], floor.Run(2).DiscardReasons);
+
+        floor.Mode = PickingMode.SingleOrder;
+        floor.Equipment.Clear();
+        var onFoot = floor.Run(1);
+        Assert.Empty(onFoot.DiscardReasons);
+        Assert.Null(Assert.Single(onFoot.Trips).EquipmentId);
+    }
+
+    [Fact]
+    public void SingleOrderIgnoresGroupSizes()
+    {
+        Assert.Equal([1], WarehouseSimulator.GroupSizes(PickingMode.SingleOrder, [4, 8]));
+        Assert.Equal([1], WarehouseSimulator.GroupSizes(PickingMode.SingleOrder, null));
+        Assert.Equal([2, 4, 8], WarehouseSimulator.GroupSizes(PickingMode.BatchSortAfter, [8, 2, 4]));
+    }
+
+    [Fact]
+    public void CutoffComplianceUsesTheMargin()
+    {
+        var floor = new Floor
+        {
+            Mode = PickingMode.SingleOrder,
+            Profile = ProfileSamples.Settings() with { CutoffTimes = ["08:03"] },
+        };
+        floor.Line(floor.Order(1, "08:00"), floor.A[0]);
+
+        // El viaje dura 23/60 + 1 + 0,25 + 0,15 = 1,78 min.
+        Assert.Equal(100m, floor.Run(1).CutoffCompliancePct);
+
+        floor.Profile = floor.Profile with { CutoffMarginMin = 2 };
+        Assert.Equal(0m, floor.Run(1).CutoffCompliancePct);
+
+        // Liberado después del último corte: le toca el primero del día siguiente.
+        floor.Line(floor.Order(2, "09:00"), floor.A[0]);
+        Assert.Equal(50m, floor.Run(1).CutoffCompliancePct);
+    }
+
+    [Fact]
+    public void NoCutoffsGiveNullCompliance()
+    {
+        var floor = new Floor();
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        Assert.Null(floor.Run(1).CutoffCompliancePct);
+    }
+
+    [Fact]
+    public void OperatorLoadListsEveryOperatorEvenAtZero()
+    {
+        var floor = new Floor();
+        floor.Line(floor.Order(1), floor.A[0]);
+
+        var anonymous = Assert.Single(floor.Run(1).OperatorLoad);
+        Assert.Equal((null, null, 1, 1), (anonymous.MemberId, anonymous.Name, anonymous.Trips, anonymous.Lines));
+
+        var (ana, beto) = (Guid.NewGuid(), Guid.NewGuid());
+        floor.Operators.Add(new SimulationOperator(ana, "Ana", [], []));
+        floor.Operators.Add(new SimulationOperator(beto, "Beto", [], []));
+        var load = floor.Run(1).OperatorLoad;
+
+        Assert.Equal([ana, beto], load.Select(item => item.MemberId!.Value));
+        Assert.Equal((1, 0, 0m), (load[0].Trips, load[1].Trips, load[1].Minutes));
+    }
+
+    [Fact]
+    public void TheSameInputGivesTheSameOutput()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { CutoffTimes = ["10:00"] } };
+        foreach (var number in Enumerable.Range(1, 9))
+        {
+            var order = floor.Order(number);
+            floor.Line(order, floor.A[number % 4]);
+            floor.Line(order, floor.C);
+        }
+
+        var setup = floor.Setup();
+
+        Assert.Equal(
+            JsonSerializer.Serialize(WarehouseSimulator.Run(setup, floor.Facts(), 3)),
+            JsonSerializer.Serialize(WarehouseSimulator.Run(setup, floor.ReversedFacts(), 3)));
+    }
+}

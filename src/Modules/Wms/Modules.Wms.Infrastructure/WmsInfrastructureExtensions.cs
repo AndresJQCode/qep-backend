@@ -50,6 +50,10 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IRelocationReadStore, RelocationReadStore>();
         services.AddScoped<RelocationSnapshotLoader>();
         services.AddScoped<RelocationComposer>();
+        services.AddScoped<OperatingProfileDraftValidator>();
+        services.AddScoped<OperatingProfileDiagnostician>();
+        // Spec 2026-12-07 (diagnóstico y simulación): el historial que se reproduce.
+        services.AddScoped<IWarehouseIntelligenceReader, WarehouseIntelligenceReader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();

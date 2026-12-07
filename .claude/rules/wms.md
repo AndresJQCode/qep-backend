@@ -491,3 +491,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   números de una vez (`NextNumbersAsync`), porque `NextNumberAsync` cuenta las tareas guardadas y repetido sin guardar daría el mismo.
   El 409 `proposal_stale` guarda la marca `Stale` antes de lanzar; el de esa segunda lectura no guarda nada. `created_by` y
   `resolved_by` están en `WmsUserReferenceProbe`.
+- **Diagnóstico y simulación del perfil operativo (spec 2026-12-07, rebanada 6) son `IQuery` aunque la ruta sea `POST`, y nunca escriben ni
+  auditan:** el cuerpo lleva el borrador. No les agregues `SaveChangesAsync`, auditoría, recibo ni los handlers de tipos de equipo (su
+  siembra P-8 escribe); las pruebas `*WritesNothing` cuentan filas. `operatorLoad` es una carga hipotética, así que no pasa por
+  `TeamProductivityAudit`. Los dos validan el borrador por `OperatingProfileDraftValidator`, el mismo de guardar: una validación nueva del
+  perfil va ahí o en lo que él llama, no en el handler de guardar. **El simulador es puro y determinista** (`WarehouseSimulator`,
+  `PickRoutes`, `LayoutRouteIndex`): sin azar ni reloj dentro del cálculo (el reloj sólo resuelve el conjunto) y todo orden lleva desempate
+  total (`Path` ordinal, liberación, id); un `OrderBy` sin desempate hace que la misma petición responda distinto. **La compuerta de activar**
+  (`OperatingProfileDiagnostician.EnsureActivatableAsync`, 422 `wms.operating_profile.has_blocking_findings`) la llaman los dos caminos que
+  activan, guardar con `activate` (antes de la transacción) y activar una versión (bajo `operating-profile:`, antes del `Supersede`; la que
+  ya está activa no se diagnostica): un tercer camino que active sin llamarla la salta sin error. Corre sobre el perfil guardado, así que
+  **tolera ids borrados**, y una versión que antes se activaba puede responder 422 porque se borró su equipo. Una regla `Blocking` nueva
+  cambia qué se puede activar: las otras severidades no frenan. `WarehouseIntelligenceReader` lee `outbound_orders`, `tasks`, `task_lines` y
+  `variant_profiles` **con SQL por nombre de columna** (renombrar compila y rompe; lo amarra `TheReaderReadsTheMigratedSchema`).
+  **`aisle_direction_undefined` está declarado y no se emite** hasta que algo guarde el sentido de un pasillo (las rutas suponen doble
+  sentido). **`x, z` de un elemento del plano son la esquina mínima de su huella ya girada**: si el editor del plano usa otra convención,
+  se cambia `LayoutRouteIndex`.

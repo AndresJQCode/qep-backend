@@ -23,6 +23,18 @@ internal static class OperatingProfileTestSupport
     public static string ActivateUrl(Guid warehouseId, int number, string tenantId = TenantId) =>
         $"{VersionsUrl(warehouseId, tenantId)}/{number}/activate";
 
+    public static string DiagnosisUrl(Guid warehouseId, string tenantId = TenantId) => $"{ProfileUrl(warehouseId, tenantId)}/diagnosis";
+
+    public static string SimulationsUrl(Guid warehouseId, string tenantId = TenantId) => $"{ProfileUrl(warehouseId, tenantId)}/simulations";
+
+    /// <summary>Un <c>POST</c> que no escribe (diagnóstico y simulación): sin <c>Idempotency-Key</c>.</summary>
+    public static async Task<HttpResponseMessage> PostAsync(HttpClient client, string url, object body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Qep-Client", "web");
+        return await client.SendAsync(request, Ct);
+    }
+
     /// <summary>Quien ve y configura el perfil: sólo los dos permisos nuevos (la bodega se crea con <c>CreateManager</c>).</summary>
     public static HttpClient CreateIntelligence(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, WmsPermissions.IntelligenceRead, WmsPermissions.IntelligenceManage);
