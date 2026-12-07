@@ -83,6 +83,9 @@ public sealed class OperatorsTopicAccessTests
         public Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct) =>
             Task.FromResult(permissions.Contains(permission));
 
+        public Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct) =>
             throw new NotSupportedException();
     }

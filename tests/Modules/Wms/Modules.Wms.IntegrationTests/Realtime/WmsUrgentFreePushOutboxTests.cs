@@ -359,6 +359,9 @@ public sealed class WmsUrgentFreePushOutboxTests
 
         public void Grant(string permission, params Guid[] members) => _byPermission[permission] = members;
 
+        public Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct)
         {
             _asked.Enqueue(permission);

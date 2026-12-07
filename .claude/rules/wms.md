@@ -461,3 +461,50 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   umbral (D-12).
 - **`AcceptIntoStock` de un `SyncConflict` sobre un `Replenish` abierto es 422 `wms.incident.resolution_not_allowed`** con «La tarea sigue abierta: cancela la línea o espera a que cierre, y vuelve a resolver.» (T6 §5.10, V-11: `TaskLineFacts.TaskStatus`); con la tarea cerrada se acepta (lo no confirmado ya se soltó). El de un `Pick` sólo se rechaza: su línea no tiene destino.
 - **Con mercancía en la mano una tarea sólo está `InProgress`, `NeedsRecovery` o `Assigned` (tras reasignarla), también tras una acción tardía** (revisión del Bloque 2 de T6): una toma, o un faltante con algo encontrado, que llega con el token viejo a un `Pick` que volvió al pool mientras su reclamante tiene otra en curso (DA-32) no lo deja `Ready`/`Assigned` con stock: pasa a `NeedsRecovery` a nombre del mismo reclamante (`KeepStockInHandWithItsClaimant`). Y quien tiene una `NeedsRecovery` no reanuda **otra** tarea por una acción tardía: `OperatorLineRunner` responde 409 `wms.task.member_busy` con el id de la `NeedsRecovery`, como `claim` y `next` (V-2b). Dos tomas que aseguran a la vez la `HANDLING` de una bodega de un pod viejo: la segunda es 409 `concurrency.conflict` (`WmsUnitOfWork`, por `IX_locations_handling` o por el código de una `Location` `Handling` agregada), no `wms.location.code_taken`.
+- **Equipos de picking y tipos de equipo (spec 2026-12-07): los seis tipos de nacimiento se siembran una sola vez por tenant, con marca.** `EquipmentTypeSeeds` escribe en una sola sentencia la marca (`wms.equipment_type_seeds`, PK `tenant_id`) y los seis tipos; quien la llama es `WmsModuleActivation` al prender `wms` y, como reparación (P-8, un GET que escribe), los cuatro handlers de tipos tras autorizar. No la cambies a `ON CONFLICT` sobre el nombre ni la quites: las semillas se renombran y se borran (S-7), y sin la marca reaparecerían en la siguiente lectura. La siembra no se audita (S-3). **Un tipo de otro tenant lo filtra el handler, no la FK:** `FK_equipment_type` sólo mira el id, así que `CreateEquipment`/`UpdateEquipment` buscan el tipo con `tenantId` antes de guardar (422 `errors.TypeId`, S-18). **`IX_equipment_types_name` (`(tenant_id, lower(name))`) y `FK_equipment_warehouse` están escritos a mano en la migración `AddPickingEquipment` y el snapshot no los conoce:** si regeneras la migración, reescríbelos, y si `develop` trae otra migración de Wms antes del merge se borra ésta y se genera encima (no se fusiona el snapshot a mano). Los dos `code_taken`/`name_taken` salen **409** por `ResourceConflictException` (el contrato lo pide así; los demás `code_taken` de WMS son 422) y se discriminan en `WmsUnitOfWork` por nombre de índice, sin comprobación previa: el índice es la única autoridad. Borrar un tipo con equipos es 422 `wms.equipment_type.in_use` por la consulta previa y, si dos peticiones se cruzan, por `FK_equipment_type` (23001, que `ForeignKeyViolation` acepta); la prueba de la FK salta la consulta previa. En una lista de tipos, `ToLower()` va con `#pragma warning disable CA1304, CA1311` porque `ToLowerInvariant()` no se traduce a SQL. DP-1: `wms.equipment_type.not_found` y `wms.equipment.not_found` (404) están fuera del contrato aprobado.
+- **Perfil operativo de la bodega (spec 2026-12-07): una versión es una foto inmutable en `jsonb`, sin FK a lo que nombra, y se valida
+  al guardar.** `OperatingProfileVersion` no tiene método que cambie `Profile`: un cambio es otra versión. Equipos, turnos, zonas, tipos
+  de equipo y membresías viajan como `Guid` dentro de `wms.operating_profile_versions.profile` para que una versión vieja siga legible
+  cuando algo se borra; quien lea el perfil activo (diagnóstico, reubicación) **tiene que tolerar un id que ya no existe**. La existencia
+  la comprueba `OperatingProfileReferences` sólo al guardar, así que **un campo nuevo con un id se agrega ahí**, o entra cualquier valor.
+  Guardar y activar toman el candado `operating-profile:{warehouseId:N}` y hacen `FlushAsync` del `Supersede` **antes** de activar la
+  nueva: el índice parcial `IX_operating_profile_versions_active` (una activa por bodega) no le dice a EF en qué orden escribir; sin el
+  flush puede salir 412. Activar la que ya está activa no escribe ni audita (por eso no pide `Idempotency-Key`). **Activar no crea ni cambia
+  tareas** ni toca la estrategia de asignación (`allocation` es sólo configuración, como el picking agrupado, D4).
+  **`FK_operating_profile_versions_warehouse` está escrita a mano en `AddOperatingProfile` y el snapshot no la conoce:** si regeneras la
+  migración, reescríbela. `created_by`, `activated_by` y `superseded_by` están en `WmsUserReferenceProbe`; los `memberId` del `jsonb` no
+  retienen. `OperatingProfileFactsReader` lee `outbound_orders`, `outbound_order_lines` y `tasks` **con SQL por nombre de columna**:
+  renombrar una compila y rompe (lo amarra `TheReaderReadsTheMigratedSchema`). El 422 del perfil no es `validation.failed`: el handler
+  llama `ValidateAsync` y lanza `WmsDomainException` con `errors` (rutas `profile.…`). Los textos de los catálogos viven en
+  `OperatingProfileCatalogTexts`; las claves quedan guardadas en cada versión, así que se agregan y no se renombran.
+- **`isFragile`, `isBulky` y `specialHandling` del perfil de variante son `bool?` en `UpdateVariantProfileRequest` a propósito:** el
+  record es posicional y con `bool` a secas una consola que no los manda los apagaría en cada edición. `null` conserva el valor; al
+  crear, `false`. En la respuesta son `bool`.
+- **Reubicación (spec 2026-12-07): lo que se mueve es el contenido de una variante de un dueño en una ubicación, no una placa.** La placa
+  se desarma al almacenarse (T4b D-1), así que la unidad es el saldo `Available` y suelto con todos sus lotes, y `handlingUnitId`/`Code`
+  salen siempre `null` (DV-1). La `Move` que crea una propuesta es una `Move` normal (`TaskSourceType.Manual`): el vínculo vive sólo en
+  `relocation_moves.task_id` y en la auditoría. `RelocationChecks` es la única definición de «válido» y corre al calcular y al aprobar
+  (`RelocationRevalidation`): una regla nueva va ahí, no en el handler. `RelocationReadStore` lee `stock_balances`, `stock_movements`,
+  `tasks`, `task_lines`, `locations`, `handling_units` y `variant_profiles` **con SQL por nombre de columna**: renombrar una compila y
+  rompe (lo amarra `TheReadStoreReadsTheMigratedSchema`). **`FK_relocation_proposals_warehouse` está escrita a mano en
+  `AddRelocationProposals` y el snapshot no la conoce:** si regeneras la migración, reescríbela. Aprobar y descartar toman
+  `relocation-proposal:{id:N}` **antes** de `task-seq`, y aprobar relee las líneas abiertas ya con `task-seq` tomado; pide todos los
+  números de una vez (`NextNumbersAsync`), porque `NextNumberAsync` cuenta las tareas guardadas y repetido sin guardar daría el mismo.
+  El 409 `proposal_stale` guarda la marca `Stale` antes de lanzar; el de esa segunda lectura no guarda nada. `created_by` y
+  `resolved_by` están en `WmsUserReferenceProbe`.
+- **Diagnóstico y simulación del perfil operativo (spec 2026-12-07, rebanada 6) son `IQuery` aunque la ruta sea `POST`, y nunca escriben ni
+  auditan:** el cuerpo lleva el borrador. No les agregues `SaveChangesAsync`, auditoría, recibo ni los handlers de tipos de equipo (su
+  siembra P-8 escribe); las pruebas `*WritesNothing` cuentan filas. `operatorLoad` es una carga hipotética, así que no pasa por
+  `TeamProductivityAudit`. Los dos validan el borrador por `OperatingProfileDraftValidator`, el mismo de guardar: una validación nueva del
+  perfil va ahí o en lo que él llama, no en el handler de guardar. **El simulador es puro y determinista** (`WarehouseSimulator`,
+  `PickRoutes`, `LayoutRouteIndex`): sin azar ni reloj dentro del cálculo (el reloj sólo resuelve el conjunto) y todo orden lleva desempate
+  total (`Path` ordinal, liberación, id); un `OrderBy` sin desempate hace que la misma petición responda distinto. **La compuerta de activar**
+  (`OperatingProfileDiagnostician.EnsureActivatableAsync`, 422 `wms.operating_profile.has_blocking_findings`) la llaman los dos caminos que
+  activan, guardar con `activate` (antes de la transacción) y activar una versión (bajo `operating-profile:`, antes del `Supersede`; la que
+  ya está activa no se diagnostica): un tercer camino que active sin llamarla la salta sin error. Corre sobre el perfil guardado, así que
+  **tolera ids borrados**, y una versión que antes se activaba puede responder 422 porque se borró su equipo. Una regla `Blocking` nueva
+  cambia qué se puede activar: las otras severidades no frenan. `WarehouseIntelligenceReader` lee `outbound_orders`, `tasks`, `task_lines` y
+  `variant_profiles` **con SQL por nombre de columna** (renombrar compila y rompe; lo amarra `TheReaderReadsTheMigratedSchema`).
+  **`aisle_direction_undefined` está declarado y no se emite** hasta que algo guarde el sentido de un pasillo (las rutas suponen doble
+  sentido). **`x, z` de un elemento del plano son la esquina mínima de su huella ya girada**: si el editor del plano usa otra convención,
+  se cambia `LayoutRouteIndex`.

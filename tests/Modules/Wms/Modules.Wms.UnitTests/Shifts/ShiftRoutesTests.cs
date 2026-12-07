@@ -26,7 +26,8 @@ public sealed class ShiftRoutesTests
             .Select(endpoint => (
                 Method: endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Single(),
                 Route: endpoint.RoutePattern.RawText![Base.Length..],
-                Policy: endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Single().Policy!))
+                // Aprobar una reubicación exige dos políticas, y aquí se proyectan todas las rutas antes de filtrar.
+                Policy: string.Join("+", endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(data => data.Policy))))
             .Where(route => filter(route.Route))
             .OrderBy(route => route.Route, StringComparer.Ordinal)
             .ThenBy(route => route.Method, StringComparer.Ordinal)

@@ -33,6 +33,23 @@ internal sealed class WmsMemberDirectory(TenancyDbContext tenancy, IRolePermissi
             .ToDictionary(row => row.Id.Value, row => row.DisplayName!);
     }
 
+    public async Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct)
+    {
+        if (memberIds.Count == 0)
+        {
+            return new HashSet<Guid>();
+        }
+
+        var ids = memberIds.Distinct().Select(id => new MembershipId(id)).ToArray();
+        var tenant = new TenantId(tenantId);
+        var found = await tenancy.Memberships.AsNoTracking()
+            .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id) && membership.State == MembershipState.Active)
+            .Select(membership => membership.Id)
+            .ToListAsync(ct);
+
+        return found.Select(id => id.Value).ToHashSet();
+    }
+
     public async Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct)
     {
         var tenant = new TenantId(tenantId);

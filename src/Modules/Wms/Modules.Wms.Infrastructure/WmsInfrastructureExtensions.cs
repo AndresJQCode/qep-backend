@@ -38,6 +38,24 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsProvisioner, WmsProvisioner>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IOwnerRepository, OwnerRepository>();
+        // Spec 2026-12-07 (equipos de picking): los tipos y equipos, y la siembra única de los seis tipos de nacimiento.
+        services.AddScoped<IEquipmentTypeRepository, EquipmentTypeRepository>();
+        services.AddScoped<IEquipmentRepository, EquipmentRepository>();
+        services.AddScoped<IEquipmentTypeSeeds, EquipmentTypeSeeds>();
+        // Spec 2026-12-07 (perfil operativo): las versiones y el lector del historial que alimenta `facts`.
+        services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
+        services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
+        services.AddScoped<OperatingProfileComposer>();
+        services.AddScoped<OperatingProfileReferences>();
+        // Spec 2026-12-07 (reubicación de placas): las propuestas y sus lecturas.
+        services.AddScoped<IRelocationProposalRepository, RelocationProposalRepository>();
+        services.AddScoped<IRelocationReadStore, RelocationReadStore>();
+        services.AddScoped<RelocationSnapshotLoader>();
+        services.AddScoped<RelocationComposer>();
+        services.AddScoped<OperatingProfileDraftValidator>();
+        services.AddScoped<OperatingProfileDiagnostician>();
+        // Spec 2026-12-07 (diagnóstico y simulación): el historial que se reproduce.
+        services.AddScoped<IWarehouseIntelligenceReader, WarehouseIntelligenceReader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();

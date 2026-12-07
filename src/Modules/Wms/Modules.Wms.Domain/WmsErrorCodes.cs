@@ -281,4 +281,27 @@ public static class WmsErrorCodes
 
     /// <summary>422: una generación de estanterías crearía más ubicaciones que <c>RackBlockPlan.MaxLocations</c>.</summary>
     public const string LayoutTooManyLocations = "wms.layout.too_many_locations";
+    // Equipos de picking (spec 2026-12-07 §3.1). Los dos 409 salen por ResourceConflictException desde Infrastructure (por nombre de
+    // índice) y el 422 de un tipo con equipos, por consulta previa o por la FK.
+    public const string EquipmentTypeNameTaken = "wms.equipment_type.name_taken"; // 409
+    public const string EquipmentTypeInUse = "wms.equipment_type.in_use";         // 422
+    public const string EquipmentCodeTaken = "wms.equipment.code_taken";          // 409
+
+    // DP-1 (fuera del contrato aprobado): 404 de un tipo o equipo que no está en el tenant, por ResourceNotFoundException en Application.
+    public const string EquipmentTypeNotFound = "wms.equipment_type.not_found";
+    public const string EquipmentNotFound = "wms.equipment.not_found";
+
+    // Perfil operativo de la bodega (spec 2026-12-07 §3.3). Los tres primeros salen 422 con el mapa errors (WmsDomainException con campos).
+    public const string OperatingProfileInvalid = "wms.operating_profile.invalid";
+    public const string OperatingProfileCutoffDuplicated = "wms.operating_profile.cutoff_duplicated";
+    public const string OperatingProfileGoalsIncomplete = "wms.operating_profile.goals_incomplete";
+
+    /// <summary>404 (DV-7): un número que no es una versión de esta bodega, por <c>ResourceNotFoundException</c> en Application.</summary>
+    public const string OperatingProfileVersionNotFound = "wms.operating_profile.version_not_found";
+
+    // Diagnóstico y simulación (spec 2026-12-07 §3.4). Los cuatro son 422; has_blocking_findings y too_large llevan extensiones.
+    public const string OperatingProfileHasBlockingFindings = "wms.operating_profile.has_blocking_findings";
+    public const string SimulationNoHistory = "wms.simulation.no_history";
+    public const string SimulationNoLayout = "wms.simulation.no_layout";
+    public const string SimulationTooLarge = "wms.simulation.too_large";
 }
