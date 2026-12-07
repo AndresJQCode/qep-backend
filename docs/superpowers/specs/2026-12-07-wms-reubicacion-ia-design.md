@@ -757,6 +757,7 @@ Ninguna cambia una ruta, un permiso ni un código aprobado. Lo que se interpreta
 | DV-18 | El esquema del resultado usa sólo lo que acepta el modo estricto; rangos y largos los valida el parser de Wms. No se agrega una librería de JSON Schema | §5.3, §6.4 | El repo no tiene una; el proveedor garantiza la forma y Wms los valores. El Ai comprueba que sea objeto y traiga las claves requeridas del nivel superior. |
 | DV-19 | La recomendación exige perfil activo (`no_active_profile`); la pregunta no | §6.8 | Confirmar una recomendación crea una propuesta, que lo exige: no se paga una llamada inutilizable. |
 | DV-20 | Tope por miembro de 20 por hora y 100 por día (`Wms:IntelligenceAi`), contado sobre todas sus llamadas del tenant | §7.4 | Mismo patrón que el copiloto (D-C11) con números propios en configuración. |
+| DV-21 | `AiAnalysisResult.Model` es el id pedido de la lista curada, no el modelo que reporta el proveedor | §5.1, §5.3 | La columna `model` del registro es `varchar(64)` y sólo el id curado está validado contra ese largo. |
 
 **No hay preguntas abiertas para el owner:** ninguna es una decisión de producto nueva, el `Up` no borra datos, no hay secretos nuevos y nada
 es externo. Las que más le conviene mirar en «Code Review»: DV-2 (Mensajería como requisito de la IA en el WMS) y DV-4 (consumo fuera de

@@ -3420,6 +3420,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
         // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
         services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
+        // Spec 2026-12-07 (reubicación asistida por IA): la IA del módulo Ai vista desde el WMS, sin referencia entre los dos módulos.
+        services.AddScoped<Modules.Wms.Application.IWarehouseAiAnalyst, WmsAiAnalyst>();
         services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.

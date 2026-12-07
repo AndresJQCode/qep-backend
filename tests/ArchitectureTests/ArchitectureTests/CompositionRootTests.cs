@@ -113,6 +113,28 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-07 (reubicación asistida por IA): el WMS llega a la IA por un puerto propio que Bootstrapper conecta con el de Ai. Si
+    /// cualquiera de los dos registros faltara, las rutas de IA del WMS responderían 500.
+    /// </summary>
+    [Fact]
+    public void TheWarehouseAiAnalystResolvesThroughTheAiPort()
+    {
+        var services = BuildPlatformServices();
+        // El host real pone estos dos; la clave del tenant los necesita al armarse (Integrations).
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var analyst = scope.ServiceProvider.GetRequiredService<IWarehouseAiAnalyst>();
+        var analysis = scope.ServiceProvider.GetRequiredService<IAiStructuredAnalysis>();
+
+        // The adapter is internal to Bootstrapper: it is told by name.
+        Assert.Equal("WmsAiAnalyst", analyst.GetType().Name);
+        Assert.IsType<AiStructuredAnalysis>(analysis);
+    }
+
+    /// <summary>
     /// Spec 2026-11-22 D-14: el horario de atención es un contrato de BuildingBlocks que implementa Mensajería. Si su registro faltara o
     /// se armara mal, el aviso de «sin asignar» de Soporte fallaría en el primer tick del worker, no al compilar.
     /// </summary>
