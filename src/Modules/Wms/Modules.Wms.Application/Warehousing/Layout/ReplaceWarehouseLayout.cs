@@ -275,7 +275,9 @@ public sealed class ReplaceWarehouseLayoutHandler(
             if (requests[index].LocationId is { } locationId)
             {
                 var location = warehouse.FindLocation(new LocationId(locationId));
-                if (location is not { IsVirtual: false } || !Fits(LocationRules.Parse<LayoutElementKind>(requests[index].Kind!), location))
+                if (location is null
+                    || !LayoutElementLocations.Accepts(
+                        LocationRules.Parse<LayoutElementKind>(requests[index].Kind!), location.Kind, location.Role, location.IsVirtual))
                 {
                     failures.Add(new ValidationFailure(
                         $"elements[{index}].locationId",
@@ -336,20 +338,6 @@ public sealed class ReplaceWarehouseLayoutHandler(
             request.DepthM,
             request.HeightM,
             request.RotationDeg);
-
-    /// <summary>
-    /// Si la ubicación corresponde al tipo del elemento: <c>Rack</c>→<c>Rack</c>, <c>Zone</c>→<c>Zone</c>, <c>Dock</c>→<c>Dock</c> y <c>Station</c> →
-    /// un <c>Bin</c> con rol <c>Packing</c>.
-    /// </summary>
-    private static bool Fits(LayoutElementKind kind, Location location) =>
-        kind switch
-        {
-            LayoutElementKind.Rack => location.Kind == LocationKind.Rack,
-            LayoutElementKind.Zone => location.Kind == LocationKind.Zone,
-            LayoutElementKind.Dock => location.Kind == LocationKind.Dock,
-            LayoutElementKind.Station => location is { Kind: LocationKind.Bin, Role: LocationRole.Packing },
-            _ => false,
-        };
 
     /// <summary>La foto que va a la auditoría: el edificio y los elementos en texto legible (tipo, nombre, posición, medidas y giro).</summary>
     private static (string Building, string Elements) Describe(WarehouseLayout? layout)
