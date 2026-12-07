@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
+using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests.Realtime;
@@ -38,7 +41,28 @@ internal static class WmsRealtimeHarness
         connection.On<JsonElement>(WmsRealtimeEvents.TaskChanged, payload => received.Add(WmsRealtimeEvents.TaskChanged, payload));
         connection.On<JsonElement>(
             WmsRealtimeEvents.WarehouseTasksChanged, payload => received.Add(WmsRealtimeEvents.WarehouseTasksChanged, payload));
+        connection.On<JsonElement>(WmsRealtimeEvents.StockMoved, payload => received.Add(WmsRealtimeEvents.StockMoved, payload));
         return received;
+    }
+
+    /// <summary>Confirma la primera línea de una tarea reclamada, con el cliente del operario que la tiene.</summary>
+    public static async Task ConfirmAsync(HttpClient client, TaskDto task, decimal quantity)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{TasksUrl()}/{task.Id}/lines/{task.Lines[0].Id}/confirm")
+        {
+            Content = JsonContent.Create(new
+            {
+                leaseToken = task.LeaseToken,
+                fromLocationId = task.Lines[0].FromLocationId,
+                toLocationId = task.Lines[0].ToLocationId,
+                quantity,
+                occurredAt = DateTimeOffset.UtcNow,
+                deviceId = "zebra-01",
+            }),
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var response = await client.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     /// <summary>Una conexión ya iniciada de un miembro que ya existe (su membresía la sembró quien llama).</summary>
@@ -130,6 +154,25 @@ internal static class WmsRealtimeHarness
             [.. Entries
                 .Where(entry => entry.Event == WmsRealtimeEvents.WarehouseTasksChanged)
                 .Select(entry => entry.Payload.GetProperty("warehouseId").GetGuid())];
+
+        /// <summary>Los <c>wmsStockMoved</c> recibidos, en orden de llegada. Un lado nulo es una ubicación virtual.</summary>
+        public IReadOnlyList<(Guid MovementId, string Reason, Guid? FromLocationId, Guid? ToLocationId, string? HandlingUnitCode)> StockMoved() =>
+            [.. Entries
+                .Where(entry => entry.Event == WmsRealtimeEvents.StockMoved)
+                .Select(entry => (
+                    entry.Payload.GetProperty("movementId").GetGuid(),
+                    entry.Payload.GetProperty("reason").GetString()!,
+                    OptionalGuid(entry.Payload, "fromLocationId"),
+                    OptionalGuid(entry.Payload, "toLocationId"),
+                    entry.Payload.GetProperty("handlingUnitCode").GetString()))];
+
+        public async Task WaitForStockMovedAsync(Guid movementId)
+        {
+            await WaitAsync(() => StockMoved().Any(entry => entry.MovementId == movementId), $"wmsStockMoved for {movementId}");
+        }
+
+        private static Guid? OptionalGuid(JsonElement payload, string name) =>
+            payload.GetProperty(name) is { ValueKind: not JsonValueKind.Null } value ? value.GetGuid() : null;
 
         public async Task WaitForTaskAsync(Guid taskId, string kind)
         {
