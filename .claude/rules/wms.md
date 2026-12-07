@@ -476,7 +476,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   retienen. `OperatingProfileFactsReader` lee `outbound_orders`, `outbound_order_lines` y `tasks` **con SQL por nombre de columna**:
   renombrar una compila y rompe (lo amarra `TheReaderReadsTheMigratedSchema`). El 422 del perfil no es `validation.failed`: el handler
   llama `ValidateAsync` y lanza `WmsDomainException` con `errors` (rutas `profile.…`). Los textos de los catálogos viven en
-  `OperatingProfileCatalogTexts`; las claves quedan guardadas en cada versión, así que se agregan y no se renombran.
+  `OperatingProfileCatalogTexts`; las claves quedan guardadas en cada versión, así que se conservan o se retiran, nunca se renombran ni
+  se reusan, y la lectura las lleva al catálogo vigente (`OperatingProfileMapper.ToDto`). Capacidad y restricciones del equipo y las
+  zonas y tipos de equipo del operario son restricciones **fijas**, sin regla: el simulador las aplica siempre (salvo en la línea base)
+  y una zona de picking sin operario habilitado bloquea la activación.
 - **`isFragile`, `isBulky` y `specialHandling` del perfil de variante son `bool?` en `UpdateVariantProfileRequest` a propósito:** el
   record es posicional y con `bool` a secas una consola que no los manda los apagaría en cada edición. `null` conserva el valor; al
   crear, `false`. En la respuesta son `bool`.
