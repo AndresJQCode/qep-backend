@@ -35,6 +35,13 @@ internal static class OperatingProfileEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/simulations", SimulateAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceRead)
+            .Accepts<SimulateOperatingProfileRequest>("application/json")
+            .Produces<OperatingProfileSimulationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // IK (spec §5.4): repetir con la misma clave y cuerpo devuelve la respuesta guardada con 200.
         group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/versions", SaveAsync)
             .RequireIdempotencyKey()
@@ -55,6 +62,25 @@ internal static class OperatingProfileEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
     }
+
+    private static async Task<IResult> SimulateAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        SimulateOperatingProfileRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new SimulateOperatingProfileQuery(
+                tenantId,
+                warehouseId,
+                request.Profile,
+                request.Dataset,
+                request.Mode,
+                request.Grouping,
+                request.Route,
+                request.Assignment,
+                request.GroupSizes),
+            cancellationToken));
 
     private static async Task<IResult> DiagnoseAsync(
         Guid tenantId,

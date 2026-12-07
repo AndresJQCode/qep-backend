@@ -1540,6 +1540,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.DiagnoseOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDiagnosisDto>,
             Modules.Wms.Application.DiagnoseOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.SimulateOperatingProfileQuery, Modules.Wms.Application.OperatingProfileSimulationDto>,
+            Modules.Wms.Application.SimulateOperatingProfileHandler>();
         // Spec 2026-12-07 (perfil operativo): guardar una versión. El validador entra con AddValidatorsFromAssemblyContaining.
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.SaveOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
