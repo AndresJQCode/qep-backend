@@ -14,25 +14,39 @@ internal sealed record LayoutLeaf(
     int HandlingUnitCount,
     IReadOnlyList<Guid> VariantIds,
     LayoutDisplayState State,
-    decimal OccupancyPct);
+    decimal OccupancyPct,
+    Guid? ZoneId,
+    Guid? AisleId,
+    Guid? RackId);
+
+/// <summary>Las tres listas de grupos de <c>/layout/bins</c>, calculadas en la misma pasada en memoria.</summary>
+internal sealed record LayoutGroups(
+    IReadOnlyList<LayoutGroupOccupancyDto> ByZone,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByAisle,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByRack);
 
 internal sealed class LayoutBinFilter
 {
-    public Guid? ZoneId { get; init; }
+    // Un conjunto vacío es «sin filtro». Dentro de un conjunto los valores son O; entre filtros distintos, Y.
+    public IReadOnlyCollection<Guid> ZoneIds { get; init; } = [];
 
-    public Guid? AisleId { get; init; }
+    public IReadOnlyCollection<Guid> AisleIds { get; init; } = [];
 
-    public Guid? RackId { get; init; }
+    public IReadOnlyCollection<Guid> RackIds { get; init; } = [];
 
-    public LocationRole? Role { get; init; }
+    public IReadOnlyCollection<LocationRole> Roles { get; init; } = [];
 
-    public LayoutDisplayState? DisplayState { get; init; }
+    public IReadOnlyCollection<LayoutDisplayState> DisplayStates { get; init; } = [];
 
     public Guid? VariantId { get; init; }
 
     public bool OnlyWithStock { get; init; }
 
     public bool OnlyEmpty { get; init; }
+
+    public int? Level { get; init; }
+
+    public LayoutOccupancyBand? OccupancyBand { get; init; }
 }
 
 /// <summary>
@@ -78,6 +92,9 @@ internal static class LayoutBinProjector
             var level = 1;
             var levelFound = false;
             var ancestors = new List<Guid>();
+            Guid? zoneId = null;
+            Guid? aisleId = null;
+            Guid? rackId = null;
 
             var current = location;
             var guard = 0;
@@ -91,6 +108,21 @@ internal static class LayoutBinProjector
                 if (current.Id != location.Id)
                 {
                     ancestors.Add(current.Id);
+
+                    // El ancestro más cercano de cada tipo: el recorrido va de abajo hacia arriba, así que el primero que aparece gana.
+                    switch (current.Kind)
+                    {
+                        case LocationKind.Zone:
+                            zoneId ??= current.Id;
+                            break;
+                        case LocationKind.Aisle:
+                            aisleId ??= current.Id;
+                            break;
+                        case LocationKind.Rack:
+                            rackId ??= current.Id;
+                            break;
+                    }
+
                     if (!levelFound && current.Kind == LocationKind.Level && levelOrdinal.TryGetValue(current.Id, out var ordinal))
                     {
                         level = ordinal;
@@ -126,10 +158,59 @@ internal static class LayoutBinProjector
                 stock?.HandlingUnitCount ?? 0,
                 stock?.VariantIds ?? [],
                 LayoutDisplayStates.Decide(location.Status, location.Role, location.AllowsStorage, location.MaxUnits, units, reserved),
-                LayoutDisplayStates.OccupancyPct(location.MaxUnits, units)));
+                LayoutDisplayStates.OccupancyPct(location.MaxUnits, units),
+                zoneId,
+                aisleId,
+                rackId));
         }
 
         return leaves;
+    }
+
+    /// <summary>
+    /// La ocupación de cada zona, pasillo y estantería que tenga al menos una hoja dibujable debajo, ordenada por <c>Path</c>. Cuenta por
+    /// todos los ancestros de la hoja (no sólo el más cercano), así que una zona dentro de otra suma también para la de afuera.
+    /// </summary>
+    public static LayoutGroups GroupsOf(
+        IReadOnlyList<LayoutLeaf> leaves,
+        IReadOnlyList<LayoutLocationFact> locations,
+        IReadOnlyDictionary<Guid, LayoutElementDto> elementByLocation)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+        ArgumentNullException.ThrowIfNull(locations);
+        ArgumentNullException.ThrowIfNull(elementByLocation);
+
+        var counts = new Dictionary<Guid, (int Locations, int WithStock)>();
+        foreach (var leaf in leaves)
+        {
+            foreach (var ancestorId in leaf.AncestorIds)
+            {
+                counts.TryGetValue(ancestorId, out var current);
+                counts[ancestorId] = (current.Locations + 1, current.WithStock + (leaf.Units > 0 ? 1 : 0));
+            }
+        }
+
+        IReadOnlyList<LayoutGroupOccupancyDto> Of(LocationKind kind) => locations
+            .Where(location => location.Kind == kind && counts.ContainsKey(location.Id))
+            .OrderBy(location => location.Path, StringComparer.Ordinal)
+            .Select(location =>
+            {
+                var (count, withStock) = counts[location.Id];
+                elementByLocation.TryGetValue(location.Id, out var element);
+                return new LayoutGroupOccupancyDto(
+                    location.Id,
+                    element?.Id,
+                    location.Code,
+                    element?.Name ?? location.Code,
+                    location.Kind.ToString(),
+                    location.Role.ToString(),
+                    count,
+                    withStock,
+                    ShareWithStock(withStock, count));
+            })
+            .ToList();
+
+        return new LayoutGroups(Of(LocationKind.Zone), Of(LocationKind.Aisle), Of(LocationKind.Rack));
     }
 
     /// <summary>Los totales de todas las hojas (sin filtros): <c>occupancyPct</c> es el porcentaje de hojas con existencias.</summary>
@@ -139,12 +220,79 @@ internal static class LayoutBinProjector
 
         var all = leaves.Count;
         var withStock = leaves.Count(leaf => leaf.Units > 0);
+        int InState(LayoutDisplayState state) => leaves.Count(leaf => leaf.State == state);
+
         return new LayoutBinTotalsDto(
             all,
-            leaves.Count(leaf => leaf.State == LayoutDisplayState.Available),
+            InState(LayoutDisplayState.Available),
             leaves.Count(leaf => leaf.State is LayoutDisplayState.Occupied or LayoutDisplayState.Partial or LayoutDisplayState.Reserved),
-            leaves.Count(leaf => leaf.State == LayoutDisplayState.Blocked),
-            all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero));
+            InState(LayoutDisplayState.Blocked),
+            ShareWithStock(withStock, all),
+            new LayoutDisplayStateCountsDto(
+                InState(LayoutDisplayState.Available),
+                InState(LayoutDisplayState.Occupied),
+                InState(LayoutDisplayState.Partial),
+                InState(LayoutDisplayState.Reserved),
+                InState(LayoutDisplayState.Blocked),
+                InState(LayoutDisplayState.Inactive),
+                InState(LayoutDisplayState.Quarantine)),
+            withStock);
+    }
+
+    /// <summary>Hojas con existencias sobre hojas, de 0 a 100 y a un decimal: la fórmula de <c>totals.occupancyPct</c> y de cada grupo.</summary>
+    private static decimal ShareWithStock(int withStock, int all) =>
+        all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero);
+
+    /// <summary>Una zona con menos hojas que esto no es noticia: el umbral de la maqueta (zonas con <c>n &gt;= 20</c>).</summary>
+    internal const int MostOccupiedZoneMinLocations = 20;
+
+    /// <summary>
+    /// Los avisos de «Requiere atención», en este orden: <c>Blocked</c>, <c>Quarantine</c> y <c>MostOccupiedZone</c>. Las dos primeras sólo
+    /// si su conteo es mayor que cero; la zona, sólo si hay una elegible (al menos <see cref="MostOccupiedZoneMinLocations"/> hojas y alguna
+    /// con existencias). Empate de porcentaje: más hojas y luego el <c>Code</c> ordinal.
+    /// </summary>
+    public static IReadOnlyList<LayoutAttentionDto> AttentionOf(
+        LayoutBinTotalsDto totals, IReadOnlyList<LayoutGroupOccupancyDto> byZone)
+    {
+        ArgumentNullException.ThrowIfNull(totals);
+        ArgumentNullException.ThrowIfNull(byZone);
+
+        var attention = new List<LayoutAttentionDto>();
+        if (totals.ByDisplayState.Blocked > 0)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.Blocked), totals.ByDisplayState.Blocked, nameof(LayoutDisplayState.Blocked), null, null, null));
+        }
+
+        if (totals.ByDisplayState.Quarantine > 0)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.Quarantine),
+                totals.ByDisplayState.Quarantine,
+                nameof(LayoutDisplayState.Quarantine),
+                null,
+                null,
+                null));
+        }
+
+        var mostOccupied = byZone
+            .Where(zone => zone.Locations >= MostOccupiedZoneMinLocations && zone.OccupancyPct > 0)
+            .OrderByDescending(zone => zone.OccupancyPct)
+            .ThenByDescending(zone => zone.Locations)
+            .ThenBy(zone => zone.Code, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (mostOccupied is not null)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.MostOccupiedZone),
+                mostOccupied.WithStock,
+                null,
+                mostOccupied.LocationId,
+                mostOccupied.Name,
+                mostOccupied.OccupancyPct));
+        }
+
+        return attention;
     }
 
     public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
@@ -153,13 +301,15 @@ internal static class LayoutBinProjector
         ArgumentNullException.ThrowIfNull(filter);
 
         return leaves.Where(leaf =>
-            (filter.ZoneId is not { } zone || leaf.AncestorIds.Contains(zone))
-            && (filter.AisleId is not { } aisle || leaf.AncestorIds.Contains(aisle))
-            && (filter.RackId is not { } rack || leaf.AncestorIds.Contains(rack))
-            && (filter.Role is not { } role || leaf.Location.Role == role)
-            && (filter.DisplayState is not { } state || leaf.State == state)
+            (filter.ZoneIds.Count == 0 || filter.ZoneIds.Any(leaf.AncestorIds.Contains))
+            && (filter.AisleIds.Count == 0 || filter.AisleIds.Any(leaf.AncestorIds.Contains))
+            && (filter.RackIds.Count == 0 || filter.RackIds.Any(leaf.AncestorIds.Contains))
+            && (filter.Roles.Count == 0 || filter.Roles.Contains(leaf.Location.Role))
+            && (filter.DisplayStates.Count == 0 || filter.DisplayStates.Contains(leaf.State))
             && (filter.VariantId is not { } variant || leaf.VariantIds.Contains(variant))
             && (!filter.OnlyWithStock || leaf.Units > 0)
-            && (!filter.OnlyEmpty || leaf.Units <= 0));
+            && (!filter.OnlyEmpty || leaf.Units <= 0)
+            && (filter.Level is not { } level || leaf.Level == level)
+            && (filter.OccupancyBand is not { } band || LayoutDisplayStates.BandOf(leaf.OccupancyPct) == band));
     }
 }

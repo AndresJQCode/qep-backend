@@ -30,26 +30,41 @@ public sealed class GetWarehouseLayoutHandler(
 public sealed record ListLayoutBinsQuery(
     Guid TenantId,
     Guid WarehouseId,
-    Guid? ZoneId,
-    Guid? AisleId,
-    Guid? RackId,
-    string? Role,
-    string? DisplayState,
+    IReadOnlyList<Guid> ZoneIds,
+    IReadOnlyList<Guid> AisleIds,
+    IReadOnlyList<Guid> RackIds,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<string> DisplayStates,
     Guid? VariantId,
     bool OnlyWithStock,
-    bool OnlyEmpty) : IQuery<LayoutBinsDto>;
+    bool OnlyEmpty,
+    int? Level,
+    string? OccupancyBand) : IQuery<LayoutBinsDto>;
 
-/// <summary>El rol y el estado son texto libre de la query: un valor que no es del enum es 422 con su campo, no un filtro que no filtra.</summary>
+/// <summary>
+/// El rol, el estado y la franja son texto libre de la query: un valor que no es del enum es 422 con su campo, no un filtro que no
+/// filtra. Los filtros de lista se validan con <c>RuleFor</c> sobre la lista entera (no <c>RuleForEach</c>) y la clave del error en
+/// singular (<c>Role</c>, <c>DisplayState</c>): con <c>RuleForEach</c> sería <c>DisplayState[1]</c> y el formulario no la encuentra.
+/// </summary>
 public sealed class ListLayoutBinsValidator : AbstractValidator<ListLayoutBinsQuery>
 {
     public ListLayoutBinsValidator()
     {
-        RuleFor(query => query.Role)
-            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LocationRole>(value, out _))
+        RuleFor(query => query.Roles)
+            .Must(values => values.All(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LocationRole>(value, out _)))
+            .OverridePropertyName("Role")
             .WithMessage("Role is not a known location role.");
-        RuleFor(query => query.DisplayState)
-            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutDisplayState>(value, out _))
+        RuleFor(query => query.DisplayStates)
+            .Must(values => values.All(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutDisplayState>(value, out _)))
+            .OverridePropertyName("DisplayState")
             .WithMessage("DisplayState is not a known display state.");
+        RuleFor(query => query.Level)
+            .GreaterThan(0)
+            .When(query => query.Level is not null)
+            .WithMessage("Level must be 1 or more.");
+        RuleFor(query => query.OccupancyBand)
+            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutOccupancyBand>(value, out _))
+            .WithMessage("OccupancyBand is not a known occupancy band.");
     }
 }
 
@@ -84,18 +99,21 @@ public sealed class ListLayoutBinsHandler(
         await validator.ValidateAndThrowAsync(query, cancellationToken);
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
-        var leaves = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, cancellationToken);
+        var view = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, cancellationToken);
+        var leaves = view.Leaves;
 
         var filter = new LayoutBinFilter
         {
-            ZoneId = query.ZoneId,
-            AisleId = query.AisleId,
-            RackId = query.RackId,
-            Role = Parse<LocationRole>(query.Role),
-            DisplayState = Parse<LayoutDisplayState>(query.DisplayState),
+            ZoneIds = query.ZoneIds,
+            AisleIds = query.AisleIds,
+            RackIds = query.RackIds,
+            Roles = ParseAll<LocationRole>(query.Roles),
+            DisplayStates = ParseAll<LayoutDisplayState>(query.DisplayStates),
             VariantId = query.VariantId,
             OnlyWithStock = query.OnlyWithStock,
             OnlyEmpty = query.OnlyEmpty,
+            Level = query.Level,
+            OccupancyBand = Parse<LayoutOccupancyBand>(query.OccupancyBand),
         };
 
         var items = LayoutBinProjector.Filter(leaves, filter)
@@ -112,23 +130,38 @@ public sealed class ListLayoutBinsHandler(
                 leaf.HandlingUnitCount))
             .ToList();
 
-        return new LayoutBinsDto(items, LayoutBinProjector.TotalsOf(leaves));
+        var totals = LayoutBinProjector.TotalsOf(leaves);
+        var groups = LayoutBinProjector.GroupsOf(leaves, view.Locations, view.ElementByLocation);
+
+        return new LayoutBinsDto(
+            items, totals, groups.ByZone, groups.ByAisle, groups.ByRack, LayoutBinProjector.AttentionOf(totals, groups.ByZone));
     }
+
+    // Ya validados: un valor vacío no filtra, como cuando el filtro era un solo texto.
+    private static List<TEnum> ParseAll<TEnum>(IReadOnlyList<string> values)
+        where TEnum : struct, Enum =>
+        [.. values.Select(Parse<TEnum>).OfType<TEnum>()];
 
     private static TEnum? Parse<TEnum>(string? value)
         where TEnum : struct, Enum =>
         !string.IsNullOrEmpty(value) && LayoutEnumNames.TryParse<TEnum>(value, out var parsed) ? parsed : null;
 }
 
+/// <summary>Lo que salen de las tres consultas: las ubicaciones, el elemento del plano de cada una y las hojas ya proyectadas.</summary>
+internal sealed record LayoutView(
+    IReadOnlyList<LayoutLocationFact> Locations,
+    IReadOnlyDictionary<Guid, LayoutElementDto> ElementByLocation,
+    IReadOnlyList<LayoutLeaf> Leaves);
+
 /// <summary>Carga ubicaciones, plano y saldos de la bodega (tres consultas) y los proyecta a hojas.</summary>
 internal static class LayoutLeaves
 {
-    public static async Task<IReadOnlyList<LayoutLeaf>> LoadAsync(
+    public static async Task<LayoutView> LoadAsync(
         IWarehouseLayoutReadStore store, Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
         await LoadAsync(
             store, tenantId, warehouseId, await store.ListLocationsAsync(tenantId, warehouseId, cancellationToken), cancellationToken);
 
-    public static async Task<IReadOnlyList<LayoutLeaf>> LoadAsync(
+    public static async Task<LayoutView> LoadAsync(
         IWarehouseLayoutReadStore store,
         Guid tenantId,
         Guid warehouseId,
@@ -140,9 +173,13 @@ internal static class LayoutLeaves
 
         var elementByLocation = layout.Elements
             .Where(element => element.LocationId is not null)
-            .ToDictionary(element => element.LocationId!.Value, element => element.Id);
+            .ToDictionary(element => element.LocationId!.Value);
 
-        return LayoutBinProjector.Project(locations, elementByLocation, stock.ToDictionary(fact => fact.LocationId));
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            elementByLocation.ToDictionary(entry => entry.Key, entry => entry.Value.Id),
+            stock.ToDictionary(fact => fact.LocationId));
+        return new LayoutView(locations, elementByLocation, leaves);
     }
 }
 
@@ -157,9 +194,13 @@ public sealed class GetLayoutBinHandler(
     WmsAuthorization authorization,
     IWarehouseRepository warehouses,
     IWarehouseLayoutReadStore store,
+    IStockReadQueries stockQueries,
     IWmsCatalogReader catalog)
     : IQueryHandler<GetLayoutBinQuery, LayoutBinDetailDto>
 {
+    /// <summary>Cuántos movimientos recientes trae la ficha: los que caben en el panel de «Últimos movimientos» de la maqueta.</summary>
+    internal const int RecentMovementsLimit = 10;
+
     public async Task<LayoutBinDetailDto> HandleAsync(GetLayoutBinQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -168,8 +209,8 @@ public sealed class GetLayoutBinHandler(
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var locations = await store.ListLocationsAsync(query.TenantId, query.WarehouseId, cancellationToken);
-        var leaves = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, locations, cancellationToken);
-        var leaf = leaves.FirstOrDefault(value => value.Location.Id == query.LocationId)
+        var view = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, locations, cancellationToken);
+        var leaf = view.Leaves.FirstOrDefault(value => value.Location.Id == query.LocationId)
             ?? throw WmsNotFound.Location(query.LocationId);
 
         var byId = locations.ToDictionary(location => location.Id);
@@ -179,8 +220,19 @@ public sealed class GetLayoutBinHandler(
 
         var balances = await store.ListBalancesAsync(query.TenantId, query.LocationId, cancellationToken);
         var units = await store.ListHandlingUnitsAsync(query.TenantId, query.LocationId, cancellationToken);
+
+        // Reusa la lectura del ledger de GET /stock/movements (ya filtra origen o destino por ubicación y ordena del más nuevo al más
+        // viejo): una sola consulta más, y sólo después de comprobar la bodega y la hoja.
+        var movements = (await stockQueries.ListMovementsAsync(
+            new MovementFilter(
+                query.TenantId, query.WarehouseId, null, query.LocationId, null, null, null, null, null, null, null, RecentMovementsLimit),
+            cancellationToken)).Rows;
+
+        // Una sola llamada a Catalog para las variantes de los saldos y las de los movimientos.
         var variants = (await catalog.GetVariantsAsync(
-            query.TenantId, [.. balances.Select(balance => balance.VariantId).Distinct()], cancellationToken))
+            query.TenantId,
+            [.. balances.Select(balance => balance.VariantId).Concat(movements.Select(movement => movement.VariantId)).Distinct()],
+            cancellationToken))
             .ToDictionary(snapshot => snapshot.VariantId);
 
         var stock = balances.Select(balance =>
@@ -219,6 +271,21 @@ public sealed class GetLayoutBinHandler(
             leaf.OccupancyPct,
             leaf.Units,
             stock,
-            units.Select(unit => new LayoutBinHandlingUnitDto(unit.Id, unit.Code, unit.Status)).ToList());
+            units.Select(unit => new LayoutBinHandlingUnitDto(unit.Id, unit.Code, unit.Status)).ToList(),
+            movements.Select(movement =>
+            {
+                var variant = variants.GetValueOrDefault(movement.VariantId);
+                return new LayoutBinMovementDto(
+                    movement.Id,
+                    movement.OccurredAt,
+                    movement.Reason,
+                    movement.Quantity,
+                    movement.FromLocationCode,
+                    movement.ToLocationCode,
+                    movement.VariantId,
+                    variant?.ProductName,
+                    variant?.Code,
+                    movement.LotCode);
+            }).ToList());
     }
 }
