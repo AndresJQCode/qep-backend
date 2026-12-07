@@ -44,7 +44,14 @@ public sealed class OperatingProfileSimulationApiTests
         var plan = await ArrangePlanAsync(database, factory, withLayout);
         var s = plan.Setup;
         var type = (await Equipment.CreateTypeAsync(s.Manager, "Carro de prueba")).GetProperty("id").GetGuid();
-        var cart = (await Equipment.CreateEquipmentAsync(s.Manager, s.WarehouseId, "CAR-01", type)).GetProperty("id").GetGuid();
+        // Sin restricciones: se aplican siempre, y estas pruebas miran otra cosa (los bins del plano no son todos de piso).
+        var created = await JsonAsync(
+            await s.Manager.SendAsync(
+                Equipment.Write(
+                    HttpMethod.Post, Equipment.EquipmentUrl(s.WarehouseId), Equipment.EquipmentBody("CAR-01", type, restrictions: [])),
+                Ct),
+            HttpStatusCode.Created);
+        var cart = created.GetProperty("id").GetGuid();
         return (plan, ValidProfile(value => value["equipmentIds"] = new[] { cart }));
     }
 
@@ -207,7 +214,7 @@ public sealed class OperatingProfileSimulationApiTests
         Assert.Equal(JsonValueKind.Null, runs[1].GetProperty("distanceM").ValueKind);
         Assert.Empty(runs[1].GetProperty("operatorLoad").EnumerateArray());
         Assert.Equal(2, simulation.GetProperty("recommendedGroupSize").GetInt32());
-        Assert.Equal(["NoFragileUnderHeavy"], StringsOf(simulation.GetProperty("rulesNotSimulated")));
+        Assert.Equal(["NoFragileWithBulky"], StringsOf(simulation.GetProperty("rulesNotSimulated")));
     }
 
     [Fact]

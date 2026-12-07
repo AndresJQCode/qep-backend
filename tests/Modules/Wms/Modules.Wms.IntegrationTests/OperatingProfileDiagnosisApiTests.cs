@@ -13,7 +13,6 @@ namespace Modules.Wms.IntegrationTests;
 /// <summary>Spec 2026-12-07 (diagnóstico y simulación) §3.1 y §13: <c>POST …/operating-profile/diagnosis</c> por HTTP.</summary>
 public sealed class OperatingProfileDiagnosisApiTests
 {
-    private static readonly string[] ZoneRule = ["OperatorsOnlyInTheirZones"];
     private static readonly string[] RepeatedCutoff = ["10:00", "10:00"];
 
     /// <summary>Un perfil completo y coherente sobre el plano: equipo de lote, zona de clasificación, quien recoge en todas las zonas y un
@@ -38,7 +37,6 @@ public sealed class OperatingProfileDiagnosisApiTests
             {
                 new { memberId = picker, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() },
             };
-            value["rules"] = ZoneRule;
         });
         return (plan, profile);
     }

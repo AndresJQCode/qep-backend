@@ -24,20 +24,37 @@ public sealed partial class OperatingProfileApiTests
         Assert.Equal(System.Text.Json.JsonValueKind.Null, reading.GetProperty("active").ValueKind);
         Assert.Empty(reading.GetProperty("versions").EnumerateArray());
         var catalogs = reading.GetProperty("catalogs");
-        Assert.Equal(OperatingProfileCatalogTexts.Goals.Keys.Order().ToArray(), catalogs.GetProperty("goals").EnumerateArray().Select(item => item.GetProperty("key").GetString()!).Order().ToArray());
-        var goals = catalogs.GetProperty("goals").EnumerateArray().ToList();
-        Assert.Equal("MeetCutoffs", goals[0].GetProperty("key").GetString());
-        Assert.Equal("Cumplir los horarios de corte", goals[0].GetProperty("text").GetString());
-        var rules = catalogs.GetProperty("rules").EnumerateArray().ToList();
-        Assert.Equal(9, rules.Count);
-        Assert.Equal(("NoFragileUnderHeavy", "Products"), (rules[0].GetProperty("key").GetString(), rules[0].GetProperty("group").GetString()));
-        Assert.Equal(["Products", "Equipment", "Staff", "Orders"], catalogs.GetProperty("ruleGroups").EnumerateArray().Select(item => item.GetProperty("key").GetString()!));
-        Assert.Equal(["SingleOrder", "BatchSortAfter", "BatchSortOnCart"], catalogs.GetProperty("pickingModes").EnumerateArray().Select(item => item.GetProperty("key").GetString()!));
-        Assert.Equal(4, catalogs.GetProperty("idMethods").GetArrayLength());
-        Assert.Equal(5, catalogs.GetProperty("checks").GetArrayLength());
-        Assert.Equal(3, catalogs.GetProperty("splitPolicies").GetArrayLength());
-        Assert.Equal(["Fefo", "Fifo"], catalogs.GetProperty("allocations").EnumerateArray().Select(item => item.GetProperty("key").GetString()!));
-        Assert.Equal(["OutboundOrders", "PickTasks"], catalogs.GetProperty("factSources").EnumerateArray().Select(item => item.GetProperty("key").GetString()!));
+        string[] KeysOf(string list) => [.. catalogs.GetProperty(list).EnumerateArray().Select(item => item.GetProperty("key").GetString()!)];
+        Assert.Equal(
+            [
+                "MeetCutoffs", "ShortenPickingTime", "ShortenTravel", "MoreLinesPerHour", "BalanceWorkload", "ShortenSortingTime",
+                "ReduceAisleCongestion",
+            ],
+            KeysOf("goals"));
+        Assert.Equal("Cumplir los horarios de despacho", catalogs.GetProperty("goals")[0].GetProperty("text").GetString());
+        Assert.Equal(["Combine", "Carry", "Priority", "Release", "Lot", "Replan"], KeysOf("ruleGroups"));
+        var groups = catalogs.GetProperty("ruleGroups");
+        Assert.Equal("Incluye transportadora y destino.", groups[0].GetProperty("note").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, groups[3].GetProperty("note").ValueKind);
+        Assert.Equal(
+            [
+                "NoMixWholesale", "NoMixCarriers", "NoMixCutoffs", "NoMixLocalAndOutOfTown", "NoFragileWithBulky",
+                "SpecialHandlingAlone", "UrgentOrdersFirst", "WholesaleAppointmentBeforeCutoff", "ReleaseOnMaxWait", "ReleaseNearCutoff",
+                "ReleaseOnIdleOperator", "StrictFefo", "OneLotPerProductPerOrder", "ReplanOnUrgentOrder", "ReplanOnShortLocation",
+                "ReplanOnCancelledOrder",
+            ],
+            KeysOf("rules"));
+        var rule = catalogs.GetProperty("rules")[0];
+        Assert.Equal(
+            ("Combine", "Mayorista no se mezcla con otros tipos"),
+            (rule.GetProperty("group").GetString(), rule.GetProperty("summary").GetString()));
+        Assert.Equal(["SingleOrder", "BatchSortAfter", "BatchSortOnCart"], KeysOf("pickingModes"));
+        Assert.Equal(["PrintedLabel", "ContainerBarcode", "NumberedPosition"], KeysOf("idMethods"));
+        Assert.Equal(["ScanEachUnit", "CountUnits", "CheckLotAndExpiry", "OnlyCompleteOrders"], KeysOf("checks"));
+        Assert.Equal(["SplitAny", "KeepAllWhole", "KeepWholesaleWhole"], KeysOf("splitPolicies"));
+        Assert.Equal(["Fifo", "NearestLocation"], KeysOf("allocations"));
+        Assert.Equal(["OutboundOrders", "PickTasks"], KeysOf("factSources"));
+        Assert.Equal("Historial de pedidos · 90 días", catalogs.GetProperty("factSources")[0].GetProperty("text").GetString());
     }
 
     [Fact]

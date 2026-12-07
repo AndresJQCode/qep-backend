@@ -53,11 +53,11 @@ internal static class OperatingProfileTestSupport
             ["cutoffMarginMin"] = 30,
             ["maxGroupWaitMin"] = 20,
             ["pickFromLocationTypes"] = new[] { "Bin" },
-            ["allocation"] = "Fefo",
+            ["allocation"] = "Fifo",
             ["equipmentIds"] = Array.Empty<Guid>(),
             ["sorting"] = null,
             ["operators"] = Array.Empty<object>(),
-            ["rules"] = new[] { "NoFragileUnderHeavy" },
+            ["rules"] = new[] { "NoFragileWithBulky" },
             ["splitPolicy"] = "SplitAny",
             ["goals"] = OperatingProfileCatalog.Goals.ToArray(),
         };
