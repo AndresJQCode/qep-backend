@@ -305,6 +305,36 @@ internal sealed class FakeTenantModules : ITenantModules
         Task.FromResult<TenantModuleSet?>(Sets.TryGetValue(tenantId, out var set) ? set : null);
 }
 
+/// <summary>Spec 2026-12-06: sólo la lectura agrupada de pertenencias, que es lo que usa <c>ListAssigneesHandler</c>; lo demás no se ejerce acá.
+/// Cuenta las llamadas para amarrar el «sin N+1».</summary>
+internal sealed class InMemoryTeamRepository : ITeamRepository
+{
+    public List<TeamMembershipRow> Memberships { get; } = [];
+
+    public int ListMembershipsCalls { get; private set; }
+
+    public Task<IReadOnlyList<TeamMembershipRow>> ListMembershipsAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        ListMembershipsCalls++;
+        return Task.FromResult<IReadOnlyList<TeamMembershipRow>>(Memberships.ToList());
+    }
+
+    public Task<Team?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<Team>> ListAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<TeamMember>> ListMembersAsync(Guid tenantId, Guid teamId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public void Add(Team team) => throw new NotSupportedException();
+
+    public void Remove(Team team) => throw new NotSupportedException();
+
+    public void AddMember(TeamMember row) => throw new NotSupportedException();
+
+    public void RemoveMember(TeamMember row) => throw new NotSupportedException();
+}
+
 internal sealed class InMemoryConversationQueries : IConversationQueries
 {
     public List<ConversationRow> Rows { get; } = [];

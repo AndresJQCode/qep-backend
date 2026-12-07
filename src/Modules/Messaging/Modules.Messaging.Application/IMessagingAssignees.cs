@@ -6,10 +6,15 @@ public sealed record AssigneeDto(Guid MemberId, string DisplayName);
 
 /// <summary>Un ítem de <c>GET /messaging/assignees</c>. <c>IsMe</c> sigue la regla de <c>AssignedToDto.IsMe</c> (D-F1): el SPA
 /// no conoce su propia membresía, y el diálogo de transferir no ofrece a quien llama (para quedarse con la conversación
-/// está «Tomar»). <c>OpenConversations</c> (spec 2026-12-06) son las conversaciones <c>Open</c> asignadas a la persona —la misma definición
-/// que <c>mine</c> de <c>/conversations/counts</c>—: viaja siempre, <c>0</c> si no tiene ninguna, para que el selector de transferir muestre
-/// «N abiertas» sin pedir el conteo por persona ni conocer cómo se calcula.</summary>
-public sealed record AssigneeItemDto(Guid MemberId, string DisplayName, bool IsMe, int OpenConversations);
+/// está «Tomar»). Spec 2026-12-06: <c>Teams</c> son los equipos de la persona por nombre, <b>vacía</b> si no está en ninguno, y
+/// <c>OpenConversations</c> las conversaciones <c>Open</c> asignadas a ella —la misma definición que <c>mine</c> de los contadores de la
+/// bandeja—, <c>0</c> si no tiene ninguna. Los dos viajan siempre y ya calculados: el selector de transferir arma «Ventas · 4 abiertas»
+/// (con varios equipos los une y con <c>Teams</c> vacío oculta esa parte) sin pedir un conteo por persona ni conocer las reglas.</summary>
+public sealed record AssigneeItemDto(
+    Guid MemberId, string DisplayName, bool IsMe, IReadOnlyList<AssigneeTeamDto> Teams, int OpenConversations);
+
+/// <summary>Un equipo de la persona, en lo mínimo que el selector de transferir dibuja.</summary>
+public sealed record AssigneeTeamDto(Guid TeamId, string Name);
 
 public sealed record AssigneesDto(IReadOnlyList<AssigneeItemDto> Items);
 

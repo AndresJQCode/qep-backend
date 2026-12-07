@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Messaging.Application;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
 namespace Modules.Messaging.IntegrationTests;
@@ -73,6 +74,50 @@ public sealed class AssigneesApiTests
         Assert.Equal(2, open[beatriz]);
         Assert.Equal(0, open[owner]);
         Assert.Equal(2, open.Count);
+    }
+
+    /// <summary>Spec 2026-12-06 B2 (criterio 8): los equipos creados por la API salen en cada persona, por nombre y sólo los del tenant; quien no
+    /// está en ninguno trae la lista vacía.</summary>
+    [Fact]
+    public async Task AssigneesCarryTheirTeamsAndOpenConversations()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenant = await RegisterTenantAsync(factory);
+        var other = await RegisterTenantAsync(factory);
+        await EnableMessagingAsync(connectionString, tenant.TenantId);
+        await EnableMessagingAsync(connectionString, other.TenantId);
+        var (beatriz, _) = await SeedMemberAsync(connectionString, tenant.TenantId, "Beatriz", "advisor");
+        var owner = await OwnerMembershipIdAsync(connectionString, tenant);
+        var connection = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
+        var conversation = await SeedConversationAsync(factory, tenant.TenantId, connection, "573000000001");
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE messaging.conversations SET assigned_member_id = @m, assigned_at = now() WHERE id = @id",
+            ("m", beatriz), ("id", conversation));
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, [.. ManagePermissions, MessagingPermissions.TeamManage]);
+        using var otherClient = CreateClient(factory, other.OwnerUserId, other.TenantId, TeamPermissions);
+        var sales = await CreateTeamAsync(client, tenant.TenantId, "Ventas", beatriz);
+        var support = await CreateTeamAsync(client, tenant.TenantId, "Soporte", beatriz);
+        await CreateTeamAsync(otherClient, other.TenantId, "Ajeno");
+
+        var body = await client.GetFromJsonAsync<JsonElement>(AssigneesUrl(tenant.TenantId), TestContext.Current.CancellationToken);
+
+        var items = body.GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("memberId").GetGuid());
+        var teams = items[beatriz].GetProperty("teams").EnumerateArray().Select(team => (team.GetProperty("teamId").GetGuid(), team.GetProperty("name").GetString())).ToArray();
+        Assert.Equal([(support, "Soporte"), (sales, "Ventas")], teams);
+        Assert.Equal(1, items[beatriz].GetProperty("openConversations").GetInt32());
+        Assert.Equal(JsonValueKind.Array, items[owner].GetProperty("teams").ValueKind);
+        Assert.Equal(0, items[owner].GetProperty("teams").GetArrayLength());
+        Assert.Equal(0, items[owner].GetProperty("openConversations").GetInt32());
+    }
+
+    private static async Task<Guid> CreateTeamAsync(HttpClient client, Guid tenantId, string name, params Guid[] memberIds)
+    {
+        var response = await SendAsync(client, HttpMethod.Post, TeamsUrl(tenantId), new { name, memberIds });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("id").GetGuid();
     }
 
     [Fact]
