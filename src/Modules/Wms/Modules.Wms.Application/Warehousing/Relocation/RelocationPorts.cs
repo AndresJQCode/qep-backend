@@ -47,6 +47,10 @@ public interface IRelocationReadStore
     Task<IReadOnlyList<RelocationLocationFact>> ListLocationTraitsAsync(
         Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>Las ubicaciones con una placa no cerrada, también vacía: un destino así no está libre (§6.6). El saldo del
+    /// plano sólo cuenta las placas con existencias.</summary>
+    Task<IReadOnlyList<Guid>> ListHandlingUnitLocationsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RelocationVariantFact>> ListVariantTraitsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }

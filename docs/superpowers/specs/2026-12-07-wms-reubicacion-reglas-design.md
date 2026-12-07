@@ -247,6 +247,7 @@ public interface IRelocationReadStore
     Task<IReadOnlyList<RelocationOpenTaskLineFact>> ListOpenTaskLinesAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
     Task<IReadOnlyList<RelocationLocationFact>> ListLocationTraitsAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
     Task<IReadOnlyList<RelocationVariantFact>> ListVariantTraitsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListHandlingUnitLocationsAsync(Guid tenantId, Guid warehouseId, CancellationToken ct); // DV-19
 }
 ```
 
@@ -428,7 +429,8 @@ Todo lo de esta sección es puro (sin base), determinista y probado con pruebas 
 Una sola lectura para el resumen, el cálculo y la revalidación al aprobar, en este orden: plano (`GetLayoutAsync`; sin edificio →
 `no_layout`), ubicaciones (`ListLocationsAsync`), saldos por ubicación (`ListStockByLocationAsync`), hojas con
 `LayoutBinProjector.Project`, y de `IRelocationReadStore` los saldos, el picking de la ventana, las líneas abiertas, los rasgos de las
-ubicaciones y los de las variantes con saldo. Ocho consultas por conjunto, sin importar cuántas ubicaciones haya.
+ubicaciones, los de las variantes con saldo y las ubicaciones con una placa no cerrada (DV-19). Nueve consultas por conjunto, sin importar
+cuántas ubicaciones haya; la décima es el perfil activo.
 
 **Ubicación candidata** (origen o destino): hoja dibujable de `Kind = Bin`, no virtual, `Role` `Storage` o `Picking`, `AllowsStorage`.
 Muelles, estaciones, carriles, `HANDLING` y cuarentena nunca son origen ni destino.
@@ -674,6 +676,10 @@ WHERE t.tenant_id = @t AND t.warehouse_id = @w AND t.status NOT IN ('Done','Canc
 -- Rasgos de las ubicaciones
 SELECT id, allows_picking, storage_classes FROM wms.locations WHERE tenant_id = @t AND warehouse_id = @w;
 
+-- Ubicaciones con una placa no cerrada, aunque esté vacía (DV-19)
+SELECT DISTINCT current_location_id FROM wms.handling_units
+WHERE tenant_id = @t AND warehouse_id = @w AND status <> 'Closed' AND current_location_id IS NOT NULL;
+
 -- Rasgos de las variantes con saldo
 SELECT variant_id, storage_class, weight_kg, volume_m3 FROM wms.variant_profiles WHERE tenant_id = @t AND variant_id = ANY(@ids);
 ```
@@ -831,6 +837,7 @@ Ninguna cambia una ruta, un permiso ni un código aprobado. Lo que se interpreta
 | DV-16 | Velocidad de marcha `1,0 m/s` para `hoursPerDay`; un viaje es ida y vuelta por línea | §6.8 | Modelo explicable de un pedido a la vez; el agrupado es de la simulación (rebanada 6). |
 | DV-17 | Códigos y acciones de auditoría en clases propias (`RelocationErrorCodes`, `RelocationAudit`) | §3.2, §3.8 | Evitar el choque de merge con la rebanada 6 al final de `WmsErrorCodes`/`WmsAuditActions`. |
 | DV-18 | El perfil se usa para la clase ABC (`productsByClass`), `basedOnProfileVersion` y el «stale»; sus reglas (`rules[]`, p. ej. `NoFragileUnderHeavy`) **no** entran al motor | §6.4, §6.10 | Esas reglas son de picking y empaque, y el motor sólo tiene las del contrato. Sumarlas es catálogo nuevo de `rules` en otra tarjeta. |
+| DV-19 | El lector tiene un método más, `ListHandlingUnitLocationsAsync` (ubicaciones con una placa no cerrada) | §3.5, §6.1, §6.6 | §6.6 pide rechazar un destino con una placa no cerrada aunque esté vacía, y ninguna lectura la veía: el plano cuenta las placas desde los saldos con existencias. Interno, no cambia el contrato. |
 
 **No hay preguntas abiertas para el owner:** nada de esto es una decisión de producto nueva, el `Up` no borra datos, no hay secretos y
 nada es externo. DV-1 es la que más le conviene mirar en «Code Review».

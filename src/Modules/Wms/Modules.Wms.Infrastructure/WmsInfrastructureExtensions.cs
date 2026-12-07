@@ -45,8 +45,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
         services.AddScoped<OperatingProfileComposer>();
         services.AddScoped<OperatingProfileReferences>();
-        // Spec 2026-12-07 (reubicación de placas): las propuestas.
+        // Spec 2026-12-07 (reubicación de placas): las propuestas y sus lecturas.
         services.AddScoped<IRelocationProposalRepository, RelocationProposalRepository>();
+        services.AddScoped<IRelocationReadStore, RelocationReadStore>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
