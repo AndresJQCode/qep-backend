@@ -110,7 +110,7 @@ public sealed class PreviewRackBlockHandler(
         var conflicts = plan.Check(warehouse, layout);
 
         return new RackBlockPreviewDto(
-            [.. plan.Elements.Select(LayoutDtoMapper.ToDto)],
+            [.. plan.ElementsToCreate.Select(LayoutDtoMapper.ToDto)],
             plan.LocationCount,
             plan.SampleCodes(RackBlockPlan.SampleSize),
             [.. conflicts.Select(RackBlockConflicts.ToDto)]);

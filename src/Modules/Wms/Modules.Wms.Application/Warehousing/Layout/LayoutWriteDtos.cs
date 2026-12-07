@@ -78,15 +78,16 @@ public sealed record RackBlockNewZoneRequest(string? Code);
 /// <summary>
 /// Un problema que la generación tendría. <c>Code</c> es el de su error (<c>wms.layout.out_of_building</c>, <c>wms.layout.overlap</c>,
 /// <c>wms.location.code_invalid</c>, <c>wms.location.code_taken</c> o <c>wms.layout.too_many_locations</c>). <c>ElementId</c> y <c>ElementName</c> nombran el
-/// elemento que la pantalla resalta: el existente con el que se cruza (<c>overlap</c>) o la estantería del bloque que se sale
+/// elemento que la pantalla resalta: el existente con el que se cruza (<c>overlap</c>) o la estantería (o la zona nueva) del bloque que se sale
 /// (<c>out_of_building</c>); <c>LocationCode</c> es el código de la estantería o de la ubicación involucrada. De los códigos viaja el primero de
 /// cada clase: un patrón malo daría miles de filas iguales.
 /// </summary>
 public sealed record RackBlockConflictDto(string Code, Guid? ElementId, string? ElementName, string? LocationCode);
 
 /// <summary>
-/// La vista previa de una generación, sin escribir nada: <c>Elements</c> son las estanterías que se dibujarían (sus ids son de muestra, no se
-/// guardan), <c>LocationCount</c> cuántas ubicaciones crearía (la pantalla no multiplica niveles por posiciones), <c>SampleCodes</c> los primeros
+/// La vista previa de una generación, sin escribir nada: <c>Elements</c> son los elementos que se dibujarían (la zona nueva primero, si se pide
+/// <c>newZone</c>, y las estanterías; sus ids son de muestra, no se guardan), <c>LocationCount</c> cuántas ubicaciones crearía, la zona nueva
+/// incluida (la pantalla no multiplica niveles por posiciones ni suma la zona), <c>SampleCodes</c> los primeros
 /// códigos de bin en orden de generación y <c>Conflicts</c> todos los problemas a la vez (vacía si se puede generar). Un conflicto no es un error:
 /// la respuesta es 200.
 /// </summary>
