@@ -14,6 +14,11 @@ internal interface IAppMemberPresence
     /// <summary>The hub removed a connection of this member from <see cref="AppHubConnections"/>; other tabs may remain.</summary>
     void Disconnected(Guid tenantId, Guid memberId, string connectionId);
 
+    /// <summary>Spec 2026-12-07 §2.2: the connection went hidden (<paramref name="visible"/> false) or visible again. The hub calls it only when
+    /// the state changed, and waits for it so two reports in a row are written in order. The registry (<see cref="AppHubConnections"/>) is
+    /// already updated.</summary>
+    Task VisibilityChangedAsync(Guid tenantId, Guid memberId, string connectionId, bool visible, CancellationToken cancellationToken);
+
     /// <summary>Whether the member has QEP open in any connection, visible or not. WMS and the task notice escalation ask this: a hidden tab
     /// is still the operator at their post (spec 2026-12-07 §1.3).</summary>
     Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
@@ -34,6 +39,9 @@ internal sealed class LocalAppMemberPresence(AppHubConnections connections) : IA
     public void Disconnected(Guid tenantId, Guid memberId, string connectionId)
     {
     }
+
+    public Task VisibilityChangedAsync(Guid tenantId, Guid memberId, string connectionId, bool visible, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
 
     public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         Task.FromResult(connections.HasMember(tenantId, memberId));

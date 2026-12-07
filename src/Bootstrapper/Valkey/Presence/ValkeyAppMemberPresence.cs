@@ -60,6 +60,9 @@ internal sealed class ValkeyAppMemberPresence(
             : await local.IsConnectedAsync(tenantId, memberId, cancellationToken).ConfigureAwait(false);
     }
 
+    public Task VisibilityChangedAsync(Guid tenantId, Guid memberId, string connectionId, bool visible, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     // Completed with the shared active key in the spec 2026-12-07 task 4; until then it answers from this pod.
     public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         local.IsActiveAsync(tenantId, memberId, cancellationToken);
