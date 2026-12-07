@@ -24,7 +24,8 @@ public sealed record ReplaceWarehouseLayoutCommand(
 /// que no cabe en <c>numeric(9,3)</c>) y, por elemento, <c>elements[i].id</c> (repetido), <c>kind</c> (no es <c>Rack</c>, <c>Zone</c>, <c>Dock</c> o <c>Station</c>),
 /// <c>name</c> (vacío o de más de 80), <c>x</c>, <c>z</c>, <c>widthM</c>, <c>depthM</c>, <c>heightM</c>, <c>rotationDeg</c> (fuera de <c>[0, 360)</c>),
 /// <c>locationId</c> (repetido, o ausente junto con <c>newLocation</c> en una mesa de trabajo nueva), <c>newLocation</c> (en otro tipo o junto con
-/// <c>locationId</c>), <c>newLocation.code</c> (vacío o de más de 32; el formato lo da el dominio) y <c>newLocation.zoneId</c> (ausente). Que el id
+/// <c>locationId</c>), <c>newLocation.code</c> (escrito pero en blanco o de más de 32; nulo o ausente lo asigna el backend, y el formato lo da el
+/// dominio) y <c>newLocation.zoneId</c> (ausente). Que el id
 /// sea de este plano y que la ubicación o la zona sirvan lo dice el handler, que es quien las lee.
 /// </summary>
 public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceWarehouseLayoutCommand>
@@ -105,9 +106,10 @@ public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceW
                     "Elige una ubicación existente o crea una nueva, no las dos.");
                 AddIf(
                     context,
-                    string.IsNullOrWhiteSpace(newLocation.Code) || newLocation.Code.Trim().Length > LocationCodes.MaxLength,
+                    newLocation.Code is not null
+                        && (string.IsNullOrWhiteSpace(newLocation.Code) || newLocation.Code.Trim().Length > LocationCodes.MaxLength),
                     $"{prefix}.newLocation.code",
-                    $"Escribe el código de la ubicación, de máximo {LocationCodes.MaxLength} caracteres.");
+                    $"Si escribes el código, no puede estar en blanco ni pasar de {LocationCodes.MaxLength} caracteres.");
                 AddIf(
                     context,
                     newLocation.ZoneId is null || newLocation.ZoneId == Guid.Empty,
