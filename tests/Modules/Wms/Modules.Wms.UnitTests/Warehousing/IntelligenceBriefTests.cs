@@ -207,7 +207,9 @@ public sealed class IntelligenceBriefTests
         Now,
         null,
         10,
-        "Packing");
+        "Packing",
+        ["Marcador explicación"],
+        Guid.NewGuid());
 
     private static IEnumerable<string> Strings(JsonElement element) => element.ValueKind switch
     {

@@ -57,7 +57,9 @@ public sealed class RelocationComposer(IWarehouseLayoutReadStore layouts, IWmsCa
             proposal.CreatedAt,
             proposal.ResolvedAt,
             proposal.WindowDays,
-            proposal.TravelOrigin);
+            proposal.TravelOrigin,
+            proposal.AiExplanation,
+            proposal.AiRequestId);
     }
 
     private static RelocationMetricsDto ToDto(RelocationMetrics metrics) =>

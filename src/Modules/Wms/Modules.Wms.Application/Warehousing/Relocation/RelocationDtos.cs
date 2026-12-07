@@ -1,12 +1,21 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.Wms.Application;
 
 // Spec 2026-12-07 (reubicación de placas, Warehouse Studio rebanada 7) §4. Contrato backend for frontend: el modo Inteligencia pinta
 // cada campo tal cual, sin cruzar con otra lectura ni calcular nada. Los enums viajan con su nombre.
 
 /// <summary>El cuerpo de <c>POST …/relocation-proposals</c>. Todo es nulable para que un campo ausente llegue al validador y salga
-/// como 422 con su campo.</summary>
+/// como 422 con su campo. <c>Origin</c> ausente es <c>Rules</c>; con <c>AiAssisted</c> (spec 2026-12-07 de la IA §4.2) llega además
+/// <c>AiRequestId</c>, la consulta de IA que se está confirmando (DV-6): la explicación la copia el servidor de su registro, no la manda
+/// la pantalla. Los dos se omiten del hash de idempotencia cuando faltan, así que un cuerpo de antes se sigue repitiendo igual.</summary>
 public sealed record CreateRelocationProposalRequest(
-    string? Objective, string? Scope, int? MaxMoves, RelocationRulesRequest? Rules) : IIdempotentRequest;
+    string? Objective,
+    string? Scope,
+    int? MaxMoves,
+    RelocationRulesRequest? Rules,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? AiRequestId = null) : IIdempotentRequest;
 
 /// <summary>Las reglas que el supervisor prende; ausente es <c>false</c>.</summary>
 public sealed record RelocationRulesRequest(bool? ComfortLevelsOnly, bool? SameAisleOnly);
@@ -14,7 +23,8 @@ public sealed record RelocationRulesRequest(bool? ComfortLevelsOnly, bool? SameA
 /// <summary>
 /// La propuesta completa: la tarjeta de cada placa, la simulación en el plano y los indicadores antes y después se dibujan con esta
 /// sola respuesta. <c>Status</c> es el efectivo (§6.10): un borrador vencido, o con el plano o el perfil cambiados, sale
-/// <c>Stale</c>. <c>Moves</c> va en el orden del motor, válidos e inválidos mezclados.
+/// <c>Stale</c>. <c>Moves</c> va en el orden del motor, válidos e inválidos mezclados. <c>AiExplanation</c> son los párrafos de la
+/// consulta de IA con que se confirmó y <c>AiRequestId</c> su fila en el registro; los dos <c>null</c> en <c>Rules</c>.
 /// </summary>
 public sealed record RelocationProposalDto(
     Guid Id,
@@ -31,7 +41,9 @@ public sealed record RelocationProposalDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ResolvedAt,
     int WindowDays,
-    string TravelOrigin);
+    string TravelOrigin,
+    IReadOnlyList<string>? AiExplanation,
+    Guid? AiRequestId);
 
 public sealed record RelocationParamsDto(string Objective, string Scope, int MaxMoves);
 
