@@ -16,10 +16,13 @@ internal sealed class EquipmentTypeRepository(WmsDbContext dbContext) : IEquipme
     // InUse en la misma consulta con un Any correlacionado: la pantalla no ofrece «Eliminar» sin contar equipos (S-6).
     public async Task<IReadOnlyList<EquipmentTypeUsage>> ListAsync(Guid tenantId, CancellationToken ct)
     {
+        // ToLower() se traduce a lower() en la base, igual que el índice IX_equipment_types_name; ToLowerInvariant() no se traduce.
+#pragma warning disable CA1304, CA1311
         var rows = await dbContext.EquipmentTypes
             .AsNoTracking()
             .Where(type => type.TenantId == tenantId)
-            .OrderBy(type => type.Name.ToLowerInvariant())
+            .OrderBy(type => type.Name.ToLower())
+#pragma warning restore CA1304, CA1311
             .ThenBy(type => type.Id)
             .Select(type => new
             {
