@@ -30,26 +30,41 @@ public sealed class GetWarehouseLayoutHandler(
 public sealed record ListLayoutBinsQuery(
     Guid TenantId,
     Guid WarehouseId,
-    Guid? ZoneId,
-    Guid? AisleId,
-    Guid? RackId,
-    string? Role,
-    string? DisplayState,
+    IReadOnlyList<Guid> ZoneIds,
+    IReadOnlyList<Guid> AisleIds,
+    IReadOnlyList<Guid> RackIds,
+    IReadOnlyList<string> Roles,
+    IReadOnlyList<string> DisplayStates,
     Guid? VariantId,
     bool OnlyWithStock,
-    bool OnlyEmpty) : IQuery<LayoutBinsDto>;
+    bool OnlyEmpty,
+    int? Level,
+    string? OccupancyBand) : IQuery<LayoutBinsDto>;
 
-/// <summary>El rol y el estado son texto libre de la query: un valor que no es del enum es 422 con su campo, no un filtro que no filtra.</summary>
+/// <summary>
+/// El rol, el estado y la franja son texto libre de la query: un valor que no es del enum es 422 con su campo, no un filtro que no
+/// filtra. Los filtros de lista se validan con <c>RuleFor</c> sobre la lista entera (no <c>RuleForEach</c>) y la clave del error en
+/// singular (<c>Role</c>, <c>DisplayState</c>): con <c>RuleForEach</c> sería <c>DisplayState[1]</c> y el formulario no la encuentra.
+/// </summary>
 public sealed class ListLayoutBinsValidator : AbstractValidator<ListLayoutBinsQuery>
 {
     public ListLayoutBinsValidator()
     {
-        RuleFor(query => query.Role)
-            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LocationRole>(value, out _))
+        RuleFor(query => query.Roles)
+            .Must(values => values.All(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LocationRole>(value, out _)))
+            .OverridePropertyName("Role")
             .WithMessage("Role is not a known location role.");
-        RuleFor(query => query.DisplayState)
-            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutDisplayState>(value, out _))
+        RuleFor(query => query.DisplayStates)
+            .Must(values => values.All(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutDisplayState>(value, out _)))
+            .OverridePropertyName("DisplayState")
             .WithMessage("DisplayState is not a known display state.");
+        RuleFor(query => query.Level)
+            .GreaterThan(0)
+            .When(query => query.Level is not null)
+            .WithMessage("Level must be 1 or more.");
+        RuleFor(query => query.OccupancyBand)
+            .Must(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LayoutOccupancyBand>(value, out _))
+            .WithMessage("OccupancyBand is not a known occupancy band.");
     }
 }
 
@@ -88,14 +103,16 @@ public sealed class ListLayoutBinsHandler(
 
         var filter = new LayoutBinFilter
         {
-            ZoneIds = query.ZoneId is { } zone ? [zone] : [],
-            AisleIds = query.AisleId is { } aisle ? [aisle] : [],
-            RackIds = query.RackId is { } rack ? [rack] : [],
-            Roles = Parse<LocationRole>(query.Role) is { } role ? [role] : [],
-            DisplayStates = Parse<LayoutDisplayState>(query.DisplayState) is { } state ? [state] : [],
+            ZoneIds = query.ZoneIds,
+            AisleIds = query.AisleIds,
+            RackIds = query.RackIds,
+            Roles = ParseAll<LocationRole>(query.Roles),
+            DisplayStates = ParseAll<LayoutDisplayState>(query.DisplayStates),
             VariantId = query.VariantId,
             OnlyWithStock = query.OnlyWithStock,
             OnlyEmpty = query.OnlyEmpty,
+            Level = query.Level,
+            OccupancyBand = Parse<LayoutOccupancyBand>(query.OccupancyBand),
         };
 
         var items = LayoutBinProjector.Filter(leaves, filter)
@@ -114,6 +131,11 @@ public sealed class ListLayoutBinsHandler(
 
         return new LayoutBinsDto(items, LayoutBinProjector.TotalsOf(leaves));
     }
+
+    // Ya validados: un valor vacío no filtra, como cuando el filtro era un solo texto.
+    private static List<TEnum> ParseAll<TEnum>(IReadOnlyList<string> values)
+        where TEnum : struct, Enum =>
+        [.. values.Select(Parse<TEnum>).OfType<TEnum>()];
 
     private static TEnum? Parse<TEnum>(string? value)
         where TEnum : struct, Enum =>
