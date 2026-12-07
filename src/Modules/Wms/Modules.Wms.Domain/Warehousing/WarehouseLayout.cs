@@ -178,22 +178,30 @@ public sealed class WarehouseLayout
         return released;
     }
 
+    /// <summary>Agrega las estanterías que genera un bloque colgado de una zona existente (spec §2.4).</summary>
+    public void AddRacks(IReadOnlyList<LayoutElementDraft> racks, DateTimeOffset now) => AddRacks(racks, zone: null, now);
+
     /// <summary>
-    /// Agrega las estanterías que genera un bloque (spec §2.4). Revalida la geometría contra el plano y entre ellas, aunque el plan ya la
-    /// comprobó: el agregado no se fía de quien lo llama. Sube la versión una vez.
+    /// Agrega las estanterías que genera un bloque (spec §2.4) y, si el bloque crea su zona, la geometría de la zona. Revalida la geometría
+    /// contra el plano y entre ellas, aunque el plan ya la comprobó: el agregado no se fía de quien lo llama. Sube la versión una vez.
     /// </summary>
-    public void AddRacks(IReadOnlyList<LayoutElementDraft> drafts, DateTimeOffset now)
+    public void AddRacks(IReadOnlyList<LayoutElementDraft> racks, LayoutElementDraft? zone, DateTimeOffset now)
     {
-        ArgumentNullException.ThrowIfNull(drafts);
-        if (drafts.Any(draft => draft.Kind != LayoutElementKind.Rack))
+        ArgumentNullException.ThrowIfNull(racks);
+        if (racks.Any(draft => draft.Kind != LayoutElementKind.Rack))
         {
-            throw new ArgumentException("A generated block only adds racks.", nameof(drafts));
+            throw new ArgumentException("A generated block only adds racks.", nameof(racks));
         }
 
-        var planned = Normalize(drafts);
+        if (zone is not null && zone.Kind != LayoutElementKind.Zone)
+        {
+            throw new ArgumentException("The zone of a generated block must be a zone.", nameof(zone));
+        }
+
+        var planned = Normalize(zone is null ? racks : [zone, .. racks]);
         if (planned.Any(draft => _elements.Any(element => element.Id == draft.Id)))
         {
-            throw new ArgumentException("A generated rack needs an id that is not in the layout yet.", nameof(drafts));
+            throw new ArgumentException("A generated element needs an id that is not in the layout yet.", nameof(racks));
         }
 
         EnsureValid(Building, planned, Placed());
