@@ -8,8 +8,8 @@ public sealed record LayoutBuildingDto(decimal WidthM, decimal LengthM, decimal 
 
 /// <summary>
 /// Un elemento del plano. <c>X</c> y <c>Z</c> son metros desde la esquina del edificio y <c>RotationDeg</c> grados sobre el eje
-/// vertical. <c>Kind</c> es <c>Rack</c>, <c>Zone</c> o <c>Dock</c>. <c>LocationId</c> es nulo si el elemento no está atado a una
-/// ubicación; <c>Levels</c> y <c>Positions</c> son nulos donde no aplican (una zona no tiene niveles).
+/// vertical. <c>Kind</c> es <c>Rack</c>, <c>Zone</c>, <c>Dock</c> o <c>Station</c> (mesa de trabajo). <c>LocationId</c> es nulo si el elemento
+/// no está atado a una ubicación;<c>Levels</c> y <c>Positions</c> son nulos donde no aplican (una zona no tiene niveles).
 /// <para>
 /// <b>Pivote de <c>RotationDeg</c></b> (decisión del spec 2026-12-07, D-11): <c>X</c> y <c>Z</c> son la esquina mínima (menor x, menor z)
 /// del rectángulo que ocupa el elemento <b>ya girado</b> <c>RotationDeg</c> sobre el eje vertical, no la esquina del elemento sin girar;

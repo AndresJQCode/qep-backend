@@ -135,6 +135,35 @@ public sealed class WarehouseLayoutTests
         Assert.Throws<LayoutOverlapException>(() => layout.Replace(Building, [.. layout.Elements.Select(AsDraft), dock], Later));
     }
 
+    private static LayoutElementDraft Station(string name, decimal x, decimal z, Guid? id = null) =>
+        new(id, LayoutElementKind.Station, null, name, x, z, 1.6m, 0.8m, 0.9m, 0m);
+
+    [Fact]
+    public void AStationInsideAZoneIsValid()
+    {
+        var layout = NewLayout(Zone("Z1", 0m, 0m), Station("Mesa 1", 2m, 2m));
+
+        Assert.Equal(2, layout.Elements.Count);
+        Assert.Equal(1, layout.Version);
+    }
+
+    [Fact]
+    public void AStationOnARackIsOverlapAndOnAStationToo()
+    {
+        var layout = NewLayout(Rack("R1", 1m, 1m));
+        var rack = layout.Elements.Single();
+
+        var onRack = Assert.Throws<LayoutOverlapException>(
+            () => layout.Replace(Building, [Rack("R1", 1m, 1m, rack.Id), Station("Mesa 1", 2m, 1m)], Later));
+        var onStation = Assert.Throws<LayoutOverlapException>(
+            () => layout.Replace(Building, [Station("Mesa 1", 5m, 5m), Station("Mesa 2", 5.5m, 5m)], Later));
+
+        Assert.Equal("R1", onRack.ProblemExtensions["otherElementName"]);
+        Assert.Equal("Mesa 2", onStation.ProblemExtensions["elementName"]);
+        Assert.Equal("Mesa 1", onStation.ProblemExtensions["otherElementName"]);
+        Assert.Equal(1, layout.Version);
+    }
+
     [Fact]
     public void ReplaceKeepsLevelsAndPositionsOfAGeneratedRack()
     {

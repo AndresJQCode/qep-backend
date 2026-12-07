@@ -120,8 +120,8 @@ public static class LayoutGeometry
     }
 
     /// <summary>
-    /// Qué pares de tipos se cruzan: <c>Rack</c>–<c>Rack</c>, <c>Rack</c>–<c>Dock</c>, <c>Dock</c>–<c>Dock</c> y <c>Zone</c>–<c>Zone</c>. Una
-    /// <c>Zone</c> no choca con una estantería ni con un muelle: las estanterías viven dentro de las zonas.
+    /// Qué pares de tipos se cruzan: <c>Rack</c>, <c>Dock</c> y <c>Station</c> entre sí (también cada uno consigo mismo) y <c>Zone</c>–<c>Zone</c>.
+    /// Una <c>Zone</c> no choca con una estantería, un muelle ni una mesa de trabajo: todos viven dentro de las zonas.
     /// </summary>
     public static bool Collides(LayoutElementKind first, LayoutElementKind second) =>
         (first, second) switch
