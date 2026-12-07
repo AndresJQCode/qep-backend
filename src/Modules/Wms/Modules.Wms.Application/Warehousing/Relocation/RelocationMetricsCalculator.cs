@@ -68,6 +68,32 @@ internal static class RelocationMetricsCalculator
             Anomalies(snapshot, items));
     }
 
+    /// <summary>Lo de cada ubicación candidata para colorear el plano (spec 2026-12-07, inteligencia por ubicación §3).</summary>
+    public static IntelligenceBinsDto Bins(RelocationSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var byBin = ItemsOf(snapshot).ToLookup(item => item.Bin.Id);
+        var days = snapshot.WindowDays;
+
+        return new IntelligenceBinsDto(
+            days,
+            [
+                .. snapshot.Bins
+                    .OrderBy(bin => bin.Path, StringComparer.Ordinal)
+                    .ThenBy(bin => bin.Id)
+                    .Select(bin =>
+                    {
+                        var lines = byBin[bin.Id].Sum(item => item.Lines);
+                        return new IntelligenceBinDto(
+                            bin.Id,
+                            byBin[bin.Id].Select(item => item.AbcClass).MinBy(ClassRank),
+                            days > 0 ? Round(lines / days, 2) : 0m,
+                            days > 0 ? Round(lines * Trip(bin) / days, 2) : 0m);
+                    }),
+            ]);
+    }
+
     private static List<Item> ItemsOf(RelocationSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -194,6 +220,14 @@ internal static class RelocationMetricsCalculator
                     .Select(site => site.Id)]),
         ];
     }
+
+    // La mejor clase primero.
+    private static int ClassRank(string abcClass) => abcClass switch
+    {
+        RelocationAbc.A => 0,
+        RelocationAbc.B => 1,
+        _ => 2,
+    };
 
     private static decimal Trip(RelocationBin bin) => 2 * bin.DistanceM;
 
