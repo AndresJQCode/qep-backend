@@ -113,7 +113,7 @@ internal sealed class ValkeyAppMemberPresence(
     public async Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
     {
         var key = ValkeyKeys.AppActive(tenantId, memberId);
-        var cutoff = (time.GetUtcNow() - options.Value.InactivityThreshold).ToUnixTimeSeconds();
+        var cutoff = (time.GetUtcNow() - options.Value.GetInactivityThreshold()).ToUnixTimeSeconds();
         var attempt = await gateway.TryAsync(
             ValkeyArea.Presence,
             database => database.SortedSetLengthAsync(key, cutoff, double.PositiveInfinity, Exclude.Start),

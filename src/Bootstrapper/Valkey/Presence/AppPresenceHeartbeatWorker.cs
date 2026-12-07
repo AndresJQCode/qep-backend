@@ -52,7 +52,7 @@ internal sealed class AppPresenceHeartbeatWorker(
         var now = time.GetUtcNow();
         var score = ValkeyPresence.ScoreOf(now);
         var cutoff = ValkeyPresence.CutoffOf(now);
-        var activeCutoff = (now - options.Value.InactivityThreshold).ToUnixTimeSeconds();
+        var activeCutoff = (now - options.Value.GetInactivityThreshold()).ToUnixTimeSeconds();
         await gateway.TryAsync(
             ValkeyArea.Presence,
             async database =>

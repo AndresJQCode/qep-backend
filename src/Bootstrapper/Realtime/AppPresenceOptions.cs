@@ -15,7 +15,7 @@ internal sealed class AppPresenceOptions
 
     public int InactivityThresholdSeconds { get; set; } = 60;
 
-    public TimeSpan InactivityThreshold => TimeSpan.FromSeconds(InactivityThresholdSeconds);
+    public TimeSpan GetInactivityThreshold() => TimeSpan.FromSeconds(InactivityThresholdSeconds);
 }
 
 /// <summary>Fails at startup (<c>ValidateOnStart</c>) unless <c>30 &lt; InactivityThresholdSeconds &lt;= 120</c>: above the heartbeat and not above
