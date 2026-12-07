@@ -97,7 +97,7 @@ public sealed class WarehouseSimulatorTests
     [Fact]
     public void TheBaselineIsOneOrderPerTripByPath()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity", "OperatorsOnlyInTheirZones"] } };
+        var floor = new Floor();
         floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [Guid.NewGuid()], []));
         var first = floor.Order(1);
         floor.Line(first, floor.C, weightKg: 900);
@@ -115,6 +115,42 @@ public sealed class WarehouseSimulatorTests
         Assert.Equal(90m, baseline.DistanceM);
         Assert.Equal(0m, baseline.SortingMinutes);
     }
+
+    /// <summary>La línea base es la operación de hoy: no aplica ni las restricciones fijas.</summary>
+    [Fact]
+    public void TheBaselineNeverAppliesTheConstraints()
+    {
+        var floor = new Floor();
+        floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 1, modes: [PickingMode.SingleOrder]);
+        floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [floor.ZoneC], [Guid.NewGuid()]));
+        floor.Line(floor.Order(1), floor.A[0], weightKg: 5);
+
+        var baseline = WarehouseSimulator.Baseline(floor.Setup(), floor.Facts());
+
+        Assert.Equal(0, baseline.RulesBroken);
+        Assert.Empty(baseline.DiscardReasons);
+    }
+
+    [Fact]
+    public void RulesNotSimulatedAreTheActiveOnesButTheSimulated()
+    {
+        var all = ProfileSamples.Settings() with { Rules = [.. OperatingProfileCatalog.Rules.Select(rule => rule.Key)] };
+
+        Assert.Equal(
+            [
+                "NoMixWholesale", "NoMixCarriers", "NoMixLocalAndOutOfTown", "NoFragileWithBulky", "SpecialHandlingAlone",
+                "WholesaleAppointmentBeforeCutoff", "ReleaseNearCutoff", "ReleaseOnIdleOperator", "StrictFefo", "OneLotPerProductPerOrder",
+                "ReplanOnUrgentOrder", "ReplanOnShortLocation", "ReplanOnCancelledOrder",
+            ],
+            WarehouseSimulator.RulesNotSimulated(all));
+        Assert.Empty(WarehouseSimulator.RulesNotSimulated(ProfileSamples.Settings()));
+    }
+
+    [Fact]
+    public void ReasonsComeInTheFixedOrder() =>
+        Assert.Equal(
+            ["equipment_capacity", "operator_zones", "no_sorting_zone"],
+            WarehouseSimulator.OrderReasons(["no_sorting_zone", "operator_zones", "equipment_capacity", "operator_zones"]));
 
     [Fact]
     public void MinutesFollowTheAssumptions()
@@ -139,7 +175,7 @@ public sealed class WarehouseSimulatorTests
     [Fact]
     public void UrgentOrdersGoAlone()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["UrgentNeverWaitsForGroup"] } };
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["UrgentOrdersFirst"] } };
         floor.Line(floor.Order(1), floor.A[0]);
         floor.Line(floor.Order(2, urgent: true), floor.A[0]);
         floor.Line(floor.Order(3), floor.A[0]);
@@ -163,7 +199,7 @@ public sealed class WarehouseSimulatorTests
         Assert.Equal(["1", "2"], Groups(floor.Run(2)));
 
         floor.Grouping = SimulationGrouping.Proximity;
-        floor.Profile = floor.Profile with { Rules = ["NoGroupPastCutoff"] };
+        floor.Profile = floor.Profile with { Rules = ["NoMixCutoffs"] };
         Assert.Equal(["1", "2"], Groups(floor.Run(2)));
     }
 
@@ -209,9 +245,9 @@ public sealed class WarehouseSimulatorTests
     }
 
     [Fact]
-    public void CapacitySplitsTripsAndAnUnsplittableOrderBreaksTheRule()
+    public void CapacityAlwaysSplitsTripsAndAnUnsplittableOrderDiscardsTheRun()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity"] } };
+        var floor = new Floor();
         floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 10, maxVolumeL: 1000);
         floor.Line(floor.Order(1), floor.A[0], weightKg: 6);
         floor.Line(floor.Order(2), floor.A[1], weightKg: 6);
@@ -232,39 +268,49 @@ public sealed class WarehouseSimulatorTests
         var whole = floor.Run(1);
         Assert.Equal(["1", "2", "3"], Groups(whole));
         Assert.Equal(1, whole.RulesBroken);
-        Assert.Equal(["RespectEquipmentCapacity"], whole.DiscardReasons);
+        Assert.Equal(["equipment_capacity"], whole.DiscardReasons);
 
-        // Una línea que sola no cabe rompe la regla aunque se pueda partir.
+        // Una línea que sola no cabe rompe la restricción aunque se pueda partir.
         floor.Profile = floor.Profile with { SplitPolicy = "SplitAny" };
         floor.Line(floor.Order(4), floor.A[0], volumeM3: 2);
         Assert.Equal(1, floor.Run(1).RulesBroken);
     }
 
+    /// <summary>El simulador no conoce el tipo de pedido, así que no puede saber cuál es mayorista: parte como <c>SplitAny</c>.</summary>
     [Fact]
-    public void KeepUrgentWholeOnlySplitsWhatIsNotUrgent()
+    public void KeepWholesaleWholeSplitsBecauseTheOrderTypeIsUnknown()
     {
-        var floor = new Floor
-        {
-            Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentCapacity"], SplitPolicy = "KeepUrgentWhole" },
-        };
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { SplitPolicy = "KeepWholesaleWhole" } };
         floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 10);
         var urgent = floor.Order(1, urgent: true);
         floor.Line(urgent, floor.A[0], weightKg: 8);
         floor.Line(urgent, floor.A[1], weightKg: 8);
-        var normal = floor.Order(2);
-        floor.Line(normal, floor.A[0], weightKg: 8);
-        floor.Line(normal, floor.A[1], weightKg: 8);
 
         var run = floor.Run(1);
 
-        Assert.Equal(["1", "2", "2"], Groups(run));
-        Assert.Equal(1, run.RulesBroken);
+        Assert.Equal(["1", "1"], Groups(run));
+        Assert.Empty(run.DiscardReasons);
     }
 
     [Fact]
-    public void TheEquipmentMustRespectItsRestrictionsWhenTheRuleIsOn()
+    public void KeepAllWholeNeverSplitsAnOrder()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["RespectEquipmentRestrictions"] } };
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { SplitPolicy = "KeepAllWhole" } };
+        floor.Equipment[0] = ProfileSamples.Equipment(maxWeightKg: 10);
+        var order = floor.Order(1);
+        floor.Line(order, floor.A[0], weightKg: 8);
+        floor.Line(order, floor.A[1], weightKg: 8);
+
+        var run = floor.Run(1);
+
+        Assert.Equal(["1"], Groups(run));
+        Assert.Equal(["equipment_capacity"], run.DiscardReasons);
+    }
+
+    [Fact]
+    public void TheEquipmentAlwaysRespectsItsRestrictions()
+    {
+        var floor = new Floor();
         floor.Equipment[0] = ProfileSamples.Equipment("GRANDE", restrictions: [EquipmentRestriction.NoRackAisles]);
         floor.Equipment.Add(ProfileSamples.Equipment("CHICO", maxWeightKg: 5, restrictions: [EquipmentRestriction.NoFragile]));
         floor.Line(floor.Order(1), floor.A[0]);
@@ -277,13 +323,13 @@ public sealed class WarehouseSimulatorTests
         floor.Line(floor.Order(2), floor.A[0], fragile: true);
         var broken = floor.Run(1);
         Assert.Equal(1, broken.RulesBroken);
-        Assert.Equal(["RespectEquipmentRestrictions"], broken.DiscardReasons);
+        Assert.Equal(["equipment_restrictions"], broken.DiscardReasons);
     }
 
     [Fact]
-    public void AZoneWithoutQualifiedOperatorBreaksTheRuleAndDiscardsTheRun()
+    public void AZoneWithoutQualifiedOperatorDiscardsTheRun()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["OperatorsOnlyInTheirZones"] } };
+        var floor = new Floor();
         var member = Guid.NewGuid();
         floor.Operators.Add(new SimulationOperator(member, "Ana", [floor.ZoneA], []));
         floor.Line(floor.Order(1), floor.A[0]);
@@ -294,14 +340,14 @@ public sealed class WarehouseSimulatorTests
         var run = floor.Run(1);
 
         Assert.Equal(1, run.RulesBroken);
-        Assert.Equal(["OperatorsOnlyInTheirZones"], run.DiscardReasons);
+        Assert.Equal(["operator_zones"], run.DiscardReasons);
         Assert.All(run.Trips, trip => Assert.Equal(member, trip.MemberId));
     }
 
     [Fact]
     public void AnOperatorOnlyTakesTheEquipmentTypesTheyKnow()
     {
-        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["OperatorsOnlyWithTheirEquipment"] } };
+        var floor = new Floor();
         var able = Guid.NewGuid();
         floor.Operators.Add(new SimulationOperator(Guid.NewGuid(), "Ana", [], [Guid.NewGuid()]));
         floor.Operators.Add(new SimulationOperator(able, "Beto", [], [floor.Equipment[0].TypeId]));
@@ -314,7 +360,7 @@ public sealed class WarehouseSimulatorTests
         Assert.Equal(0, run.RulesBroken);
 
         floor.Operators.RemoveAt(1);
-        Assert.Equal(["OperatorsOnlyWithTheirEquipment"], floor.Run(1).DiscardReasons);
+        Assert.Equal(["operator_equipment"], floor.Run(1).DiscardReasons);
     }
 
     [Fact]

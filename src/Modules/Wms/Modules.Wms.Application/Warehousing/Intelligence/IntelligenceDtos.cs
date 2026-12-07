@@ -37,6 +37,8 @@ public sealed record SimulateOperatingProfileRequest(
 /// <summary>
 /// La línea base y las corridas sobre los mismos pedidos, con la recomendación ya elegida: la pantalla no calcula nada.
 /// <c>ExcludedOrders</c>, <c>Days</c>, <c>From</c> y <c>To</c> explican un total que no cierra con lo que la bodega despachó.
+/// <c>RulesNotSimulated</c> son claves de <c>catalogs.rules</c>: toda regla prendida salvo las tres que el cálculo aplica
+/// (<c>UrgentOrdersFirst</c>, <c>NoMixCutoffs</c> y <c>ReleaseOnMaxWait</c>), en el orden del catálogo.
 /// </summary>
 public sealed record OperatingProfileSimulationDto(
     SimulationRunDto Baseline,
@@ -53,7 +55,9 @@ public sealed record OperatingProfileSimulationDto(
 /// <summary>
 /// Una corrida con las métricas ya redondeadas: la pantalla compara la línea base contra las corridas sin calcular nada. Distancia y
 /// minutos son por día. Una corrida descartada viaja igual (métricas nulas y sus motivos) para que la tabla diga por qué no sirve en vez
-/// de esconder la fila.
+/// de esconder la fila. <c>DiscardReasons</c> son sólo códigos, nunca claves de regla: las restricciones fijas
+/// (<c>equipment_capacity</c>, <c>equipment_restrictions</c>, <c>operator_zones</c>, <c>operator_equipment</c>) y después los de M-12,
+/// en ese orden.
 /// </summary>
 public sealed record SimulationRunDto(
     int GroupSize,
