@@ -132,6 +132,22 @@ public sealed class ReceiptConfirmPutawayTests
         Assert.NotNull(confirmation.BatchId);
     }
 
+    // BFF: la app dibuja la orden de compra de la tarea sin pedir la ficha del documento de entrada.
+    [Fact]
+    public async Task ThePutawayOfAConfirmedReceiptCarriesThePurchaseOrderNumber()
+    {
+        var s = await ArrangeAsync("SN-1");
+        await using var _ = s.F;
+        await s.F.CountAsync(s.Receipt.Id, CountBody(s.Variant, 10));
+        await s.F.ConfirmAsync(s.Receipt.Id, s.Receipt.Version);
+        var putaway = Assert.Single(await PutawayTasksAsync(s.F));
+
+        var detail = await TaskApiSupport.GetAsync(s.F.Manager, putaway.Id);
+
+        Assert.False(string.IsNullOrWhiteSpace(s.Document.SourceNumber));
+        Assert.Equal(("Receipt", s.Document.SourceNumber), (detail.SourceType, detail.SourceNumber));
+    }
+
     [Fact]
     public async Task RepeatingTheConfirmKeyDoesNotGenerateAgain()
     {

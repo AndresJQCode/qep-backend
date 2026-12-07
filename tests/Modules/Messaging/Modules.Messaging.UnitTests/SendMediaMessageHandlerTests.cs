@@ -60,7 +60,7 @@ public sealed class SendMediaMessageHandlerTests
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, "Foto.PNG", "Mira esto"), Ct);
 
         Assert.Equal(("Image", "Sent", (string?)null, bed.ClientId), (message.Kind, message.Status, message.Text, message.ClientId));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "image/jpeg", "Foto.jpg", "Mira esto"), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "image/jpeg", "Foto.jpg", "Mira esto", FakeImageCompressor.Output.Length), message.Media);
         Assert.Equal(Png, Assert.Single(bed.Compressor.Received));
         var upload = Assert.Single(bed.Meta.StreamUploads);
         Assert.Equal(FakeImageCompressor.Output, upload.Content);
@@ -72,6 +72,8 @@ public sealed class SendMediaMessageHandlerTests
         Assert.Equal(("committed-sent:wamid.img", "media.img"), (claim.Outcome, claim.MetaMediaId));
         Assert.Equal((MessageKind.Image, "Mira esto", (string?)null), (claim.Draft.Kind, claim.Draft.Caption, claim.Draft.Text));
         Assert.Equal(new OutboundMedia("image/jpeg", FakeImageCompressor.Output.Length, Convert.ToHexStringLower(SHA256.HashData(FakeImageCompressor.Output)), "Foto.jpg"), claim.Draft.Media);
+        // La respuesta lleva el mismo largo que queda guardado en message_media.size_bytes.
+        Assert.Equal(claim.Draft.Media!.SizeBytes, message.Media!.SizeBytes);
         // Sólo persiste el objeto final, con la comprimida; el original (staging) se borró.
         var stored = Assert.Single(bed.Store.Objects);
         Assert.Equal((FinalKeyOf(bed, claim), "image/jpeg"), (stored.Key, stored.Value.ContentType));
@@ -111,7 +113,7 @@ public sealed class SendMediaMessageHandlerTests
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, "Cotización mayo.xlsx", "Cotización", quoted), Ct);
 
         Assert.Equal(("Document", "Sent"), (message.Kind, message.Status));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", Mime.Xlsx, "Cotización mayo.xlsx", "Cotización"), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", Mime.Xlsx, "Cotización mayo.xlsx", "Cotización", Zip.Length), message.Media);
         Assert.Equal(quoted, message.ReplyTo?.Id);
         var upload = Assert.Single(bed.Meta.StreamUploads);
         Assert.Equal(Zip, upload.Content);
@@ -120,6 +122,7 @@ public sealed class SendMediaMessageHandlerTests
         Assert.Equal(("media.doc", "Cotización mayo.xlsx", "Cotización", "wamid.q"), (send.MediaId, send.FileName, send.Caption, send.ContextWamid));
         var claim = Assert.Single(bed.Outbound.Claims);
         Assert.Equal(new OutboundMedia(Mime.Xlsx, Zip.Length, Convert.ToHexStringLower(SHA256.HashData(Zip)), "Cotización mayo.xlsx"), claim.Draft.Media);
+        Assert.Equal(claim.Draft.Media!.SizeBytes, message.Media!.SizeBytes);
         Assert.Equal((quoted, "wamid.q"), (claim.Draft.ReplyToMessageId, claim.Draft.ReplyToWamid));
         // Cero bytes por la API para el final: se promueve el objeto del staging con su ETag, y el staging se borra.
         Assert.Equal((staged.StagingKey, FinalKeyOf(bed, claim), FakeUploadStaging.ETag), Assert.Single(bed.Staging.Promoted));
@@ -160,11 +163,12 @@ public sealed class SendMediaMessageHandlerTests
         var bed = new MessagingTestBed();
         var staged = Prepare(bed, "b.pdf", Pdf);
         bed.Outbound.Committed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, string.Empty, null, MessageKind.Document, "application/pdf", null, "a.pdf", "pie");
+            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, string.Empty, 4096, null, MessageKind.Document, "application/pdf", null, "a.pdf", "pie");
 
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, "b.pdf", "otro"), Ct);
 
         Assert.Equal(("Document", "a.pdf", "pie"), (message.Kind, message.Media!.FileName, message.Media.Caption));
+        Assert.Equal(4096L, message.Media.SizeBytes);
         Assert.Empty(bed.Staging.Stats);
         Assert.Empty(bed.Store.Opened);
         Assert.Empty(bed.Meta.StreamUploads);
@@ -184,10 +188,10 @@ public sealed class SendMediaMessageHandlerTests
         Assert.Empty(bed.Outbound.Claims);
 
         bed.Outbound.CommittedOnSecondLookup = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, string.Empty, null, MessageKind.Document, "application/pdf", null, "a.pdf", null);
+            Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, string.Empty, 2048, null, MessageKind.Document, "application/pdf", null, "a.pdf", null);
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, "a.pdf"), Ct);
 
-        Assert.Equal("a.pdf", message.Media!.FileName);
+        Assert.Equal(("a.pdf", 2048L), (message.Media!.FileName, message.Media.SizeBytes));
         Assert.Empty(bed.Meta.StreamUploads);
     }
 
@@ -454,7 +458,7 @@ public sealed class SendMediaMessageHandlerTests
         var bed = new MessagingTestBed();
         var staged = Prepare(bed, "a.pdf", Pdf);
         var failed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, MessageKind.Document, "application/pdf", null, "a.pdf", null);
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, null, MessageKind.Document, "application/pdf", null, "a.pdf", null);
         bed.Outbound.Committed = failed;
         bed.Outbound.Existing = failed;
 
@@ -471,7 +475,7 @@ public sealed class SendMediaMessageHandlerTests
         var bed = new MessagingTestBed();
         var staged = Prepare(bed, "a.pdf", Pdf);
         bed.Outbound.Committed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, MessageKind.Document, "application/pdf", null, "a.pdf", null,
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, null, MessageKind.Document, "application/pdf", null, "a.pdf", null,
             RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() => bed.SendMediaHandler().HandleAsync(Command(bed, staged, "a.pdf"), Ct));
@@ -487,7 +491,7 @@ public sealed class SendMediaMessageHandlerTests
         var bed = new MessagingTestBed();
         var staged = Prepare(bed, "a.pdf", Pdf);
         bed.Outbound.Existing = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, MessageKind.Document, "application/pdf", null, "a.pdf", null,
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now, bed.MemberId, string.Empty, null, null, MessageKind.Document, "application/pdf", null, "a.pdf", null,
             RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() => bed.SendMediaHandler().HandleAsync(Command(bed, staged, "a.pdf"), Ct));
@@ -523,7 +527,7 @@ public sealed class SendMediaMessageHandlerTests
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, "Producto.mp4", "Mira el producto"), Ct);
 
         Assert.Equal(("Video", "Sent"), (message.Kind, message.Status));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "video/mp4", "Producto.mp4", "Mira el producto"), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "video/mp4", "Producto.mp4", "Mira el producto", Mp4.Length), message.Media);
         var upload = Assert.Single(bed.Meta.StreamUploads);
         Assert.Equal(Mp4, upload.Content);
         Assert.Equal(((long)Mp4.Length, "video/mp4", "video.mp4"), (upload.DeclaredLength, upload.MimeType, upload.FileName));
@@ -551,7 +555,7 @@ public sealed class SendMediaMessageHandlerTests
         var message = await bed.SendMediaHandler().HandleAsync(Command(bed, staged, fileName), Ct);
 
         Assert.Equal(("Audio", "Sent"), (message.Kind, message.Status));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", mimeType, fileName, null), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", mimeType, fileName, null, bytes.Length), message.Media);
         Assert.Equal((mimeType, multipartName), (Assert.Single(bed.Meta.StreamUploads).MimeType, bed.Meta.StreamUploads[0].FileName));
         var send = Assert.Single(bed.Meta.AudioSends);
         Assert.Equal(("media.aud", false), (send.MediaId, send.Voice));

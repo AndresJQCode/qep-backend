@@ -29,6 +29,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsUnitOfWork, WmsUnitOfWork>();
         // En vivo (spec 2026-11-28 §4.3): la ventana de ráfaga de cada bodega es estado por pod por diseño (MultiReplicaInventory).
         services.AddSingleton<WmsWarehouseNoticeCoalescer>();
+        // Lo que el ledger anotó hasta el commit (spec 2026-12-07 §2.1): vive en el scope de la unidad de trabajo, no es estado por pod.
+        services.AddScoped<WmsStockMovedBuffer>();
         // Quién puede escuchar el tópico de una bodega; el autorizador del hub (Wms.Api) sólo la llama.
         services.AddScoped<WmsRealtimeAccess>();
         services.AddScoped<IWmsAuditRecorder, WmsAuditRecorder>();
@@ -84,6 +86,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IPartitionMaintenance, PartitionMaintenance>();
         services.AddScoped<IInventoryLedger, InventoryLedger>();
         services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
+        // Escritura del plano de la bodega (spec 2026-12-06 §2.3).
+        services.AddScoped<IWarehouseLayoutRepository, WarehouseLayoutRepository>();
+        services.AddScoped<ILayoutElementUsageProbe, LayoutElementUsageProbe>();
         services.AddScoped<StockReadQueries>();
         services.AddScoped<IStockReadQueries>(provider => provider.GetRequiredService<StockReadQueries>());
         services.AddScoped<IMovementReader>(provider => provider.GetRequiredService<StockReadQueries>());

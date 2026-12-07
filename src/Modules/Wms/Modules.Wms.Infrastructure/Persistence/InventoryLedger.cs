@@ -5,6 +5,7 @@ using Modules.Wms.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Domain.Warehousing;
+using Modules.Wms.Infrastructure.Realtime;
 using Npgsql;
 
 namespace Modules.Wms.Infrastructure.Persistence;
@@ -21,6 +22,7 @@ internal sealed class InventoryLedger(
     IVariantProfileRepository profiles,
     ILotRepository lots,
     IBalanceChangeQueue balanceChanges,
+    WmsStockMovedBuffer stockMoved,
     IServiceScopeFactory scopeFactory,
     WmsMetrics metrics,
     IClock clock) : IInventoryLedger
@@ -103,6 +105,23 @@ internal sealed class InventoryLedger(
                     batch, entry, 1m, serials.ByEntry[index].Count == 1 ? entry.Captured : null, serial.Id, now)))
             .ToArray();
         dbContext.Set<StockMovement>().AddRange(movements);
+
+        // Spec 2026-12-07 §2.1: igual que la cola de saldos, el ledger sólo anota lo que ya tiene en memoria (las ubicaciones y las placas que
+        // bloqueó, sin consultas nuevas) y la unidad de trabajo lo avisa al commit. Un escritor de movimientos fuera de este método quedaría
+        // mudo sin error.
+        stockMoved.Stage(movements.Select(movement => new StagedStockMovement(
+            tenantId,
+            movement.Id,
+            movement.Reason,
+            locations[movement.FromLocationId].WarehouseId,
+            movement.FromLocationId,
+            locations[movement.FromLocationId].IsVirtual,
+            CodeOf(units, movement.FromHandlingUnitId),
+            locations[movement.ToLocationId].WarehouseId,
+            movement.ToLocationId,
+            locations[movement.ToLocationId].IsVirtual,
+            CodeOf(units, movement.ToHandlingUnitId),
+            movement.OccurredAt)));
         for (var index = 0; index < batch.Entries.Count; index++)
         {
             var entry = batch.Entries[index];
@@ -129,6 +148,9 @@ internal sealed class InventoryLedger(
 
         return new LedgerPosting(batch.BatchId, movements.Select(movement => movement.Id).ToArray(), rests);
     }
+
+    private static string? CodeOf(IReadOnlyDictionary<Guid, HandlingUnit> units, Guid? unitId) =>
+        unitId is { } id && units.TryGetValue(id, out var unit) ? unit.Code : null;
 
     // Inventario básico §5.5: el saldo negativo se da por motivo y no por ubicación. Sólo una salida por venta (Ship con documento Order o
     // PosSale) puede dejar bajo cero el saldo de su origen; un Move o un Putaway desde ahí sigue frenado por DebitAsync. Una clave que

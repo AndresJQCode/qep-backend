@@ -29,7 +29,7 @@ public sealed class SendAudioMessageHandlerTests
         var message = await bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct);
 
         Assert.Equal(("Audio", "Sent", (string?)null, bed.ClientId), (message.Kind, message.Status, message.Text, message.ClientId));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "audio/ogg", null, null), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{message.Id}", "audio/ogg", null, null, Voice.Length), message.Media);
         var stored = Assert.Single(bed.Store.Objects);
         Assert.Equal(($"messaging/{bed.TenantId}/{message.Id}", "audio/ogg"), (stored.Key, stored.Value.ContentType));
         Assert.Equal(Voice, stored.Value.Bytes);
@@ -44,6 +44,7 @@ public sealed class SendAudioMessageHandlerTests
         Assert.Equal(("committed-sent:wamid.voice", "media.out"), (claim.Outcome, claim.MetaMediaId));
         Assert.Equal((MessageKind.Audio, (string?)null), (claim.Draft.Kind, claim.Draft.Text));
         Assert.Equal(new OutboundMedia("audio/ogg", Voice.Length, Convert.ToHexStringLower(SHA256.HashData(Voice))), claim.Draft.Media);
+        Assert.Equal(claim.Draft.Media!.SizeBytes, message.Media!.SizeBytes);
     }
 
     [Theory]
@@ -179,12 +180,13 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var stored = Guid.CreateVersion7();
-        bed.Outbound.Committed = new ExistingOutbound(stored, MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg");
+        bed.Outbound.Committed = new ExistingOutbound(stored, MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "", 8192, null, MessageKind.Audio, "audio/ogg");
 
         var message = await bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct);
 
+        Assert.Equal(8192L, message.Media!.SizeBytes);
         Assert.Equal((stored, "Audio", "Delivered", (string?)null), (message.Id, message.Kind, message.Status, message.Text));
-        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{stored}", "audio/ogg", null, null), message.Media);
+        Assert.Equal(new MediaDto($"/api/v1/tenants/{bed.TenantId}/messaging/media/{stored}", "audio/ogg", null, null, 8192), message.Media);
         Assert.Empty(bed.Outbound.Claims);
         Assert.Empty(bed.Store.Objects);
         Assert.Empty(bed.Meta.Uploads);
@@ -195,7 +197,7 @@ public sealed class SendAudioMessageHandlerTests
     {
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
-        bed.Outbound.Existing = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg");
+        bed.Outbound.Existing = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg");
 
         var message = await bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct);
 
@@ -211,7 +213,7 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var failed = Guid.CreateVersion7();
-        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg");
+        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg");
 
         var message = await bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct);
 
@@ -226,7 +228,7 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         bed.Outbound.Committed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg", RetryDisabled: true);
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg", RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() => bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct));
 
@@ -242,7 +244,7 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         bed.Outbound.Existing = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg", RetryDisabled: true);
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg", RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() => bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct));
 
@@ -258,7 +260,7 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var failed = Guid.CreateVersion7();
-        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg");
+        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg");
         bed.Meta.NextUpload = new MessagingGraphResult<string>(null, new MessagingGraphFailure(401, 190, "x"));
 
         var error = await Assert.ThrowsAsync<MessagingDomainException>(() => bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct));
@@ -311,7 +313,7 @@ public sealed class SendAudioMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var failed = Guid.CreateVersion7();
-        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, MessageKind.Audio, "audio/ogg");
+        bed.Outbound.Existing = new ExistingOutbound(failed, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "", null, null, MessageKind.Audio, "audio/ogg");
         bed.Meta.UploadException = new OperationCanceledException();
 
         await Assert.ThrowsAsync<OperationCanceledException>(() => bed.SendAudioHandler().HandleAsync(Command(bed, conversation.Id), Ct));

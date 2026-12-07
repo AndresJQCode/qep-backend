@@ -268,6 +268,19 @@ public static class WmsErrorCodes
     /// <summary>422 (spec 2026-12-02 de productividad del supervisor §6.3): más tareas cerradas en la ventana que el tope; se acota el período.</summary>
     public const string ProductivityTooManyTasks = "wms.productivity.too_many_tasks";
 
+    // Plano de la bodega (spec 2026-12-06, Warehouse Studio rebanada 2).
+
+    /// <summary>422: una esquina del elemento queda fuera del edificio, o es más alto que él, o la bodega no tiene plano.</summary>
+    public const string LayoutOutOfBuilding = "wms.layout.out_of_building";
+
+    /// <summary>422: el elemento se cruza con otro del plano (<c>otherElementId</c> y <c>otherElementName</c> dicen con cuál).</summary>
+    public const string LayoutOverlap = "wms.layout.overlap";
+
+    /// <summary>422: el elemento no se borra porque sus ubicaciones tienen existencias, placas, tareas o historia, o cuelgan de otro elemento.</summary>
+    public const string LayoutElementInUse = "wms.layout.element_in_use";
+
+    /// <summary>422: una generación de estanterías crearía más ubicaciones que <c>RackBlockPlan.MaxLocations</c>.</summary>
+    public const string LayoutTooManyLocations = "wms.layout.too_many_locations";
     // Equipos de picking (spec 2026-12-07 §3.1). Los dos 409 salen por ResourceConflictException desde Infrastructure (por nombre de
     // índice) y el 422 de un tipo con equipos, por consulta previa o por la FK.
     public const string EquipmentTypeNameTaken = "wms.equipment_type.name_taken"; // 409

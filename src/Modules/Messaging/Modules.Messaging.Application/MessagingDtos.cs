@@ -16,8 +16,17 @@ public sealed record ContactDto(string? UserId, string? WaId, string? Username, 
 public sealed record CustomerCompanyRefDto(Guid Id, string Name, bool IsComplete, bool IsActive);
 
 /// <summary>Spec 2026-10-10 §5.1 (D-A8): <c>isComplete</c> viaja para que el encabezado del hilo ofrezca «Completar
-/// ficha» sin otra llamada.</summary>
-public sealed record CustomerRefDto(Guid Id, string Name, bool IsComplete, CustomerCompanyRefDto? Company = null)
+/// ficha» sin otra llamada. Spec 2026-12-06: <c>identificationType</c> (el mismo valor de cable que
+/// <c>CustomerDto.identificationType</c>: <c>NIT</c>, <c>CC</c>…) e <c>identificationNumber</c> viajan para que la ficha del
+/// contacto en el hilo dibuje el documento sin otra llamada ni el permiso de Customers; los dos son <c>null</c> cuando el
+/// cliente no tiene documento (p. ej. el incompleto que crea la ingesta) y siempre viajan, como <c>company</c>.</summary>
+public sealed record CustomerRefDto(
+    Guid Id,
+    string Name,
+    bool IsComplete,
+    CustomerCompanyRefDto? Company = null,
+    string? IdentificationType = null,
+    string? IdentificationNumber = null)
 {
     /// <summary>Spec qep-frontend 2026-10-15 (BFF): los chips de la fila de la bandeja. Siempre viaja, vacía si no tiene: la
     /// pantalla no sabe qué etiquetas tiene cada cliente sin otra llamada por fila.</summary>
@@ -119,7 +128,12 @@ public sealed record ConversationCountsDto(int Open, int Unread, int Mine, int U
 /// <c>total</c>: la pantalla no lo dibuja (los números de las pestañas son <c>counts</c>) y sólo servía para saber si seguir.</summary>
 public sealed record ConversationPageDto(IReadOnlyList<ConversationSummary> Items, string? NextCursor, ConversationCountsDto Counts);
 
-public sealed record MediaDto(string Url, string MimeType, string? FileName, string? Caption);
+/// <summary><c>SizeBytes</c> es el largo del archivo guardado (<c>message_media.size_bytes</c>). Existe para la burbuja de documento
+/// «nombre · tipo · tamaño» de Android, que de otro modo tendría que descargar el archivo por cada burbuja sólo para leer el
+/// <c>Content-Length</c>. <c>null</c> = tamaño desconocido, nunca <c>0</c>: un entrante todavía no copiado a R2 (o cuya copia se rindió)
+/// no tiene tamaño, y la pantalla dibuja «nombre · tipo» sin él. El saliente siempre lo trae. Viaja siempre, también en <c>null</c>,
+/// para que el cliente no tenga que distinguir un campo ausente de uno desconocido.</summary>
+public sealed record MediaDto(string Url, string MimeType, string? FileName, string? Caption, long? SizeBytes);
 
 public sealed record LocationDto(double Latitude, double Longitude, string? Name, string? Address);
 

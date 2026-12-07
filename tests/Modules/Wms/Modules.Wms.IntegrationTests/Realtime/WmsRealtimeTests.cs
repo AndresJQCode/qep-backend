@@ -42,25 +42,6 @@ public sealed class WmsRealtimeTests
         return (hub, received);
     }
 
-    private static async Task ConfirmAsync(HttpClient client, TaskDto task, decimal quantity)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{TasksUrl()}/{task.Id}/lines/{task.Lines[0].Id}/confirm")
-        {
-            Content = JsonContent.Create(new
-            {
-                leaseToken = task.LeaseToken,
-                fromLocationId = task.Lines[0].FromLocationId,
-                toLocationId = task.Lines[0].ToLocationId,
-                quantity,
-                occurredAt = DateTimeOffset.UtcNow,
-                deviceId = "zebra-01",
-            }),
-        };
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        var response = await client.SendAsync(request, Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
     // La ventana del coalescedor es de 1 s: tras una acción hay que dejarla correr antes de contar.
     private static Task LetTheWindowCloseAsync() => Task.Delay(TimeSpan.FromMilliseconds(1600), Ct);
 
