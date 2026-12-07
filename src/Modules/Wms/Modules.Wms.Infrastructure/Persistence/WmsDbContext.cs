@@ -94,6 +94,9 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
 
     public DbSet<OperatingProfileVersion> OperatingProfileVersions => Set<OperatingProfileVersion>();
 
+    /// <summary>Propuestas de reubicación (spec 2026-12-07): la tabla hija de movimientos se lee con ellas.</summary>
+    public DbSet<RelocationProposal> RelocationProposals => Set<RelocationProposal>();
+
     public DbSet<Owner> Owners => Set<Owner>();
 
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
@@ -144,6 +147,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         WarehouseLayoutModel.Configure(modelBuilder);
         EquipmentModel.Configure(modelBuilder);
         OperatingProfileModel.Configure(modelBuilder);
+        RelocationProposalModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los

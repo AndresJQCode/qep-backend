@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación con motor de reglas (WMS)**: indicadores, propuesta determinista y aprobación que
+  crea tareas `Move`; mueve saldo suelto, no placas (rama `feature/wms-reubicacion-reglas`, tarjeta `U1uPkBT2`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **diagnóstico y simulación de picking (WMS)**; activar un perfil con hallazgos `Blocking`
   ahora responde 422 (rama `feature/wms-diagnostico-simulacion`, tarjeta `X0SDZwDW`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **perfil operativo de la bodega (WMS)**, versionado y activable, con `facts` de 90 días y permisos
