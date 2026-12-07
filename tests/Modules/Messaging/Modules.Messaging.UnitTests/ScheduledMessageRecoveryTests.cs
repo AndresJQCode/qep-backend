@@ -20,7 +20,7 @@ public sealed class ScheduledMessageRecoveryTests
             null, null, null, Guid.CreateVersion7(), attempts, _bed.Now);
 
     private static ExistingOutbound Row(MessageStatus status, int? failureCode = null) =>
-        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", FailureCode: failureCode);
+        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", null, FailureCode: failureCode);
 
     [Theory]
     [InlineData(MessageStatus.Sent)]

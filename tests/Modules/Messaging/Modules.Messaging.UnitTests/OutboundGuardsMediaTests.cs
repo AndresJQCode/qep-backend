@@ -49,28 +49,43 @@ public sealed class OutboundGuardsMediaTests
     public void AStoredDocumentComesBackWithItsFileNameAndCaption()
     {
         var existing = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, Guid.CreateVersion7(), string.Empty, null, MessageKind.Document,
+            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, Guid.CreateVersion7(), string.Empty, null, null, MessageKind.Document,
             "application/pdf", null, "Cotización mayo.pdf", "Aquí va");
         var clientId = Guid.CreateVersion7();
 
         var row = OutboundGuards.ExistingRow(Guid.CreateVersion7(), existing, clientId);
 
         Assert.Equal((MessageKind.Document, (string?)null, "Aquí va", clientId), (row.Kind, row.Text, row.Caption, row.ClientId));
-        Assert.Equal(new MessageMediaRow("application/pdf", "Cotización mayo.pdf"), row.Media);
+        Assert.Equal(new MessageMediaRow("application/pdf", "Cotización mayo.pdf", null, null), row.Media);
+    }
+
+    [Fact]
+    public void AStoredMediaComesBackWithItsStoredSize()
+    {
+        var known = new ExistingOutbound(
+            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, Guid.CreateVersion7(), string.Empty, 225280, null, MessageKind.Document,
+            "application/pdf", null, "Cotización mayo.pdf", "Aquí va");
+        var unknown = known with { MediaSizeBytes = null };
+
+        var knownRow = OutboundGuards.ExistingRow(Guid.CreateVersion7(), known, Guid.CreateVersion7());
+        var unknownRow = OutboundGuards.ExistingRow(Guid.CreateVersion7(), unknown, Guid.CreateVersion7());
+
+        Assert.Equal(new MessageMediaRow("application/pdf", "Cotización mayo.pdf", null, 225280), knownRow.Media);
+        Assert.Null(unknownRow.Media!.SizeBytes);
     }
 
     [Fact]
     public void AStoredImageWithoutCaptionHasNoneAndAVoiceNoteKeepsNoFileName()
     {
         var image = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, null, string.Empty, null, MessageKind.Image, "image/jpeg", null, "foto.jpg", null);
+            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, null, string.Empty, null, null, MessageKind.Image, "image/jpeg", null, "foto.jpg", null);
         var voice = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, null, string.Empty, null, MessageKind.Audio, "audio/ogg");
+            Guid.CreateVersion7(), MessageStatus.Sent, DateTimeOffset.UnixEpoch, null, string.Empty, null, null, MessageKind.Audio, "audio/ogg");
 
         var imageRow = OutboundGuards.ExistingRow(Guid.CreateVersion7(), image, null);
         var voiceRow = OutboundGuards.ExistingRow(Guid.CreateVersion7(), voice, null);
 
-        Assert.Equal((new MessageMediaRow("image/jpeg", "foto.jpg"), (string?)null), (imageRow.Media, imageRow.Caption));
-        Assert.Equal((new MessageMediaRow("audio/ogg", null), (string?)null), (voiceRow.Media, voiceRow.Caption));
+        Assert.Equal((new MessageMediaRow("image/jpeg", "foto.jpg", null, null), (string?)null), (imageRow.Media, imageRow.Caption));
+        Assert.Equal((new MessageMediaRow("audio/ogg", null, null, null), (string?)null), (voiceRow.Media, voiceRow.Caption));
     }
 }
