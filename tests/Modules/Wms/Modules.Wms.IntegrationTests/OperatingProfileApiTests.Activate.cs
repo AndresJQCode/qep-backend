@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Tasks;
 using Modules.Wms.Domain.Warehousing;
+using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
+using static Modules.Wms.IntegrationTests.IntelligenceTestSupport;
 using static Modules.Wms.IntegrationTests.OperatingProfileTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -218,5 +220,153 @@ public sealed partial class OperatingProfileApiTests
         Assert.Equal(HttpStatusCode.Forbidden, unknownWarehouse.StatusCode);
         Assert.Equal("authorization.denied", await CodeOfAsync(unknownWarehouse));
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operating_profile_versions WHERE status = 'Active'"));
+    }
+
+    /// <summary>La zona «A» y un carro de lote: con los dos, un perfil que agrupa no tiene hallazgos que bloqueen.</summary>
+    private static async Task<(Guid Zone, Guid Cart)> ArrangeBatchAsync(HttpClient manager, Guid warehouseId)
+    {
+        await CreateBinAsync(manager, warehouseId, "A", "A-01");
+        var zone = (await ListLocationsAsync(manager, warehouseId)).Single(location => location.Code == "A").Id;
+        var type = (await Equipment.CreateTypeAsync(manager, "Carro de prueba")).GetProperty("id").GetGuid();
+        var cart = (await Equipment.CreateEquipmentAsync(manager, warehouseId, "CAR-01", type)).GetProperty("id").GetGuid();
+        return (zone, cart);
+    }
+
+    /// <summary>Un perfil que agrupa. Sin zona y sin equipos bloquea por los dos motivos.</summary>
+    private static Dictionary<string, object?> BatchProfile(Guid? zone = null, params Guid[] equipment) =>
+        ValidProfile(profile =>
+        {
+            profile["equipmentIds"] = equipment;
+            profile["sorting"] = new
+            {
+                zoneLocationId = zone,
+                positions = 12,
+                simultaneousGroups = 1,
+                maxOrdersPerGroup = 10,
+                idMethod = "PrintedLabel",
+                checks = Array.Empty<string>(),
+                readers = 1,
+                staff = 1,
+                unitsPerHour = 600,
+            };
+        });
+
+    private static string[] CodesOf(JsonElement problem, string severity) =>
+        [.. problem.GetProperty("findings").EnumerateArray()
+            .Where(finding => finding.GetProperty("severity").GetString() == severity)
+            .Select(finding => finding.GetProperty("code").GetString()!)];
+
+    private static Task<string> VersionRowsAsync(Testcontainers.PostgreSql.PostgreSqlContainer database) =>
+        ScalarAsync<string>(
+            database,
+            "SELECT coalesce(string_agg(number::text || ':' || status || ':' || version::text, ',' ORDER BY number), '') FROM wms.operating_profile_versions");
+
+    [Fact]
+    public async Task ActivatingAVersionWithBlockingFindingsIs422AndWritesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await SaveAsync(client, warehouse.Id, activate: true);
+        await SaveAsync(client, warehouse.Id, BatchProfile());
+        var counts = await RowCountsAsync(database);
+        var rows = await VersionRowsAsync(database);
+
+        var response = await client.SendAsync(ActivateRequest(warehouse.Id, 2), Ct);
+
+        var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("wms.operating_profile.has_blocking_findings", problem.GetProperty("code").GetString());
+        // La lista entera, con la forma del diagnóstico y en su orden (paso 4 antes que el 5).
+        Assert.Equal(["no_equipment_for_mode", "no_sorting_zone"], CodesOf(problem, "Blocking"));
+        var sorting = problem.GetProperty("findings")[1];
+        Assert.Equal(5, sorting.GetProperty("step").GetInt32());
+        Assert.Empty(sorting.GetProperty("params").EnumerateObject());
+        Assert.Equal(counts, await RowCountsAsync(database));
+        Assert.Equal(rows, await VersionRowsAsync(database));
+    }
+
+    [Fact]
+    public async Task SavingWithActivateAndBlockingFindingsIs422AndAddsNoVersion()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await SaveAsync(client, warehouse.Id, activate: true);
+        var counts = await RowCountsAsync(database);
+        var rows = await VersionRowsAsync(database);
+        var key = Guid.NewGuid().ToString();
+        var body = BatchProfile();
+
+        // Dos veces con la misma clave: no quedó recibo, así que la repetición vuelve a ser 422 y no un 200 guardado.
+        foreach (var response in new[]
+        {
+            await client.SendAsync(SaveRequest(warehouse.Id, body, activate: true, key: key), Ct),
+            await client.SendAsync(SaveRequest(warehouse.Id, body, activate: true, key: key), Ct),
+        })
+        {
+            var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
+            Assert.Equal("wms.operating_profile.has_blocking_findings", problem.GetProperty("code").GetString());
+            Assert.Equal(["no_equipment_for_mode", "no_sorting_zone"], CodesOf(problem, "Blocking"));
+        }
+
+        Assert.Equal(counts, await RowCountsAsync(database));
+        Assert.Equal(rows, await VersionRowsAsync(database));
+    }
+
+    [Fact]
+    public async Task SavingWithoutActivatingAcceptsBlockingFindings()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+
+        var reading = await SaveAsync(client, warehouse.Id, BatchProfile());
+
+        Assert.Equal("Saved", VersionOf(reading, 1).GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, reading.GetProperty("active").ValueKind);
+    }
+
+    [Fact]
+    public async Task ReactivatingTheActiveVersionSkipsTheDiagnosis()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        var (zone, cart) = await ArrangeBatchAsync(manager, warehouse.Id);
+        await SaveAsync(client, warehouse.Id, BatchProfile(zone, cart), activate: true);
+        await SaveAsync(client, warehouse.Id, BatchProfile(zone, cart));
+        // Se borra el equipo que las dos versiones nombran: desde ahora ese perfil guardado bloquea (el id que ya no existe se ignora).
+        var deleted = await manager.SendAsync(
+            Equipment.Write(HttpMethod.Delete, $"{Equipment.EquipmentUrl(warehouse.Id)}/{cart}"), Ct);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        var blocked = await JsonAsync(
+            await client.SendAsync(ActivateRequest(warehouse.Id, 2), Ct), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(["no_equipment_for_mode"], CodesOf(blocked, "Blocking"));
+        // La lista viaja entera: el bin sin plano también va, como advertencia.
+        Assert.Equal(["locations_off_route", "no_operator_for_zone"], CodesOf(blocked, "Warning"));
+        var counts = await RowCountsAsync(database);
+        var rows = await VersionRowsAsync(database);
+
+        var reading = await ActivateAsync(client, warehouse.Id, 1);
+
+        Assert.Equal(1, reading.GetProperty("active").GetProperty("number").GetInt32());
+        Assert.Equal(counts, await RowCountsAsync(database));
+        Assert.Equal(rows, await VersionRowsAsync(database));
     }
 }

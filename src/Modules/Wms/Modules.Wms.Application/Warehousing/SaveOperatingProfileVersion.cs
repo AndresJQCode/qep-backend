@@ -27,8 +27,9 @@ public sealed record SaveOperatingProfileVersionCommand(
 
 /// <summary>
 /// Guarda una versión nueva (spec 2026-12-07 §5.4). Ruta IK. Orden: permiso → bodega del tenant (403) → membresía de quien llama →
-/// forma (422 <c>invalid</c>) → cortes repetidos → objetivos → referencias (todo sin transacción: una petición inválida no espera a
-/// otra) → transacción y candado <c>operating-profile:{warehouseId}</c> → número siguiente → si activa, reemplaza la anterior y la
+/// forma (422 <c>invalid</c>) → cortes repetidos → objetivos → referencias → si activa, el diagnóstico (422
+/// <c>has_blocking_findings</c> sin escribir nada; guardar sin activar no lo corre) (todo sin transacción: una petición inválida no
+/// espera a otra) → transacción y candado <c>operating-profile:{warehouseId}</c> → número siguiente → si activa, reemplaza la anterior y la
 /// envía antes de insertar la nueva (el índice parcial de «una activa por bodega» no le dice a EF en qué orden escribir) → auditoría →
 /// enviar, componer, recibo y guardar. Activar no crea ni cambia tareas.
 /// </summary>
@@ -38,6 +39,7 @@ public sealed class SaveOperatingProfileVersionHandler(
     WmsCaller caller,
     IWarehouseRepository warehouses,
     OperatingProfileDraftValidator drafts,
+    OperatingProfileDiagnostician diagnostician,
     IOperatingProfileRepository versions,
     OperatingProfileComposer composer,
     IWmsUnitOfWork unitOfWork,
@@ -57,6 +59,10 @@ public sealed class SaveOperatingProfileVersionHandler(
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         var settings = await drafts.ValidateAsync(command.TenantId, warehouse, command.Profile, cancellationToken);
+        if (command.Activate)
+        {
+            await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, settings, cancellationToken);
+        }
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync($"operating-profile:{command.WarehouseId:N}", cancellationToken);

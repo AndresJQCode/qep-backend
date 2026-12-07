@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
@@ -11,7 +12,8 @@ public sealed record ActivateOperatingProfileVersionCommand(Guid TenantId, Guid 
 /// <c>POST /warehouses/{warehouseId}/operating-profile/versions/{number}/activate</c> (spec 2026-12-07 §5.5). Orden: permiso → bodega del
 /// tenant (403) → membresía → transacción y el mismo candado de guardar → la versión de <b>esta</b> bodega (404
 /// <c>version_not_found</c>; el número de otra bodega tampoco aparece) → si ya está activa, se responde la lectura sin escribir ni
-/// auditar (por eso la ruta no pide <c>Idempotency-Key</c>: repetirla es inocuo) → reemplazar la activa y enviarlo antes de activar
+/// auditar (por eso la ruta no pide <c>Idempotency-Key</c>: repetirla es inocuo) → el diagnóstico del perfil guardado, que tolera ids
+/// que ya no existen (422 <c>has_blocking_findings</c> sin escribir; la que ya está activa no lo corre) → reemplazar la activa y enviarlo antes de activar
 /// (el índice parcial no le dice a EF en qué orden escribir) → auditar y guardar. No crea ni cambia tareas.
 /// </summary>
 public sealed class ActivateOperatingProfileVersionHandler(
@@ -19,6 +21,7 @@ public sealed class ActivateOperatingProfileVersionHandler(
     WmsAuthorization authorization,
     WmsCaller caller,
     IWarehouseRepository warehouses,
+    OperatingProfileDiagnostician diagnostician,
     IOperatingProfileRepository versions,
     OperatingProfileComposer composer,
     IWmsUnitOfWork unitOfWork,
@@ -31,7 +34,9 @@ public sealed class ActivateOperatingProfileVersionHandler(
         ArgumentNullException.ThrowIfNull(command);
         await authorization.EnsureAsync(
             executionContext, command.TenantId, WmsPermissions.IntelligenceManage, warehouseId: command.WarehouseId, ct: cancellationToken);
-        await EquipmentRules.EnsureWarehouseAsync(warehouses, command.TenantId, command.WarehouseId, cancellationToken);
+        // Con el árbol de ubicaciones: lo mira el diagnóstico. Ajena o inexistente es 403, nunca 404.
+        var warehouse = await warehouses.GetAsync(command.TenantId, new WarehouseId(command.WarehouseId), cancellationToken)
+            ?? throw WmsAuthorization.Denied();
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
@@ -39,10 +44,12 @@ public sealed class ActivateOperatingProfileVersionHandler(
 
         var version = await versions.FindAsync(command.TenantId, command.WarehouseId, command.Number, cancellationToken)
             ?? throw WmsNotFound.OperatingProfileVersion(command.Number);
-        if (version.Status == Modules.Wms.Domain.Warehousing.OperatingProfileStatus.Active)
+        if (version.Status == OperatingProfileStatus.Active)
         {
             return await composer.ComposeAsync(command.TenantId, command.WarehouseId, cancellationToken);
         }
+
+        await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, version.Profile, cancellationToken);
 
         var now = clock.UtcNow;
         var previous = await versions.FindActiveAsync(command.TenantId, command.WarehouseId, cancellationToken);

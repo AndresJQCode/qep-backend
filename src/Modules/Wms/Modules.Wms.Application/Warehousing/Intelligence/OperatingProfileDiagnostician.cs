@@ -34,4 +34,16 @@ public sealed class OperatingProfileDiagnostician(
 
         return DiagnosisRules.Evaluate(new DiagnosisInput(profile, index, items, active, sample));
     }
+
+    /// <summary>La compuerta de activar (spec §3.3), la misma para guardar activando y para activar una versión: con algún hallazgo
+    /// <c>Blocking</c> lanza con la lista entera. Quien la llama todavía no ha escrito nada.</summary>
+    public async Task EnsureActivatableAsync(
+        Guid tenantId, Warehouse warehouse, OperatingProfileSettings profile, CancellationToken cancellationToken)
+    {
+        var findings = await DiagnoseAsync(tenantId, warehouse, profile, cancellationToken);
+        if (DiagnosisRules.IsBlocking(findings))
+        {
+            throw new OperatingProfileBlockedException(findings);
+        }
+    }
 }
