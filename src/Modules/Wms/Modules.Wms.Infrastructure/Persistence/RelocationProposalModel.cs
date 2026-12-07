@@ -49,6 +49,8 @@ internal static class RelocationProposalModel
                 + "OR (status = 'Stale' AND resolved_at IS NOT NULL AND resolved_by IS NULL)");
         });
         proposal.HasKey(value => value.Id);
+        proposal.Ignore(value => value.AiExplanation);
+        proposal.Ignore(value => value.AiRequestId);
         proposal.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         proposal.Property(value => value.TenantId).HasColumnName("tenant_id");
         proposal.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
