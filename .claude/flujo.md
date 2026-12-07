@@ -71,7 +71,7 @@ plugin `qcode-dev-ai` (`turno.ps1`).
 
 | Clave                                         | Valor                                                                                     |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Tarea programada (id en la app de escritorio) | `despachar-qep-backend`                                                                   |
+| Tarea programada (id en la app de escritorio) | `despachar-qep-backend-2`                                                                 |
 | Frecuencia de la ronda (cron, hora local)     | `*/10 * * * *` (cada 10 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
 ## Modelos
