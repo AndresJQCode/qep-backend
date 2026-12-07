@@ -26,7 +26,7 @@ public sealed class IntelligenceErrorsTests
         var json = JsonSerializer.Serialize(exception.ProblemExtensions, JsonSerializerOptions.Web);
         Assert.Equal(
             "{\"findings\":[{\"code\":\"no_operator_for_zone\",\"severity\":\"Blocking\",\"step\":6,"
-            + "\"params\":{\"zoneLocationId\":\"" + zone + "\",\"zoneCode\":\"PICK\"}}]}",
+            + "\"params\":{\"zoneLocationId\":\"" + zone + "\",\"zoneCode\":\"PICK\"},\"group\":\"InsufficientCapacity\"}]}",
             json);
     }
 

@@ -22,6 +22,7 @@ public sealed class OperatingProfileBlockedException : DomainException, IHasProb
                     ["severity"] = finding.Severity.ToString(),
                     ["step"] = finding.Step,
                     ["params"] = finding.Params,
+                    ["group"] = finding.Group,
                 })
                 .ToList(),
         };

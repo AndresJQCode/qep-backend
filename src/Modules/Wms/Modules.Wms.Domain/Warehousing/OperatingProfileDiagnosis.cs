@@ -24,10 +24,33 @@ public static class DiagnosisCodes
     public const string ProductsWithoutMeasures = "products_without_measures";
 }
 
+/// <summary>El grupo en que el paso 9 muestra cada código (la clasificación de la maqueta). <c>Inconsistency</c> está en el catálogo y
+/// hoy ningún código la usa.</summary>
+public static class DiagnosisGroups
+{
+    public const string MissingInformation = "MissingInformation";
+    public const string InsufficientCapacity = "InsufficientCapacity";
+    public const string DataToValidate = "DataToValidate";
+    public const string UnusableStrategy = "UnusableStrategy";
+
+    public static string Of(string code) =>
+        code switch
+        {
+            DiagnosisCodes.NoSortingZone or DiagnosisCodes.ProductsWithoutMeasures => MissingInformation,
+            DiagnosisCodes.NoOperatorForZone => InsufficientCapacity,
+            DiagnosisCodes.NoEquipmentForMode => UnusableStrategy,
+            DiagnosisCodes.LocationsOffRoute or DiagnosisCodes.AisleDirectionUndefined or DiagnosisCodes.CutoffWithoutCarrier => DataToValidate,
+            _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Unknown diagnosis code."),
+        };
+}
+
 /// <summary>Un hallazgo: <c>Step</c> es el paso del asistente donde se corrige y <c>Params</c> (claves camelCase) lo que el texto
-/// nombra.</summary>
+/// nombra. <c>Group</c> es función del código: no se puede escribir otro.</summary>
 public sealed record DiagnosisFinding(
     string Code,
     DiagnosisSeverity Severity,
     int Step,
-    IReadOnlyDictionary<string, object?> Params);
+    IReadOnlyDictionary<string, object?> Params)
+{
+    public string Group => DiagnosisGroups.Of(Code);
+}
