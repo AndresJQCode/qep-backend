@@ -37,6 +37,7 @@ public static class WmsEndpoints
         ShiftEndpoints.Map(group);
         HandlingUnitEndpoints.Map(group);
         ProductivityEndpoints.Map(group);
+        RelocationEndpoints.Map(group);
 
         return endpoints;
     }
