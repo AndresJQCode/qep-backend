@@ -86,7 +86,14 @@ internal sealed class RelocationRotation
         _contents = snapshot.Contents
             .GroupBy(content => (content.VariantId, content.LocationId))
             .ToDictionary(group => group.Key, group => group.Count());
+        Contents = [.. snapshot.Contents
+            .OrderBy(content => content.LocationId)
+            .ThenBy(content => content.VariantId)
+            .ThenBy(content => content.OwnerId)];
     }
+
+    /// <summary>Los contenidos en un orden fijo: toda suma y todo recorrido salen igual sin importar cómo llegó la lectura.</summary>
+    public IReadOnlyList<RelocationContent> Contents { get; }
 
     public int LinesOf(RelocationContent content) => _lines.GetValueOrDefault((content.VariantId, content.LocationId));
 
