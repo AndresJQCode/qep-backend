@@ -2,9 +2,9 @@
 
 - Tarjeta: https://trello.com/c/16VCWOo0 (`[backend]`).
 - Rama `feature/messaging-teams`, desde `develop` `9b939ad78`.
-- Estado del spec: **propuesta, sin aprobar**. Trae contrato HTTP nuevo, tablas nuevas, un permiso nuevo y un cambio en
-  `tests/ArchitectureTests/` (el conteo de permisos de `CompositionRootTests`): vuelve al owner antes de implementar
-  (ver § Decisiones pendientes del owner).
+- Estado del spec: **aprobado por el owner el 2026-12-06** («Aprobado»), con D1–D6 según las recomendaciones de
+  § Decisiones pendientes del owner, incluido el cambio en `tests/ArchitectureTests/` (el conteo de permisos de
+  `CompositionRootTests`).
 
 ## 1. Qué y por qué
 
