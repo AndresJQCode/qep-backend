@@ -22,7 +22,8 @@ public sealed class WarehouseTaskDtoComposer(
     IHandlingUnitRepository handlingUnits,
     HandlingUnitDtoComposer handlingUnitComposer,
     PackFinishReader packFinish,
-    ISerialUnitRepository serialUnits)
+    ISerialUnitRepository serialUnits,
+    IReceiptRepository receipts)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -386,6 +387,13 @@ public sealed class WarehouseTaskDtoComposer(
         {
             var found = await outboundOrders.FindOrderNumbersAsync(tenantId, outboundIds, cancellationToken);
             AddNumbers(numbers, tasks, TaskSourceType.OutboundOrder, found);
+        }
+
+        var receiptIds = SourceIdsOf(tasks, TaskSourceType.Receipt);
+        if (receiptIds.Count > 0)
+        {
+            var found = await receipts.FindDocumentNumbersAsync(tenantId, receiptIds, cancellationToken);
+            AddNumbers(numbers, tasks, TaskSourceType.Receipt, found);
         }
 
         return numbers;

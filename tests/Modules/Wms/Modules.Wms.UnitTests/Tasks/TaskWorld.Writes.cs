@@ -209,6 +209,45 @@ internal sealed partial class TaskWorld
             throw new NotSupportedException();
     }
 
+    // Sólo responde por los números de los documentos de entrada, que anota en Log y en ReceiptNumberReads con los ids pedidos.
+    private sealed class FakeReceiptRepository(TaskWorld world) : Modules.Wms.Application.IReceiptRepository
+    {
+        public Task<IReadOnlyDictionary<Guid, string>> FindDocumentNumbersAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken)
+        {
+            world.Log.Add("inbound-document-numbers");
+            world.ReceiptNumberReads.Add(receiptIds);
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+                tenantId == Tenant
+                    ? world.ReceiptNumbers.Where(entry => receiptIds.Contains(entry.Key)).ToDictionary(entry => entry.Key, entry => entry.Value)
+                    : new Dictionary<Guid, string>());
+        }
+
+        public void Add(Modules.Wms.Domain.Inbound.Receipt receipt) => throw new NotSupportedException();
+
+        public void AddCount(Modules.Wms.Domain.Inbound.ReceiptCount count) => throw new NotSupportedException();
+
+        public Task<bool> LockAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Guid?> FindDocumentIdAsync(Guid tenantId, Guid receiptId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Modules.Wms.Domain.Inbound.Receipt?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Modules.Wms.Domain.Inbound.Receipt?> FindCountingAsync(
+            Guid tenantId, Guid inboundDocumentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Modules.Wms.Domain.Inbound.Receipt>> ListByDocumentAsync(
+            Guid tenantId, Guid inboundDocumentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Modules.Wms.Domain.Inbound.ReceiptCount>> ListCountsAsync(
+            Guid tenantId, Guid receiptId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, decimal>> SumCountingByLineAsync(
+            Guid tenantId, Guid inboundDocumentId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
     public IExecutionContext Context() => new FakeContext(this);
 
     public WmsAuthorization Authorization { get; } = new(new FakeModules());

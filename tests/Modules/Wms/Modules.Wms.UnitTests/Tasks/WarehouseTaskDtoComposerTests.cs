@@ -211,6 +211,38 @@ public sealed class WarehouseTaskDtoComposerTests
     }
 
     [Fact]
+    public async Task APutawayFromAReceiptShowsTheNumberOfItsInboundDocument()
+    {
+        var world = new TaskWorld();
+        var receiptId = Guid.NewGuid();
+        world.ReceiptNumbers[receiptId] = "OC-0042";
+        var putaway = world.AddPutawayOf(receiptId);
+
+        var dto = await world.Composer().ComposeAsync(putaway, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(("Receipt", "OC-0042"), (dto.SourceType, dto.SourceNumber));
+    }
+
+    [Fact]
+    public async Task AMissingSourceDocumentLeavesTheNumberNull()
+    {
+        var world = new TaskWorld();
+        var pick = world.AddPickOf(Guid.NewGuid());
+        var blankReceipt = Guid.NewGuid();
+        world.ReceiptNumbers[blankReceipt] = "  ";
+        var putaway = world.AddPutawayOf(Guid.NewGuid());
+        var blank = world.AddPutawayOf(blankReceipt);
+
+        var pickDto = await world.Composer().ComposeAsync(pick, null, withEvents: false, Ct);
+        var putawayDto = await world.Composer().ComposeAsync(putaway, null, withEvents: false, Ct);
+        var blankDto = await world.Composer().ComposeAsync(blank, null, withEvents: false, Ct);
+
+        Assert.Null(pickDto.SourceNumber);
+        Assert.Null(putawayDto.SourceNumber);
+        Assert.Null(blankDto.SourceNumber);
+    }
+
+    [Fact]
     public async Task UrgencyShowsInTheEffectivePriority()
     {
         var world = new TaskWorld();
