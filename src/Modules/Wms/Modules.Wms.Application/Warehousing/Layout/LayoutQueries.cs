@@ -99,7 +99,8 @@ public sealed class ListLayoutBinsHandler(
         await validator.ValidateAndThrowAsync(query, cancellationToken);
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
-        var leaves = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, cancellationToken);
+        var view = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, cancellationToken);
+        var leaves = view.Leaves;
 
         var filter = new LayoutBinFilter
         {
@@ -129,7 +130,11 @@ public sealed class ListLayoutBinsHandler(
                 leaf.HandlingUnitCount))
             .ToList();
 
-        return new LayoutBinsDto(items, LayoutBinProjector.TotalsOf(leaves));
+        var totals = LayoutBinProjector.TotalsOf(leaves);
+        var groups = LayoutBinProjector.GroupsOf(leaves, view.Locations, view.ElementByLocation);
+
+        return new LayoutBinsDto(
+            items, totals, groups.ByZone, groups.ByAisle, groups.ByRack, LayoutBinProjector.AttentionOf(totals, groups.ByZone));
     }
 
     // Ya validados: un valor vacío no filtra, como cuando el filtro era un solo texto.
@@ -142,15 +147,21 @@ public sealed class ListLayoutBinsHandler(
         !string.IsNullOrEmpty(value) && LayoutEnumNames.TryParse<TEnum>(value, out var parsed) ? parsed : null;
 }
 
+/// <summary>Lo que salen de las tres consultas: las ubicaciones, el elemento del plano de cada una y las hojas ya proyectadas.</summary>
+internal sealed record LayoutView(
+    IReadOnlyList<LayoutLocationFact> Locations,
+    IReadOnlyDictionary<Guid, LayoutElementDto> ElementByLocation,
+    IReadOnlyList<LayoutLeaf> Leaves);
+
 /// <summary>Carga ubicaciones, plano y saldos de la bodega (tres consultas) y los proyecta a hojas.</summary>
 internal static class LayoutLeaves
 {
-    public static async Task<IReadOnlyList<LayoutLeaf>> LoadAsync(
+    public static async Task<LayoutView> LoadAsync(
         IWarehouseLayoutReadStore store, Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
         await LoadAsync(
             store, tenantId, warehouseId, await store.ListLocationsAsync(tenantId, warehouseId, cancellationToken), cancellationToken);
 
-    public static async Task<IReadOnlyList<LayoutLeaf>> LoadAsync(
+    public static async Task<LayoutView> LoadAsync(
         IWarehouseLayoutReadStore store,
         Guid tenantId,
         Guid warehouseId,
@@ -162,9 +173,13 @@ internal static class LayoutLeaves
 
         var elementByLocation = layout.Elements
             .Where(element => element.LocationId is not null)
-            .ToDictionary(element => element.LocationId!.Value, element => element.Id);
+            .ToDictionary(element => element.LocationId!.Value);
 
-        return LayoutBinProjector.Project(locations, elementByLocation, stock.ToDictionary(fact => fact.LocationId));
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            elementByLocation.ToDictionary(entry => entry.Key, entry => entry.Value.Id),
+            stock.ToDictionary(fact => fact.LocationId));
+        return new LayoutView(locations, elementByLocation, leaves);
     }
 }
 
@@ -190,8 +205,8 @@ public sealed class GetLayoutBinHandler(
         await WmsWarehouseFilter.EnsureOwnedAsync(warehouses, query.TenantId, query.WarehouseId, cancellationToken);
 
         var locations = await store.ListLocationsAsync(query.TenantId, query.WarehouseId, cancellationToken);
-        var leaves = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, locations, cancellationToken);
-        var leaf = leaves.FirstOrDefault(value => value.Location.Id == query.LocationId)
+        var view = await LayoutLeaves.LoadAsync(store, query.TenantId, query.WarehouseId, locations, cancellationToken);
+        var leaf = view.Leaves.FirstOrDefault(value => value.Location.Id == query.LocationId)
             ?? throw WmsNotFound.Location(query.LocationId);
 
         var byId = locations.ToDictionary(location => location.Id);

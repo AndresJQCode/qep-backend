@@ -81,7 +81,18 @@ public sealed record LayoutGroupOccupancyDto(
 public sealed record LayoutAttentionDto(
     string Kind, int Count, string? DisplayState, Guid? ZoneId, string? ZoneName, decimal? OccupancyPct);
 
-public sealed record LayoutBinsDto(IReadOnlyList<LayoutBinDto> Items, LayoutBinTotalsDto Totals);
+/// <summary>
+/// Las hojas filtradas y, de toda la bodega y sin los filtros, los totales, la ocupación por zona, pasillo y estantería y los avisos de
+/// «Requiere atención»: la pantalla no cuenta en el navegador. Los grupos van en la raíz y no dentro de <c>Totals</c> porque los totales
+/// son números y los grupos son colecciones.
+/// </summary>
+public sealed record LayoutBinsDto(
+    IReadOnlyList<LayoutBinDto> Items,
+    LayoutBinTotalsDto Totals,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByZone,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByAisle,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByRack,
+    IReadOnlyList<LayoutAttentionDto> Attention);
 
 /// <summary>Una línea de existencias de la ficha. Producto y variante salen de Catalog y pueden faltar si ya no existe.</summary>
 public sealed record LayoutBinStockDto(
