@@ -464,6 +464,9 @@ public sealed class InventoryEventsConsumerTests
 
         public IReadOnlyList<(Guid TenantId, string Permission)> Asked => [.. _asked];
 
+        public Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct)
         {
             _asked.Enqueue((tenantId, permission));
