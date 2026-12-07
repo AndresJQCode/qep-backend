@@ -1,3 +1,5 @@
+using Modules.Ai.Domain;
+
 namespace Modules.Ai.Application;
 
 /// <summary>
@@ -57,3 +59,52 @@ public sealed record AiAnalysisResult(
 
 /// <summary>El tope de salida de la llamada, de <c>Ai:Analysis</c> (spec 2026-12-07 §5.4).</summary>
 public sealed record AiAnalysisLimits(int MaxOutputTokens);
+
+/// <summary>El análisis estructurado sobre las piezas que Ai ya tiene: el módulo del tenant, su clave, la lista curada y el adaptador
+/// del proveedor.</summary>
+public sealed class AiStructuredAnalysis(IAiModuleStatus modules, IAiProviderCredentials credentials, IAiModelCatalog catalog)
+{
+    public async Task<AiAnalysisAvailability> DescribeAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var choice = await ChooseAsync(tenantId, cancellationToken);
+        return new AiAnalysisAvailability(choice.Unavailable is null, choice.Unavailable);
+    }
+
+    /// <summary>
+    /// Spec 2026-12-07 §5.2 (DV-3): el proveedor por defecto de la plataforma si es usable (conexión <c>Active</c> y algún modelo
+    /// disponible); si no, el primero usable de <see cref="AiProviders.All"/>. La elección pasa antes de llamar: un error del elegido
+    /// nunca se reintenta con el otro (C-20).
+    /// </summary>
+    private async Task<Choice> ChooseAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        if (!await modules.IsEnabledAsync(tenantId, cancellationToken))
+        {
+            return Choice.Off(AiAnalysisUnavailableReasons.ModuleOff);
+        }
+
+        var states = await credentials.DescribeAsync(tenantId, cancellationToken);
+        foreach (var provider in AiProviders.All.OrderByDescending(candidate => candidate == catalog.DefaultProvider))
+        {
+            if (ModelCatalog.IssueOf(states.FirstOrDefault(state => state.Provider == provider)) is not null)
+            {
+                continue;
+            }
+
+            var models = catalog.Providers.Where(entry => entry.Provider == provider).SelectMany(entry => entry.Models).ToArray();
+            var model = models.FirstOrDefault(candidate => candidate.IsDefault && candidate.Available)
+                ?? models.FirstOrDefault(candidate => candidate.Available);
+            if (model is not null)
+            {
+                return new Choice(provider, model, null);
+            }
+        }
+
+        return Choice.Off(AiAnalysisUnavailableReasons.NoProviderKey);
+    }
+
+    /// <summary><see cref="Provider"/> y <see cref="Model"/> no son <c>null</c> sólo si <see cref="Unavailable"/> lo es.</summary>
+    private sealed record Choice(AiProvider? Provider, AiModelDefinition? Model, string? Unavailable)
+    {
+        public static Choice Off(string reason) => new(null, null, reason);
+    }
+}
