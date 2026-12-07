@@ -150,9 +150,9 @@ public sealed class SimulateOperatingProfileHandler(
             Enum.Parse<SimulationAssignment>(query.Assignment!),
             zone);
 
-        var baseline = SimulationRecommender.Combine([.. days.Select(day => WarehouseSimulator.Baseline(setup, day))]);
+        var baseline = SimulationRecommender.Combine(setup, [.. days.Select(day => WarehouseSimulator.Baseline(setup, day))], true);
         var runs = WarehouseSimulator.GroupSizes(mode, query.GroupSizes)
-            .Select(size => SimulationRecommender.Combine([.. days.Select(day => WarehouseSimulator.Run(setup, day, size))]))
+            .Select(size => SimulationRecommender.Combine(setup, [.. days.Select(day => WarehouseSimulator.Run(setup, day, size))], false))
             .ToList();
 
         return new OperatingProfileSimulationDto(

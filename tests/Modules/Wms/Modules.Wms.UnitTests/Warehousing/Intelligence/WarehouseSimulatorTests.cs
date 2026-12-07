@@ -363,21 +363,158 @@ public sealed class WarehouseSimulatorTests
         Assert.Equal(["operator_equipment"], floor.Run(1).DiscardReasons);
     }
 
-    [Fact]
-    public void AGroupLargerThanTheSortingPositionsIsDiscarded()
+    /// <summary>El equipo tope y las causas: los pedidos de cada grupo y lo que le faltó para el tamaño pedido.</summary>
+    private static List<int> Sizes(DayRun run) => [.. run.Trips.Select(trip => trip.OrderIds.Count)];
+
+    private static Floor FloorWith(int orders, string releasedAt = "08:00")
     {
-        var floor = new Floor { Sorting = ProfileSamples.Sorting(null, positions: 2, maxOrders: 3) };
-        floor.Line(floor.Order(1), floor.A[0]);
+        var floor = new Floor();
+        foreach (var number in Enumerable.Range(1, orders))
+        {
+            floor.Line(floor.Order(number, releasedAt), floor.A[0]);
+        }
 
-        Assert.Empty(floor.Run(2).DiscardReasons);
-        Assert.Equal(["sorting_positions"], floor.Run(3).DiscardReasons);
-        Assert.Equal(["max_orders_per_group", "sorting_positions"], floor.Run(4).DiscardReasons);
-        Assert.Equal(0, floor.Run(4).RulesBroken);
+        return floor;
+    }
 
+    private static SimulationLimitDto? LimitOf(Floor floor, int groupSize) =>
+        SimulationRecommender.Combine(floor.Setup(), [floor.Run(groupSize)], baseline: false).LimitedBy;
+
+    [Fact]
+    public void GroupsAndGroupedOrdersComeOutOfTheRun()
+    {
+        var run = FloorWith(7).Run(3);
+
+        Assert.Equal([3, 3, 1], Sizes(run));
+        Assert.Equal((3, 7), (run.Groups, run.GroupedOrders));
+        Assert.Equal(2, run.Shortfalls["max_wait"]);
+    }
+
+    /// <summary>DV-11: la clasificación acorta los grupos en vez de descartar la corrida.</summary>
+    [Fact]
+    public void TheSortingCapacityCapsTheGroup()
+    {
+        var floor = FloorWith(8);
+        floor.Sorting = ProfileSamples.Sorting(null, positions: 8, maxOrders: 10) with { SimultaneousGroups = 2 };
+
+        var run = floor.Run(6);
+
+        Assert.Empty(run.DiscardReasons);
+        Assert.Equal([4, 4], Sizes(run));
+        Assert.Equal(4, Assert.Single(run.Shortfalls).Value);
+        Assert.Equal(new SimulationLimitDto("sorting_capacity", null), LimitOf(floor, 6));
+    }
+
+    [Fact]
+    public void TheMaxOrdersPerGroupCapsTheGroup()
+    {
+        var floor = FloorWith(4);
+        floor.Sorting = ProfileSamples.Sorting(null, positions: 20, maxOrders: 2);
+
+        Assert.Equal([2, 2], Sizes(floor.Run(6)));
+        Assert.Equal(new SimulationLimitDto("sorting_capacity", null), LimitOf(floor, 6));
+    }
+
+    [Fact]
+    public void TheCompartmentsOfTheCapEquipmentCapTheGroupOnCart()
+    {
+        var floor = FloorWith(8);
         floor.Mode = PickingMode.BatchSortOnCart;
-        floor.Equipment[0] = ProfileSamples.Equipment(modes: [PickingMode.BatchSortOnCart], compartments: 2);
-        Assert.Empty(floor.Run(2).DiscardReasons);
+        floor.Equipment[0] = ProfileSamples.Equipment("CARRO-4", modes: [PickingMode.BatchSortOnCart], compartments: 4);
+
+        var run = floor.Run(6);
+
+        Assert.Empty(run.DiscardReasons);
+        Assert.Equal([4, 4], Sizes(run));
+        Assert.Equal(new SimulationLimitDto("equipment_compartments", "CARRO-4"), LimitOf(floor, 6));
+    }
+
+    [Fact]
+    public void AnOrderThatDoesNotFitTheCapEquipmentIsSkipped()
+    {
+        var floor = new Floor();
+        floor.Equipment[0] = ProfileSamples.Equipment("CARGA", maxWeightKg: 10);
+        floor.Line(floor.Order(1), floor.A[0], weightKg: 5);
+        floor.Line(floor.Order(2), floor.A[0], weightKg: 8);
+        floor.Line(floor.Order(3), floor.A[0], weightKg: 4);
+
+        var run = floor.Run(3);
+
+        // El de 8 kg se salta, entra el siguiente que cabe.
+        Assert.Equal(["1+3", "2"], Groups(run));
+        Assert.Equal(1, run.Shortfalls["equipment_weight"]);
+
+        var heavy = new Floor();
+        heavy.Equipment[0] = floor.Equipment[0];
+        foreach (var number in Enumerable.Range(1, 3))
+        {
+            heavy.Line(heavy.Order(number), heavy.A[0], weightKg: 8);
+        }
+
+        Assert.Equal(new SimulationLimitDto("equipment_weight", "CARGA"), LimitOf(heavy, 2));
+
+        var bulky = new Floor();
+        bulky.Equipment[0] = ProfileSamples.Equipment("VOLUMEN", maxVolumeL: 10);
+        foreach (var number in Enumerable.Range(1, 3))
+        {
+            bulky.Line(bulky.Order(number), bulky.A[0], volumeM3: 0.008m);
+        }
+
+        Assert.Equal(new SimulationLimitDto("equipment_volume", "VOLUMEN"), LimitOf(bulky, 2));
+    }
+
+    [Fact]
+    public void AGroupClosedByTheWaitIsLimitedByMaxWait()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { MaxGroupWaitMin = 15 } };
+        floor.Line(floor.Order(1, "08:00"), floor.A[0]);
+        floor.Line(floor.Order(2, "09:00"), floor.A[0]);
+
+        Assert.Equal(["1", "2"], Groups(floor.Run(2)));
+        Assert.Equal(new SimulationLimitDto("max_wait", null), LimitOf(floor, 2));
+    }
+
+    [Fact]
+    public void UrgentOrdersAloneAreNotShortened()
+    {
+        var floor = new Floor { Profile = ProfileSamples.Settings() with { Rules = ["UrgentOrdersFirst"] } };
+        floor.Line(floor.Order(1, urgent: true), floor.A[0]);
+
+        var run = floor.Run(3);
+
+        Assert.Empty(run.Shortfalls);
+        Assert.Null(LimitOf(floor, 3));
+    }
+
+    [Fact]
+    public void AChosenEquipmentWithFewerCompartmentsStillDiscards()
+    {
+        var floor = new Floor { Mode = PickingMode.BatchSortOnCart };
+        floor.Equipment[0] = ProfileSamples.Equipment(
+            "A-GRANDE", modes: [PickingMode.BatchSortOnCart], compartments: 6, restrictions: [EquipmentRestriction.NoFragile]);
+        floor.Equipment.Add(ProfileSamples.Equipment("B-CHICO", modes: [PickingMode.BatchSortOnCart], compartments: 2));
+        foreach (var number in Enumerable.Range(1, 3))
+        {
+            floor.Line(floor.Order(number), floor.A[0], fragile: true);
+        }
+
         Assert.Equal(["equipment_compartments"], floor.Run(3).DiscardReasons);
+        Assert.Empty(floor.Run(2).DiscardReasons);
+    }
+
+    /// <summary>DV-12: los pedidos por grupo son de la zona donde se clasifica después.</summary>
+    [Fact]
+    public void MaxOrdersPerGroupDoesNotApplyOnCart()
+    {
+        var floor = FloorWith(4);
+        floor.Mode = PickingMode.BatchSortOnCart;
+        floor.Sorting = ProfileSamples.Sorting(null, positions: 2, maxOrders: 1);
+        floor.Equipment[0] = ProfileSamples.Equipment(modes: [PickingMode.BatchSortOnCart], compartments: 4);
+
+        var run = floor.Run(4);
+
+        Assert.Equal([4], Sizes(run));
+        Assert.Empty(run.DiscardReasons);
     }
 
     [Fact]

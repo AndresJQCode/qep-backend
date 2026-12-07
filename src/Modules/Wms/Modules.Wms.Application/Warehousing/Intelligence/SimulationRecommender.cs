@@ -3,10 +3,12 @@ namespace Modules.Wms.Application;
 /// <summary>Junta los días de una corrida (spec 2026-12-07, M-21) y elige el tamaño de grupo recomendado (M-14). Puro.</summary>
 internal static class SimulationRecommender
 {
-    /// <summary><paramref name="days"/> son los días con pedidos, todos de la misma corrida. Distancia y minutos se promedian; líneas por
-    /// hora, cumplimiento y reparto salen del total; viajes y líneas de cada operario se suman.</summary>
-    public static SimulationRunDto Combine(IReadOnlyList<DayRun> days)
+    /// <summary><paramref name="days"/> son los días con pedidos, todos de la misma corrida. Distancia, minutos y grupos se promedian;
+    /// líneas por hora, cumplimiento, reparto y tamaño promedio salen del total; viajes, líneas de cada operario y pedidos faltantes se
+    /// suman. La línea base (<paramref name="baseline"/>) no arma grupos, así que no los lleva.</summary>
+    public static SimulationRunDto Combine(SimulationSetup setup, IReadOnlyList<DayRun> days, bool baseline)
     {
+        ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(days);
         ArgumentOutOfRangeException.ThrowIfZero(days.Count);
 
@@ -15,7 +17,7 @@ internal static class SimulationRecommender
         var reasons = WarehouseSimulator.OrderReasons(days.SelectMany(day => day.DiscardReasons));
         if (reasons.Count > 0)
         {
-            return new SimulationRunDto(groupSize, null, null, null, null, null, [], rulesBroken, true, reasons);
+            return new SimulationRunDto(groupSize, null, null, null, null, null, [], rulesBroken, true, reasons, null, null, null);
         }
 
         var minutes = days.Sum(day => day.PickingMinutes + day.SortingMinutes);
@@ -36,6 +38,7 @@ internal static class SimulationRecommender
             })
             .ToList();
 
+        var groups = days.Sum(day => day.Groups);
         return new SimulationRunDto(
             groupSize,
             Round(days.Average(day => day.DistanceM)),
@@ -46,7 +49,28 @@ internal static class SimulationRecommender
             load,
             rulesBroken,
             false,
-            []);
+            [],
+            baseline ? null : Round((decimal)groups / days.Count),
+            baseline || groups == 0 ? null : Round((decimal)days.Sum(day => day.GroupedOrders) / groups),
+            baseline ? null : LimitOf(setup, days));
+    }
+
+    /// <summary>La causa que más pedidos le quitó a los grupos; en empate, la primera de <see cref="WarehouseSimulator.LimitOrder"/>.</summary>
+    private static SimulationLimitDto? LimitOf(SimulationSetup setup, IReadOnlyList<DayRun> days)
+    {
+        var missing = days
+            .SelectMany(day => day.Shortfalls)
+            .GroupBy(item => item.Key, StringComparer.Ordinal)
+            .ToDictionary(cause => cause.Key, cause => cause.Sum(item => item.Value), StringComparer.Ordinal);
+        // OrderByDescending es estable: el empate conserva el orden de LimitOrder.
+        var code = WarehouseSimulator.LimitOrder.Where(missing.ContainsKey).OrderByDescending(cause => missing[cause]).FirstOrDefault();
+        if (code is null)
+        {
+            return null;
+        }
+
+        var ofEquipment = code is not (WarehouseSimulator.MaxWait or WarehouseSimulator.SortingCapacity);
+        return new SimulationLimitDto(code, ofEquipment && WarehouseSimulator.Candidates(setup) is [var capEquipment, ..] ? capEquipment.Name : null);
     }
 
     /// <summary>Entre las no descartadas, por los objetivos medibles en el orden del perfil; después menos minutos y grupo más chico.

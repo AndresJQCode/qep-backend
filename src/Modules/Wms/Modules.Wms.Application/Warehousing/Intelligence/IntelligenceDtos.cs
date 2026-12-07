@@ -89,7 +89,8 @@ public sealed record OperatingProfileSimulationDto(
 /// minutos son por día. Una corrida descartada viaja igual (métricas nulas y sus motivos) para que la tabla diga por qué no sirve en vez
 /// de esconder la fila. <c>DiscardReasons</c> son sólo códigos, nunca claves de regla: las restricciones fijas
 /// (<c>equipment_capacity</c>, <c>equipment_restrictions</c>, <c>operator_zones</c>, <c>operator_equipment</c>) y después los de M-12,
-/// en ese orden.
+/// en ese orden. <c>Groups</c> (por día), <c>AverageGroupSize</c> y <c>LimitedBy</c> (la causa que más acortó los grupos) salen de los
+/// grupos simulados: la pantalla no puede calcularlos. Son <c>null</c> en la línea base y en una descartada.
 /// </summary>
 public sealed record SimulationRunDto(
     int GroupSize,
@@ -101,7 +102,14 @@ public sealed record SimulationRunDto(
     IReadOnlyList<OperatorLoadDto> OperatorLoad,
     int RulesBroken,
     bool Discarded,
-    IReadOnlyList<string> DiscardReasons);
+    IReadOnlyList<string> DiscardReasons,
+    decimal? Groups,
+    decimal? AverageGroupSize,
+    SimulationLimitDto? LimitedBy);
+
+/// <summary>Por qué los grupos quedaron más cortos que el tamaño pedido: <c>max_wait</c>, <c>sorting_capacity</c>,
+/// <c>equipment_weight</c>, <c>equipment_volume</c> o <c>equipment_compartments</c>. <c>EquipmentName</c> sólo en las tres de equipo.</summary>
+public sealed record SimulationLimitDto(string Code, string? EquipmentName);
 
 /// <summary>Todos los operarios de la bolsa, también en cero: una fila que desaparece obligaría a la pantalla a saber quién estaba. Sin
 /// operarios en el perfil hay una sola fila sin membresía ni nombre.</summary>

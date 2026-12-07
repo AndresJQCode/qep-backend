@@ -203,18 +203,25 @@ public sealed class OperatingProfileSimulationApiTests
         var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, groupSizes: TwoAndEight));
 
         var runs = simulation.GetProperty("runs").EnumerateArray().ToList();
-        // Las corridas salen por tamaño ascendente; el carro sólo tiene cuatro compartimentos.
+        // Las corridas salen por tamaño ascendente. El carro sólo tiene cuatro compartimentos: con 8 los grupos se acortan (DV-11).
         Assert.Equal([2, 8], runs.Select(run => run.GetProperty("groupSize").GetInt32()));
-        Assert.False(runs[0].GetProperty("discarded").GetBoolean());
-        Assert.Equal(0, runs[0].GetProperty("rulesBroken").GetInt32());
-        Assert.Empty(runs[0].GetProperty("discardReasons").EnumerateArray());
-        Assert.True(runs[0].GetProperty("distanceM").GetDecimal() > 0);
-        Assert.True(runs[1].GetProperty("discarded").GetBoolean());
-        Assert.Equal(["equipment_compartments"], StringsOf(runs[1].GetProperty("discardReasons")));
-        Assert.Equal(JsonValueKind.Null, runs[1].GetProperty("distanceM").ValueKind);
-        Assert.Empty(runs[1].GetProperty("operatorLoad").EnumerateArray());
-        Assert.Equal(2, simulation.GetProperty("recommendedGroupSize").GetInt32());
+        Assert.All(runs, run =>
+        {
+            Assert.False(run.GetProperty("discarded").GetBoolean());
+            Assert.Equal(0, run.GetProperty("rulesBroken").GetInt32());
+            Assert.Empty(run.GetProperty("discardReasons").EnumerateArray());
+            Assert.True(run.GetProperty("distanceM").GetDecimal() > 0);
+        });
         Assert.Equal(["NoFragileWithBulky"], StringsOf(simulation.GetProperty("rulesNotSimulated")));
+
+        // El carro no sirve para clasificar después y no hay zona de clasificación: la corrida se descarta y lo dice.
+        var after = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, mode: "BatchSortAfter"));
+        var discarded = Assert.Single(after.GetProperty("runs").EnumerateArray());
+        Assert.True(discarded.GetProperty("discarded").GetBoolean());
+        Assert.Equal(["no_sorting_zone", "no_equipment_for_mode"], StringsOf(discarded.GetProperty("discardReasons")));
+        Assert.Equal(JsonValueKind.Null, discarded.GetProperty("distanceM").ValueKind);
+        Assert.Empty(discarded.GetProperty("operatorLoad").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("recommendedGroupSize").ValueKind);
     }
 
     [Fact]
