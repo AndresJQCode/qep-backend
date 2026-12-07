@@ -124,4 +124,44 @@ public sealed class EquipmentValidatorTests
         AssertField(Validate(Valid with { BasePosition = new EquipmentBasePositionDto(1_000_000m, 0, 0) }), "BasePosition.X");
         AssertField(ValidateUpdate(Valid with { BasePosition = new EquipmentBasePositionDto(0, 0, 360) }), "BasePosition.RotationDeg");
     }
+
+    [Fact]
+    public void ADecimalBeyondTheColumnScaleIsAFieldErrorBecausePostgresWouldRoundIt()
+    {
+        foreach (var command in new[]
+        {
+            Valid with { MaxWeightKg = 0.0001m }, Valid with { MaxWeightKg = 1.0005m },
+            Valid with { MaxVolumeL = 0.0001m }, Valid with { MaxVolumeL = 1.0005m },
+            Valid with { LengthCm = 0.001m }, Valid with { LengthCm = 1.005m },
+            Valid with { WidthCm = 0.001m }, Valid with { HeightCm = 1.005m },
+            Valid with { BasePosition = new EquipmentBasePositionDto(999_999.9995m, 0, 0) },
+            Valid with { BasePosition = new EquipmentBasePositionDto(0, 0.0005m, 0) },
+            Valid with { BasePosition = new EquipmentBasePositionDto(0, 0, 359.999m) },
+        })
+        {
+            Assert.False(Validate(command).IsValid);
+            Assert.False(ValidateUpdate(command).IsValid);
+        }
+
+        AssertField(Validate(Valid with { MaxWeightKg = 0.0001m }), "MaxWeightKg");
+        AssertField(Validate(Valid with { MaxVolumeL = 1.0005m }), "MaxVolumeL");
+        AssertField(Validate(Valid with { LengthCm = 1.005m }), "LengthCm");
+        AssertField(Validate(Valid with { WidthCm = 1.005m }), "WidthCm");
+        AssertField(Validate(Valid with { HeightCm = 1.005m }), "HeightCm");
+        AssertField(Validate(Valid with { BasePosition = new EquipmentBasePositionDto(999_999.9995m, 0, 0) }), "BasePosition.X");
+        AssertField(Validate(Valid with { BasePosition = new EquipmentBasePositionDto(0, 0.0005m, 0) }), "BasePosition.Z");
+        AssertField(Validate(Valid with { BasePosition = new EquipmentBasePositionDto(0, 0, 359.999m) }), "BasePosition.RotationDeg");
+    }
+
+    [Fact]
+    public void ValuesWithTheExactColumnScaleStillPass()
+    {
+        var command = Valid with
+        {
+            MaxWeightKg = 0.001m, MaxVolumeL = 12.345m, LengthCm = 0.01m, WidthCm = 1.25m, HeightCm = 9.99m,
+            BasePosition = new EquipmentBasePositionDto(0.001m, 12.345m, 359.99m),
+        };
+        Assert.True(Validate(command).IsValid);
+        Assert.True(ValidateUpdate(command).IsValid);
+    }
 }

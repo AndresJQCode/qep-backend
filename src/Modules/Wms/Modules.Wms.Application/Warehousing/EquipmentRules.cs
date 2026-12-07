@@ -47,6 +47,10 @@ public abstract class EquipmentFieldsValidator<TCommand> : AbstractValidator<TCo
     private const decimal MaxSizeCm = 9_999_999.99m; // numeric(9,2)
     private const decimal MaxPositionM = 999_999.999m; // numeric(9,3)
 
+    /// <summary>Postgres redondea al guardar: 359.999 en numeric(6,2) queda 360.00 y rompe el CHECK, 0.0001 en numeric(12,3) queda 0.000.
+    /// Se rechaza todo valor con más decimales que la escala de su columna (precedente: <c>UpdateVariantProfile</c>).</summary>
+    private static bool HasAtMostDecimals(decimal value, int scale) => decimal.Round(value, scale) == value;
+
     protected EquipmentFieldsValidator()
     {
         RuleFor(command => command.Code)
@@ -56,10 +60,15 @@ public abstract class EquipmentFieldsValidator<TCommand> : AbstractValidator<TCo
         RuleFor(command => command.TypeId).NotEmpty();
         RuleFor(command => command.Quantity).InclusiveBetween(1, 9999);
         RuleFor(command => command.MaxWeightKg).GreaterThan(0).LessThanOrEqualTo(MaxCapacity).When(command => command.MaxWeightKg is not null);
+        RuleFor(command => command.MaxWeightKg!.Value).Must(value => HasAtMostDecimals(value, 3)).WithMessage("At most 3 decimals.").When(command => command.MaxWeightKg is not null).OverridePropertyName("MaxWeightKg");
         RuleFor(command => command.MaxVolumeL).GreaterThan(0).LessThanOrEqualTo(MaxCapacity).When(command => command.MaxVolumeL is not null);
+        RuleFor(command => command.MaxVolumeL!.Value).Must(value => HasAtMostDecimals(value, 3)).WithMessage("At most 3 decimals.").When(command => command.MaxVolumeL is not null).OverridePropertyName("MaxVolumeL");
         RuleFor(command => command.LengthCm).GreaterThan(0).LessThanOrEqualTo(MaxSizeCm).When(command => command.LengthCm is not null);
+        RuleFor(command => command.LengthCm!.Value).Must(value => HasAtMostDecimals(value, 2)).WithMessage("At most 2 decimals.").When(command => command.LengthCm is not null).OverridePropertyName("LengthCm");
         RuleFor(command => command.WidthCm).GreaterThan(0).LessThanOrEqualTo(MaxSizeCm).When(command => command.WidthCm is not null);
+        RuleFor(command => command.WidthCm!.Value).Must(value => HasAtMostDecimals(value, 2)).WithMessage("At most 2 decimals.").When(command => command.WidthCm is not null).OverridePropertyName("WidthCm");
         RuleFor(command => command.HeightCm).GreaterThan(0).LessThanOrEqualTo(MaxSizeCm).When(command => command.HeightCm is not null);
+        RuleFor(command => command.HeightCm!.Value).Must(value => HasAtMostDecimals(value, 2)).WithMessage("At most 2 decimals.").When(command => command.HeightCm is not null).OverridePropertyName("HeightCm");
         RuleFor(command => command.Compartments).InclusiveBetween(1, 999).When(command => command.Compartments is not null);
         RuleForEach(command => command.Restrictions!).MustBeAnEnumName<TCommand, EquipmentRestriction>().When(command => command.Restrictions is not null);
         RuleForEach(command => command.PickingModes!).MustBeAnEnumName<TCommand, PickingMode>().When(command => command.PickingModes is not null);
@@ -72,8 +81,11 @@ public abstract class EquipmentFieldsValidator<TCommand> : AbstractValidator<TCo
         public BasePositionValidator()
         {
             RuleFor(position => position.X).InclusiveBetween(0, MaxPositionM);
+            RuleFor(position => position.X).Must(value => HasAtMostDecimals(value, 3)).WithMessage("At most 3 decimals.");
             RuleFor(position => position.Z).InclusiveBetween(0, MaxPositionM);
+            RuleFor(position => position.Z).Must(value => HasAtMostDecimals(value, 3)).WithMessage("At most 3 decimals.");
             RuleFor(position => position.RotationDeg).GreaterThanOrEqualTo(0).LessThan(360);
+            RuleFor(position => position.RotationDeg).Must(value => HasAtMostDecimals(value, 2)).WithMessage("At most 2 decimals.");
         }
     }
 }
