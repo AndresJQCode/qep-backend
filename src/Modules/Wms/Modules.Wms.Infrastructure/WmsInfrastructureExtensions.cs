@@ -43,6 +43,7 @@ public static class WmsInfrastructureExtensions
         // Spec 2026-12-07 (perfil operativo): las versiones y el lector del historial que alimenta `facts`.
         services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
         services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
+        services.AddScoped<OperatingProfileComposer>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();

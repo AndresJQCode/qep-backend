@@ -1529,6 +1529,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DeleteEquipmentCommand, bool>,
             Modules.Wms.Application.DeleteEquipmentHandler>();
+        // Spec 2026-12-07 (perfil operativo): la lectura entera del asistente y lo que QEP calcula del historial.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.GetOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileFactsQuery, Modules.Wms.Application.OperatingProfileFactsDto>,
+            Modules.Wms.Application.GetOperatingProfileFactsHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
