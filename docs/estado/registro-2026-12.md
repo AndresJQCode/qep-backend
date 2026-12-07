@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-06 — Mergeado a `develop`, sin push: **un `PUT` de equipo que choca con su borrado en paralelo responde 412, no 500**
+  (`FK_team_members_team` traducida; hallazgo de la revisión de `16VCWOo0`, rama `fix/messaging-team-fk-conflict`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **equipos de la bandeja** (CRUD en `/messaging/teams`, permiso `messaging.team.manage`) y
   `teams[]` + `openConversations` en `GET messaging/assignees`; migración aditiva `AddTeams` (rama `feature/messaging-teams`, tarjeta `16VCWOo0`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **el tenant de un distribuidor nace con `catalog` escondido del menú** al aceptar la
