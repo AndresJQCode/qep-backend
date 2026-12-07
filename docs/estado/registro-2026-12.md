@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación asistida por IA y analista de la bodega (WMS)**; la IA sólo propone parámetros y explica, no toca inventario. Merge `6b2ff02a5`,
+  sin gate; sus unitarias, las de arquitectura y 48 de integración pasaron después sobre `f4154a928` (rama `feature/wms-reubicacion-ia`, tarjeta `Db6dkaWs`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **copiar los módulos de un tenant a otro desde la consola de la plataforma** (espejo: prende y apaga), merge `f4154a928`, sin gate:
   `CopyTenantModulesApiTests` no ha corrido (rama `feature/copiar-modulos-tenant`, tarjeta `fnch1xCo`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **rotación, recorrido y clase ABC por ubicación (WMS)** en `GET …/intelligence/bins`, para colorear
