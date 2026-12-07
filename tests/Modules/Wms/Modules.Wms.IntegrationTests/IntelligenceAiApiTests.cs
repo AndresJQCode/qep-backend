@@ -64,7 +64,7 @@ public sealed class IntelligenceAiApiTests
             configure?.Invoke(services);
         });
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         return new World(database, factory, site, CreatePlanner(factory), ai);
     }
 

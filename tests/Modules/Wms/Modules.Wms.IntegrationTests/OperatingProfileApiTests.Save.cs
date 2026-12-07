@@ -117,10 +117,7 @@ public sealed partial class OperatingProfileApiTests
         {
             profile["equipmentIds"] = new[] { cart };
             // Activar pide también quien recoja en la zona del bin: sin zonas elegidas son todas.
-            profile["operators"] = new[]
-            {
-                new { memberId = member, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() },
-            };
+            profile["operators"] = new[] { Picker(member) };
             // Fuera de orden a propósito: los cortes vuelven ascendentes, los tipos de ubicación y las reglas en el orden canónico y
             // los objetivos en el orden que se eligió (es el dato).
             profile["cutoffTimes"] = UnsortedCutoffs;

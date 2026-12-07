@@ -20,7 +20,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
         var before = await InventoryOfAsync(database);
 
@@ -80,7 +80,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
 
         var first = await CalculateAsync(client, site.Warehouse);
@@ -101,7 +101,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
 
         var proposal = await CalculateAsync(client, site.Warehouse, ProposalBody(comfortLevelsOnly: true));
@@ -118,7 +118,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
 
         var proposal = await CalculateAsync(client, site.Warehouse, ProposalBody(sameAisleOnly: true));
@@ -139,7 +139,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory, withLayout: false);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
 
         var response = await client.SendAsync(
@@ -205,7 +205,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
         var key = Guid.NewGuid().ToString();
 
@@ -228,7 +228,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         var other = await CreateWarehouseAsync(site.Setup.Manager, "MED");
         using var client = CreatePlanner(factory);
         var id = (await CalculateAsync(client, site.Warehouse)).GetProperty("id").GetGuid();
@@ -264,7 +264,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var planner = CreatePlanner(factory);
         using var reader = OperatingProfileTestSupport.CreateIntelligenceReader(factory);
         var id = (await CalculateAsync(planner, site.Warehouse)).GetProperty("id").GetGuid();
@@ -284,7 +284,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
         var expired = (await CalculateAsync(client, site.Warehouse)).GetProperty("id").GetGuid();
         var redrawn = (await CalculateAsync(client, site.Warehouse)).GetProperty("id").GetGuid();
@@ -307,7 +307,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         // Cinco mil copias vacías de un bin de la estantería 1, con su código y su ruta.
         await ExecuteAsync(
             database,

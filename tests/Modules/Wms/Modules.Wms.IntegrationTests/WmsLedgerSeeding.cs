@@ -18,7 +18,8 @@ internal sealed record LedgerSetup(
     Guid Transit,
     Guid Receiving,
     Guid BinA,
-    Guid VariantId);
+    Guid VariantId,
+    Guid MemberId);
 
 /// <summary>Lo que necesita toda prueba que escribe al ledger: una bodega con sus virtuales, un bin, una variante y el dueño Self. El
 /// saldo se siembra posteando, no por SQL, salvo donde el brief dice lo contrario.</summary>
@@ -27,7 +28,7 @@ internal static class WmsLedgerSeeding
     public static async Task<LedgerSetup> ArrangeAsync(PostgreSqlContainer database, QepApiFactory factory)
     {
         var manager = CreateManager(factory);
-        await SeedCallerMembershipAsync(factory);
+        var memberId = await SeedCallerMembershipAsync(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         var locations = await ListLocationsAsync(manager, warehouse.Id);
         var bin = await CreateBinAsync(manager, warehouse.Id, "A", "A-01-02");
@@ -52,7 +53,8 @@ internal static class WmsLedgerSeeding
             LocationCoded(LocationCodes.Transit),
             LocationCoded("REC-01"),
             bin.Id,
-            variantId);
+            variantId,
+            memberId);
     }
 
     public static async Task<LedgerPosting> PostAsync(QepApiFactory factory, LedgerBatch batch)

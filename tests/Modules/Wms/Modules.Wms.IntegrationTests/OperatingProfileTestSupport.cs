@@ -65,6 +65,11 @@ internal static class OperatingProfileTestSupport
         return profile;
     }
 
+    /// <summary>Un operario que recoge, sin turno, sin zonas elegidas (son todas) y sin tipos de equipo: el mínimo para que activar no
+    /// bloquee por <c>no_operator_for_zone</c> (D-3).</summary>
+    public static object Picker(Guid memberId) =>
+        new { memberId, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() };
+
     public static HttpRequestMessage SaveRequest(Guid warehouseId, object? profile, bool activate = false, string? key = null, string tenantId = TenantId)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, VersionsUrl(warehouseId, tenantId))
