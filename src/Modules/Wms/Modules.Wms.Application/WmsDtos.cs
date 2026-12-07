@@ -149,7 +149,9 @@ public sealed record UomsDto(IReadOnlyList<UomDto> Items);
 public sealed record UomConversionRequest(string Code, decimal Factor, string? Barcode);
 
 /// <summary>Cuerpo de <c>PUT /variant-profiles/{variantId}</c>. <c>Tracking</c> viaja por nombre (<c>None</c> | <c>Lot</c> |
-/// <c>Serial</c>); <c>Version</c> es 0 cuando el perfil aún no existe y el <c>PUT</c> lo crea (P-8).</summary>
+/// <c>Serial</c>); <c>Version</c> es 0 cuando el perfil aún no existe y el <c>PUT</c> lo crea (P-8). <c>IsFragile</c>, <c>IsBulky</c> y
+/// <c>SpecialHandling</c> (spec 2026-12-07) son <c>bool?</c> a propósito: este record es posicional, y una consola que no los mandara
+/// con un <c>bool</c> a secas los apagaría en cada edición. <c>null</c> conserva el valor guardado; al crear, es <c>false</c>.</summary>
 public sealed record UpdateVariantProfileRequest(
     string BaseUom,
     int BaseUomPrecision,
@@ -163,7 +165,10 @@ public sealed record UpdateVariantProfileRequest(
     string? StorageClass,
     string? DisplayUom,
     IReadOnlyList<UomConversionRequest> Conversions,
-    long Version);
+    long Version,
+    bool? IsFragile = null,
+    bool? IsBulky = null,
+    bool? SpecialHandling = null);
 
 /// <summary>El <c>Id</c> es <c>Guid.Empty</c> mientras el perfil no existe (el default calculado en memoria).</summary>
 public sealed record UomConversionDto(Guid Id, string Code, decimal Factor, string? Barcode);
@@ -192,6 +197,10 @@ public sealed record VariantProfileDto(
     string? DisplayUom,
     IReadOnlyList<UomConversionDto> Conversions,
     bool HasStock,
-    long Version);
+    long Version,
+    // Spec 2026-12-07 (perfil operativo): las marcas de manejo, siempre presentes (false sin fila) para pintar las tres casillas.
+    bool IsFragile,
+    bool IsBulky,
+    bool SpecialHandling);
 
 public sealed record VariantProfilesDto(IReadOnlyList<VariantProfileDto> Items);
