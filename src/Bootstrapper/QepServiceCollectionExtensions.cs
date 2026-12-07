@@ -1527,6 +1527,15 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.RecommendRelocationCommand, Modules.Wms.Application.RelocationRecommendationDto>,
             Modules.Wms.Application.RecommendRelocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExplainRelocationProposalCommand, Modules.Wms.Application.RelocationExplanationDto>,
+            Modules.Wms.Application.ExplainRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AskIntelligenceQuestionCommand, Modules.Wms.Application.IntelligenceAnswerDto>,
+            Modules.Wms.Application.AskIntelligenceQuestionHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListIntelligenceAiLogQuery, Modules.Wms.Application.IntelligenceAiLogPage>,
+            Modules.Wms.Application.ListIntelligenceAiLogHandler>();
         // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,

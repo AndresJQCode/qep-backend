@@ -11,7 +11,7 @@ namespace Modules.Wms.UnitTests;
 /// la autorización, el puerto de IA, las transacciones, el registro y la auditoría.
 /// </summary>
 internal sealed class IntelligenceAiWorld : IWarehouseAiAnalyst, IIntelligenceAiRequestRepository, IWmsUnitOfWork, IWmsAuditRecorder,
-    IExecutionContext, IClock, IMembershipDirectory
+    IExecutionContext, IClock, IMembershipDirectory, IRelocationProposalRepository, IWmsCatalogReader
 {
     public const string Recommended =
         """
@@ -191,6 +191,51 @@ internal sealed class IntelligenceAiWorld : IWarehouseAiAnalyst, IIntelligenceAi
 
         return stores;
     }
+
+    public RelocationProposal? Proposal { get; set; }
+
+    /// <summary>Un borrador calculado sobre el plano y el perfil de <see cref="Stores"/>, con un movimiento.</summary>
+    public RelocationProposal Draft()
+    {
+        Proposal = RelocationProposal.CreateDraft(
+            Guid.CreateVersion7(), Tenant, WarehouseKey, RelocationObjective.LessTravel, RelocationScope.All, 10,
+            new RelocationRules(false, false), 3, 4, UtcNow.AddDays(-90), UtcNow, 10, "Packing",
+            new RelocationMetrics(90m, 1m, 0m), new RelocationMetrics(10m, 0.5m, 50m),
+            [
+                RelocationMove.Create(
+                    1, RelocationTestData.OwnerId(1), RelocationTestData.VariantId(1), RelocationTestData.BinId(1),
+                    RelocationTestData.BinId(2), "A", pickLines: 4, [new RelocationMoveLine(null, 5m)], rejection: null,
+                    savedMetersPerDay: 12m),
+            ],
+            Member, UtcNow);
+        return Proposal;
+    }
+
+    public RelocationComposer Composer(IWarehouseLayoutReadStore layouts) => new(layouts, this);
+
+    public Task<RelocationProposal?> FindUntrackedAsync(
+        Guid tenantId, Guid warehouseId, Guid id, CancellationToken cancellationToken)
+    {
+        Log.Add("proposal");
+        return Task.FromResult(
+            Proposal is { } found && found.TenantId == tenantId && found.WarehouseId == warehouseId && found.Id == id ? found : null);
+    }
+
+    void IRelocationProposalRepository.Add(RelocationProposal proposal) => throw new NotSupportedException();
+
+    Task<RelocationProposal?> IRelocationProposalRepository.FindAsync(
+        Guid tenantId, Guid warehouseId, Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>([]);
+
+    public Task<WmsVariantPage> SearchVariantsAsync(
+        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken ct) => throw new NotSupportedException();
 
     // Sólo registra: la regla de tenant, permiso y módulo se prueba por HTTP.
     private sealed class LoggingAuthorization(IntelligenceAiWorld world) : WmsAuthorization(null!)

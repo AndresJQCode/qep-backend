@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
@@ -87,7 +85,7 @@ public sealed class IntelligenceAiRunner(
             _ => (IntelligenceAiStatus.ProviderFailed, result.Reason ?? IntelligenceAiErrorCodes.AiProviderFailed),
         };
 
-        await CompleteAsync(call, id, status, answer is null ? null : Stored(answer), errorCode, result);
+        await CompleteAsync(call, id, status, answer is null ? null : IntelligenceAiStoredAnswer.Write(answer), errorCode, result);
 
         return status switch
         {
@@ -162,14 +160,6 @@ public sealed class IntelligenceAiRunner(
             },
             now);
         await unitOfWork.SaveChangesAsync(CancellationToken.None);
-    }
-
-    // «El DTO mostrado, sin AiRequestId» (§7.1): el id es el de la fila.
-    private static string Stored<TAnswer>(TAnswer answer)
-    {
-        var node = JsonSerializer.SerializeToNode(answer, JsonSerializerOptions.Web)!.AsObject();
-        node.Remove("aiRequestId");
-        return node.ToJsonString();
     }
 
     private static WmsDomainException Unavailable() => new(
