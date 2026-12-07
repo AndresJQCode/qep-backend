@@ -121,7 +121,7 @@ internal sealed partial class AppHub : Hub
         _connections.Register(Context.ConnectionId, tenantId, memberId.Value);
         try
         {
-            _memberPresence.Connected(tenantId, memberId.Value);
+            _memberPresence.Connected(tenantId, memberId.Value, Context.ConnectionId);
         }
         catch (Exception failure)
         {
@@ -152,7 +152,7 @@ internal sealed partial class AppHub : Hub
                 try
                 {
                     // After the removal above, so HasMember sees the member's other tabs.
-                    _memberPresence.Disconnected(tenantId, memberId);
+                    _memberPresence.Disconnected(tenantId, memberId, Context.ConnectionId);
                 }
                 catch (Exception failure)
                 {

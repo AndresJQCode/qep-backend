@@ -172,14 +172,14 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
         public void Open(string connectionId, Guid tenantId, Guid memberId)
         {
             _connections.Register(connectionId, tenantId, memberId);
-            Presence.Connected(tenantId, memberId);
+            Presence.Connected(tenantId, memberId, connectionId);
         }
 
         /// <summary>What the hub does on disconnect: drop from the registry first, so <c>HasMember</c> sees the other tabs.</summary>
         public void Close(string connectionId, Guid tenantId, Guid memberId)
         {
             _connections.Remove(connectionId);
-            Presence.Disconnected(tenantId, memberId);
+            Presence.Disconnected(tenantId, memberId, connectionId);
         }
 
         public async ValueTask DisposeAsync()

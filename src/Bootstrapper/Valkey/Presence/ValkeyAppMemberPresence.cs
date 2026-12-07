@@ -16,7 +16,7 @@ internal sealed class ValkeyAppMemberPresence(
     ValkeyGateway gateway,
     TimeProvider time) : IAppMemberPresence
 {
-    public void Connected(Guid tenantId, Guid memberId)
+    public void Connected(Guid tenantId, Guid memberId, string connectionId)
     {
         var key = ValkeyKeys.AppOnline(tenantId);
         var score = ValkeyPresence.ScoreOf(time.GetUtcNow());
@@ -32,7 +32,7 @@ internal sealed class ValkeyAppMemberPresence(
             CancellationToken.None);
     }
 
-    public void Disconnected(Guid tenantId, Guid memberId)
+    public void Disconnected(Guid tenantId, Guid memberId, string connectionId)
     {
         if (connections.HasMember(tenantId, memberId))
         {
@@ -59,4 +59,8 @@ internal sealed class ValkeyAppMemberPresence(
             ? attempt.Value is { } score && score > cutoff
             : await local.IsConnectedAsync(tenantId, memberId, cancellationToken).ConfigureAwait(false);
     }
+
+    // Completed with the shared active key in the spec 2026-12-07 task 4; until then it answers from this pod.
+    public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        local.IsActiveAsync(tenantId, memberId, cancellationToken);
 }
