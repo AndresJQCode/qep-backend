@@ -153,6 +153,14 @@ public sealed class LayoutWriteValidatorTests
     public void AnInvalidPatternIsReportedOnCodePattern(string pattern) =>
         AssertKey(Validate(Block() with { CodePattern = pattern }), "CodePattern");
 
+    [Fact]
+    public void APatternLongerThanItsLimitIsReportedOnCodePattern()
+    {
+        // Un código de ubicación tiene 32 caracteres: un patrón enorme sólo armaría miles de códigos enormes antes de decir que no sirven.
+        AssertKey(Validate(Block() with { CodePattern = new string('A', 101) }), "CodePattern");
+        Assert.True(Validate(Block() with { CodePattern = new string('A', 100) }).IsValid);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("storage")]

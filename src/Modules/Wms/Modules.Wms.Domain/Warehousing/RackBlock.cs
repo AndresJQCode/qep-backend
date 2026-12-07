@@ -80,6 +80,10 @@ public sealed class RackBlockCodePattern
 {
     public const string DefaultPattern = "{aisle}-{side}{rack}-{bay}-{level}-{position}";
 
+    /// <summary>El largo máximo de un patrón: un código de ubicación tiene 32 caracteres, así que uno más largo sólo armaría miles de códigos
+    /// enormes antes de rechazarlos.</summary>
+    public const int MaxLength = 100;
+
     public const string AisleToken = "aisle";
     public const string SideToken = "side";
     public const string RackToken = "rack";

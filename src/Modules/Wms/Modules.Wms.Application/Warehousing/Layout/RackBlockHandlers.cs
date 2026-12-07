@@ -61,6 +61,7 @@ public sealed class RackBlockRequestValidator : AbstractValidator<RackBlockReque
         });
 
         RuleFor(request => request.CodePattern)
+            .MaximumLength(RackBlockCodePattern.MaxLength)
             .Must(pattern => RackBlockCodePattern.TryParse(pattern, out _))
             .WithMessage("El patrón sólo admite {aisle}, {side}, {rack}, {bay}, {level} y {position}, con cada llave cerrada.");
     }
