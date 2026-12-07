@@ -393,6 +393,7 @@ public sealed class WarehouseLayoutWriteApiTests
         var preview = await JsonOfAsync(response);
         // 1 pasillo + 4 estanterías + 4·3 niveles + 4·3·2·2 bins.
         Assert.Equal(65, preview.GetProperty("locationCount").GetInt64());
+        Assert.Equal(48, preview.GetProperty("binCount").GetInt64());
         Assert.Equal(
             ["A01-I01-01-1-1", "A01-I01-01-1-2", "A01-I01-02-1-1", "A01-I01-02-1-2", "A01-I01-01-2-1"],
             preview.GetProperty("sampleCodes").EnumerateArray().Select(code => code.GetString()));
@@ -472,6 +473,7 @@ public sealed class WarehouseLayoutWriteApiTests
         var preview = await JsonOfAsync(response);
         // 1 pasillo + 20 estanterías + 200 niveles + 6 000 bins: no se arma ni un código.
         Assert.Equal(6221, preview.GetProperty("locationCount").GetInt64());
+        Assert.Equal(6000, preview.GetProperty("binCount").GetInt64());
         Assert.Empty(preview.GetProperty("sampleCodes").EnumerateArray());
         Assert.Empty(ElementsOf(preview));
         var conflict = Assert.Single(preview.GetProperty("conflicts").EnumerateArray());
@@ -544,6 +546,7 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
         var preview = await JsonOfAsync(response);
         Assert.Equal(66, preview.GetProperty("locationCount").GetInt64());
+        Assert.Equal(48, preview.GetProperty("binCount").GetInt64());
         Assert.Empty(preview.GetProperty("conflicts").EnumerateArray());
         var elements = ElementsOf(preview);
         Assert.Equal(5, elements.Count);
