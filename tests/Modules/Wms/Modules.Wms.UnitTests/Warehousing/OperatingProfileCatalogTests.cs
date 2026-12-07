@@ -21,7 +21,8 @@ public sealed class OperatingProfileCatalogTests
     {
         AssertUnique(OperatingProfileCatalog.RuleGroups);
         AssertUnique([.. OperatingProfileCatalog.Rules.Select(rule => rule.Key)]);
-        Assert.Equal(9, OperatingProfileCatalog.Rules.Count);
+        Assert.Equal(16, OperatingProfileCatalog.Rules.Count);
+        Assert.Equal(6, OperatingProfileCatalog.RuleGroups.Count);
         Assert.All(OperatingProfileCatalog.Rules, rule => Assert.Contains(rule.Group, OperatingProfileCatalog.RuleGroups));
         Assert.All(OperatingProfileCatalog.RuleGroups, group => Assert.Contains(OperatingProfileCatalog.Rules, rule => rule.Group == group));
     }
@@ -48,6 +49,173 @@ public sealed class OperatingProfileCatalogTests
             Assert.Equal(keys.Order(StringComparer.Ordinal), texts.Keys.Order(StringComparer.Ordinal));
             Assert.All(keys, key => Assert.False(string.IsNullOrWhiteSpace(texts[key])));
         }
+
+        Assert.All(OperatingProfileCatalogTexts.RuleGroupNotes, note =>
+        {
+            Assert.Contains(note.Key, OperatingProfileCatalog.RuleGroups);
+            Assert.False(string.IsNullOrWhiteSpace(note.Value));
+        });
+        Assert.All(OperatingProfileCatalogTexts.RuleSummaries, summary =>
+        {
+            Assert.Contains(OperatingProfileCatalog.Rules, rule => rule.Key == summary.Key);
+            Assert.False(string.IsNullOrWhiteSpace(summary.Value));
+        });
+    }
+
+    private static void AssertCatalog(
+        IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> texts, params (string Key, string Text)[] expected)
+    {
+        Assert.Equal(expected.Select(item => item.Key), keys);
+        Assert.Equal(expected.Select(item => item.Text), keys.Select(key => texts[key]));
+    }
+
+    [Fact]
+    public void GoalsAreTheSevenOfTheMockupInItsOrder() =>
+        AssertCatalog(
+            OperatingProfileCatalog.Goals,
+            OperatingProfileCatalogTexts.Goals,
+            ("MeetCutoffs", "Cumplir los horarios de despacho"),
+            ("ShortenPickingTime", "Reducir el tiempo total de picking"),
+            ("ShortenTravel", "Reducir la distancia recorrida"),
+            ("MoreLinesPerHour", "Recoger más líneas por hora"),
+            ("BalanceWorkload", "Equilibrar la carga entre operarios"),
+            ("ShortenSortingTime", "Reducir el tiempo de clasificación"),
+            ("ReduceAisleCongestion", "Reducir la congestión en los pasillos"));
+
+    [Fact]
+    public void RuleGroupsAreTheSixOfTheMockupWithTheirNotes()
+    {
+        AssertCatalog(
+            OperatingProfileCatalog.RuleGroups,
+            OperatingProfileCatalogTexts.RuleGroups,
+            ("Combine", "Pedidos que no se combinan en un mismo grupo"),
+            ("Carry", "Productos que no viajan juntos"),
+            ("Priority", "Pedidos con prioridad especial"),
+            ("Release", "Liberar un grupo incompleto cuando"),
+            ("Lot", "Lote, vencimiento y manipulación"),
+            ("Replan", "Interrumpir o replanificar una tarea cuando"));
+
+        Assert.Equal(["Carry", "Combine"], OperatingProfileCatalogTexts.RuleGroupNotes.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("Incluye transportadora y destino.", OperatingProfileCatalogTexts.RuleGroupNotes["Combine"]);
+        Assert.Equal("Usa las marcas del paso 3.", OperatingProfileCatalogTexts.RuleGroupNotes["Carry"]);
+    }
+
+    [Fact]
+    public void RulesAreTheSixteenOfTheMockupInOrder()
+    {
+        var expected = new (string Key, string Group, string Text, string? Summary)[]
+        {
+            ("NoMixWholesale", "Combine", "Mayorista con otros tipos de pedido", "Mayorista no se mezcla con otros tipos"),
+            ("NoMixCarriers", "Combine", "Pedidos de transportadoras distintas", "Un grupo, una transportadora"),
+            ("NoMixCutoffs", "Combine", "Pedidos de cortes de despacho distintos", "Un grupo, un corte de despacho"),
+            ("NoMixLocalAndOutOfTown", "Combine", "Pedidos de fuera de la ciudad con pedidos locales", "Locales y de fuera de la ciudad van aparte"),
+            ("NoFragileWithBulky", "Carry", "Frágiles con voluminosos", "Frágiles y voluminosos nunca juntos"),
+            ("SpecialHandlingAlone", "Carry", "Manipulación especial con otros productos", "Manipulación especial viaja aparte"),
+            ("UrgentOrdersFirst", "Priority", "Los urgentes van primero", "Urgentes primero"),
+            ("WholesaleAppointmentBeforeCutoff", "Priority", "Mayorista con cita de entrega va antes de su corte", "Mayorista con cita antes de su corte"),
+            ("ReleaseOnMaxWait", "Release", "Se cumple el tiempo máximo de espera", null),
+            ("ReleaseNearCutoff", "Release", "Falta poco para el corte de despacho", null),
+            ("ReleaseOnIdleOperator", "Release", "Hay un operario libre y pedidos esperando", null),
+            ("StrictFefo", "Lot", "Respetar FEFO aunque alargue el recorrido", "FEFO siempre, aunque alargue el recorrido"),
+            ("OneLotPerProductPerOrder", "Lot", "No mezclar lotes de un producto en un mismo pedido", "Un solo lote por producto en cada pedido"),
+            ("ReplanOnUrgentOrder", "Replan", "Entra un pedido urgente", null),
+            ("ReplanOnShortLocation", "Replan", "Una ubicación no tiene las unidades esperadas", null),
+            ("ReplanOnCancelledOrder", "Replan", "Se cancela un pedido del grupo", null),
+        };
+
+        Assert.Equal(
+            expected.Select(item => new OperatingProfileRule(item.Key, item.Group)),
+            OperatingProfileCatalog.Rules);
+        Assert.Equal(expected.Select(item => item.Text), expected.Select(item => OperatingProfileCatalogTexts.Rules[item.Key]));
+        Assert.Equal(10, OperatingProfileCatalogTexts.RuleSummaries.Count);
+        Assert.Equal(
+            expected.Select(item => item.Summary),
+            expected.Select(item => OperatingProfileCatalogTexts.RuleSummaries.GetValueOrDefault(item.Key)));
+    }
+
+    [Fact]
+    public void SplitPoliciesPutTheDefaultFirst() =>
+        AssertCatalog(
+            OperatingProfileCatalog.SplitPolicies,
+            OperatingProfileCatalogTexts.SplitPolicies,
+            ("SplitAny", "Se pueden dividir"),
+            ("KeepAllWhole", "Ninguno se divide"),
+            ("KeepWholesaleWhole", "Sólo mayorista no se divide"));
+
+    [Fact]
+    public void IdMethodsPutTheLabelFirst() =>
+        AssertCatalog(
+            OperatingProfileCatalog.IdMethods,
+            OperatingProfileCatalogTexts.IdMethods,
+            ("PrintedLabel", "Etiqueta del pedido"),
+            ("ContainerBarcode", "Placa del contenedor"),
+            ("NumberedPosition", "Posición numerada"));
+
+    [Fact]
+    public void ChecksFollowTheMockup() =>
+        AssertCatalog(
+            OperatingProfileCatalog.Checks,
+            OperatingProfileCatalogTexts.Checks,
+            ("ScanEachUnit", "Leer cada unidad al clasificar"),
+            ("CountUnits", "Confirmar las cantidades de cada pedido"),
+            ("CheckLotAndExpiry", "Revisar lote y vencimiento"),
+            ("OnlyCompleteOrders", "Pasar a empaque sólo pedidos completos"));
+
+    [Fact]
+    public void PickingModeTextsFollowTheMockup() =>
+        AssertCatalog(
+            OperatingProfileCatalog.PickingModes,
+            OperatingProfileCatalogTexts.PickingModes,
+            ("SingleOrder", "Pedido por pedido"),
+            ("BatchSortAfter", "Agrupado, clasificando después"),
+            ("BatchSortOnCart", "Agrupado, clasificando en el equipo"));
+
+    [Fact]
+    public void AllocationsOfferFifoFirstThenNoRule() =>
+        AssertCatalog(
+            OperatingProfileCatalog.Allocations,
+            OperatingProfileCatalogTexts.Allocations,
+            ("Fifo", "FIFO: primero lo más antiguo"),
+            ("NearestLocation", "Sin regla: la ubicación más cercana"));
+
+    [Fact]
+    public void FactSourcesKeepTheirKeysWithShortTexts() =>
+        AssertCatalog(
+            OperatingProfileCatalog.FactSources,
+            OperatingProfileCatalogTexts.FactSources,
+            ("OutboundOrders", "Historial de pedidos · 90 días"),
+            ("PickTasks", "Tareas de picking · 90 días"));
+
+    /// <summary>Una clave retirada no se vuelve a usar con otro significado, en ningún catálogo del perfil: las versiones guardadas la
+    /// siguen trayendo.</summary>
+    [Fact]
+    public void RetiredKeysAreNoLongerOffered()
+    {
+        string[] retired =
+        [
+            "UrgentFirst", "PickAccuracy", "CompleteOrders", "UseEquipmentCapacity",
+            "Products", "Equipment", "Staff", "Orders",
+            "NoFragileUnderHeavy", "SpecialHandlingByQualifiedStaff", "RespectEquipmentCapacity", "RespectEquipmentRestrictions",
+            "OperatorsOnlyInTheirZones", "OperatorsOnlyWithTheirEquipment", "UrgentNeverWaitsForGroup", "NoGroupPastCutoff",
+            "KeepUrgentWhole",
+            "PositionColor", "PutToLight",
+            "WeighOrder", "PhotoOfOrder", "SupervisorReview",
+            "Fefo",
+        ];
+        string[] offered =
+        [
+            .. OperatingProfileCatalog.Goals,
+            .. OperatingProfileCatalog.RuleGroups,
+            .. OperatingProfileCatalog.Rules.Select(rule => rule.Key),
+            .. OperatingProfileCatalog.SplitPolicies,
+            .. OperatingProfileCatalog.IdMethods,
+            .. OperatingProfileCatalog.Checks,
+            .. OperatingProfileCatalog.PickingModes,
+            .. OperatingProfileCatalog.Allocations,
+            .. OperatingProfileCatalog.FactSources,
+        ];
+
+        Assert.Empty(retired.Intersect(offered, StringComparer.Ordinal));
     }
 
     [Fact]
