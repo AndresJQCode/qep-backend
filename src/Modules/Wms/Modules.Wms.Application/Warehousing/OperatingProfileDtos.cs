@@ -41,6 +41,9 @@ public sealed record OperatingProfileActiveDto(
 /// <summary>
 /// Misma forma que el cuerpo: la pantalla precarga el borrador con lo que lee y lo devuelve tal cual. Las listas vuelven siempre
 /// (vacías, nunca null) y en el orden que se guardó (cortes ascendentes, objetivos en el orden elegido).
+/// <para>Lo que sale es lo guardado llevado al catálogo vigente: una clave retirada se cae (reglas y validaciones), los objetivos se
+/// completan con los que falten y una opción retirada pasa a la de defecto. Como la pantalla devuelve el borrador tal cual, una clave
+/// que ya no se ofrece la dejaría con un 422 que no puede corregir. Lo guardado no se toca.</para>
 /// </summary>
 public sealed record OperatingProfileSettingsDto(
     OperatingProfileOverridesDto Overrides,
