@@ -59,6 +59,7 @@ public sealed class SaveOperatingProfileVersionHandler(
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
         var settings = await drafts.ValidateAsync(command.TenantId, warehouse, command.Profile, cancellationToken);
+        var fingerprint = OperatingProfileFingerprint.Of(settings);
         if (command.Activate)
         {
             await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, settings, cancellationToken);
@@ -70,7 +71,15 @@ public sealed class SaveOperatingProfileVersionHandler(
         var number = await versions.MaxNumberAsync(command.TenantId, command.WarehouseId, cancellationToken) + 1;
         var now = clock.UtcNow;
         var version = OperatingProfileVersion.Save(
-            Guid.CreateVersion7(), command.TenantId, command.WarehouseId, number, settings, member, now);
+            Guid.CreateVersion7(),
+            command.TenantId,
+            command.WarehouseId,
+            number,
+            settings,
+            fingerprint,
+            SimulationAssumptions.EngineVersion,
+            member,
+            now);
 
         int? previousNumber = null;
         if (command.Activate)

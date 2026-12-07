@@ -185,7 +185,8 @@ public sealed partial class OperatingProfileApiTests
             "KeepUrgentWhole",
             OperatingProfileCatalog.Goals);
         var now = DateTimeOffset.UtcNow;
-        var version = OperatingProfileVersion.Save(Guid.CreateVersion7(), Guid.Parse(TenantId), warehouse.Id, 1, old, member, now);
+        var version = OperatingProfileVersion.Save(
+            Guid.CreateVersion7(), Guid.Parse(TenantId), warehouse.Id, 1, old, "PRM-ABC123", "1.0.0", member, now);
         version.Activate(member, now);
         await using (var scope = factory.Services.CreateAsyncScope())
         {

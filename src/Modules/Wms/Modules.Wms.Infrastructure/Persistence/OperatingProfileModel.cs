@@ -35,6 +35,11 @@ internal static class OperatingProfileModel
                 + "OR (status = 'Active' AND activated_at IS NOT NULL AND activated_by IS NOT NULL AND superseded_at IS NULL AND superseded_by IS NULL) "
                 + "OR (status = 'Superseded' AND activated_at IS NOT NULL AND activated_by IS NOT NULL AND superseded_at IS NOT NULL AND superseded_by IS NOT NULL)");
             table.HasCheckConstraint("CK_operating_profile_versions_profile", "jsonb_typeof(profile) = 'object'");
+            // Las dos juntas o ninguna: las filas anteriores (y las de un pod viejo durante el rollout) las dejan en NULL.
+            table.HasCheckConstraint(
+                "CK_operating_profile_versions_fingerprint",
+                "(profile_fingerprint IS NULL AND engine_version IS NULL) "
+                + "OR (profile_fingerprint ~ '^PRM-[0-9A-F]{6}$' AND engine_version <> '')");
         });
         version.HasKey(value => value.Id);
         version.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
@@ -54,6 +59,8 @@ internal static class OperatingProfileModel
                     (left, right) => JsonSerializer.Serialize(left, JsonOptions) == JsonSerializer.Serialize(right, JsonOptions),
                     settings => JsonSerializer.Serialize(settings, JsonOptions).GetHashCode(StringComparison.Ordinal),
                     settings => JsonSerializer.Deserialize<OperatingProfileSettings>(JsonSerializer.Serialize(settings, JsonOptions), JsonOptions)!));
+        version.Property(value => value.ProfileFingerprint).HasColumnName("profile_fingerprint").HasMaxLength(10);
+        version.Property(value => value.EngineVersion).HasColumnName("engine_version").HasMaxLength(16);
         version.Property(value => value.CreatedBy).HasColumnName("created_by");
         version.Property(value => value.CreatedAt).HasColumnName("created_at");
         version.Property(value => value.ActivatedBy).HasColumnName("activated_by");

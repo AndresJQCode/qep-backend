@@ -18,6 +18,8 @@ public sealed record OperatingProfileDto(
 /// <summary>
 /// Una fila de la lista del paso 10, de la más nueva a la más vieja. Los nombres los resuelve el servidor (la pantalla no ve
 /// membresías). <c>SupersededAt</c>/<c>SupersededByName</c> dicen quién y cuándo la reemplazó; <c>ActivatedByName</c>, quién la activó.
+/// <c>Fingerprint</c> y <c>EngineVersion</c> los calcula el servidor al guardar (la pantalla no sabe calcular la huella) y son
+/// <c>null</c> en las versiones guardadas antes de ellos.
 /// </summary>
 public sealed record OperatingProfileVersionDto(
     int Number,
@@ -27,9 +29,12 @@ public sealed record OperatingProfileVersionDto(
     DateTimeOffset? ActivatedAt,
     string? ActivatedByName,
     DateTimeOffset? SupersededAt,
-    string? SupersededByName);
+    string? SupersededByName,
+    string? Fingerprint,
+    string? EngineVersion);
 
-/// <summary>La versión activa con su perfil: sin él el asistente no podría precargar los pasos.</summary>
+/// <summary>La versión activa con su perfil: sin él el asistente no podría precargar los pasos. <c>Fingerprint</c> y
+/// <c>EngineVersion</c> como en <see cref="OperatingProfileVersionDto"/>.</summary>
 public sealed record OperatingProfileActiveDto(
     int Number,
     string Status,
@@ -37,7 +42,9 @@ public sealed record OperatingProfileActiveDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ActivatedAt,
     string? ActivatedByName,
-    OperatingProfileSettingsDto Profile);
+    OperatingProfileSettingsDto Profile,
+    string? Fingerprint,
+    string? EngineVersion);
 
 /// <summary>
 /// Misma forma que el cuerpo: la pantalla precarga el borrador con lo que lee y lo devuelve tal cual. Las listas vuelven siempre

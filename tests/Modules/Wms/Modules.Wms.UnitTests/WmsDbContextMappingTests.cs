@@ -97,8 +97,16 @@ public sealed class WmsDbContextMappingTests
         Assert.Equal(["tenant_id", "warehouse_id"], active.Properties.Select(property => property.GetColumnName()));
 
         var checks = version.GetCheckConstraints().Select(check => check.Name ?? string.Empty).Order(StringComparer.Ordinal).ToArray();
+        var fingerprint = version.FindProperty(nameof(OperatingProfileVersion.ProfileFingerprint))!;
+        Assert.Equal(
+            ("profile_fingerprint", "character varying(10)", true),
+            (fingerprint.GetColumnName(), fingerprint.GetColumnType(), fingerprint.IsNullable));
+        var engine = version.FindProperty(nameof(OperatingProfileVersion.EngineVersion))!;
+        Assert.Equal(
+            ("engine_version", "character varying(16)", true), (engine.GetColumnName(), engine.GetColumnType(), engine.IsNullable));
         Assert.Equal(
             [
+                "CK_operating_profile_versions_fingerprint",
                 "CK_operating_profile_versions_number",
                 "CK_operating_profile_versions_profile",
                 "CK_operating_profile_versions_stamps",

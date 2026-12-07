@@ -39,7 +39,9 @@ public sealed class OperatingProfileComposer(
                     active.CreatedAt,
                     active.ActivatedAt,
                     NameOf(active.ActivatedBy),
-                    OperatingProfileMapper.ToDto(active.Profile)),
+                    OperatingProfileMapper.ToDto(active.Profile),
+                    active.ProfileFingerprint,
+                    active.EngineVersion),
             [.. versions.Select(version => new OperatingProfileVersionDto(
                 version.Number,
                 version.Status.ToString(),
@@ -48,7 +50,9 @@ public sealed class OperatingProfileComposer(
                 version.ActivatedAt,
                 NameOf(version.ActivatedBy),
                 version.SupersededAt,
-                NameOf(version.SupersededBy)))],
+                NameOf(version.SupersededBy),
+                version.ProfileFingerprint,
+                version.EngineVersion))],
             Catalogs(),
             OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt));
     }

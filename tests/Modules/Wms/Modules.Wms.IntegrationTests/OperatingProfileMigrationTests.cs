@@ -128,4 +128,60 @@ public sealed class OperatingProfileMigrationTests
         await Assert.ThrowsAnyAsync<Exception>(() => ExecuteAsync(
             database, Insert, ("id", Guid.CreateVersion7()), ("t", tenant), ("w", Guid.CreateVersion7()), ("n", 1), ("by", Guid.CreateVersion7())));
     }
+
+    /// <summary><c>AddOperatingProfileFingerprint</c> (spec 2026-12-07 de la simulación §2.10): dos columnas nulables y un <c>CHECK</c> que
+    /// las filas de antes (y las que escriba un pod viejo durante el rollout) cumplen.</summary>
+    [Fact]
+    public async Task TheFingerprintMigrationOnlyAddsNullableColumns()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        using var client = OperatingProfileTestSupport.CreateIntelligenceReader(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+
+        Assert.Equal(
+            "engine_version:character varying:16:YES|profile_fingerprint:character varying:10:YES",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT string_agg(column_name || ':' || data_type || ':' || character_maximum_length || ':' || is_nullable, '|' ORDER BY column_name)
+                FROM information_schema.columns
+                WHERE table_schema = 'wms' AND table_name = 'operating_profile_versions'
+                  AND column_name IN ('profile_fingerprint', 'engine_version')
+                """));
+        Assert.Contains("FK_operating_profile_versions_warehouse", await ScalarAsync<string>(database, TableConstraints), StringComparison.Ordinal);
+
+        // Como la dejaría un pod viejo: sin las columnas nuevas y sin estrategia en el jsonb.
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.operating_profile_versions
+                (id, tenant_id, warehouse_id, number, status, profile, created_by, created_at, activated_by, activated_at, version)
+            VALUES (@id, @t, @w, 1, 'Active',
+                '{"overrides":{},"cutoffTimes":[],"cutoffMarginMin":0,"maxGroupWaitMin":0,"pickFromLocationTypes":["Bin"],"allocation":"Fifo",
+                  "equipmentIds":[],"sorting":null,"operators":[],"rules":[],"splitPolicy":"SplitAny","goals":[]}'::jsonb,
+                @by, now(), @by, now(), 1)
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", Guid.Parse(TenantId)),
+            ("w", warehouse.Id),
+            ("by", Guid.CreateVersion7()));
+
+        var reading = await OperatingProfileTestSupport.ReadProfileAsync(client, warehouse.Id);
+
+        var active = reading.GetProperty("active");
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, active.GetProperty("fingerprint").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, active.GetProperty("engineVersion").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, active.GetProperty("profile").GetProperty("strategy").ValueKind);
+        var version = reading.GetProperty("versions")[0];
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, version.GetProperty("fingerprint").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, version.GetProperty("engineVersion").ValueKind);
+
+        var rejected = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => ExecuteAsync(
+            database, "UPDATE wms.operating_profile_versions SET profile_fingerprint = 'PRM-abc123', engine_version = '1.0.0'"));
+        Assert.Equal("23514", rejected.SqlState);
+        Assert.Equal("CK_operating_profile_versions_fingerprint", rejected.ConstraintName);
+    }
 }

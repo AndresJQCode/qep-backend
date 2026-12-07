@@ -151,7 +151,7 @@ public sealed class RelocationSnapshotLoaderTests
             new OperatingProfileSettings(
                 new OperatingProfileOverrides(null, null, null, null, new ProductClassCounts(0, 1, 2)),
                 [], 0, 0, ["Bin"], "Fefo", [], null, [], [], "SplitAny", [.. OperatingProfileCatalog.Goals]),
-            Guid.CreateVersion7(), Now);
+            "PRM-ABC123", "1.0.0", Guid.CreateVersion7(), Now);
         version.Activate(Guid.CreateVersion7(), Now);
         stores.Active = version;
 
