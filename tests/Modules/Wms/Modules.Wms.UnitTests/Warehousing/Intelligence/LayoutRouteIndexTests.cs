@@ -89,6 +89,17 @@ public sealed class LayoutRouteIndexTests
     }
 
     [Fact]
+    public void TheDepotIsTheCenterOfAStation()
+    {
+        var plan = new PlanBuilder();
+        var packing = plan.Location("PACK-1", LocationKind.Bin, role: LocationRole.Packing);
+        plan.Element(null, 20, 0, width: 2, depth: 2, kind: "Dock", name: "Muelle A");
+        plan.Element(packing, 4, 6, width: 2, depth: 1, kind: "Station");
+
+        Assert.Equal(new RoutePoint(5, 6.5m), plan.Index().Depot);
+    }
+
+    [Fact]
     public void AnAisleGoesFromTheFirstToTheLastOfItsLeaves()
     {
         var plan = new PlanBuilder();

@@ -365,6 +365,19 @@ public sealed class RackBlockPlanTests
     }
 
     [Fact]
+    public void ABlockOverAStationIsOverlap()
+    {
+        var spec = Spec() with { Sides = 1, RacksPerSide = 1 };
+        var station = new LayoutPlacedElement(Guid.NewGuid(), "Mesa 1", LayoutElementKind.Station, new LayoutFootprint(0m, 0m, 1.6m, 0.8m, 0.9m, 0m));
+
+        var conflicts = Check(RackBlockPlan.Create(spec), placed: [station]);
+
+        var conflict = Assert.Single(conflicts);
+        Assert.Equal(WmsErrorCodes.LayoutOverlap, conflict.Code);
+        Assert.Equal(station.Id, conflict.OtherElementId);
+    }
+
+    [Fact]
     public void ABlockThatFitsAndHasFreeCodesHasNoConflicts()
     {
         Assert.Empty(Check(RackBlockPlan.Create(Spec())));

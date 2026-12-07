@@ -109,6 +109,24 @@ public sealed class LayoutBinProjectorTests
     }
 
     [Fact]
+    public void APackingBinOfAStationIsDrawnWithIt()
+    {
+        var zone = Guid.NewGuid();
+        var pack = Guid.NewGuid();
+        var station = Guid.NewGuid();
+
+        var leaves = LayoutBinProjector.Project(
+            [Loc(zone, null, "Z", LocationKind.Zone), Loc(pack, zone, "PACK-1", LocationKind.Bin, LocationRole.Packing, allowsStorage: false)],
+            new Dictionary<Guid, Guid> { [zone] = Guid.NewGuid(), [pack] = station },
+            new Dictionary<Guid, LayoutStockFact>());
+
+        var leaf = Assert.Single(leaves);
+        Assert.Equal(pack, leaf.Location.Id);
+        Assert.Equal(station, leaf.ElementId);
+        Assert.Equal(zone, leaf.ZoneId);
+    }
+
+    [Fact]
     public void TheLevelIsTheOrdinalOfTheLevelAncestorByCodeAndFloorBinsAreLevelOne()
     {
         var w = new Warehouse();
