@@ -53,23 +53,23 @@ internal static class DiagnosisRules
         }
 
         var pickers = OperatingProfileResources.Pickers(profile, input.ActiveMemberIds);
-        if (profile.Rules.Contains(OperatingProfileResources.OperatorsOnlyInTheirZones))
+        // Que un operario sólo recoja en sus zonas es una restricción fija: una zona de picking sin nadie habilitado bloquea siempre.
+        var uncovered = pickLocations
+            .Select(location => index.ZonesOf(location.Id))
+            .Where(chain => chain.Count > 0)
+            .DistinctBy(chain => chain[0])
+            .Where(chain => !pickers.Any(picker => OperatingProfileResources.CoversZone(picker.ZoneLocationIds, chain)))
+            .ToList();
+        foreach (var chain in uncovered)
         {
-            var uncovered = pickLocations
-                .Select(location => index.ZonesOf(location.Id))
-                .Where(chain => chain.Count > 0)
-                .DistinctBy(chain => chain[0])
-                .Where(chain => !pickers.Any(picker => OperatingProfileResources.CoversZone(picker.ZoneLocationIds, chain)));
-            foreach (var chain in uncovered)
-            {
-                Add(
-                    DiagnosisCodes.NoOperatorForZone,
-                    DiagnosisSeverity.Blocking,
-                    6,
-                    new() { ["zoneLocationId"] = chain[0], ["zoneCode"] = byId[chain[0]].Code });
-            }
+            Add(
+                DiagnosisCodes.NoOperatorForZone,
+                DiagnosisSeverity.Blocking,
+                6,
+                new() { ["zoneLocationId"] = chain[0], ["zoneCode"] = byId[chain[0]].Code });
         }
-        else if (pickLocations.Count > 0 && pickers.Count == 0)
+
+        if (uncovered.Count == 0 && pickLocations.Count > 0 && pickers.Count == 0)
         {
             Add(
                 DiagnosisCodes.NoOperatorForZone,

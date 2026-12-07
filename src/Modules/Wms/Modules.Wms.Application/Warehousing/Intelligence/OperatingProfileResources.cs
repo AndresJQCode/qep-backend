@@ -9,7 +9,6 @@ namespace Modules.Wms.Application;
 internal static class OperatingProfileResources
 {
     // Claves de OperatingProfileCatalog.Rules que el cálculo mira.
-    public const string OperatorsOnlyInTheirZones = "OperatorsOnlyInTheirZones";
     public const string UrgentOrdersFirst = "UrgentOrdersFirst";
     public const string NoMixCutoffs = "NoMixCutoffs";
     public const string ReleaseOnMaxWait = "ReleaseOnMaxWait";
