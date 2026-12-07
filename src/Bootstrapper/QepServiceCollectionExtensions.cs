@@ -3628,6 +3628,8 @@ public static class QepServiceCollectionExtensions
                 MessagingPermissions.ResolutionReasonManage,
                 // Spec 2026-10-21 D-H8: el horario decide cuándo atiende el asistente en nombre de la empresa; de fábrica sólo en admin.
                 MessagingPermissions.BusinessHoursManage,
+                // Spec 2026-12-06 D3: los equipos de la bandeja son configuración del negocio; de fábrica sólo en admin.
+                MessagingPermissions.TeamManage,
                 // Spec 2026-10-14 D-T5: las plantillas de WhatsApp se gestionan desde QEP; de fábrica sólo en admin.
                 MessagingPermissions.TemplateManage,
                 // Spec 2026-10-13 D32: el embudo de ventas completo. De núcleo; la capacidad pipeline la revisa cada handler.
@@ -4677,6 +4679,17 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.business_hours", "Horarios de atención", "manage"),
+        });
+        // Spec 2026-12-06 D3: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
+        services.AddSingleton(new PermissionDefinition(
+            MessagingPermissions.TeamManage,
+            "Administrar equipos",
+            "Permite crear, editar y borrar los equipos de la bandeja y elegir quién pertenece a cada uno.",
+            "Messaging",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("messaging.team", "Equipos", "manage"),
         });
         // Spec 2026-10-14 §4.6: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -5840,6 +5853,10 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 MessagingPermissions.BusinessHoursManage,
                 policy => AddPermissionRequirement(policy, MessagingPermissions.BusinessHoursManage))
+            // Spec 2026-12-06: sin esta política, RequireAuthorization(TeamManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
+            .AddPolicy(
+                MessagingPermissions.TeamManage,
+                policy => AddPermissionRequirement(policy, MessagingPermissions.TeamManage))
             // Spec 2026-10-14: sin esta política, RequireAuthorization(TemplateManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
             .AddPolicy(
                 MessagingPermissions.TemplateManage,
