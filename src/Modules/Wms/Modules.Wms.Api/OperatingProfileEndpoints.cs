@@ -26,6 +26,30 @@ internal static class OperatingProfileEndpoints
             .RequireAuthorization(WmsPermissions.IntelligenceRead)
             .Produces<OperatingProfileFactsDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        // IK (spec §5.4): repetir con la misma clave y cuerpo devuelve la respuesta guardada con 200.
+        group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/versions", SaveAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.IntelligenceManage)
+            .Accepts<SaveOperatingProfileRequest>("application/json")
+            .Produces<OperatingProfileDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+    }
+
+    private static async Task<IResult> SaveAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        SaveOperatingProfileRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var dto = await dispatcher.SendAsync(SaveOperatingProfileVersionCommand.From(tenantId, warehouseId, request), cancellationToken);
+        // La lectura entera es el recurso: no hay GET de una versión suelta.
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/warehouses/{warehouseId}/operating-profile", dto);
     }
 
     private static async Task<IResult> GetAsync(

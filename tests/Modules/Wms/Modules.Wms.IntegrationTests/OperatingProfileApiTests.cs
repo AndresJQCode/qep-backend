@@ -7,7 +7,7 @@ using static Modules.Wms.IntegrationTests.WmsApiHarness;
 namespace Modules.Wms.IntegrationTests;
 
 /// <summary>Spec 2026-12-07 (perfil operativo) §9.2: las rutas del perfil operativo de una bodega por HTTP.</summary>
-public sealed class OperatingProfileApiTests
+public sealed partial class OperatingProfileApiTests
 {
     [Fact]
     public async Task AWarehouseWithoutVersionsReadsNullActiveEmptyVersionsAndTheCatalogs()

@@ -93,7 +93,14 @@ public static class WmsAuditActions
         /// <summary>Spec 2026-12-07: el catálogo de tipos de equipo del tenant y los equipos de una bodega.</summary>
         public const string EquipmentType = "wms.equipment_type";
         public const string Equipment = "wms.equipment";
+
+        /// <summary>Spec 2026-12-07 (perfil operativo): una versión del perfil; el id del recurso es el de la versión.</summary>
+        public const string OperatingProfile = "wms.operating_profile";
     }
+
+    // Perfil operativo (spec 2026-12-07 §10). El perfil no va en la auditoría: ya está guardado, inmutable, en la fila de la versión.
+    public const string OperatingProfileSaved = "wms.operating_profile.saved";
+    public const string OperatingProfileActivated = "wms.operating_profile.activated";
 
     // Equipos de picking (spec 2026-12-07 §3.2). La siembra de los seis tipos no se audita (S-3): es una escritura del sistema.
     public const string EquipmentTypeCreated = "wms.equipment_type.created";

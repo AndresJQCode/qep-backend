@@ -44,6 +44,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
         services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
         services.AddScoped<OperatingProfileComposer>();
+        services.AddScoped<OperatingProfileReferences>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
