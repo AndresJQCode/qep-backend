@@ -30,6 +30,10 @@ public interface IMessagingAuditRecorder
     /// misma transacción que el cambio. Siempre una persona.</summary>
     void RecordBusinessHours(Guid tenantId, Guid actorId, string action, Guid scheduleId, DateTimeOffset occurredAt);
 
+    /// <summary>Spec 2026-12-06 §2: crear, editar y borrar un equipo de la bandeja y cambiar quién pertenece, en la misma transacción que el
+    /// cambio. Siempre una persona.</summary>
+    void RecordTeam(Guid tenantId, Guid actorId, string action, Guid teamId, DateTimeOffset occurredAt);
+
     /// <summary>Spec 2026-10-14 §4.6: crear, aprovisionar y borrar una plantilla, en la misma transacción que el espejo. Los cambios de
     /// estado que trae el webhook no se auditan (D-T14). <paramref name="changedFields"/> va a <c>changed_fields</c>: la adopción de una
     /// plantilla externa como de cotización manda <c>["kind"]</c>; <c>null</c> es <c>[]</c>, como el resto del módulo.</summary>
@@ -127,6 +131,12 @@ public static class MessagingAuditActions
     public const string BusinessHoursDuplicated = "messaging.business_hours.duplicated";
     public const string BusinessHoursDefaultSet = "messaging.business_hours.default_set";
     public const string BusinessHoursConnectionsAssigned = "messaging.business_hours.connections_assigned";
+
+    public const string TeamResourceType = "team";
+    public const string TeamCreated = "messaging.team.created";
+    public const string TeamUpdated = "messaging.team.updated";
+    public const string TeamDeleted = "messaging.team.deleted";
+    public const string TeamMembersChanged = "messaging.team.members_changed";
 
     public const string TemplateResourceType = "message_template";
     public const string TemplateCreated = "messaging.template.created";

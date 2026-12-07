@@ -111,6 +111,11 @@ internal static class MessagingApiHarness
 
     public static string BusinessHoursUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/messaging/business-hours";
 
+    /// <summary>Spec 2026-12-06 D3: leer y gestionar los equipos de la bandeja.</summary>
+    public static readonly string[] TeamPermissions = [MessagingPermissions.ConversationRead, MessagingPermissions.TeamManage];
+
+    public static string TeamsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/messaging/teams";
+
     public static string ConversationsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/messaging/conversations";
 
     public static string ConversationUrl(Guid tenantId, Guid conversationId) => $"{ConversationsUrl(tenantId)}/{conversationId}";

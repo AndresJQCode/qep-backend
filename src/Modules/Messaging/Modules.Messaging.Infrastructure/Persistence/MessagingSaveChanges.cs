@@ -68,6 +68,15 @@ internal static class MessagingSaveChanges
             throw new ResourceConflictException(
                 MessagingErrorCodes.BusinessHoursNameTaken, "Another business hours schedule in this tenant already uses that name.", exception);
         }
+        // Spec 2026-12-06 §2: el nombre del equipo repetido (sin distinguir mayúsculas) es 409, como el del horario.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                  string.Equals(postgres.ConstraintName, MessagingDbContext.TeamNameIndex, StringComparison.Ordinal))
+        {
+            throw new ResourceConflictException(
+                MessagingErrorCodes.TeamNameTaken, "Another team in this tenant already uses that name.", exception);
+        }
         catch (DbUpdateException exception)
             when (exception.InnerException is PostgresException postgres &&
                   postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
@@ -224,6 +233,15 @@ internal static class MessagingSaveChanges
                   string.Equals(postgres.ConstraintName, MessagingDbContext.ConnectionBusinessHoursPrimaryKey, StringComparison.Ordinal))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "Another request assigned the connection to a schedule first.", exception);
+        }
+        // Spec 2026-12-06 §2: dos guardados del mismo equipo que agregan a la misma persona insertan los dos su fila y el segundo choca con la
+        // PK (equipo, persona). Pierde el segundo y el cliente reintenta con la versión nueva.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                  string.Equals(postgres.ConstraintName, MessagingDbContext.TeamMembersPrimaryKey, StringComparison.Ordinal))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "Another request changed the members of the team first.", exception);
         }
     }
 
