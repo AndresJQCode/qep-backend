@@ -156,6 +156,50 @@ public sealed class RackBlockPlanTests
     }
 
     [Fact]
+    public void BinCountCountsOnlyTheBins()
+    {
+        var spec = Spec() with { Sides = 1, RacksPerSide = 3, BaysPerRack = 4, Levels = 5, PositionsPerLevel = 2 };
+
+        var plan = RackBlockPlan.Create(spec);
+
+        Assert.Equal(120L, plan.BinCount);
+        Assert.Equal(plan.Nodes.Count(node => node.Kind == LocationKind.Bin), plan.BinCount);
+    }
+
+    [Fact]
+    public void BinCountIgnoresTheNewZone()
+    {
+        var withZone = RackBlockPlan.Create(WithNewZone());
+        var withoutZone = RackBlockPlan.Create(Spec());
+
+        Assert.Equal(withoutZone.BinCount, withZone.BinCount);
+        Assert.Equal(withZone.Nodes.Count(node => node.Kind == LocationKind.Bin), withZone.BinCount);
+        Assert.Equal(withoutZone.LocationCount + 1, withZone.LocationCount);
+    }
+
+    [Fact]
+    public void BinCountIsReportedOverTheCap()
+    {
+        var spec = Spec() with { Sides = 2, RacksPerSide = 10, BaysPerRack = 10, Levels = 10, PositionsPerLevel = 3 };
+
+        var plan = RackBlockPlan.Create(spec);
+
+        Assert.True(plan.IsOverCap);
+        Assert.Empty(plan.Nodes);
+        Assert.Equal(6000L, plan.BinCount);
+    }
+
+    [Fact]
+    public void TheBinCountSaturatesInsteadOfOverflowing()
+    {
+        var spec = Spec() with { RacksPerSide = int.MaxValue, BaysPerRack = int.MaxValue, Levels = int.MaxValue, PositionsPerLevel = int.MaxValue };
+
+        var plan = RackBlockPlan.Create(spec);
+
+        Assert.Equal(long.MaxValue, plan.BinCount);
+    }
+
+    [Fact]
     public void ExactlyTheCapIsNotTooMany()
     {
         // 1 pasillo + 1 estantería + 1 nivel + 4 997 bins = 5 000.

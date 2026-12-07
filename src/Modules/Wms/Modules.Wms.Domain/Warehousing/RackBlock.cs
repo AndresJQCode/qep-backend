@@ -217,6 +217,10 @@ public sealed class RackBlockPlan
     /// zona, saturado en <see cref="long.MaxValue"/> si el producto no cabe.</summary>
     public long LocationCount { get; }
 
+    /// <summary>Cuántas de esas filas son <c>Bin</c> (las posiciones), saturado igual que <see cref="LocationCount"/>. Sale de la especificación y
+    /// no de <see cref="Nodes"/>, así que también vale por encima del tope, donde no se arman nodos.</summary>
+    public long BinCount => Bins(Spec);
+
     public bool IsOverCap => LocationCount > MaxLocations;
 
     /// <summary>Las ubicaciones en orden padre → hijo (la zona nueva primero, si la hay; después el pasillo). Vacío si pasa del tope: no se arman
@@ -245,12 +249,15 @@ public sealed class RackBlockPlan
     public static long Count(RackBlockSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var racks = Multiply(spec.Sides, spec.RacksPerSide);
-        var levels = Multiply(racks, spec.Levels);
-        var bins = Multiply(Multiply(levels, spec.BaysPerRack), spec.PositionsPerLevel);
         // El pasillo, y la zona si se crea.
-        return Add(Add(Add(spec.NewZoneCode is null ? 1 : 2, racks), levels), bins);
+        return Add(Add(Add(spec.NewZoneCode is null ? 1 : 2, Racks(spec)), LevelRows(spec)), Bins(spec));
     }
+
+    private static long Racks(RackBlockSpec spec) => Multiply(spec.Sides, spec.RacksPerSide);
+
+    private static long LevelRows(RackBlockSpec spec) => Multiply(Racks(spec), spec.Levels);
+
+    private static long Bins(RackBlockSpec spec) => Multiply(Multiply(LevelRows(spec), spec.BaysPerRack), spec.PositionsPerLevel);
 
     public static RackBlockPlan Create(RackBlockSpec spec)
     {
