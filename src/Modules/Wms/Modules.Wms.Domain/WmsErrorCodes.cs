@@ -285,4 +285,10 @@ public static class WmsErrorCodes
 
     /// <summary>404 (DV-7): un número que no es una versión de esta bodega, por <c>ResourceNotFoundException</c> en Application.</summary>
     public const string OperatingProfileVersionNotFound = "wms.operating_profile.version_not_found";
+
+    // Diagnóstico y simulación (spec 2026-12-07 §3.4). Los cuatro son 422; has_blocking_findings y too_large llevan extensiones.
+    public const string OperatingProfileHasBlockingFindings = "wms.operating_profile.has_blocking_findings";
+    public const string SimulationNoHistory = "wms.simulation.no_history";
+    public const string SimulationNoLayout = "wms.simulation.no_layout";
+    public const string SimulationTooLarge = "wms.simulation.too_large";
 }
