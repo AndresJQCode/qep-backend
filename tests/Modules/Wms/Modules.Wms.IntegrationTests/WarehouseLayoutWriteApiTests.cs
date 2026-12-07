@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -15,6 +16,7 @@ namespace Modules.Wms.IntegrationTests;
 public sealed class WarehouseLayoutWriteApiTests
 {
     private const string Updated = "wms.layout.updated";
+    private const string Generated = "wms.layout.racks_generated";
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
@@ -112,6 +114,13 @@ public sealed class WarehouseLayoutWriteApiTests
 
     private static Task<HttpResponseMessage> PreviewAsync(HttpClient client, Guid warehouseId, object body) =>
         client.PostAsJsonAsync($"{RacksUrl(warehouseId)}/preview", body, Ct);
+
+    private static async Task<HttpResponseMessage> GenerateAsync(HttpClient client, Guid warehouseId, object body, string? key = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, RacksUrl(warehouseId)) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return await client.SendAsync(request, Ct);
+    }
 
     /// <summary>Una bodega con una zona «ZONA-A» y un plano de 40 × 60 m sin elementos: lo que la generación necesita.</summary>
     private static async Task<(WarehouseDto Warehouse, Guid Zone, HttpClient Manager)> ArrangeBlockAsync(
@@ -490,5 +499,216 @@ public sealed class WarehouseLayoutWriteApiTests
 
         Assert.All(new[] { foreignWarehouse, missing, reader }, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
         Assert.Equal("authorization.denied", await CodeOfAsync(foreignWarehouse));
+    }
+
+    [Fact]
+    public async Task GeneratingCreatesTheTreeAndItsRacksInOneCall()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+
+        var response = await GenerateAsync(
+            manager,
+            warehouse.Id,
+            Block(zone, role: "Picking", capacity: new { maxWeightKg = 500, maxVolumeM3 = 1.5, maxUnits = 40 }, storageClasses: ["FRIO"]));
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var layout = await JsonOfAsync(response);
+        Assert.Equal(2, layout.GetProperty("version").GetInt64());
+        Assert.Equal(4, ElementsOf(layout).Count);
+
+        var locations = await ListLocationsAsync(manager, warehouse.Id);
+        var byCode = locations.ToDictionary(location => location.Code);
+        var aisle = byCode["A01"];
+        Assert.Equal(("Aisle", (Guid?)zone), (aisle.Kind, aisle.ParentId));
+        Assert.Equal(("Rack", (Guid?)aisle.Id), (byCode["A01-D02"].Kind, byCode["A01-D02"].ParentId));
+        Assert.Equal(("Level", (Guid?)byCode["A01-D02"].Id), (byCode["A01-D02-N3"].Kind, byCode["A01-D02-N3"].ParentId));
+        var bin = byCode["A01-I01-02-3-1"];
+        Assert.Equal(("Bin", (Guid?)byCode["A01-I01-N3"].Id), (bin.Kind, bin.ParentId));
+        Assert.Equal(("Picking", true, true), (bin.Role, bin.AllowsStorage, bin.AllowsPicking));
+        Assert.Equal((500m, 1.5m, (int?)40), (bin.MaxWeightKg, bin.MaxVolumeM3, bin.MaxUnits));
+        Assert.Equal(["FRIO"], bin.StorageClasses);
+        Assert.Equal(("Picking", false, false, (int?)null), (byCode["A01-I01-N3"].Role, byCode["A01-I01-N3"].AllowsStorage, byCode["A01-I01-N3"].AllowsPicking, byCode["A01-I01-N3"].MaxUnits));
+        Assert.Equal(48, locations.Count(location => location.Code.StartsWith("A01-", StringComparison.Ordinal) && location.Kind == "Bin"));
+        // La zona, el pasillo, 4 estanterías, 12 niveles y 48 bins, además de lo que la bodega ya tenía.
+        Assert.Equal(65, locations.Count(location => location.Code == "A01" || location.Code.StartsWith("A01-", StringComparison.Ordinal)));
+
+        var rackElement = ElementNamed(layout, "A01-I01");
+        Assert.Equal(byCode["A01-I01"].Id, rackElement.GetProperty("locationId").GetGuid());
+        Assert.Equal((3, 4), (rackElement.GetProperty("levels").GetInt32(), rackElement.GetProperty("positions").GetInt32()));
+
+        var bins = await manager.GetAsync($"{LayoutUrl(warehouse.Id)}/bins", Ct);
+        var items = (await JsonOfAsync(bins)).GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(48, items.Count);
+        var drawn = items.Single(item => item.GetProperty("locationId").GetGuid() == bin.Id);
+        Assert.Equal(rackElement.GetProperty("id").GetGuid(), drawn.GetProperty("elementId").GetGuid());
+        // Nivel 3, y tercera posición del nivel: el orden por código es módulo y luego posición.
+        Assert.Equal((3, 3), (drawn.GetProperty("level").GetInt32(), drawn.GetProperty("position").GetInt32()));
+    }
+
+    [Fact]
+    public async Task TheSameIdempotencyKeyCreatesOnce()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var key = Guid.NewGuid().ToString();
+
+        var first = await GenerateAsync(manager, warehouse.Id, Block(zone), key);
+        var count = await CountAsync(database, "locations");
+        var second = await GenerateAsync(manager, warehouse.Id, Block(zone), key);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        var firstLayout = JsonSerializer.Deserialize<LayoutDto>(await BodyAsync(first), Web)!;
+        var secondLayout = JsonSerializer.Deserialize<LayoutDto>(await BodyAsync(second), Web)!;
+        Assert.Equal((firstLayout.Version, firstLayout.Building), (secondLayout.Version, secondLayout.Building));
+        Assert.Equal(firstLayout.Elements, secondLayout.Elements);
+        Assert.Equal(count, await CountAsync(database, "locations"));
+        Assert.Equal(4L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(2L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Generated, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task ARackBlockCrossingAnotherRackIs422OverlapAndLeavesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory, elements: [Element("Rack", "Ya puesta", 3m, 2m)]);
+        var locations = await CountAsync(database, "locations");
+
+        var response = await GenerateAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.layout.overlap", await CodeOfAsync(response));
+        Assert.Equal("Ya puesta", (await JsonOfAsync(response)).GetProperty("otherElementName").GetString());
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(1L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, Generated, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task ATakenCodeIs422CodeTakenAndLeavesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        // Un bin del bloque ya existe con ese código en otra zona de la bodega.
+        var other = await CreateLocationAsync(manager, warehouse.Id, null, "ZONA-B", "Zone");
+        await CreateLocationAsync(manager, warehouse.Id, other, "A01-D02-02-3-2", "Bin");
+        var locations = await CountAsync(database, "locations");
+
+        var response = await GenerateAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.location.code_taken", await CodeOfAsync(response));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(0L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(1L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, Generated, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task OverTheCapIs422TooManyLocations()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var locations = await CountAsync(database, "locations");
+
+        var response = await GenerateAsync(
+            manager, warehouse.Id, Block(zone, racksPerSide: 10, sides: 2, baysPerRack: 10, levels: 10, positionsPerLevel: 3));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.layout.too_many_locations", await CodeOfAsync(response));
+        var problem = await JsonOfAsync(response);
+        Assert.Equal((6221, 5000), (problem.GetProperty("locationCount").GetInt32(), problem.GetProperty("maxLocations").GetInt32()));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+    }
+
+    [Fact]
+    public async Task WithoutALayoutIs422OutOfBuilding()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory, withLayout: false);
+        var locations = await CountAsync(database, "locations");
+
+        var response = await GenerateAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.layout.out_of_building", await CodeOfAsync(response));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(0L, await CountAsync(database, "warehouse_layouts"));
+    }
+
+    [Fact]
+    public async Task GeneratingAuditsOnce()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+
+        var response = await GenerateAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Generated, warehouse.Id.ToString()));
+        var changed = JsonDocument.Parse(await ScalarAsync<string>(
+            database, "SELECT changed_fields::text FROM audit.entries WHERE action = @a", ("a", Generated))).RootElement;
+        Assert.Equal(zone.ToString(), changed.GetProperty("zoneId").GetString());
+        Assert.Equal("A01", changed.GetProperty("aisleCode").GetString());
+        Assert.Equal("65", changed.GetProperty("locationCount").GetString());
+        Assert.Equal("A01-I01-01-1-1", changed.GetProperty("firstCode").GetString());
+        Assert.Equal("A01-D02-02-3-2", changed.GetProperty("lastCode").GetString());
+        Assert.Equal(4, changed.GetProperty("rackElementIds").GetString()!.Split(',').Length);
+        var aisle = (await ListLocationsAsync(manager, warehouse.Id)).Single(location => location.Code == "A01");
+        Assert.Equal(aisle.Id.ToString(), changed.GetProperty("aisleId").GetString());
+    }
+
+    [Fact]
+    public async Task GeneratingNeedsAnIdempotencyKeyAndWarehouseManage()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var locations = await CountAsync(database, "locations");
+
+        var withoutKey = await manager.PostAsJsonAsync(RacksUrl(warehouse.Id), Block(zone), Ct);
+        var reader = await GenerateAsync(CreateReader(factory), warehouse.Id, Block(zone));
+        var missing = await GenerateAsync(manager, Guid.CreateVersion7(), Block(zone));
+
+        Assert.Equal((HttpStatusCode.PreconditionRequired, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (withoutKey.StatusCode, reader.StatusCode, missing.StatusCode));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+    }
+
+    [Fact]
+    public async Task GeneratingExactlyTheCapFinishesInTenSeconds()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var before = await CountAsync(database, "locations");
+
+        // 1 pasillo + 1 estantería + 1 nivel + 4 997 bins = 5 000, el tope justo.
+        var body = Block(zone, racksPerSide: 1, sides: 1, baysPerRack: 1, levels: 1, positionsPerLevel: 4997);
+        var stopwatch = Stopwatch.StartNew();
+        var response = await GenerateAsync(manager, warehouse.Id, body);
+        stopwatch.Stop();
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(before + 5000, await CountAsync(database, "locations"));
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Tardó {stopwatch.Elapsed.TotalSeconds:0.0} s.");
     }
 }

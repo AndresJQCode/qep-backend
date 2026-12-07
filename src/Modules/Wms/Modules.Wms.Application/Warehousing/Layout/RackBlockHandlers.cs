@@ -1,8 +1,10 @@
+using System.Globalization;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Tenancy.Application;
 using Modules.Wms.Domain;
 using Modules.Wms.Domain.Warehousing;
+using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
@@ -97,6 +99,97 @@ public sealed class PreviewRackBlockHandler(
             plan.LocationCount,
             plan.SampleCodes(RackBlockPlan.SampleSize),
             [.. conflicts.Select(RackBlockConflicts.ToDto)]);
+    }
+}
+
+/// <summary>
+/// <c>POST …/layout/racks</c> (spec 2026-12-06 §2.4), ruta IK. Permiso → validador → transacción con el candado <c>warehouse-layout:{id}</c> → bodega y plano
+/// → la <b>misma</b> comprobación de la vista previa: el primer conflicto se lanza como su excepción de dominio, así que nada queda a medias →
+/// <c>Warehouse.AddLocation</c> por cada nodo en orden padre → hijo (las reglas del árbol y del código son del agregado) →
+/// <c>WarehouseLayout.AddRacks</c> → <b>una</b> auditoría → recibo antes de guardar. La misma <c>Idempotency-Key</c> repite el recibo con 200 y no crea nada.
+/// </summary>
+public sealed class GenerateRackBlockHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
+    IWarehouseLayoutRepository layouts,
+    IWmsUnitOfWork unitOfWork,
+    IOperationReceipts receipts,
+    IWmsAuditRecorder auditRecorder,
+    IClock clock,
+    IValidator<RackBlockRequest> validator)
+    : ICommandHandler<GenerateRackBlockCommand, LayoutDto>
+{
+    public async Task<LayoutDto> HandleAsync(GenerateRackBlockCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await authorization.EnsureAsync(
+            executionContext, command.TenantId, WmsPermissions.WarehouseManage, warehouseId: command.WarehouseId, ct: cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await unitOfWork.LockAsync(LayoutLocks.Of(command.WarehouseId), cancellationToken);
+
+        var warehouse = await warehouses.GetAsync(command.TenantId, new WarehouseId(command.WarehouseId), cancellationToken)
+            ?? throw WmsAuthorization.Denied();
+        var layout = await layouts.FindForUpdateAsync(command.TenantId, command.WarehouseId, cancellationToken);
+
+        var plan = RackBlockPlan.Create(RackBlockSpecs.From(command.Request));
+        var conflicts = plan.Check(warehouse, layout);
+        if (conflicts.Count > 0)
+        {
+            throw conflicts[0].ToException();
+        }
+
+        // Sin plano la comprobación ya lanzó out_of_building: aquí siempre hay uno.
+        var plane = layout ?? throw new InvalidOperationException("A rack block needs a layout; the plan check should have rejected it.");
+        var now = clock.UtcNow;
+        foreach (var node in plan.Nodes)
+        {
+            warehouse.AddLocation(
+                node.Id,
+                node.ParentId,
+                node.Code,
+                node.Kind,
+                node.Role,
+                node.AllowsStorage,
+                node.AllowsPicking,
+                node.Capacity,
+                putawayPriority: 0,
+                node.StorageClasses,
+                now);
+        }
+
+        // Las ubicaciones primero, dentro de la transacción: la FK de layout_elements.location_id la creó la migración a mano y EF no la conoce, así
+        // que no sabe que tiene que insertar las ubicaciones antes que los elementos.
+        await unitOfWork.FlushAsync(cancellationToken);
+        plane.AddRacks(plan.Elements, now);
+
+        var bins = plan.Nodes.Where(node => node.Kind == LocationKind.Bin).ToList();
+        auditRecorder.Record(
+            command.TenantId,
+            executionContext.SubjectId,
+            WmsActorType.Human,
+            LayoutRacksGenerated,
+            Resources.WarehouseLayout,
+            command.WarehouseId.ToString(),
+            new Dictionary<string, string?>
+            {
+                ["zoneId"] = command.Request.ZoneId.ToString(),
+                ["aisleId"] = plan.AisleId.Value.ToString(),
+                ["aisleCode"] = plan.Nodes[0].Code,
+                ["rackElementIds"] = string.Join(',', plan.Elements.Select(element => element.Id)),
+                ["locationCount"] = plan.LocationCount.ToString(CultureInfo.InvariantCulture),
+                ["firstCode"] = bins[0].Code,
+                ["lastCode"] = bins[^1].Code,
+            },
+            now);
+
+        await unitOfWork.FlushAsync(cancellationToken);
+        var dto = LayoutDtoMapper.ToDto(plane);
+        receipts.Record(dto);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return dto;
     }
 }
 

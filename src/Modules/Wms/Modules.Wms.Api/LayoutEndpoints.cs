@@ -44,6 +44,19 @@ internal static class LayoutEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Genera el pasillo con sus estanterías y ubicaciones (spec §2.4). Ruta IK: el reintento repite el recibo con 200 y no crea nada.
+        layout.MapPost("/racks", GenerateRacksAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Accepts<RackBlockRequest>("application/json")
+            .Produces<LayoutDto>(StatusCodes.Status201Created)
+            .Produces<LayoutDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         layout.MapPut("/", ReplaceAsync)
             .RequireAuthorization(WmsPermissions.WarehouseManage)
             .Accepts<ReplaceLayoutRequest>("application/json")
@@ -82,6 +95,13 @@ internal static class LayoutEndpoints
     private static async Task<IResult> PreviewRacksAsync(
         Guid tenantId, Guid warehouseId, RackBlockRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new PreviewRackBlockQuery(tenantId, warehouseId, request), cancellationToken));
+
+    private static async Task<IResult> GenerateRacksAsync(
+        Guid tenantId, Guid warehouseId, RackBlockRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var layout = await dispatcher.SendAsync(new GenerateRackBlockCommand(tenantId, warehouseId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/wms/warehouses/{warehouseId}/layout", layout);
+    }
 
     private static async Task<IResult> GetBinAsync(
         Guid tenantId, Guid warehouseId, Guid locationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
