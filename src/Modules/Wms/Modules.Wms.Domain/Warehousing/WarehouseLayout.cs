@@ -9,6 +9,24 @@ public enum LayoutElementKind
 }
 
 /// <summary>
+/// Un elemento como llega para guardarse (spec 2026-12-06 §2.3): <see cref="Id"/> nulo es un elemento nuevo y el servidor le da el suyo.
+/// <see cref="Levels"/> y <see cref="Positions"/> sólo los pone el generador de estanterías; un elemento existente conserva los suyos.
+/// </summary>
+public sealed record LayoutElementDraft(
+    Guid? Id,
+    LayoutElementKind Kind,
+    Guid? LocationId,
+    string Name,
+    decimal X,
+    decimal Z,
+    decimal WidthM,
+    decimal DepthM,
+    decimal HeightM,
+    decimal RotationDeg,
+    int? Levels = null,
+    int? Positions = null);
+
+/// <summary>
 /// El plano de una bodega: las medidas del edificio y sus elementos (spec 2026-12-06). Una fila por bodega; sin fila la bodega no tiene
 /// plano. Guarda <see cref="Guid"/> y no los ids de <c>Warehousing</c>: las FKs a bodega y ubicación las crea la migración a mano, como
 /// las de <c>HandlingUnit</c>. La rebanada 1 sólo lo lee; escribirlo (y sus reglas) es la rebanada 2.

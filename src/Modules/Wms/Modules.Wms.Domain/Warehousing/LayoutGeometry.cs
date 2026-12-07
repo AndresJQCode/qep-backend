@@ -10,6 +10,9 @@ public readonly record struct LayoutBuilding(decimal WidthM, decimal LengthM, de
 public readonly record struct LayoutFootprint(
     decimal X, decimal Z, decimal WidthM, decimal DepthM, decimal HeightM, decimal RotationDeg);
 
+/// <summary>Un elemento ya colocado en el plano, con lo mínimo que las comprobaciones necesitan (el id y el nombre salen en el error).</summary>
+public sealed record LayoutPlacedElement(Guid Id, string Name, LayoutElementKind Kind, LayoutFootprint Footprint);
+
 /// <summary>Un punto del plano en metros desde la esquina del edificio. <c>double</c>: el giro no es exacto en <c>decimal</c>.</summary>
 public readonly record struct LayoutPoint(double X, double Z);
 
@@ -23,6 +26,23 @@ public static class LayoutGeometry
     /// <summary>Un milímetro. Una esquina a menos de esto de la pared sigue dentro, y dos huellas que se pisan por menos de esto sólo se tocan.
     /// Con <c>numeric(9,3)</c> el milímetro es también la menor diferencia que se guarda.</summary>
     public const double Tolerance = 0.001;
+
+    /// <summary>Los decimales de las medidas que se guardan (<c>numeric(9,3)</c>).</summary>
+    public const int MeterDecimals = 3;
+
+    /// <summary>Los decimales del giro que se guarda (<c>numeric(6,2)</c>).</summary>
+    public const int DegreeDecimals = 2;
+
+    /// <summary>El mayor valor en metros que cabe en <c>numeric(9,3)</c>, y el menor tamaño positivo que se guarda.</summary>
+    public const decimal MaxMeters = 999_999.999m;
+
+    public const decimal MinSizeM = 0.001m;
+
+    /// <summary>Lo que se guarda de una medida: tres decimales. Se redondea <b>antes</b> de comprobar, para que lo comprobado sea lo guardado.</summary>
+    public static decimal RoundMeters(decimal value) => Math.Round(value, MeterDecimals, MidpointRounding.AwayFromZero);
+
+    /// <summary>Lo que se guarda de un giro: dos decimales y siempre en <c>[0, 360)</c> (359,996° se guarda como 0°).</summary>
+    public static decimal RoundDegrees(decimal value) => Math.Round(value, DegreeDecimals, MidpointRounding.AwayFromZero) % 360m;
 
     /// <summary>Las cuatro esquinas de la huella en el edificio, en el orden del perímetro. La mínima de las cuatro es <c>(X, Z)</c>.</summary>
     public static IReadOnlyList<LayoutPoint> Corners(LayoutFootprint footprint)
