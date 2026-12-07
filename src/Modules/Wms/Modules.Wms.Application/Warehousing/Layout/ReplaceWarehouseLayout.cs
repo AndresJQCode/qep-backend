@@ -21,9 +21,11 @@ public sealed record ReplaceWarehouseLayoutCommand(
 
 /// <summary>
 /// Spec 2026-12-06 §4: claves de <c>errors</c> <c>Version</c>, <c>Building</c> (ausente), <c>Building.WidthM</c>/<c>LengthM</c>/<c>HeightM</c> (no positiva o
-/// que no cabe en <c>numeric(9,3)</c>) y, por elemento, <c>elements[i].id</c> (repetido), <c>kind</c> (no es <c>Rack</c>, <c>Zone</c> o <c>Dock</c>),
-/// <c>name</c> (vacío o de más de 80), <c>x</c>, <c>z</c>, <c>widthM</c>, <c>depthM</c>, <c>heightM</c>, <c>rotationDeg</c> (fuera de <c>[0, 360)</c>) y
-/// <c>locationId</c> (repetido). Que el id sea de este plano y que la ubicación sirva lo dice el handler, que es quien las lee.
+/// que no cabe en <c>numeric(9,3)</c>) y, por elemento, <c>elements[i].id</c> (repetido), <c>kind</c> (no es <c>Rack</c>, <c>Zone</c>, <c>Dock</c> o <c>Station</c>),
+/// <c>name</c> (vacío o de más de 80), <c>x</c>, <c>z</c>, <c>widthM</c>, <c>depthM</c>, <c>heightM</c>, <c>rotationDeg</c> (fuera de <c>[0, 360)</c>),
+/// <c>locationId</c> (repetido, o ausente junto con <c>newLocation</c> en una mesa de trabajo nueva), <c>newLocation</c> (en otro tipo o junto con
+/// <c>locationId</c>), <c>newLocation.code</c> (vacío o de más de 32; el formato lo da el dominio) y <c>newLocation.zoneId</c> (ausente). Que el id
+/// sea de este plano y que la ubicación o la zona sirvan lo dice el handler, que es quien las lee.
 /// </summary>
 public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceWarehouseLayoutCommand>
 {
@@ -60,7 +62,8 @@ public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceW
                     context.AddFailure($"{prefix}.id", "El elemento está repetido.");
                 }
 
-                if (!LocationRules.TryParse<LayoutElementKind>(item.Kind, out _))
+                var knownKind = LocationRules.TryParse<LayoutElementKind>(item.Kind, out var kind);
+                if (!knownKind)
                 {
                     context.AddFailure($"{prefix}.kind", $"Elige uno de: {string.Join(", ", Enum.GetNames<LayoutElementKind>())}.");
                 }
@@ -82,6 +85,34 @@ public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceW
                 {
                     context.AddFailure($"{prefix}.locationId", "La ubicación ya está atada a otro elemento de este plano.");
                 }
+
+                var isStation = knownKind && kind == LayoutElementKind.Station;
+                if (item.NewLocation is not { } newLocation)
+                {
+                    AddIf(
+                        context,
+                        isStation && item.Id is null && item.LocationId is null,
+                        $"{prefix}.locationId",
+                        "Elige la ubicación de empaque de la mesa o crea una nueva.");
+                    continue;
+                }
+
+                AddIf(context, !isStation, $"{prefix}.newLocation", "Sólo una mesa de trabajo crea su ubicación.");
+                AddIf(
+                    context,
+                    isStation && item.LocationId is not null,
+                    $"{prefix}.newLocation",
+                    "Elige una ubicación existente o crea una nueva, no las dos.");
+                AddIf(
+                    context,
+                    string.IsNullOrWhiteSpace(newLocation.Code) || newLocation.Code.Trim().Length > LocationCodes.MaxLength,
+                    $"{prefix}.newLocation.code",
+                    $"Escribe el código de la ubicación, de máximo {LocationCodes.MaxLength} caracteres.");
+                AddIf(
+                    context,
+                    newLocation.ZoneId is null || newLocation.ZoneId == Guid.Empty,
+                    $"{prefix}.newLocation.zoneId",
+                    "Elige la zona de la que cuelga la ubicación.");
             }
         });
     }
