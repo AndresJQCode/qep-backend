@@ -44,7 +44,8 @@ public sealed class SearchWmsVariantsHandler(
         var pageSize = WmsPaging.NormalizePageSize(query.PageSize);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
 
-        var result = await catalog.SearchVariantsAsync(query.TenantId, search, activeOnly: true, page, pageSize, cancellationToken);
+        var result = await catalog.SearchVariantsAsync(
+            query.TenantId, search, activeOnly: true, onlyVariantIds: null, page, pageSize, cancellationToken);
 
         // Una sola lectura de perfiles por página.
         var baseUoms = result.Items.Count == 0

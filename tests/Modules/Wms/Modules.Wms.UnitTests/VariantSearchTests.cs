@@ -31,7 +31,7 @@ public sealed class VariantSearchTests
 
         var page = await Search(world).HandleAsync(new SearchWmsVariantsQuery(TaskWorld.Tenant, " caf ", 2, 25), Ct);
 
-        Assert.Equal(("caf", true, 2, 25), world.CatalogSearches.Single());
+        Assert.Equal(("caf", true, (IReadOnlyCollection<Guid>?)null, 2, 25), world.CatalogSearches.Single());
         Assert.Equal((2, 25, 2), (page.Page, page.PageSize, page.TotalCount));
         Assert.Equal(("V1", "7701", "UND"), (page.Items[0].Code, page.Items[0].Barcode, page.Items[0].BaseUom));
         Assert.Equal(("V2", WmsDefaults.BaseUom), (page.Items[1].Code, page.Items[1].BaseUom));
@@ -45,7 +45,7 @@ public sealed class VariantSearchTests
 
         await Search(world).HandleAsync(new SearchWmsVariantsQuery(TaskWorld.Tenant, "   ", 0, 5000), Ct);
 
-        Assert.Equal(((string?)null, true, 1, WmsPaging.MaxPageSize), world.CatalogSearches.Single());
+        Assert.Equal(((string?)null, true, (IReadOnlyCollection<Guid>?)null, 1, WmsPaging.MaxPageSize), world.CatalogSearches.Single());
     }
 
     [Fact]
@@ -67,12 +67,24 @@ public sealed class VariantSearchTests
 
         var page = await Profiles(world).HandleAsync(new ListVariantProfilesQuery(TaskWorld.Tenant, null, 1, 50), Ct);
 
-        Assert.Equal(((string?)null, false, 1, 50), world.CatalogSearches.Single());
+        Assert.Equal(((string?)null, false, (IReadOnlyCollection<Guid>?)null, 1, 50), world.CatalogSearches.Single());
         Assert.Equal(2, page.TotalCount);
         Assert.Equal(["V1", "V2"], page.Items.Select(item => item.VariantCode));
         Assert.Equal(0, page.Items[1].Version);
         Assert.Equal(WmsDefaults.BaseUom, page.Items[1].BaseUom);
         Assert.Equal(1, world.StockProbeReads);
+    }
+
+    [Fact]
+    public async Task SearchAndTheProfilesListDoNotRestrictTheVariants()
+    {
+        var world = new TaskWorld();
+
+        await Search(world).HandleAsync(new SearchWmsVariantsQuery(TaskWorld.Tenant, null, 1, 50), Ct);
+        await Profiles(world).HandleAsync(new ListVariantProfilesQuery(TaskWorld.Tenant, null, 1, 50), Ct);
+
+        Assert.Equal(2, world.CatalogSearches.Count);
+        Assert.All(world.CatalogSearches, search => Assert.Null(search.OnlyVariantIds));
     }
 
     [Fact]

@@ -411,10 +411,12 @@ public interface IWmsCatalogReader
     /// Una página de variantes del tenant, paginada <b>por variante</b> y ordenada por nombre de producto, posición e id. <paramref name="search"/>
     /// (ya recortado, <c>null</c> es todo) busca por contenido, sin distinguir mayúsculas, en el nombre del producto y en el código de la
     /// variante, y por código de barras <b>exacto</b>. Con <paramref name="activeOnly"/> salen sólo las variantes activas de productos
-    /// activos; sin él, todas (G-2 y G-1).
+    /// activos; sin él, todas (G-2 y G-1). Con <paramref name="onlyVariantIds"/> la búsqueda, el total y la página se limitan a esas
+    /// variantes (la lista de productos del plano); <c>null</c> no limita y una colección vacía no devuelve ninguna.
     /// </summary>
     Task<WmsVariantPage> SearchVariantsAsync(
-        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct);
+        Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
+        CancellationToken ct);
 
     Task<IReadOnlyList<WmsVariantSnapshot>> GetVariantsAsync(Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken ct);
 
