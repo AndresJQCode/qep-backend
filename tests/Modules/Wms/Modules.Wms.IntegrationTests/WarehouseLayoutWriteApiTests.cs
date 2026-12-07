@@ -374,10 +374,122 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal("wms.location.code_taken", await CodeOfAsync(existing));
         Assert.Equal("wms.location.code_taken", await CodeOfAsync(repeated));
         Assert.Equal("wms.location.code_invalid", await CodeOfAsync(invalid));
+        // El repetido dentro del mismo PUT es de la segunda mesa, que choca con la primera.
+        await AssertStationCodeErrorAsync(repeated, 1, null, "Mesa 2", "pack-3");
         Assert.Equal(locations, await CountAsync(database, "locations"));
         Assert.Equal(0L, await CountAsync(database, "warehouse_layouts"));
         Assert.Equal(0L, await CountAsync(database, "layout_elements"));
         Assert.Equal(0, await CountAuditEntriesAsync(factory, Updated, warehouse.Id.ToString()));
+    }
+
+    private static async Task AssertStationCodeErrorAsync(
+        HttpResponseMessage response, int elementIndex, Guid? elementId, string elementName, string locationCode)
+    {
+        var problem = await JsonOfAsync(response);
+        Assert.Equal(elementIndex, problem.GetProperty("elementIndex").GetInt32());
+        var id = problem.GetProperty("elementId");
+        Assert.Equal(elementId, id.ValueKind == JsonValueKind.Null ? null : id.GetGuid());
+        Assert.Equal(elementName, problem.GetProperty("elementName").GetString());
+        Assert.Equal(locationCode, problem.GetProperty("locationCode").GetString());
+    }
+
+    [Fact]
+    public async Task ANewStationWithoutCodeGetsTheFirstFreeMesaCode()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, _, manager) = await ArrangeStationAsync(factory);
+        await CreateLocationAsync(manager, warehouse.Id, zone, "MESA-01", "Bin", role: "Packing");
+
+        // La primera manda el código en null y la segunda ni siquiera manda la clave.
+        var response = await PutAsync(
+            manager,
+            warehouse.Id,
+            0,
+            Building(),
+            Element("Station", "Mesa 1", 2m, 2m, newLocation: new { code = (string?)null, zoneId = zone }),
+            Element("Station", "Mesa 2", 10m, 2m, newLocation: new { zoneId = zone }));
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var locations = await ListLocationsAsync(manager, warehouse.Id);
+        var second = Assert.Single(locations, location => location.Code == "MESA-02");
+        var third = Assert.Single(locations, location => location.Code == "MESA-03");
+        Assert.All(
+            new[] { second, third },
+            location => Assert.Equal(("Bin", "Packing", (Guid?)zone), (location.Kind, location.Role, location.ParentId)));
+        var layout = await JsonOfAsync(response);
+        Assert.Equal(second.Id, ElementNamed(layout, "Mesa 1").GetProperty("locationId").GetGuid());
+        Assert.Equal(third.Id, ElementNamed(layout, "Mesa 2").GetProperty("locationId").GetGuid());
+        var changed = JsonDocument.Parse(await ScalarAsync<string>(
+            database, "SELECT changed_fields::text FROM audit.entries WHERE action = @a", ("a", Updated))).RootElement;
+        Assert.Equal($"MESA-02 ({second.Id}); MESA-03 ({third.Id})", changed.GetProperty("createdLocations").GetString());
+    }
+
+    [Fact]
+    public async Task ANewStationWithABlankCodeIs422OnItsCode()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, _, manager) = await ArrangeStationAsync(factory);
+        var locations = await CountAsync(database, "locations");
+
+        var response = await PutAsync(manager, warehouse.Id, 0, Building(), NewStation(zone, "   "));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("validation.failed", await CodeOfAsync(response));
+        Assert.Contains(
+            "elements[0].newLocation.code",
+            (await JsonOfAsync(response)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+    }
+
+    [Fact]
+    public async Task ACodeErrorOfAStationNamesTheElementAndTheCode()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, pack, manager) = await ArrangeStationAsync(factory);
+        var locations = await CountAsync(database, "locations");
+
+        var taken = await PutAsync(
+            manager,
+            warehouse.Id,
+            0,
+            Building(),
+            Element("Zone", "Zona A", 0m, 0m, locationId: zone, widthM: 10m, depthM: 10m, heightM: 0.1m),
+            NewStation(zone, "PACK-1", "Mesa 2"));
+        var invalid = await PutAsync(manager, warehouse.Id, 0, Building(), NewStation(zone, "pack 3"));
+
+        Assert.Equal((HttpStatusCode.UnprocessableEntity, HttpStatusCode.UnprocessableEntity), (taken.StatusCode, invalid.StatusCode));
+        Assert.Equal("wms.location.code_taken", await CodeOfAsync(taken));
+        Assert.Equal("wms.location.code_invalid", await CodeOfAsync(invalid));
+        await AssertStationCodeErrorAsync(taken, 1, null, "Mesa 2", "PACK-1");
+        await AssertStationCodeErrorAsync(invalid, 0, null, "Mesa 1", "pack 3");
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(0L, await CountAsync(database, "warehouse_layouts"));
+        Assert.Equal(0L, await CountAsync(database, "layout_elements"));
+
+        // Una mesa ya guardada que pide una ubicación nueva con un código tomado: el error la nombra por su id.
+        var saved = await PutAsync(manager, warehouse.Id, 0, Building(), Element("Station", "Mesa 1", 2m, 2m, locationId: pack));
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, await BodyAsync(saved));
+        var station = ElementNamed(await JsonOfAsync(saved), "Mesa 1").GetProperty("id").GetGuid();
+
+        var again = await PutAsync(
+            manager,
+            warehouse.Id,
+            1,
+            Building(),
+            Element("Station", "Mesa 1", 2m, 2m, id: station, newLocation: new { code = "PACK-1", zoneId = zone }));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, again.StatusCode);
+        Assert.Equal("wms.location.code_taken", await CodeOfAsync(again));
+        await AssertStationCodeErrorAsync(again, 0, station, "Mesa 1", "PACK-1");
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(1L, await VersionInDatabaseAsync(database, warehouse.Id));
     }
 
     [Fact]

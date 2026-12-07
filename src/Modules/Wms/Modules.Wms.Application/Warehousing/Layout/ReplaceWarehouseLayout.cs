@@ -3,6 +3,7 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using FluentValidation.Results;
 using Modules.Tenancy.Application;
+using Modules.Wms.Domain;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.Application.WmsAuditActions;
 
@@ -137,7 +138,8 @@ public sealed class ReplaceWarehouseLayoutValidator : AbstractValidator<ReplaceW
 /// <item>Un <c>id</c> que no es de este plano, un cambio de <c>kind</c>, una ubicación que no es de esta bodega, es virtual o no corresponde al tipo del
 /// elemento, y una zona de <c>newLocation</c> que no es una zona de esta bodega son 422 <c>validation.failed</c> con el campo del elemento.</item>
 /// <item>Una mesa de trabajo con <c>newLocation</c> crea su bin de empaque en la misma transacción (<c>Warehouse.AddLocation</c>), antes que el plano,
-/// y la auditoría lo nombra en <c>createdLocations</c>.</item>
+/// y la auditoría lo nombra en <c>createdLocations</c>. Sin <c>code</c> toma el primer <c>MESA-NN</c> libre; un código repetido o mal escrito es 422 con
+/// <c>elementIndex</c>, <c>elementId</c>, <c>elementName</c> y <c>locationCode</c>.</item>
 /// <item>Una ubicación que pasa de un elemento a otro se suelta primero y se guarda sin confirmar
 /// (<see cref="WarehouseLayout.ReleaseLocations"/>): el índice único <c>IX_layout_elements_location</c> puede chocar a mitad del guardado.</item>
 /// <item>Repetir lo mismo es 200 sin subir la versión ni auditar. <b>Nunca edita ni borra una ubicación</b>: mover una estantería no cambia sus códigos ni sus ids.</item>
@@ -298,8 +300,10 @@ public sealed class ReplaceWarehouseLayoutHandler(
     }
 
     /// <summary>
-    /// Crea, en el orden de los elementos, el bin de empaque de cada mesa de trabajo nueva, sin banderas ni capacidad. El formato del código, que
-    /// no esté repetido (tampoco dentro del mismo <c>PUT</c>) y el árbol son reglas del agregado: si lanza, la transacción se deshace.
+    /// Crea, en el orden de los elementos, el bin de empaque de cada mesa de trabajo nueva, sin banderas ni capacidad. Sin código, la bodega
+    /// da el primero libre (<see cref="Warehouse.NextStationLocationCode"/>). El formato del código, que no esté repetido (tampoco dentro del
+    /// mismo <c>PUT</c>) y el árbol son reglas del agregado: si lanza, la transacción se deshace. A los dos errores de código se les suma qué
+    /// mesa fue (<see cref="LayoutStationLocationCodeException"/>): la posición en <c>elements</c> es de la petición, no del agregado.
     /// </summary>
     private static Dictionary<int, Location> AddStationLocations(Warehouse warehouse, List<LayoutElementRequest> requests, DateTimeOffset now)
     {
@@ -311,18 +315,28 @@ public sealed class ReplaceWarehouseLayoutHandler(
                 continue;
             }
 
-            created[index] = warehouse.AddLocation(
-                LocationId.New(),
-                new LocationId(newLocation.ZoneId!.Value),
-                newLocation.Code!,
-                LocationKind.Bin,
-                LocationRole.Packing,
-                allowsStorage: false,
-                allowsPicking: false,
-                LocationCapacity.None,
-                putawayPriority: 0,
-                [],
-                now);
+            var code = newLocation.Code ?? warehouse.NextStationLocationCode();
+            try
+            {
+                created[index] = warehouse.AddLocation(
+                    LocationId.New(),
+                    new LocationId(newLocation.ZoneId!.Value),
+                    code,
+                    LocationKind.Bin,
+                    LocationRole.Packing,
+                    allowsStorage: false,
+                    allowsPicking: false,
+                    LocationCapacity.None,
+                    putawayPriority: 0,
+                    [],
+                    now);
+            }
+            catch (WmsDomainException exception)
+                when (exception.Code is WmsErrorCodes.LocationCodeTaken or WmsErrorCodes.LocationCodeInvalid)
+            {
+                throw new LayoutStationLocationCodeException(
+                    exception.Code, index, requests[index].Id, requests[index].Name!.Trim(), code, exception);
+            }
         }
 
         return created;
