@@ -14,9 +14,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   una sentencia más antes de la de Shopify, que sigue siendo la última. Renombrar esa columna compila y rompe la fusión en
   ejecución; la amarran `CustomerMergeReferencesTests` y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
 - **`WmsCatalogReader.SearchVariantsAsync` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
-  `barcode`, `is_active`, `position`, `tenant_id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
+  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
   Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
-  `GET /wms/variants` y `/wms/variant-profiles/list` en 500; lo amarra `VariantSearchApiTests`, que corre contra el esquema migrado.
+  `GET /wms/variants`, `/wms/variant-profiles/list` y `layout/products` en 500; lo amarran `VariantSearchApiTests` y
+  `WarehouseLayoutProductsApiTests`, que corren contra el esquema migrado.
 - **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
   crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
   a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra

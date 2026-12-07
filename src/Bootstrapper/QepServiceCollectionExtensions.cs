@@ -1509,6 +1509,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.ListLayoutBinsQuery, Modules.Wms.Application.LayoutBinsDto>,
             Modules.Wms.Application.ListLayoutBinsHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListLayoutProductsQuery, Modules.Wms.Application.LayoutProductPageDto>,
+            Modules.Wms.Application.ListLayoutProductsHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetLayoutBinQuery, Modules.Wms.Application.LayoutBinDetailDto>,
             Modules.Wms.Application.GetLayoutBinHandler>();
         // Spec 2026-12-06 (plano de la bodega, rebanada 2). Los validadores entran con AddValidatorsFromAssemblyContaining.
