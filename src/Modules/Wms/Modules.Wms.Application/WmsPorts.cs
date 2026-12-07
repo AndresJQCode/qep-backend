@@ -240,6 +240,24 @@ public interface IEquipmentRepository
     Task<IReadOnlyList<Equipment>> ListAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
 }
 
+/// <summary>Las versiones del perfil operativo de una bodega (spec 2026-12-07 §3.4). Todo por tenant y bodega.</summary>
+public interface IOperatingProfileRepository
+{
+    void Add(OperatingProfileVersion version);
+
+    /// <summary>Sin rastreo, de la más nueva a la más vieja.</summary>
+    Task<IReadOnlyList<OperatingProfileVersion>> ListAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+
+    /// <summary>Rastreada; <c>null</c> si el número no existe en esa bodega (el de otra bodega del tenant tampoco aparece).</summary>
+    Task<OperatingProfileVersion?> FindAsync(Guid tenantId, Guid warehouseId, int number, CancellationToken ct);
+
+    /// <summary>Rastreada; <c>null</c> si la bodega no tiene versión activa.</summary>
+    Task<OperatingProfileVersion?> FindActiveAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+
+    /// <summary>El mayor número de la bodega; 0 sin versiones.</summary>
+    Task<int> MaxNumberAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+}
+
 /// <summary>
 /// Lo que el historial de salidas de una bodega da en una ventana (spec 2026-12-07 §3.4 y §7): pedidos liberados y no cancelados,
 /// sus líneas no canceladas y cuántos pedidos tienen un <c>Pick</c> urgente. <c>LinesPerVariant</c> trae una cifra por variante con

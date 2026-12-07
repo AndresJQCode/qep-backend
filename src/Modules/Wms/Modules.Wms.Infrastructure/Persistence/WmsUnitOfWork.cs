@@ -648,6 +648,13 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new InvalidOperationException("An outbound order already has an open pack task.", exception);
         }
+        // Perfil operativo (spec 2026-12-07 §3.5): el candado `operating-profile:{id}` serializa guardar y activar; llegar acá es que
+        // alguien escribió sin él (número repetido o dos activas), igual que PK_settings.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, OperatingProfileModel.NumberIndex)
+            || UniqueViolation.Is(exception, OperatingProfileModel.ActiveIndex))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The operating profile was changed by another request.", exception);
+        }
         // Último recurso, como el número de ajuste: el lock de la numeración serializa las creaciones.
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.TaskNumberIndex))
         {

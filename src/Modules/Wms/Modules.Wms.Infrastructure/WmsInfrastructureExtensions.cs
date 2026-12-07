@@ -40,6 +40,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IEquipmentTypeRepository, EquipmentTypeRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IEquipmentTypeSeeds, EquipmentTypeSeeds>();
+        // Spec 2026-12-07 (perfil operativo): las versiones.
+        services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
