@@ -38,7 +38,19 @@ internal static class OperatingProfileEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        // Sin Idempotency-Key a propósito: activar es idempotente por estado (repetir la activa no escribe ni audita).
+        group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/versions/{number:int}/activate", ActivateAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceManage)
+            .Produces<OperatingProfileDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
     }
+
+    private static async Task<IResult> ActivateAsync(
+        Guid tenantId, Guid warehouseId, int number, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new ActivateOperatingProfileVersionCommand(tenantId, warehouseId, number), cancellationToken));
 
     private static async Task<IResult> SaveAsync(
         Guid tenantId,

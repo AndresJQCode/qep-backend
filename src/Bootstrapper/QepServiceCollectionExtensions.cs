@@ -1541,6 +1541,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.SaveOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
             Modules.Wms.Application.SaveOperatingProfileVersionHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ActivateOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.ActivateOperatingProfileVersionHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
         services.AddScoped<
