@@ -119,7 +119,12 @@ public sealed record ConversationCountsDto(int Open, int Unread, int Mine, int U
 /// <c>total</c>: la pantalla no lo dibuja (los números de las pestañas son <c>counts</c>) y sólo servía para saber si seguir.</summary>
 public sealed record ConversationPageDto(IReadOnlyList<ConversationSummary> Items, string? NextCursor, ConversationCountsDto Counts);
 
-public sealed record MediaDto(string Url, string MimeType, string? FileName, string? Caption);
+/// <summary><c>SizeBytes</c> es el largo del archivo guardado (<c>message_media.size_bytes</c>). Existe para la burbuja de documento
+/// «nombre · tipo · tamaño» de Android, que de otro modo tendría que descargar el archivo por cada burbuja sólo para leer el
+/// <c>Content-Length</c>. <c>null</c> = tamaño desconocido, nunca <c>0</c>: un entrante todavía no copiado a R2 (o cuya copia se rindió)
+/// no tiene tamaño, y la pantalla dibuja «nombre · tipo» sin él. El saliente siempre lo trae. Viaja siempre, también en <c>null</c>,
+/// para que el cliente no tenga que distinguir un campo ausente de uno desconocido.</summary>
+public sealed record MediaDto(string Url, string MimeType, string? FileName, string? Caption, long? SizeBytes);
 
 public sealed record LocationDto(double Latitude, double Longitude, string? Name, string? Address);
 

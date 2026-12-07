@@ -54,7 +54,7 @@ public sealed class RealtimeNotifierTests
     {
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
-        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, "Hola");
+        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now, bed.MemberId, "Hola", null);
 
         await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "Hola"), Ct);
 

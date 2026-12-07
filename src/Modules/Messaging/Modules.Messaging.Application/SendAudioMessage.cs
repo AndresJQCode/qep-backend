@@ -170,7 +170,7 @@ public sealed class SendAudioMessageHandler(
         return await _guards.ToDtoAsync(
             command.TenantId,
             new MessageRow(claim.MessageId, conversation.Id, MessageDirection.Outbound, MessageKind.Audio, null, null, null, MessageStatus.Sent, null, answeredAt, target.Member,
-                command.ClientId, new MessageMediaRow(mimeType, null), permit.Quoted?.Id),
+                command.ClientId, new MessageMediaRow(mimeType, null, null, media.SizeBytes), permit.Quoted?.Id),
             CancellationToken.None);
     }
 

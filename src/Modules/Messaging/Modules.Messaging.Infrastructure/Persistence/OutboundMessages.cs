@@ -80,7 +80,7 @@ internal sealed class OutboundMessages(MessagingDbContext dbContext) : IOutbound
                 $"""
                 SELECT m.id AS "Id", m.status AS "Status", m.occurred_at AS "OccurredAt", m.sent_by_member_id AS "SentByMemberId", m.sent_by_chatbot_id AS "SentByChatbotId", coalesce(m.text, '') AS "Text",
                        m.reply_to_message_id AS "ReplyToMessageId", m.kind AS "Kind", mm.mime_type AS "MediaMimeType", m.details::text AS "DetailsJson",
-                       mm.file_name AS "MediaFileName", m.caption AS "Caption", m.failure_code AS "FailureCode",
+                       mm.file_name AS "MediaFileName", mm.size_bytes AS "MediaSizeBytes", m.caption AS "Caption", m.failure_code AS "FailureCode",
                        m.sent_by_api_key_id AS "SentByApiKeyId", m.sent_by_api_key_name AS "SentByApiKeyName", m.retry_disabled AS "RetryDisabled",
                        m.sent_by_agent_id AS "SentByAgentId"
                 FROM messaging.messages m LEFT JOIN messaging.message_media mm ON mm.message_id = m.id
@@ -123,7 +123,7 @@ internal sealed class OutboundMessages(MessagingDbContext dbContext) : IOutbound
             $"""
             SELECT m.id AS "Id", m.status AS "Status", m.occurred_at AS "OccurredAt", m.sent_by_member_id AS "SentByMemberId", m.sent_by_chatbot_id AS "SentByChatbotId",
                    coalesce(m.text, '') AS "Text", m.reply_to_message_id AS "ReplyToMessageId", m.kind AS "Kind", mm.mime_type AS "MediaMimeType", m.details::text AS "DetailsJson",
-                   mm.file_name AS "MediaFileName", m.caption AS "Caption", m.failure_code AS "FailureCode",
+                   mm.file_name AS "MediaFileName", mm.size_bytes AS "MediaSizeBytes", m.caption AS "Caption", m.failure_code AS "FailureCode",
                    m.sent_by_api_key_id AS "SentByApiKeyId", m.sent_by_api_key_name AS "SentByApiKeyName", m.retry_disabled AS "RetryDisabled",
                        m.sent_by_agent_id AS "SentByAgentId"
             FROM messaging.messages m LEFT JOIN messaging.message_media mm ON mm.message_id = m.id
@@ -152,7 +152,7 @@ internal sealed class OutboundMessages(MessagingDbContext dbContext) : IOutbound
     }
 
     private static ExistingOutbound ToExisting(ExistingRow row) =>
-        new(row.Id, MessageColumnCodes.ToStatus(row.Status), row.OccurredAt, row.SentByMemberId, row.Text, row.ReplyToMessageId,
+        new(row.Id, MessageColumnCodes.ToStatus(row.Status), row.OccurredAt, row.SentByMemberId, row.Text, row.MediaSizeBytes, row.ReplyToMessageId,
             MessageColumnCodes.ToKind(row.Kind), row.MediaMimeType, row.DetailsJson, row.MediaFileName, row.Caption, row.SentByChatbotId,
             row.FailureCode, row.SentByApiKeyId, row.SentByApiKeyName, row.RetryDisabled, row.SentByAgentId);
 
@@ -179,6 +179,8 @@ internal sealed class OutboundMessages(MessagingDbContext dbContext) : IOutbound
         public string? DetailsJson { get; set; }
 
         public string? MediaFileName { get; set; }
+
+        public long? MediaSizeBytes { get; set; }
 
         public string? Caption { get; set; }
 

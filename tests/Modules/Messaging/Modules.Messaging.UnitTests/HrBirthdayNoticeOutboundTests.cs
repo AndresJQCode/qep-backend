@@ -58,7 +58,7 @@ public sealed class HrBirthdayNoticeOutboundTests
     {
         var bed = new MessagingTestBed();
         var first = Assert.IsType<TaskNoticeSendResult.Sent>(await Outbound(bed).SendAsync(Send(bed), Ct));
-        bed.Outbound.Existing = new ExistingOutbound(first.MessageId, MessageStatus.Sent, bed.Now, bed.MemberId, "text");
+        bed.Outbound.Existing = new ExistingOutbound(first.MessageId, MessageStatus.Sent, bed.Now, bed.MemberId, "text", null);
 
         var second = Assert.IsType<TaskNoticeSendResult.Sent>(await Outbound(bed).SendAsync(Send(bed), Ct));
 
