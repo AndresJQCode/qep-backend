@@ -22,6 +22,12 @@ internal static class RelocationEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/warehouses/{warehouseId:guid}/intelligence/bins", BinsAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceRead)
+            .Produces<IntelligenceBinsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // IK: repetir con la misma clave y cuerpo devuelve la propuesta guardada con 200 y no calcula otra.
         group.MapPost("/warehouses/{warehouseId:guid}/relocation-proposals", CreateAsync)
             .RequireIdempotencyKey()
@@ -83,6 +89,10 @@ internal static class RelocationEndpoints
     private static async Task<IResult> GetAsync(
         Guid tenantId, Guid warehouseId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetRelocationProposalQuery(tenantId, warehouseId, id), cancellationToken));
+
+    private static async Task<IResult> BinsAsync(
+        Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetIntelligenceBinsQuery(tenantId, warehouseId), cancellationToken));
 
     private static async Task<IResult> SummaryAsync(
         Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
