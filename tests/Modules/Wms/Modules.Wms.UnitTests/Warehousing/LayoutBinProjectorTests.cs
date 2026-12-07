@@ -350,6 +350,71 @@ public sealed class LayoutBinProjectorTests
         Assert.DoesNotContain(groups.ByRack, group => group.LocationId == emptyRack);
     }
 
+    private static LayoutBinTotalsDto TotalsWith(int blocked, int quarantine) =>
+        new(100, 0, 0, blocked, 0m, new LayoutDisplayStateCountsDto(0, 0, 0, 0, blocked, 0, quarantine), 0);
+
+    private static LayoutGroupOccupancyDto Zone(string code, int locations, int withStock) =>
+        new(
+            Guid.NewGuid(),
+            null,
+            code,
+            "Zona " + code,
+            "Zone",
+            "Storage",
+            locations,
+            withStock,
+            locations == 0 ? 0m : Math.Round(withStock * 100m / locations, 1, MidpointRounding.AwayFromZero));
+
+    [Fact]
+    public void AttentionListsBlockedAndQuarantineOnlyWhenThereAreAny()
+    {
+        Assert.Empty(LayoutBinProjector.AttentionOf(TotalsWith(0, 0), []));
+
+        var blockedOnly = Assert.Single(LayoutBinProjector.AttentionOf(TotalsWith(2, 0), []));
+        Assert.Equal(new LayoutAttentionDto("Blocked", 2, "Blocked", null, null, null), blockedOnly);
+
+        var quarantineOnly = Assert.Single(LayoutBinProjector.AttentionOf(TotalsWith(0, 3), []));
+        Assert.Equal(new LayoutAttentionDto("Quarantine", 3, "Quarantine", null, null, null), quarantineOnly);
+
+        var both = LayoutBinProjector.AttentionOf(TotalsWith(2, 3), [Zone("A", 20, 10)]);
+        Assert.Equal(["Blocked", "Quarantine", "MostOccupiedZone"], both.Select(entry => entry.Kind).ToList());
+    }
+
+    [Fact]
+    public void TheMostOccupiedZoneNeedsTwentyLocationsAndSomeStock()
+    {
+        var small = Zone("S", 3, 3);
+        var big = Zone("B", 20, 10);
+
+        var attention = LayoutBinProjector.AttentionOf(TotalsWith(0, 0), [small, big]);
+
+        var entry = Assert.Single(attention);
+        Assert.Equal("MostOccupiedZone", entry.Kind);
+        Assert.Equal(10, entry.Count);
+        Assert.Equal(big.LocationId, entry.ZoneId);
+        Assert.Equal("Zona B", entry.ZoneName);
+        Assert.Equal(50m, entry.OccupancyPct);
+        Assert.Null(entry.DisplayState);
+
+        Assert.Empty(LayoutBinProjector.AttentionOf(TotalsWith(0, 0), [small, Zone("E", 20, 0)]));
+        Assert.Empty(LayoutBinProjector.AttentionOf(TotalsWith(0, 0), [Zone("N", 19, 19)]));
+    }
+
+    [Fact]
+    public void TheMostOccupiedZoneTieGoesToMoreLocationsThenCode()
+    {
+        var fewer = Zone("A", 20, 10);
+        var more = Zone("B", 40, 20);
+        var tiedLate = Zone("D", 40, 20);
+        var tiedEarly = Zone("C", 40, 20);
+
+        var byLocations = Assert.Single(LayoutBinProjector.AttentionOf(TotalsWith(0, 0), [fewer, more]));
+        var byCode = Assert.Single(LayoutBinProjector.AttentionOf(TotalsWith(0, 0), [tiedLate, tiedEarly, fewer]));
+
+        Assert.Equal(more.LocationId, byLocations.ZoneId);
+        Assert.Equal(tiedEarly.LocationId, byCode.ZoneId);
+    }
+
     [Fact]
     public void FiltersByTheAncestorAReturnOnlyWhatHangsFromIt()
     {

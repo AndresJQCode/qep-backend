@@ -74,6 +74,13 @@ public sealed record LayoutGroupOccupancyDto(
     int WithStock,
     decimal OccupancyPct);
 
+/// <summary>
+/// Un aviso de «Requiere atención»: <c>Blocked</c> y <c>Quarantine</c> con su conteo, o <c>MostOccupiedZone</c> con la zona. Sólo hay
+/// entradas con algo que atender; es una lista de avisos y no una colección de tamaño fijo.
+/// </summary>
+public sealed record LayoutAttentionDto(
+    string Kind, int Count, string? DisplayState, Guid? ZoneId, string? ZoneName, decimal? OccupancyPct);
+
 public sealed record LayoutBinsDto(IReadOnlyList<LayoutBinDto> Items, LayoutBinTotalsDto Totals);
 
 /// <summary>Una línea de existencias de la ficha. Producto y variante salen de Catalog y pueden faltar si ya no existe.</summary>

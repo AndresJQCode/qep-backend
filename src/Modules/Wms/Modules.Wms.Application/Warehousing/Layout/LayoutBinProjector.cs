@@ -238,6 +238,58 @@ internal static class LayoutBinProjector
     private static decimal ShareWithStock(int withStock, int all) =>
         all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero);
 
+    /// <summary>Una zona con menos hojas que esto no es noticia: el umbral de la maqueta (zonas con <c>n &gt;= 20</c>).</summary>
+    internal const int MostOccupiedZoneMinLocations = 20;
+
+    /// <summary>
+    /// Los avisos de «Requiere atención», en este orden: <c>Blocked</c>, <c>Quarantine</c> y <c>MostOccupiedZone</c>. Las dos primeras sólo
+    /// si su conteo es mayor que cero; la zona, sólo si hay una elegible (al menos <see cref="MostOccupiedZoneMinLocations"/> hojas y alguna
+    /// con existencias). Empate de porcentaje: más hojas y luego el <c>Code</c> ordinal.
+    /// </summary>
+    public static IReadOnlyList<LayoutAttentionDto> AttentionOf(
+        LayoutBinTotalsDto totals, IReadOnlyList<LayoutGroupOccupancyDto> byZone)
+    {
+        ArgumentNullException.ThrowIfNull(totals);
+        ArgumentNullException.ThrowIfNull(byZone);
+
+        var attention = new List<LayoutAttentionDto>();
+        if (totals.ByDisplayState.Blocked > 0)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.Blocked), totals.ByDisplayState.Blocked, nameof(LayoutDisplayState.Blocked), null, null, null));
+        }
+
+        if (totals.ByDisplayState.Quarantine > 0)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.Quarantine),
+                totals.ByDisplayState.Quarantine,
+                nameof(LayoutDisplayState.Quarantine),
+                null,
+                null,
+                null));
+        }
+
+        var mostOccupied = byZone
+            .Where(zone => zone.Locations >= MostOccupiedZoneMinLocations && zone.OccupancyPct > 0)
+            .OrderByDescending(zone => zone.OccupancyPct)
+            .ThenByDescending(zone => zone.Locations)
+            .ThenBy(zone => zone.Code, StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (mostOccupied is not null)
+        {
+            attention.Add(new LayoutAttentionDto(
+                nameof(LayoutAttentionKind.MostOccupiedZone),
+                mostOccupied.WithStock,
+                null,
+                mostOccupied.LocationId,
+                mostOccupied.Name,
+                mostOccupied.OccupancyPct));
+        }
+
+        return attention;
+    }
+
     public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
     {
         ArgumentNullException.ThrowIfNull(leaves);

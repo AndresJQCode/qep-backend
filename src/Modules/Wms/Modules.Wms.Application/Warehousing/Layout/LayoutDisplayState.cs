@@ -14,6 +14,14 @@ public enum LayoutDisplayState
     Quarantine,
 }
 
+/// <summary>Lo que «Requiere atención» del visor puede avisar. Los nombres viajan por la API: no se renombran.</summary>
+public enum LayoutAttentionKind
+{
+    Blocked,
+    Quarantine,
+    MostOccupiedZone,
+}
+
 /// <summary>
 /// El estado que la pantalla pinta (spec 2026-12-06 §4), calculado a partir del estado, el rol, las existencias y las reservas, sin
 /// tocar el <see cref="LocationStatus"/> de la ubicación. La primera regla que aplica gana.
