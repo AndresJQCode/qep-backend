@@ -308,6 +308,15 @@ internal static class LayoutBinProjector
         return attention;
     }
 
+    /// <summary>Las variantes que hay en el plano, una vez cada una: la misma regla con la que <see cref="Filter"/> resalta ubicaciones,
+    /// para que marcar una variante de la lista siempre pinte algo.</summary>
+    internal static IReadOnlyList<Guid> VariantsOf(IEnumerable<LayoutLeaf> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+
+        return [.. leaves.SelectMany(leaf => leaf.VariantIds).Distinct()];
+    }
+
     public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
     {
         ArgumentNullException.ThrowIfNull(leaves);

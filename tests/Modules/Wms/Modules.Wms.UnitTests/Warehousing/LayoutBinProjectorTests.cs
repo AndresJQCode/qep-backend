@@ -194,6 +194,35 @@ public sealed class LayoutBinProjectorTests
     }
 
     [Fact]
+    public void VariantsOfAreTheDistinctVariantsOfTheDrawableLeaves()
+    {
+        var w = new Warehouse();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var offPlan = Guid.NewGuid();
+        var virtualOnly = Guid.NewGuid();
+        var loose = Guid.NewGuid();
+        var locations = w.Locations();
+        // Sin padre ni elemento: no está en el plano.
+        locations.Add(Loc(loose, null, "LOOSE", LocationKind.Bin));
+
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            w.Elements(),
+            new[]
+            {
+                Stock(w.Bin1A, 1, 0, 0, first),
+                Stock(w.Bin1B, 1, 0, 0, first, second),
+                Stock(loose, 1, 0, 0, offPlan),
+                Stock(w.VirtualBin, 1, 0, 0, virtualOnly),
+            }.ToDictionary(fact => fact.LocationId));
+
+        var variants = LayoutBinProjector.VariantsOf(leaves);
+
+        Assert.Equal(new[] { first, second }.Order().ToList(), variants.Order().ToList());
+    }
+
+    [Fact]
     public void TotalsCountEveryLeafAndTheOccupancyIsTheShareWithStock()
     {
         var w = new Warehouse();
