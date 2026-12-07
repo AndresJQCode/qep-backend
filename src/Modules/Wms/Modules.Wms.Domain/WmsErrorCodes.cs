@@ -277,4 +277,12 @@ public static class WmsErrorCodes
     // DP-1 (fuera del contrato aprobado): 404 de un tipo o equipo que no está en el tenant, por ResourceNotFoundException en Application.
     public const string EquipmentTypeNotFound = "wms.equipment_type.not_found";
     public const string EquipmentNotFound = "wms.equipment.not_found";
+
+    // Perfil operativo de la bodega (spec 2026-12-07 §3.3). Los tres primeros salen 422 con el mapa errors (WmsDomainException con campos).
+    public const string OperatingProfileInvalid = "wms.operating_profile.invalid";
+    public const string OperatingProfileCutoffDuplicated = "wms.operating_profile.cutoff_duplicated";
+    public const string OperatingProfileGoalsIncomplete = "wms.operating_profile.goals_incomplete";
+
+    /// <summary>404 (DV-7): un número que no es una versión de esta bodega, por <c>ResourceNotFoundException</c> en Application.</summary>
+    public const string OperatingProfileVersionNotFound = "wms.operating_profile.version_not_found";
 }
