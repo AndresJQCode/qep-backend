@@ -93,6 +93,9 @@ public static class AiInfrastructureExtensions
         services.AddScoped<IAiSessionUnitOfWork, AiSessionUnitOfWork>();
         services.AddScoped<IAiModuleStatus, AiModuleStatus>();
         services.AddScoped<AiInboxProcessor>();
+        // Spec 2026-12-07 §5: el análisis estructurado que consumen otros módulos por Bootstrapper, con su tope de Ai:Analysis.
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<AiOptions>>().Value.Analysis.ToLimits());
+        services.AddScoped<IAiStructuredAnalysis, AiStructuredAnalysis>();
         // Spec 2026-11-17 (copiloto): configuración e hilos.
         services.AddScoped<ICopilotRepository, CopilotRepository>();
         // D-C11: los topes por miembro, de Ai:Copilot (validados con AiOptions al arrancar).
