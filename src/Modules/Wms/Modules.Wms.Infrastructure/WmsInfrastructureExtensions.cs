@@ -48,6 +48,7 @@ public static class WmsInfrastructureExtensions
         // Spec 2026-12-07 (reubicación de placas): las propuestas y sus lecturas.
         services.AddScoped<IRelocationProposalRepository, RelocationProposalRepository>();
         services.AddScoped<IRelocationReadStore, RelocationReadStore>();
+        services.AddScoped<RelocationSnapshotLoader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
