@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-06 — Mergeado a `develop`, sin push: **un `PUT` de equipo que choca con su borrado en paralelo responde 412, no 500**
   (`FK_team_members_team` traducida; hallazgo de la revisión de `16VCWOo0`, rama `fix/messaging-team-fk-conflict`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **`activeTenants[].memberDisplayName` en la sesión** (`GET /auth/me`, `POST /auth/session` y
+  login), el nombre de la persona en cada tenant para saludar en Android; aditivo, sin migración (rama `feature/auth-me-member-display-name`, tarjeta `l0DDkC50`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **equipos de la bandeja** (CRUD en `/messaging/teams`, permiso `messaging.team.manage`) y
   `teams[]` + `openConversations` en `GET messaging/assignees`; migración aditiva `AddTeams` (rama `feature/messaging-teams`, tarjeta `16VCWOo0`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **el tenant de un distribuidor nace con `catalog` escondido del menú** al aceptar la
