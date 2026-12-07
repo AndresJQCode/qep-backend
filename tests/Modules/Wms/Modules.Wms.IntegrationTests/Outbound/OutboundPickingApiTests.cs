@@ -150,6 +150,49 @@ public sealed class OutboundPickingApiTests
 
     // --- T6c 3.3: tomar y entregar con las filas de asignación ---
 
+    // BFF: la app dibuja «Pedido <número>» sin pedir la ficha del pedido de salida; el número viaja en cada ruta que devuelve la tarea.
+    [Fact]
+    public async Task TheClaimedPickCarriesTheOrderNumber()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, allocated) = await AllocatedAsync(f, quantity: 5, stock: 5);
+        var (memberId, picker) = await SeedPickerAsync(f);
+        using var _p = picker;
+        var pickId = Assert.Single(await PicksAsync(f, allocated.Id)).Id;
+        var ready = await GetAsync(f.Manager, pickId);
+        await ActionAsync(f.Manager, pickId, "assign", new { memberId, version = ready.Version });
+
+        var claimed = await ActionAsync(picker, pickId, "claim", new { deviceId = Device });
+        var mine = await ReadAsync<MyTasksDto>(await picker.GetAsync($"{TasksUrl()}/mine?warehouseId={f.WarehouseId}", Ct));
+        var detail = await GetAsync(picker, pickId);
+
+        Assert.Equal(("OutboundOrder", order.Number), (claimed.SourceType, claimed.SourceNumber));
+        Assert.Equal(pickId, mine.Current!.Id);
+        Assert.Equal(order.Number, mine.Current.SourceNumber);
+        Assert.Equal(order.Number, detail.SourceNumber);
+    }
+
+    [Fact]
+    public async Task TheNextPickAndTheAssignedListCarryTheOrderNumber()
+    {
+        await using var f = await OutboundFixture.CreateAsync();
+        var (order, _, next, picker) = await ClaimedPickAsync(f, quantity: 5, stock: 5);
+        using var _p = picker;
+        var (otherOrder, otherAllocated) = await AllocatedAsync(f, quantity: 3, stock: 3);
+        var (otherMember, other) = await SeedPickerAsync(f, SecondOperatorSubject);
+        using var _o = other;
+        var otherPickId = Assert.Single(await PicksAsync(f, otherAllocated.Id)).Id;
+        var otherPick = await GetAsync(f.Manager, otherPickId);
+        await ActionAsync(f.Manager, otherPickId, "assign", new { memberId = otherMember, version = otherPick.Version });
+
+        var mine = await ReadAsync<MyTasksDto>(await other.GetAsync($"{TasksUrl()}/mine?warehouseId={f.WarehouseId}", Ct));
+
+        Assert.Equal(order.Number, next.SourceNumber);
+        var listed = Assert.Single(mine.Assigned);
+        Assert.Equal((otherPickId, otherOrder.Number), (listed.Id, listed.SourceNumber));
+        Assert.NotEqual(order.Number, otherOrder.Number);
+    }
+
     [Fact]
     public async Task TakingCarriesTheAllocationToHandling()
     {
