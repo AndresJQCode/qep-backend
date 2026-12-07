@@ -2,8 +2,11 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
+using Modules.Wms.Domain.Warehousing;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -1039,5 +1042,50 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (foreignDelete.StatusCode, reader.StatusCode));
         Assert.Equal("authorization.denied", await CodeOfAsync(foreignDelete));
         Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+    }
+
+    /// <summary>Spec §2.7: las últimas redes de la base, para algo que escribió por fuera del candado. Por nombre de la restricción, y las dos son
+    /// el mismo 412 de una versión vieja, no un 500.</summary>
+    [Theory]
+    [InlineData("PK_warehouse_layouts")]
+    [InlineData("IX_layout_elements_location")]
+    public async Task ARaceThatTheLockDidNotStopIsAConcurrencyConflict(string constraint)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var zone = await CreateLocationAsync(manager, warehouse.Id, null, "ZONA-A", "Zone");
+        var tenant = Guid.Parse(TenantId);
+        var now = DateTimeOffset.UtcNow;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var layouts = scope.ServiceProvider.GetRequiredService<IWarehouseLayoutRepository>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>();
+        var draft = new LayoutElementDraft(null, LayoutElementKind.Zone, zone, "Zona", 0m, 0m, 5m, 5m, 1m, 0m);
+        layouts.Add(WarehouseLayout.Create(tenant, warehouse.Id, new LayoutBuilding(10m, 10m, 5m), [draft], now));
+
+        // La otra petición ya guardó: la fila del plano (PK) o un elemento con la misma ubicación (índice único).
+        var other = constraint == "PK_warehouse_layouts"
+            ? warehouse.Id
+            : (await CreateWarehouseAsync(manager, "MED")).Id;
+        await ExecuteAsync(
+            database,
+            "INSERT INTO wms.warehouse_layouts (warehouse_id, tenant_id, width_m, length_m, height_m, version, created_at, updated_at) "
+            + "VALUES (@w, @t, 10, 10, 5, 1, now(), now())",
+            ("w", other), ("t", tenant));
+        if (constraint == "IX_layout_elements_location")
+        {
+            await ExecuteAsync(
+                database,
+                "INSERT INTO wms.layout_elements (id, tenant_id, warehouse_id, kind, location_id, name, x_m, z_m, width_m, depth_m, height_m, rotation_deg) "
+                + "VALUES (@id, @t, @w, 'Zone', @l, 'Otra', 0, 0, 5, 5, 1, 0)",
+                ("id", Guid.CreateVersion7()), ("t", tenant), ("w", other), ("l", zone));
+        }
+
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => unitOfWork.SaveChangesAsync(Ct));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
     }
 }
