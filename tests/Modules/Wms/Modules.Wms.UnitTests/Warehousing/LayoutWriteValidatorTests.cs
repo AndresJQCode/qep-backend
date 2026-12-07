@@ -223,4 +223,28 @@ public sealed class LayoutWriteValidatorTests
         AssertKey(result, "Capacity.MaxWeightKg");
         AssertKey(result, "Capacity.MaxVolumeM3");
     }
+
+    private static RackBlockRequest NewZoneBlock(string? code = "ZONA-N") =>
+        Block() with { ZoneId = null, NewZone = new RackBlockNewZoneRequest(code) };
+
+    [Fact]
+    public void ANewZoneWithoutAZoneIdIsValid() => Assert.True(Validate(NewZoneBlock()).IsValid);
+
+    [Fact]
+    public void ABlockNeedsAZoneOrANewZone()
+    {
+        AssertKey(Validate(Block() with { ZoneId = null }), "ZoneId");
+        AssertKey(Validate(Block() with { ZoneId = Guid.Empty }), "ZoneId");
+    }
+
+    [Fact]
+    public void ABlockCannotTakeBothZones() =>
+        AssertKey(Validate(Block() with { NewZone = new RackBlockNewZoneRequest("ZONA-N") }), "NewZone");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    [InlineData("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")]
+    public void ANewZoneCodeIsRequiredAndShort(string? code) => AssertKey(Validate(NewZoneBlock(code)), "NewZone.Code");
 }
