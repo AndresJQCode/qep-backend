@@ -84,8 +84,14 @@ public sealed record OperatingProfileOperatorDto(
 
 public sealed record CatalogItemDto(string Key, string Text);
 
-/// <summary>Una regla con su grupo: el paso 7 las agrupa sin que la pantalla conozca la clasificación.</summary>
-public sealed record RuleCatalogItemDto(string Key, string Text, string Group);
+/// <summary>Una regla con su grupo: el paso 7 las agrupa sin que la pantalla conozca la clasificación. <c>Summary</c> es el texto
+/// corto con el que el resumen del perfil la lista como restricción (<c>null</c> si no tiene): viaja acá porque la pantalla no puede
+/// escribirlo.</summary>
+public sealed record RuleCatalogItemDto(string Key, string Text, string Group, string? Summary);
+
+/// <summary>Un grupo de reglas. <c>Note</c> es la aclaración bajo su título (<c>null</c> si no tiene): viaja acá porque la pantalla no
+/// puede escribirla.</summary>
+public sealed record RuleGroupCatalogItemDto(string Key, string Text, string? Note);
 
 /// <summary>
 /// Las listas que ofrece el asistente, con clave y texto, en el orden en que se muestran. <c>PickingModes</c> son las «modalidades»
@@ -94,7 +100,7 @@ public sealed record RuleCatalogItemDto(string Key, string Text, string Group);
 /// </summary>
 public sealed record OperatingProfileCatalogsDto(
     IReadOnlyList<RuleCatalogItemDto> Rules,
-    IReadOnlyList<CatalogItemDto> RuleGroups,
+    IReadOnlyList<RuleGroupCatalogItemDto> RuleGroups,
     IReadOnlyList<CatalogItemDto> Goals,
     IReadOnlyList<CatalogItemDto> PickingModes,
     IReadOnlyList<CatalogItemDto> IdMethods,

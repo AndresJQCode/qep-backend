@@ -134,6 +134,19 @@ public sealed class OperatingProfileCatalogTests
     }
 
     [Fact]
+    public void TheCatalogsCarryGroupNotesAndRuleSummaries()
+    {
+        var catalogs = OperatingProfileComposer.Catalogs();
+
+        Assert.Equal(
+            new RuleGroupCatalogItemDto("Combine", "Pedidos que no se combinan en un mismo grupo", "Incluye transportadora y destino."),
+            catalogs.RuleGroups[0]);
+        Assert.Null(catalogs.RuleGroups[2].Note);
+        Assert.Equal("Mayorista no se mezcla con otros tipos", catalogs.Rules[0].Summary);
+        Assert.Equal(("ReleaseOnMaxWait", "Release", null), (catalogs.Rules[8].Key, catalogs.Rules[8].Group, catalogs.Rules[8].Summary));
+    }
+
+    [Fact]
     public void SplitPoliciesPutTheDefaultFirst() =>
         AssertCatalog(
             OperatingProfileCatalog.SplitPolicies,
