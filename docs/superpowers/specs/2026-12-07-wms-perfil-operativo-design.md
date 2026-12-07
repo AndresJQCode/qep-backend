@@ -794,6 +794,15 @@ Ninguna cambia una ruta, un permiso ni un código aprobado. Lo que se agrega:
 | DV-10 | Puerto: `IWmsMemberDirectory.FindActiveAsync` y su implementación en `src/Bootstrapper/WmsMemberDirectory.cs` | `Tasks/IWmsMemberDirectory.cs` | El criterio 5 necesita saber qué membresías siguen activas; ninguna consulta actual lo da sin pedir un permiso. No es referencia nueva entre módulos (el adaptador ya existe). |
 | DV-11 | `CompositionRootTests` cambia (cuenta, formas, grupo de sólo `admin`) | `tests/ArchitectureTests/ArchitectureTests/CompositionRootTests.cs` | Un permiso nuevo lo exige. `test-feature.ps1` lo marcará «Requiere autorización del owner»: por la regla del 2026-12-06 se registra, no bloquea. |
 
+**Lo que apareció al implementar (el código manda sobre el spec):**
+
+- Con `wms` apagado las rutas responden **403 sin cuerpo**: la máscara de entitlements quita el permiso y la política frena antes del
+  handler, así que `tenancy.module_not_enabled` (DV-5 y la prueba de §9.2) no llega al cliente. Es lo mismo que hace toda ruta de WMS
+  (`WithTheModuleOffTheWarehousesAre403`); la prueba quedó como `WithWmsOffItIs403`.
+- `PUT`, `PATCH` y `DELETE …/versions/{number}` no tienen ruta: responden 404 o 405 (§9.2 decía 405, `ASavedVersionNeverChanges`).
+- `OperatingProfileComposer` y `OperatingProfileReferences` son clases con dependencias, registradas en `WmsInfrastructureExtensions`
+  como los demás compositores (§3.5 sólo nombraba el repositorio y el lector).
+
 **Lo que el contrato no cubre y queda sin hacer (no se inventa):** no hay ruta para leer el `profile` de una versión que no es la activa.
 Una versión `Saved` sólo se ve en la lista; para mirarla o retomarla hay que activarla (o rehacerla desde el borrador local). Si el
 asistente lo necesita, es un `GET …/versions/{number}` que pide la decisión del owner (contrato nuevo).
