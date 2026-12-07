@@ -34,7 +34,7 @@ public sealed class CustomerPhoneDirectoryTests
 
         var match = Assert.Single(matches);
         Assert.Equal("+573001234567", match.Key);
-        Assert.Equal(new CustomerPhoneMatch(first.Id, "Primero", true), match.Value);
+        Assert.Equal(new CustomerPhoneMatch(first.Id, "Primero", true, "NIT", "900.111.111-1"), match.Value);
 
         // D-M7: manda created_at, no el orden de inserción ni el id. Si el segundo pasa a ser el más
         // viejo, gana él.
@@ -74,7 +74,7 @@ public sealed class CustomerPhoneDirectoryTests
 
         var matches = await MatchAsync(factory, ["+573001234567"]);
 
-        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true), Assert.Single(matches).Value);
+        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true, "NIT", "900.222.222-2"), Assert.Single(matches).Value);
     }
 
     // §3.3: el número sólo lo tiene el fusionado; sale el que quedó, con su nombre y su completitud.
@@ -93,8 +93,53 @@ public sealed class CustomerPhoneDirectoryTests
 
         var matches = await MatchAsync(factory, ["+573001234567", "+573009999999"]);
 
-        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true), matches["+573001234567"]);
-        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true), matches["+573009999999"]);
+        // El sobreviviente trae SU documento (900.222.222-2), no el del fusionado (900.111.111-1).
+        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true, "NIT", "900.222.222-2"), matches["+573001234567"]);
+        Assert.Equal(new CustomerPhoneMatch(survivor.Id, "Quien Queda", true, "NIT", "900.222.222-2"), matches["+573009999999"]);
+    }
+
+    // Spec 2026-12-06: la ficha de la conversación dibuja el documento; viaja con el cable de CustomerDto (NIT, CC...).
+    [Fact]
+    public async Task MatchCarriesTheIdentificationOfTheChosenCustomer()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var mine = CreateManager(factory);
+        var city = await EnsureCityAsync(mine);
+        var classification = await CreateClassificationAsync(mine);
+        var chosen = await CreateWithPhoneAsync(mine, city.CityId, classification.Id, "Primero", "900.111.111-1", "300 123 4567");
+        await CreateWithPhoneAsync(mine, city.CityId, classification.Id, "Segundo", "900.222.222-2", "300 123 4567");
+
+        var matches = await MatchAsync(factory, ["+573001234567"]);
+
+        var match = Assert.Single(matches).Value;
+        Assert.Equal(chosen.Id, match.Id);
+        Assert.Equal("NIT", match.IdentificationType);
+        Assert.Equal("900.111.111-1", match.IdentificationNumber);
+    }
+
+    [Fact]
+    public async Task MatchActiveAndListByPhoneCarryTheIdentification()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        using var mine = CreateManager(factory);
+        var city = await EnsureCityAsync(mine);
+        var classification = await CreateClassificationAsync(mine);
+        var first = await CreateWithPhoneAsync(mine, city.CityId, classification.Id, "Primero", "900.111.111-1", "300 123 4567");
+        await CreateWithPhoneAsync(mine, city.CityId, classification.Id, "Segundo", "900.222.222-2", "300 123 4567");
+
+        var active = await MatchActiveAsync(factory, ["+573001234567"]);
+        var listed = await ListByPhoneAsync(factory, "+573001234567", 10);
+
+        var activeMatch = Assert.Single(active).Value;
+        Assert.Equal(first.Id, activeMatch.Id);
+        Assert.Equal(("NIT", "900.111.111-1"), (activeMatch.IdentificationType, activeMatch.IdentificationNumber));
+        Assert.Equal(
+            [("NIT", "900.111.111-1"), ("NIT", "900.222.222-2")],
+            listed.Select(match => (match.IdentificationType, match.IdentificationNumber)));
     }
 
     // Spec 2026-11-10: se filtra antes de elegir; un inactivo viejo no esconde al activo.
@@ -132,7 +177,7 @@ public sealed class CustomerPhoneDirectoryTests
 
         var match = Assert.Single(matches);
         Assert.Equal("+573001234567", match.Key);
-        Assert.Equal(new CustomerPhoneMatch(newActive.Id, "Nuevo Activo", true), match.Value);
+        Assert.Equal(new CustomerPhoneMatch(newActive.Id, "Nuevo Activo", true, "NIT", "900.222.222-2"), match.Value);
     }
 
     [Fact]
@@ -180,7 +225,11 @@ public sealed class CustomerPhoneDirectoryTests
         var listed = await ListByPhoneAsync(factory, "+573001234567", 10);
 
         Assert.Equal(
-            [new CustomerPhoneMatch(third.Id, "Tercero", true), new CustomerPhoneMatch(first.Id, "Primero", true), new CustomerPhoneMatch(second.Id, "Segundo", true)],
+            [
+                new CustomerPhoneMatch(third.Id, "Tercero", true, "NIT", "900.333.333-3"),
+                new CustomerPhoneMatch(first.Id, "Primero", true, "NIT", "900.111.111-1"),
+                new CustomerPhoneMatch(second.Id, "Segundo", true, "NIT", "900.222.222-2"),
+            ],
             listed);
     }
 

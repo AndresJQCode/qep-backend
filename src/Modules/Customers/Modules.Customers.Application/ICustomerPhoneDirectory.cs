@@ -1,6 +1,10 @@
 namespace Modules.Customers.Application;
 
-public sealed record CustomerPhoneMatch(Guid Id, string Name, bool IsComplete);
+/// <summary>Spec 2026-12-06: <paramref name="IdentificationType"/> es el valor de cable de <c>CustomerDto</c> (<c>NIT</c>,
+/// <c>CC</c>…) y <paramref name="IdentificationNumber"/> el texto guardado. Los dos son <c>null</c> cuando el cliente no
+/// tiene documento (p. ej. el incompleto que crea la ingesta).</summary>
+public sealed record CustomerPhoneMatch(
+    Guid Id, string Name, bool IsComplete, string? IdentificationType = null, string? IdentificationNumber = null);
 
 /// <summary>
 /// Spec 2026-10-09 §6.5: lo que Messaging necesita de Customers, por un puerto de este módulo con

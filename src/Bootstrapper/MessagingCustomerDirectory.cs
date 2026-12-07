@@ -27,9 +27,13 @@ internal sealed partial class MessagingCustomerDirectory(
     {
         var matches = await phones.MatchAsync(tenantId, waIds.Select(waId => "+" + waId).ToArray(), cancellationToken);
         var withCompany = await WithCompanyAsync(
-            tenantId, [.. matches.Values.Select(match => new CustomerRefDto(match.Id, match.Name, match.IsComplete))], cancellationToken);
+            tenantId, [.. matches.Values.Select(ToRef)], cancellationToken);
         return matches.ToDictionary(pair => pair.Key.TrimStart('+'), pair => withCompany[pair.Value.Id], StringComparer.Ordinal);
     }
+
+    /// <summary>Spec 2026-12-06: el documento sale con el mismo cable de <c>CustomerDto</c>; <c>null</c> = el cliente no tiene.</summary>
+    private static CustomerRefDto ToRef(CustomerPhoneMatch match) =>
+        new(match.Id, match.Name, match.IsComplete, null, match.IdentificationType, match.IdentificationNumber);
 
     /// <summary>Spec 2026-11-10 §4: la empresa del cliente de la conversación, en <b>una</b> consulta por página. Es el único lugar
     /// que enriquece un <see cref="CustomerRefDto"/>: <c>MatchAsync</c> (lista) y <c>FindRefsAsync</c> (detalle) pasan por acá.</summary>
@@ -63,7 +67,7 @@ internal sealed partial class MessagingCustomerDirectory(
         foreach (var waId in distinct)
         {
             var e164 = "+" + waId;
-            var customer = active.TryGetValue(e164, out var match) ? new CustomerRefDto(match.Id, match.Name, match.IsComplete) : null;
+            var customer = active.TryGetValue(e164, out var match) ? ToRef(match) : null;
             var parts = splitter.Split(e164);
             resolved[waId] = new MessagingSharedPhone(customer, parts?.Country, parts?.NationalNumber);
         }
@@ -72,7 +76,7 @@ internal sealed partial class MessagingCustomerDirectory(
     }
 
     public async Task<IReadOnlyList<CustomerRefDto>> ListByPhoneAsync(Guid tenantId, string waId, int take, CancellationToken cancellationToken) =>
-        [.. (await phones.ListByPhoneAsync(tenantId, "+" + waId, take, cancellationToken)).Select(match => new CustomerRefDto(match.Id, match.Name, match.IsComplete))];
+        [.. (await phones.ListByPhoneAsync(tenantId, "+" + waId, take, cancellationToken)).Select(ToRef)];
 
     // Spec 2026-10-24 §3.3: el mismo patrón que PipelineCustomerDirectory.
     public async Task<Guid> ResolveSurvivorAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken) =>
@@ -87,7 +91,7 @@ internal sealed partial class MessagingCustomerDirectory(
 
         var refs = await whatsApp.FindRefsAsync(tenantId, ids, cancellationToken);
         var withCompany = await WithCompanyAsync(
-            tenantId, [.. refs.Values.Select(found => new CustomerRefDto(found.Id, found.Name, found.IsComplete))], cancellationToken);
+            tenantId, [.. refs.Values.Select(found => new CustomerRefDto(found.Id, found.Name, found.IsComplete, null, found.IdentificationType, found.IdentificationNumber))], cancellationToken);
         return refs.ToDictionary(pair => pair.Key, pair => withCompany[pair.Value.Id]);
     }
 

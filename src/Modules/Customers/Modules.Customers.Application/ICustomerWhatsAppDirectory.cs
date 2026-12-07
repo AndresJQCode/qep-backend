@@ -21,7 +21,10 @@ public sealed record WhatsAppPhoneContact(string PhoneE164, string? Name);
 
 public sealed record EnsuredCustomer(Guid CustomerId, EnsureOutcome Outcome);
 
-public sealed record CustomerWhatsAppRef(Guid Id, string Name, bool IsComplete, bool IsActive = true);
+/// <summary>Spec 2026-12-06: el documento viaja ya traducido al valor de cable de <c>CustomerDto</c>; los dos son <c>null</c>
+/// cuando el cliente no tiene documento.</summary>
+public sealed record CustomerWhatsAppRef(
+    Guid Id, string Name, bool IsComplete, bool IsActive = true, string? IdentificationType = null, string? IdentificationNumber = null);
 
 /// <summary>
 /// Spec 2026-10-10 §6.2: lo que Messaging necesita de Customers para atar una conversación a un cliente, con
