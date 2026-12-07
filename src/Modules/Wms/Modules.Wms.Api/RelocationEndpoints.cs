@@ -39,7 +39,23 @@ internal static class RelocationEndpoints
             .Produces<RelocationProposalDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Las dos políticas: crea tareas, así que configurar la bodega no alcanza. Sin cuerpo, el hash de la clave es método y ruta.
+        group.MapPost("/warehouses/{warehouseId:guid}/relocation-proposals/{id:guid}/approve", ApproveAsync)
+            .RequireIdempotencyKey()
+            .RequireAuthorization(WmsPermissions.IntelligenceManage, WmsPermissions.TaskManage)
+            .Produces<RelocationProposalDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> ApproveAsync(
+        Guid tenantId, Guid warehouseId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new ApproveRelocationProposalCommand(tenantId, warehouseId, id), cancellationToken));
 
     private static async Task<IResult> CreateAsync(
         Guid tenantId,

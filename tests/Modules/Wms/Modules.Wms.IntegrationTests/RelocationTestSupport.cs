@@ -102,7 +102,7 @@ internal static class RelocationTestSupport
             WmsPermissions.DocumentRead);
 
     public static async Task<Site> ArrangeSiteAsync(
-        PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true, bool withPicks = true)
+        PostgreSqlContainer database, QepApiFactory factory, bool withLayout = true, bool withPicks = true, bool fastByLot = false)
     {
         var s = await ArrangeAsync(database, factory);
         var slow = await CreateVariantAsync(factory, "V2", null, [12], "Producto lento");
@@ -142,7 +142,18 @@ internal static class RelocationTestSupport
         }
 
         var site = new Site(s, slow, idle, aisle1, aisle2, near[0], near[1], near[2], near[3], far[0], far[1], far[2], far[3]);
-        await StockAsync(factory, s, site.Far1B, 6);
+        if (fastByLot)
+        {
+            // El producto que más rota controlado por lote: 6 de un lote y 2 de otro en la misma ubicación.
+            await SetTrackingAsync(s.Manager, s.VariantId, "Lot");
+            await StockAsync(factory, s, site.Far1B, 6, await CreateLotAsync(factory, s, s.VariantId, "L-1"));
+            await StockAsync(factory, s, site.Far1B, 2, await CreateLotAsync(factory, s, s.VariantId, "L-2"));
+        }
+        else
+        {
+            await StockAsync(factory, s, site.Far1B, 6);
+        }
+
         await StockAsync(factory, s, site.Far3A, 4, variant: slow);
         await StockAsync(factory, s, site.Near1A, 5, variant: idle);
 
