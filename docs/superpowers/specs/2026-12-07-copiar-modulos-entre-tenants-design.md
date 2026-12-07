@@ -143,3 +143,16 @@ deshabilitar la confirmación si `toActivate` está vacío, pedir motivo y nota 
 200 reemplazar la caché del detalle. Códigos nuevos para el diccionario: `tenancy.modules.copy_source_not_found`; reusa
 `no_changes`, `reason_not_allowed` y `validation.failed` (campos `sourceTenantId`, `reason`, `note`). Sugerencia de UI:
 prellenar la nota con el nombre del origen.
+
+## Desviaciones y precisiones de la implementación
+
+- Archivo no listado en «Archivos»: `Modules.Tenancy.Application/ModuleCopySource.cs`, la lectura del origen (y su
+  `copy_source_not_found`) que comparten la vista previa y la copia. En las pruebas, `StepsOperatorTenantReader` se agregó a
+  `OperatorTestDoubles.cs` para comprobar que el origen se lee después del candado.
+- Los validadores no se registran uno por uno: entran con `AddValidatorsFromAssemblyContaining<UpdateTenantSettingsValidator>`
+  (`QepServiceCollectionExtensions.cs`). Sólo se registran a mano los dos handlers. La vista previa tiene validador propio
+  (`GetModuleCopyPreviewValidator`).
+- `reason_not_allowed` sale sólo cuando hay algo que copiar: con el destino al día, `TenantModuleChangeBatch.Plan` responde
+  `no_changes` antes de mirar el motivo.
+- Contrato HTTP nuevo (no pide aprobación): `GET …/modules/copy-preview` y `POST …/modules/copy`, y el código
+  `tenancy.modules.copy_source_not_found` (`Modules.Tenancy.Api/OperatorEndpoints.cs`, `Modules.Tenancy.Domain/TenantModuleCopy.cs`).
