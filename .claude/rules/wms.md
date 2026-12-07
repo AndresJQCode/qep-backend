@@ -479,3 +479,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`isFragile`, `isBulky` y `specialHandling` del perfil de variante son `bool?` en `UpdateVariantProfileRequest` a propósito:** el
   record es posicional y con `bool` a secas una consola que no los manda los apagaría en cada edición. `null` conserva el valor; al
   crear, `false`. En la respuesta son `bool`.
+- **Reubicación (spec 2026-12-07): lo que se mueve es el contenido de una variante de un dueño en una ubicación, no una placa.** La placa
+  se desarma al almacenarse (T4b D-1), así que la unidad es el saldo `Available` y suelto con todos sus lotes, y `handlingUnitId`/`Code`
+  salen siempre `null` (DV-1). La `Move` que crea una propuesta es una `Move` normal (`TaskSourceType.Manual`): el vínculo vive sólo en
+  `relocation_moves.task_id` y en la auditoría. `RelocationChecks` es la única definición de «válido» y corre al calcular y al aprobar
+  (`RelocationRevalidation`): una regla nueva va ahí, no en el handler. `RelocationReadStore` lee `stock_balances`, `stock_movements`,
+  `tasks`, `task_lines`, `locations`, `handling_units` y `variant_profiles` **con SQL por nombre de columna**: renombrar una compila y
+  rompe (lo amarra `TheReadStoreReadsTheMigratedSchema`). **`FK_relocation_proposals_warehouse` está escrita a mano en
+  `AddRelocationProposals` y el snapshot no la conoce:** si regeneras la migración, reescríbela. Aprobar y descartar toman
+  `relocation-proposal:{id:N}` **antes** de `task-seq`, y aprobar relee las líneas abiertas ya con `task-seq` tomado; pide todos los
+  números de una vez (`NextNumbersAsync`), porque `NextNumberAsync` cuenta las tareas guardadas y repetido sin guardar daría el mismo.
+  El 409 `proposal_stale` guarda la marca `Stale` antes de lanzar; el de esa segunda lectura no guarda nada. `created_by` y
+  `resolved_by` están en `WmsUserReferenceProbe`.
