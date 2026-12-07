@@ -161,6 +161,29 @@ public sealed class WarehouseLayoutWriteApiTests
     }
 
     [Fact]
+    public async Task EveryLayoutWriteAnswersTheElementKinds()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory, withLayout: false);
+
+        var put = await PutAsync(manager, warehouse.Id, 0, Building(), Element("Rack", "R1", 30m, 30m));
+        var generated = await GenerateAsync(manager, warehouse.Id, Block(zone));
+        Assert.True(generated.StatusCode == HttpStatusCode.Created, await BodyAsync(generated));
+        var rack = ElementNamed(await JsonOfAsync(put), "R1").GetProperty("id").GetGuid();
+        var deleted = await DeleteAsync(manager, warehouse.Id, rack);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (put.StatusCode, deleted.StatusCode));
+        foreach (var response in new[] { put, generated, deleted })
+        {
+            Assert.Equal(
+                ["Rack", "Zone", "Dock", "Station"],
+                (await JsonOfAsync(response)).GetProperty("elementKinds").EnumerateArray().Select(kind => kind.GetString()));
+        }
+    }
+
+    [Fact]
     public async Task PuttingAFirstLayoutWithVersionZeroCreatesItAndGetReturnsTheSame()
     {
         var (database, factory) = await OpenAsync();

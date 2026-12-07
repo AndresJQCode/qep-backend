@@ -71,6 +71,27 @@ public sealed class WarehouseLayoutApiTests
     }
 
     [Fact]
+    public async Task TheLayoutNamesTheElementKindsWithAndWithoutALayout()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var empty = await CreateWarehouseAsync(p.Setup.Manager, "MED");
+
+        var withLayout = await GetJsonAsync(p.Setup.Manager, LayoutUrl(p.Setup.WarehouseId));
+        var without = await GetJsonAsync(p.Setup.Manager, LayoutUrl(empty.Id));
+
+        Assert.Equal(0, without.GetProperty("version").GetInt64());
+        foreach (var layout in new[] { withLayout, without })
+        {
+            Assert.Equal(
+                ["Rack", "Zone", "Dock", "Station"],
+                layout.GetProperty("elementKinds").EnumerateArray().Select(kind => kind.GetString()));
+        }
+    }
+
+    [Fact]
     public async Task ALayoutAnswersTheBuildingAndEveryElementWithItsGeometry()
     {
         var (database, factory) = await OpenAsync();

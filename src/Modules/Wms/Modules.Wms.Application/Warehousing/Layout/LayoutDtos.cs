@@ -1,3 +1,5 @@
+using Modules.Wms.Domain.Warehousing;
+
 namespace Modules.Wms.Application;
 
 // Spec 2026-12-06 (plano de la bodega para el visor, Warehouse Studio rebanada 1). Las lecturas son backend for frontend: cada
@@ -31,8 +33,18 @@ public sealed record LayoutElementDto(
     int? Levels,
     int? Positions);
 
-/// <summary><c>Version</c> es la del plano (0 si todavía no hay). Sin plano: <c>Building</c> nulo y <c>Elements</c> vacío.</summary>
-public sealed record LayoutDto(long Version, LayoutBuildingDto? Building, IReadOnlyList<LayoutElementDto> Elements);
+/// <summary>
+/// <c>Version</c> es la del plano (0 si todavía no hay). Sin plano: <c>Building</c> nulo y <c>Elements</c> vacío. <c>ElementKinds</c> son los
+/// tipos de elemento que este backend admite, en el orden del enum. Backend for frontend (spec 2026-12-07, mesa de trabajo): la pantalla
+/// ofrece «Mesa de trabajo» sólo si el backend la nombra, y de un plano vacío no puede deducirlo. Es una propiedad calculada y no un
+/// parámetro porque vale lo mismo en toda respuesta.
+/// </summary>
+public sealed record LayoutDto(long Version, LayoutBuildingDto? Building, IReadOnlyList<LayoutElementDto> Elements)
+{
+    private static readonly string[] KindNames = Enum.GetNames<LayoutElementKind>();
+
+    public IReadOnlyList<string> ElementKinds { get; } = KindNames;
+}
 
 /// <summary>
 /// Una ubicación hoja dibujable con su estado de pantalla. <c>DisplayState</c> lo decide el backend (spec §4) y
