@@ -58,6 +58,22 @@ public sealed record LayoutBinTotalsDto(
 public sealed record LayoutDisplayStateCountsDto(
     int Available, int Occupied, int Partial, int Reserved, int Blocked, int Inactive, int Quarantine);
 
+/// <summary>
+/// La ocupación de una zona, un pasillo o una estantería. Cada una vive en una lista plana de <c>/layout/bins</c> y no en el elemento del
+/// plano porque los pasillos no son elementos y <c>GET /layout</c> es sólo geometría. <c>Name</c> es el del elemento del plano atado a la
+/// ubicación, o su <c>Code</c> si no tiene (<c>ElementId</c> nulo): <c>Location</c> no tiene nombre propio.
+/// </summary>
+public sealed record LayoutGroupOccupancyDto(
+    Guid LocationId,
+    Guid? ElementId,
+    string Code,
+    string Name,
+    string Kind,
+    string Role,
+    int Locations,
+    int WithStock,
+    decimal OccupancyPct);
+
 public sealed record LayoutBinsDto(IReadOnlyList<LayoutBinDto> Items, LayoutBinTotalsDto Totals);
 
 /// <summary>Una línea de existencias de la ficha. Producto y variante salen de Catalog y pueden faltar si ya no existe.</summary>

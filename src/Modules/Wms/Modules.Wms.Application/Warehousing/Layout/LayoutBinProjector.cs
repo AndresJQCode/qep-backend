@@ -14,7 +14,16 @@ internal sealed record LayoutLeaf(
     int HandlingUnitCount,
     IReadOnlyList<Guid> VariantIds,
     LayoutDisplayState State,
-    decimal OccupancyPct);
+    decimal OccupancyPct,
+    Guid? ZoneId,
+    Guid? AisleId,
+    Guid? RackId);
+
+/// <summary>Las tres listas de grupos de <c>/layout/bins</c>, calculadas en la misma pasada en memoria.</summary>
+internal sealed record LayoutGroups(
+    IReadOnlyList<LayoutGroupOccupancyDto> ByZone,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByAisle,
+    IReadOnlyList<LayoutGroupOccupancyDto> ByRack);
 
 internal sealed class LayoutBinFilter
 {
@@ -78,6 +87,9 @@ internal static class LayoutBinProjector
             var level = 1;
             var levelFound = false;
             var ancestors = new List<Guid>();
+            Guid? zoneId = null;
+            Guid? aisleId = null;
+            Guid? rackId = null;
 
             var current = location;
             var guard = 0;
@@ -91,6 +103,21 @@ internal static class LayoutBinProjector
                 if (current.Id != location.Id)
                 {
                     ancestors.Add(current.Id);
+
+                    // El ancestro más cercano de cada tipo: el recorrido va de abajo hacia arriba, así que el primero que aparece gana.
+                    switch (current.Kind)
+                    {
+                        case LocationKind.Zone:
+                            zoneId ??= current.Id;
+                            break;
+                        case LocationKind.Aisle:
+                            aisleId ??= current.Id;
+                            break;
+                        case LocationKind.Rack:
+                            rackId ??= current.Id;
+                            break;
+                    }
+
                     if (!levelFound && current.Kind == LocationKind.Level && levelOrdinal.TryGetValue(current.Id, out var ordinal))
                     {
                         level = ordinal;
@@ -126,10 +153,59 @@ internal static class LayoutBinProjector
                 stock?.HandlingUnitCount ?? 0,
                 stock?.VariantIds ?? [],
                 LayoutDisplayStates.Decide(location.Status, location.Role, location.AllowsStorage, location.MaxUnits, units, reserved),
-                LayoutDisplayStates.OccupancyPct(location.MaxUnits, units)));
+                LayoutDisplayStates.OccupancyPct(location.MaxUnits, units),
+                zoneId,
+                aisleId,
+                rackId));
         }
 
         return leaves;
+    }
+
+    /// <summary>
+    /// La ocupación de cada zona, pasillo y estantería que tenga al menos una hoja dibujable debajo, ordenada por <c>Path</c>. Cuenta por
+    /// todos los ancestros de la hoja (no sólo el más cercano), así que una zona dentro de otra suma también para la de afuera.
+    /// </summary>
+    public static LayoutGroups GroupsOf(
+        IReadOnlyList<LayoutLeaf> leaves,
+        IReadOnlyList<LayoutLocationFact> locations,
+        IReadOnlyDictionary<Guid, LayoutElementDto> elementByLocation)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+        ArgumentNullException.ThrowIfNull(locations);
+        ArgumentNullException.ThrowIfNull(elementByLocation);
+
+        var counts = new Dictionary<Guid, (int Locations, int WithStock)>();
+        foreach (var leaf in leaves)
+        {
+            foreach (var ancestorId in leaf.AncestorIds)
+            {
+                counts.TryGetValue(ancestorId, out var current);
+                counts[ancestorId] = (current.Locations + 1, current.WithStock + (leaf.Units > 0 ? 1 : 0));
+            }
+        }
+
+        IReadOnlyList<LayoutGroupOccupancyDto> Of(LocationKind kind) => locations
+            .Where(location => location.Kind == kind && counts.ContainsKey(location.Id))
+            .OrderBy(location => location.Path, StringComparer.Ordinal)
+            .Select(location =>
+            {
+                var (count, withStock) = counts[location.Id];
+                elementByLocation.TryGetValue(location.Id, out var element);
+                return new LayoutGroupOccupancyDto(
+                    location.Id,
+                    element?.Id,
+                    location.Code,
+                    element?.Name ?? location.Code,
+                    location.Kind.ToString(),
+                    location.Role.ToString(),
+                    count,
+                    withStock,
+                    ShareWithStock(withStock, count));
+            })
+            .ToList();
+
+        return new LayoutGroups(Of(LocationKind.Zone), Of(LocationKind.Aisle), Of(LocationKind.Rack));
     }
 
     /// <summary>Los totales de todas las hojas (sin filtros): <c>occupancyPct</c> es el porcentaje de hojas con existencias.</summary>

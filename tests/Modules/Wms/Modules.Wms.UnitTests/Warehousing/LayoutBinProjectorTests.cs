@@ -251,6 +251,105 @@ public sealed class LayoutBinProjectorTests
         Assert.Equal(0, totals.Available);
     }
 
+    private static LayoutElementDto ElementOf(Guid id, Guid locationId, string kind, string name) =>
+        new(id, kind, locationId, name, 0m, 0m, 1m, 1m, 1m, 0m, null, null);
+
+    [Fact]
+    public void EachLeafKnowsItsNearestZoneAisleAndRack()
+    {
+        var w = new Warehouse();
+
+        var leaves = Project(w).ToDictionary(leaf => leaf.Location.Id);
+
+        Assert.Equal(w.Zone, leaves[w.Bin1A].ZoneId);
+        Assert.Equal(w.Aisle, leaves[w.Bin1A].AisleId);
+        Assert.Equal(w.Rack, leaves[w.Bin1A].RackId);
+        Assert.Equal(w.Rack, leaves[w.Bin2A].RackId);
+        Assert.Equal(w.Zone, leaves[w.Floor].ZoneId);
+        Assert.Null(leaves[w.Floor].AisleId);
+        Assert.Null(leaves[w.Floor].RackId);
+    }
+
+    [Fact]
+    public void GroupsCountTheLeavesUnderEachZoneAisleAndRackWithTheirOccupancy()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w, Stock(w.Bin1A, 4), Stock(w.Floor, 1));
+        var zoneElement = ElementOf(w.ZoneElement, w.Zone, "Zone", "Zona Z");
+
+        var groups = LayoutBinProjector.GroupsOf(
+            leaves, w.Locations(), new Dictionary<Guid, LayoutElementDto> { [w.Zone] = zoneElement });
+
+        var zone = Assert.Single(groups.ByZone);
+        Assert.Equal(w.Zone, zone.LocationId);
+        Assert.Equal(w.ZoneElement, zone.ElementId);
+        Assert.Equal("Z", zone.Code);
+        Assert.Equal("Zona Z", zone.Name);
+        Assert.Equal("Zone", zone.Kind);
+        Assert.Equal("Storage", zone.Role);
+        Assert.Equal(4, zone.Locations);
+        Assert.Equal(2, zone.WithStock);
+        Assert.Equal(50m, zone.OccupancyPct);
+
+        var aisle = Assert.Single(groups.ByAisle);
+        Assert.Equal("Aisle", aisle.Kind);
+        Assert.Equal(3, aisle.Locations);
+        Assert.Equal(1, aisle.WithStock);
+        Assert.Equal(33.3m, aisle.OccupancyPct);
+
+        var rack = Assert.Single(groups.ByRack);
+        Assert.Equal("Rack", rack.Kind);
+        Assert.Equal(3, rack.Locations);
+        Assert.Equal(1, rack.WithStock);
+        Assert.Equal(33.3m, rack.OccupancyPct);
+        Assert.Null(rack.ElementId);
+        Assert.Equal("R", rack.Name);
+    }
+
+    [Fact]
+    public void AGroupTakesTheNameAndIdOfItsPlanElementWhenItHasOne()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w);
+        var rackElement = ElementOf(w.RackElement, w.Rack, "Rack", "Estantería 1");
+
+        var groups = LayoutBinProjector.GroupsOf(
+            leaves, w.Locations(), new Dictionary<Guid, LayoutElementDto> { [w.Rack] = rackElement });
+
+        var rack = Assert.Single(groups.ByRack);
+        Assert.Equal(w.RackElement, rack.ElementId);
+        Assert.Equal("Estantería 1", rack.Name);
+        Assert.Equal("R", rack.Code);
+    }
+
+    [Fact]
+    public void GroupsSkipNodesWithoutDrawableLeavesAndComeOrderedByPath()
+    {
+        var w = new Warehouse();
+        var emptyAisle = Guid.NewGuid();
+        var emptyRack = Guid.NewGuid();
+        var firstAisle = Guid.NewGuid();
+        var firstRack = Guid.NewGuid();
+        var firstLevel = Guid.NewGuid();
+        var firstBin = Guid.NewGuid();
+        var locations = w.Locations();
+        locations.Add(Loc(emptyAisle, w.Zone, "A-EMPTY", LocationKind.Aisle));
+        locations.Add(Loc(emptyRack, emptyAisle, "R-EMPTY", LocationKind.Rack));
+        locations.Add(Loc(firstAisle, w.Zone, "0-AISLE", LocationKind.Aisle));
+        locations.Add(Loc(firstRack, firstAisle, "0-RACK", LocationKind.Rack));
+        locations.Add(Loc(firstLevel, firstRack, "0-L", LocationKind.Level));
+        locations.Add(Loc(firstBin, firstLevel, "0-B", LocationKind.Bin));
+        var leaves = LayoutBinProjector.Project(
+            locations, w.Elements(), new Dictionary<Guid, LayoutStockFact>());
+
+        var groups = LayoutBinProjector.GroupsOf(leaves, locations, new Dictionary<Guid, LayoutElementDto>());
+
+        Assert.Equal(["0-AISLE", "A"], groups.ByAisle.Select(group => group.Code).ToList());
+        Assert.Equal(["0-RACK", "R"], groups.ByRack.Select(group => group.Code).ToList());
+        Assert.DoesNotContain(groups.ByAisle, group => group.LocationId == emptyAisle);
+        Assert.DoesNotContain(groups.ByRack, group => group.LocationId == emptyRack);
+    }
+
     [Fact]
     public void FiltersByTheAncestorAReturnOnlyWhatHangsFromIt()
     {
