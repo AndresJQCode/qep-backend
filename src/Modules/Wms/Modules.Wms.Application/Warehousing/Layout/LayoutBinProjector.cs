@@ -60,6 +60,16 @@ internal static class LayoutBinProjector
     internal static bool IsDrawableLeaf(LayoutLocationFact location) =>
         !location.IsVirtual && location.Kind is LocationKind.Bin or LocationKind.Dock;
 
+    /// <summary>El elemento atado a cada ubicación. Si dos apuntan a la misma, gana el de menor nombre ordinal y luego el de menor
+    /// id.</summary>
+    internal static Dictionary<Guid, LayoutElementDto> ElementByLocation(IReadOnlyList<LayoutElementDto> elements) =>
+        elements
+            .Where(element => element.LocationId is not null)
+            .GroupBy(element => element.LocationId!.Value)
+            .ToDictionary(
+                group => group.Key,
+                group => group.OrderBy(element => element.Name, StringComparer.Ordinal).ThenBy(element => element.Id).First());
+
     public static IReadOnlyList<LayoutLeaf> Project(
         IReadOnlyList<LayoutLocationFact> locations,
         IReadOnlyDictionary<Guid, Guid> elementByLocation,
