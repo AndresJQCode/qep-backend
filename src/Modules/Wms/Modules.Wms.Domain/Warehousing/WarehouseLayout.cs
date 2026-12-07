@@ -307,6 +307,9 @@ public sealed class WarehouseLayout
 /// <summary>Un elemento del plano: posición en metros desde la esquina del edificio, tamaño y giro. <c>LocationId</c> lo ata a una ubicación.</summary>
 public sealed class LayoutElement
 {
+    /// <summary>El largo del nombre, el de la columna <c>name</c>.</summary>
+    public const int NameMaxLength = 80;
+
     private LayoutElement()
     {
     }
