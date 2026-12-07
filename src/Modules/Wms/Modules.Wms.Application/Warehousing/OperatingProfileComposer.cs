@@ -70,7 +70,12 @@ public sealed class OperatingProfileComposer(
             Items(OperatingProfileCatalog.Checks, OperatingProfileCatalogTexts.Checks),
             Items(OperatingProfileCatalog.SplitPolicies, OperatingProfileCatalogTexts.SplitPolicies),
             Items(OperatingProfileCatalog.Allocations, OperatingProfileCatalogTexts.Allocations),
-            Items(OperatingProfileCatalog.FactSources, OperatingProfileCatalogTexts.FactSources));
+            Items(OperatingProfileCatalog.FactSources, OperatingProfileCatalogTexts.FactSources),
+            Items(OperatingProfileCatalog.SimulationModes, OperatingProfileCatalogTexts.SimulationModes),
+            Items(OperatingProfileCatalog.SimulationGroupings, OperatingProfileCatalogTexts.SimulationGroupings),
+            Items(OperatingProfileCatalog.SimulationRoutes, OperatingProfileCatalogTexts.SimulationRoutes),
+            Items(OperatingProfileCatalog.SimulationAssignments, OperatingProfileCatalogTexts.SimulationAssignments),
+            Items(OperatingProfileCatalog.DiagnosisGroups, OperatingProfileCatalogTexts.DiagnosisGroups));
 
     private static List<CatalogItemDto> Items(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> texts) =>
         [.. keys.Select(key => new CatalogItemDto(key, texts[key]))];

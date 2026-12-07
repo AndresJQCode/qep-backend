@@ -100,7 +100,9 @@ public sealed record RuleGroupCatalogItemDto(string Key, string Text, string? No
 /// <summary>
 /// Las listas que ofrece el asistente, con clave y texto, en el orden en que se muestran. <c>PickingModes</c> son las «modalidades»
 /// del contrato (los mismos nombres de <c>PickingMode</c> de los equipos); <c>FactSources</c> traduce la <c>source</c> de cada dato
-/// calculado.
+/// calculado. Las cinco últimas son del paso 9: <c>SimulationModes</c>, <c>SimulationGroupings</c>, <c>SimulationRoutes</c> y
+/// <c>SimulationAssignments</c> son las opciones de la simulación y <c>DiagnosisGroups</c> los grupos con que la pantalla arma las
+/// tarjetas de hallazgos; viajan acá porque la pantalla no escribe esos textos.
 /// </summary>
 public sealed record OperatingProfileCatalogsDto(
     IReadOnlyList<RuleCatalogItemDto> Rules,
@@ -111,7 +113,12 @@ public sealed record OperatingProfileCatalogsDto(
     IReadOnlyList<CatalogItemDto> Checks,
     IReadOnlyList<CatalogItemDto> SplitPolicies,
     IReadOnlyList<CatalogItemDto> Allocations,
-    IReadOnlyList<CatalogItemDto> FactSources);
+    IReadOnlyList<CatalogItemDto> FactSources,
+    IReadOnlyList<CatalogItemDto> SimulationModes,
+    IReadOnlyList<CatalogItemDto> SimulationGroupings,
+    IReadOnlyList<CatalogItemDto> SimulationRoutes,
+    IReadOnlyList<CatalogItemDto> SimulationAssignments,
+    IReadOnlyList<CatalogItemDto> DiagnosisGroups);
 
 /// <summary>
 /// Lo que QEP calcula del historial. Cada dato trae su fuente y el tamaño de la muestra porque el paso 2 los muestra junto al valor y

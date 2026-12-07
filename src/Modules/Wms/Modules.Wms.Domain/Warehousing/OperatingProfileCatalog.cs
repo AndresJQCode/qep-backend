@@ -64,6 +64,22 @@ public static class OperatingProfileCatalog
     /// <summary>La <c>source</c> de cada dato calculado del historial.</summary>
     public static IReadOnlyList<string> FactSources { get; } = ["OutboundOrders", "PickTasks"];
 
+    /// <summary>Las modalidades que la simulación compara: las de lote. Pedido por pedido es la línea base.</summary>
+    public static IReadOnlyList<string> SimulationModes { get; } =
+        [nameof(PickingMode.BatchSortAfter), nameof(PickingMode.BatchSortOnCart)];
+
+    public static IReadOnlyList<string> SimulationGroupings { get; } = [.. Enum.GetNames<SimulationGrouping>()];
+
+    public static IReadOnlyList<string> SimulationRoutes { get; } = [.. Enum.GetNames<SimulationRoute>()];
+
+    public static IReadOnlyList<string> SimulationAssignments { get; } = [.. Enum.GetNames<SimulationAssignment>()];
+
+    public static IReadOnlyList<string> SimulationDatasets { get; } = [.. Enum.GetNames<SimulationDataset>()];
+
+    /// <summary>Los grupos en que el paso 9 agrupa los hallazgos del diagnóstico, en su orden.</summary>
+    public static IReadOnlyList<string> DiagnosisGroups { get; } =
+        ["MissingInformation", "Inconsistency", "InsufficientCapacity", "DataToValidate", "UnusableStrategy"];
+
     /// <summary>Los tipos de ubicación desde donde se recoge: <see cref="LocationKind"/> sin <c>Virtual</c>, en el orden del enum. No
     /// tienen catálogo de textos: el diccionario del enum lo tiene el frontend.</summary>
     public static IReadOnlyList<string> PickLocationKinds { get; } =
