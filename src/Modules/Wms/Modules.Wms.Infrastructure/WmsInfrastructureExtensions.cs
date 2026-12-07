@@ -45,6 +45,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
         services.AddScoped<OperatingProfileComposer>();
         services.AddScoped<OperatingProfileReferences>();
+        // Spec 2026-12-07 (diagnóstico y simulación): el historial que se reproduce.
+        services.AddScoped<IWarehouseIntelligenceReader, WarehouseIntelligenceReader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
