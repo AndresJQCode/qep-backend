@@ -711,4 +711,90 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal(before + 5000, await CountAsync(database, "locations"));
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Tardó {stopwatch.Elapsed.TotalSeconds:0.0} s.");
     }
+
+    /// <summary>El elemento de un plano leído, como el editor lo devolvería en un <c>PUT</c>, salvo lo que se pida cambiar.</summary>
+    private static object AsRequest(JsonElement element, decimal? x = null, decimal? z = null, decimal? rotationDeg = null, Guid? locationId = null) =>
+        new
+        {
+            id = element.GetProperty("id").GetGuid(),
+            kind = element.GetProperty("kind").GetString(),
+            locationId = locationId ?? (element.GetProperty("locationId").ValueKind == JsonValueKind.Null ? null : (Guid?)element.GetProperty("locationId").GetGuid()),
+            name = element.GetProperty("name").GetString(),
+            x = x ?? element.GetProperty("x").GetDecimal(),
+            z = z ?? element.GetProperty("z").GetDecimal(),
+            widthM = element.GetProperty("widthM").GetDecimal(),
+            depthM = element.GetProperty("depthM").GetDecimal(),
+            heightM = element.GetProperty("heightM").GetDecimal(),
+            rotationDeg = rotationDeg ?? element.GetProperty("rotationDeg").GetDecimal(),
+        };
+
+    [Fact]
+    public async Task MovingAGeneratedRackWithPutKeepsItsLocationCodesAndIds()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var generated = await JsonOfAsync(await GenerateAsync(manager, warehouse.Id, Block(zone)));
+        var before = (await ListLocationsAsync(manager, warehouse.Id))
+            .Select(location => (location.Id, location.Code, location.ParentId, location.Path))
+            .Order()
+            .ToList();
+        var moved = ElementNamed(generated, "A01-I01");
+
+        var response = await PutAsync(
+            manager,
+            warehouse.Id,
+            2,
+            Building(),
+            [.. ElementsOf(generated).Select(element => element.GetProperty("name").GetString() == "A01-I01"
+                ? AsRequest(element, x: 30m, z: 40m, rotationDeg: 90m)
+                : AsRequest(element))]);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var after = ElementNamed(await JsonOfAsync(response), "A01-I01");
+        Assert.Equal((30m, 40m, 90m), (after.GetProperty("x").GetDecimal(), after.GetProperty("z").GetDecimal(), after.GetProperty("rotationDeg").GetDecimal()));
+        Assert.Equal(moved.GetProperty("id").GetGuid(), after.GetProperty("id").GetGuid());
+        Assert.Equal(moved.GetProperty("locationId").GetGuid(), after.GetProperty("locationId").GetGuid());
+        Assert.Equal((3, 4), (after.GetProperty("levels").GetInt32(), after.GetProperty("positions").GetInt32()));
+        Assert.Equal(
+            before,
+            (await ListLocationsAsync(manager, warehouse.Id))
+                .Select(location => (location.Id, location.Code, location.ParentId, location.Path))
+                .Order()
+                .ToList());
+        Assert.Equal(2, await CountAuditEntriesAsync(factory, Updated, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task ALocationCanPassFromOneElementToAnotherInOnePut()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var generated = await JsonOfAsync(await GenerateAsync(manager, warehouse.Id, Block(zone)));
+        var first = ElementNamed(generated, "A01-I01");
+        var second = ElementNamed(generated, "A01-I02");
+        var firstLocation = first.GetProperty("locationId").GetGuid();
+        var secondLocation = second.GetProperty("locationId").GetGuid();
+
+        var response = await PutAsync(
+            manager,
+            warehouse.Id,
+            2,
+            Building(),
+            [.. ElementsOf(generated).Select(element => element.GetProperty("name").GetString() switch
+            {
+                "A01-I01" => AsRequest(element, locationId: secondLocation),
+                "A01-I02" => AsRequest(element, locationId: firstLocation),
+                _ => AsRequest(element),
+            })]);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var swapped = await JsonOfAsync(response);
+        Assert.Equal(secondLocation, ElementNamed(swapped, "A01-I01").GetProperty("locationId").GetGuid());
+        Assert.Equal(firstLocation, ElementNamed(swapped, "A01-I02").GetProperty("locationId").GetGuid());
+        Assert.Equal(3L, await VersionInDatabaseAsync(database, warehouse.Id));
+    }
 }
