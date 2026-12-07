@@ -55,6 +55,12 @@ public static class WmsRealtimeEvents
     /// <summary><c>{ warehouseId }</c> al tópico <c>wms:operators:{id}</c>: cambió el estado o la tarea en curso de un operario de esa bodega.
     /// Uno por bodega y por commit; la consola relee el tablero.</summary>
     public const string OperatorsChanged = "wmsOperatorsChanged";
+
+    /// <summary>Spec 2026-12-07: <c>{ movementId, reason, fromLocationId, toLocationId, handlingUnitCode, occurredAt }</c> al tópico de la
+    /// bodega, uno por ruta y por commit. <c>reason</c> va por nombre (<c>Putaway</c>, <c>Pick</c>, <c>InternalMove</c>…). Un lado nulo es una
+    /// ubicación virtual (<c>PROVEEDOR</c>, <c>AJUSTE</c>…): el visor no la dibuja. <c>handlingUnitCode</c> es nulo si el stock va suelto.
+    /// Sólo ids y un código, ni producto ni cantidad: el canal avisa, no transporta, y el visor relee <c>GET …/layout/bins</c>.</summary>
+    public const string StockMoved = "wmsStockMoved";
 }
 
 /// <summary>
