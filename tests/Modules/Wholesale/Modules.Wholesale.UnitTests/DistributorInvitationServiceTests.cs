@@ -265,6 +265,16 @@ public sealed class DistributorInvitationServiceTests
             (customer.CityId, customer.CityName, customer.Address, customer.ContactName));
     }
 
+    // Spec 2026-12-06: el tenant nuevo nace con «Productos» (catalog) escondido del menú; vincular no toca la visibilidad.
+    [Fact]
+    public async Task NewTenantRegistersTheReservedTenantWithCatalogHiddenFromTheMenu()
+    {
+        await AcceptAsync(new NewTenantChoice(NewTenantData));
+
+        Assert.Equal(
+            WholesaleModuleSets.InvitedDistributorHiddenInMenu, Assert.Single(_tenancy.Registered).HiddenInMenu);
+    }
+
     [Fact]
     public async Task LinkTenantEnablesOnlyTheMissingModules()
     {

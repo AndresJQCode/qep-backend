@@ -22,7 +22,8 @@ public interface IActiveTenantsQuery
 
 /// <summary>
 /// Lectura mínima de un tenant activo: el id, el nombre para mostrar y las claves de rol de la
-/// membresía, en el orden en que la membresía las guarda.
+/// membresía, en el orden en que la membresía las guarda. <c>MemberDisplayName</c> es el nombre de
+/// la persona en esa membresía (nulo si no lo tiene).
 /// </summary>
 /// <remarks>
 /// Sólo las claves, no el nombre de cada rol: el catálogo de roles es de Authorization, y
@@ -32,4 +33,5 @@ public interface IActiveTenantsQuery
 public sealed record ActiveTenantSummary(
     Guid TenantId,
     string DisplayName,
-    IReadOnlyCollection<string> Roles);
+    IReadOnlyCollection<string> Roles,
+    string? MemberDisplayName = null);

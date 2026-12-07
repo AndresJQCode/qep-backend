@@ -128,6 +128,10 @@ internal sealed class RecordingAudit : IMessagingAuditRecorder
     {
     }
 
+    public void RecordTeam(Guid tenantId, Guid actorId, string action, Guid teamId, DateTimeOffset occurredAt)
+    {
+    }
+
     public void RecordTemplate(
         Guid tenantId, Guid actorId, string action, Guid templateId, DateTimeOffset occurredAt, IReadOnlyCollection<string>? changedFields = null) =>
         Templates.Add(new TemplateAuditCall(tenantId, actorId, action, templateId, changedFields));

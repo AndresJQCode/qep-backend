@@ -28,13 +28,13 @@ internal sealed partial class CustomerPhoneDirectory(CustomersDbContext dbContex
             .Where(customer => customer.TenantId == tenantId && customer.PhoneE164 != null && phones.Contains(customer.PhoneE164))
             // Spec 2026-10-24 §3.3: un fusionado nunca es «el más viejo»; va último y sólo gana si es el único del número.
             .OrderBy(customer => customer.MergedIntoId != null).ThenBy(customer => customer.CreatedAt).ThenBy(customer => customer.Id)
-            .Select(customer => new { customer.PhoneE164, customer.Id, customer.Name, customer.Completeness, customer.MergedIntoId })
+            .Select(customer => new { customer.PhoneE164, customer.Id, customer.Name, customer.Completeness, customer.MergedIntoId, customer.IdentificationType, customer.IdentificationNumber })
             .ToListAsync(cancellationToken);
         var mergedWinners = new Dictionary<string, CustomerId>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             // D-M7: el primero por created_at, id gana; los demás con el mismo número se ignoran.
-            if (result.TryAdd(row.PhoneE164!, new CustomerPhoneMatch(row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete))
+            if (result.TryAdd(row.PhoneE164!, new CustomerPhoneMatch(row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete, row.IdentificationType?.ToWireValue(), row.IdentificationNumber))
                 && row.MergedIntoId is { } survivorId)
             {
                 mergedWinners[row.PhoneE164!] = survivorId;
@@ -51,13 +51,14 @@ internal sealed partial class CustomerPhoneDirectory(CustomersDbContext dbContex
         var survivors = await dbContext.Customers
             .AsNoTracking()
             .Where(customer => customer.TenantId == tenantId && survivorIds.Contains(customer.Id))
-            .Select(customer => new { customer.Id, customer.Name, customer.Completeness })
+            .Select(customer => new { customer.Id, customer.Name, customer.Completeness, customer.IdentificationType, customer.IdentificationNumber })
             .ToDictionaryAsync(customer => customer.Id, cancellationToken);
         foreach (var (phone, survivorId) in mergedWinners)
         {
             if (survivors.TryGetValue(survivorId, out var survivor))
             {
-                result[phone] = new CustomerPhoneMatch(survivor.Id.Value, survivor.Name, survivor.Completeness == CustomerCompleteness.Complete);
+                result[phone] = new CustomerPhoneMatch(
+                    survivor.Id.Value, survivor.Name, survivor.Completeness == CustomerCompleteness.Complete, survivor.IdentificationType?.ToWireValue(), survivor.IdentificationNumber);
             }
         }
 
@@ -81,12 +82,14 @@ internal sealed partial class CustomerPhoneDirectory(CustomersDbContext dbContex
             .Where(customer => customer.TenantId == tenantId && customer.PhoneE164 != null && phones.Contains(customer.PhoneE164)
                 && customer.IsActive && customer.MergedIntoId == null)
             .OrderBy(customer => customer.CreatedAt).ThenBy(customer => customer.Id)
-            .Select(customer => new { customer.PhoneE164, customer.Id, customer.Name, customer.Completeness })
+            .Select(customer => new { customer.PhoneE164, customer.Id, customer.Name, customer.Completeness, customer.IdentificationType, customer.IdentificationNumber })
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
         {
             // D-M7: el primero por created_at, id gana; los demás con el mismo número se ignoran.
-            result.TryAdd(row.PhoneE164!, new CustomerPhoneMatch(row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete));
+            result.TryAdd(
+                row.PhoneE164!,
+                new CustomerPhoneMatch(row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete, row.IdentificationType?.ToWireValue(), row.IdentificationNumber));
         }
 
         return result;
@@ -102,9 +105,10 @@ internal sealed partial class CustomerPhoneDirectory(CustomersDbContext dbContex
             .Where(customer => customer.TenantId == tenantId && customer.PhoneE164 == e164 && customer.MergedIntoId == null)
             .OrderBy(customer => customer.CreatedAt).ThenBy(customer => customer.Id)
             .Take(take)
-            .Select(customer => new { customer.Id, customer.Name, customer.Completeness })
+            .Select(customer => new { customer.Id, customer.Name, customer.Completeness, customer.IdentificationType, customer.IdentificationNumber })
             .ToListAsync(cancellationToken);
-        return [.. rows.Select(row => new CustomerPhoneMatch(row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete))];
+        return [.. rows.Select(row => new CustomerPhoneMatch(
+            row.Id.Value, row.Name, row.Completeness == CustomerCompleteness.Complete, row.IdentificationType?.ToWireValue(), row.IdentificationNumber))];
     }
 
     public async Task<IReadOnlyList<string>> FindPhonesByNameAsync(Guid tenantId, string term, int cap, CancellationToken cancellationToken)

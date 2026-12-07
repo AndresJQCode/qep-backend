@@ -139,6 +139,21 @@ internal sealed class ConversationQueries(MessagingDbContext dbContext) : IConve
             : new ConversationCountsDto(counts.Open, counts.Unread, counts.Mine, counts.Unassigned, counts.Automated, counts.AutomationActive);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, int>> CountOpenByAssigneeAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        // Una sola sentencia con GROUP BY assigned_member_id, servida por IX_conversations_tenant_assignee_status_activity (parcial sobre
+        // assigned_member_id IS NOT NULL). La condición del WHERE es la de `mine` en CountsAsync, así que el número que ve quien transfiere
+        // coincide con la pestaña «Mías» del asesor.
+        var rows = await dbContext.Conversations.AsNoTracking()
+            .Where(conversation => conversation.TenantId == tenantId
+                && conversation.Status == ConversationStatus.Open
+                && conversation.AssignedMemberId != null)
+            .GroupBy(conversation => conversation.AssignedMemberId!.Value)
+            .Select(group => new { MemberId = group.Key, Open = group.Count() })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.MemberId, row => row.Open);
+    }
+
     public Task<ConversationRow?> FindAsync(Guid tenantId, Guid conversationId, CancellationToken cancellationToken) =>
         dbContext.Conversations.AsNoTracking()
             .Where(conversation => conversation.TenantId == tenantId && conversation.Id == conversationId)
