@@ -62,6 +62,7 @@ public static class WmsInfrastructureExtensions
             var options = provider.GetRequiredService<IOptions<WmsIntelligenceAiOptions>>().Value;
             return new IntelligenceAiLimits(options.RequestsPerHour, options.RequestsPerDay);
         });
+        services.AddScoped<IntelligenceAiRunner>();
         services.AddScoped<OperatingProfileDraftValidator>();
         services.AddScoped<OperatingProfileDiagnostician>();
         // Spec 2026-12-07 (diagnóstico y simulación): el historial que se reproduce.

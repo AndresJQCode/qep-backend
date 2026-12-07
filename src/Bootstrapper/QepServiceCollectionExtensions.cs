@@ -1520,6 +1520,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DiscardRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
             Modules.Wms.Application.DiscardRelocationProposalHandler>();
+        // Spec 2026-12-07 (reubicación asistida por IA): ninguno escribe en tareas, ledger ni propuestas.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceAiStatusQuery, Modules.Wms.Application.IntelligenceAiStatusDto>,
+            Modules.Wms.Application.GetIntelligenceAiStatusHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecommendRelocationCommand, Modules.Wms.Application.RelocationRecommendationDto>,
+            Modules.Wms.Application.RecommendRelocationHandler>();
         // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,
