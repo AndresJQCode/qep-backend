@@ -95,12 +95,28 @@ public sealed class OperatingProfileValidatorTests
         AssertField(Valid() with { Allocation = "Lifo" }, "profile.allocation");
         AssertField(Valid() with { Allocation = null }, "profile.allocation");
         AssertField(Valid() with { SplitPolicy = "Nope" }, "profile.splitPolicy");
-        AssertField(Valid() with { Rules = ["NoGroupPastCutoff", "Nope"] }, "profile.rules[1]");
+        AssertField(Valid() with { Rules = ["NoMixCutoffs", "Nope"] }, "profile.rules[1]");
         AssertField(Valid() with { Rules = null }, "profile.rules");
         AssertField(Valid() with { Sorting = Sorting() with { IdMethod = "Telepathy" } }, "profile.sorting.idMethod");
         AssertField(Valid() with { Sorting = Sorting() with { Checks = ["ScanEachUnit", "Nope"] } }, "profile.sorting.checks[1]");
         AssertField(Valid() with { Sorting = Sorting() with { Checks = ["CountUnits", "CountUnits"] } }, "profile.sorting.checks[1]");
-        AssertField(Valid() with { Rules = ["NoGroupPastCutoff", "NoGroupPastCutoff"] }, "profile.rules[1]");
+        AssertField(Valid() with { Rules = ["NoMixCutoffs", "NoMixCutoffs"] }, "profile.rules[1]");
+    }
+
+    [Fact]
+    public void ARetiredKeyIsAFieldErrorLikeAnUnknownOne()
+    {
+        var result = Validate(Valid() with
+        {
+            Allocation = "Fefo",
+            SplitPolicy = "KeepUrgentWhole",
+            Sorting = Sorting() with { IdMethod = "PutToLight", Checks = ["WeighOrder"] },
+            Rules = ["OperatorsOnlyInTheirZones"],
+        });
+
+        Assert.Equal(
+            ["profile.allocation", "profile.rules[0]", "profile.sorting.checks[0]", "profile.sorting.idMethod", "profile.splitPolicy"],
+            result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
     }
 
     [Fact]

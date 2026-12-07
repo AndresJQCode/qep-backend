@@ -30,6 +30,16 @@ public sealed class OperatingProfileChecksTests
     }
 
     [Fact]
+    public void TheOldGoalsAreIncomplete()
+    {
+        var problem = OperatingProfileChecks.GoalsProblem(
+            ["MeetCutoffs", "UrgentFirst", "PickAccuracy", "ShortenTravel", "CompleteOrders", "BalanceWorkload", "UseEquipmentCapacity"]);
+
+        Assert.NotNull(problem);
+        Assert.Contains("Reducir el tiempo total de picking", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheSevenGoalsInAnyOrderAreComplete()
     {
         Assert.Null(OperatingProfileChecks.GoalsProblem(OperatingProfileCatalog.Goals));
