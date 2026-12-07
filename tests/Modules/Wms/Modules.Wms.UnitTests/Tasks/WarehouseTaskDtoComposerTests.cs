@@ -180,6 +180,95 @@ public sealed class WarehouseTaskDtoComposerTests
         Assert.Equal(5m, dto.Events[3].Quantity);
     }
 
+    // La app dibuja «Pedido 10233» sin pedir la ficha del pedido de salida (BFF): el número viaja en la tarea.
+    [Fact]
+    public async Task APickShowsTheOrderNumberOfItsOutboundOrder()
+    {
+        var world = new TaskWorld();
+        var outboundOrderId = Guid.NewGuid();
+        world.OutboundNumbers[outboundOrderId] = "10233";
+        var pick = world.AddPickOf(outboundOrderId);
+
+        var dto = await world.Composer().ComposeAsync(pick, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(("OutboundOrder", "10233"), (dto.SourceType, dto.SourceNumber));
+    }
+
+    [Fact]
+    public async Task ATaskWithoutADocumentHasNoSourceNumber()
+    {
+        var world = new TaskWorld();
+        var move = world.AddTask();
+        var count = world.AddCountOfIncident(Guid.NewGuid());
+
+        var moveDto = await world.Composer().ComposeAsync(move, null, withEvents: false, Ct);
+        var countDto = await world.Composer().ComposeAsync(count, null, withEvents: false, Ct);
+
+        Assert.Equal(("Manual", (string?)null), (moveDto.SourceType, moveDto.SourceNumber));
+        Assert.Equal(("Incident", (string?)null), (countDto.SourceType, countDto.SourceNumber));
+        Assert.Empty(world.OutboundNumberReads);
+        Assert.Empty(world.ReceiptNumberReads);
+    }
+
+    [Fact]
+    public async Task APutawayFromAReceiptShowsTheNumberOfItsInboundDocument()
+    {
+        var world = new TaskWorld();
+        var receiptId = Guid.NewGuid();
+        world.ReceiptNumbers[receiptId] = "OC-0042";
+        var putaway = world.AddPutawayOf(receiptId);
+
+        var dto = await world.Composer().ComposeAsync(putaway, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(("Receipt", "OC-0042"), (dto.SourceType, dto.SourceNumber));
+    }
+
+    [Fact]
+    public async Task AMissingSourceDocumentLeavesTheNumberNull()
+    {
+        var world = new TaskWorld();
+        var pick = world.AddPickOf(Guid.NewGuid());
+        var blankReceipt = Guid.NewGuid();
+        world.ReceiptNumbers[blankReceipt] = "  ";
+        var putaway = world.AddPutawayOf(Guid.NewGuid());
+        var blank = world.AddPutawayOf(blankReceipt);
+
+        var pickDto = await world.Composer().ComposeAsync(pick, null, withEvents: false, Ct);
+        var putawayDto = await world.Composer().ComposeAsync(putaway, null, withEvents: false, Ct);
+        var blankDto = await world.Composer().ComposeAsync(blank, null, withEvents: false, Ct);
+
+        Assert.Null(pickDto.SourceNumber);
+        Assert.Null(putawayDto.SourceNumber);
+        Assert.Null(blankDto.SourceNumber);
+    }
+
+    // Una página de la lista resuelve los números de todas sus tareas de una vez: una lectura por tipo de origen, no una por fila.
+    [Fact]
+    public async Task SummariesResolveSourceNumbersWithOneReadPerSourceType()
+    {
+        var world = new TaskWorld();
+        var (orderA, orderB, receiptId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        world.OutboundNumbers[orderA] = "10233";
+        world.OutboundNumbers[orderB] = "10234";
+        world.ReceiptNumbers[receiptId] = "OC-0042";
+        var tasks = new[]
+        {
+            world.AddPickOf(orderA),
+            world.AddPickOf(orderA),
+            world.AddPickOf(orderB),
+            world.AddPutawayOf(receiptId),
+            world.AddTask(),
+        };
+
+        var summaries = await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, tasks, Ct);
+
+        Assert.Equal(["10233", "10233", "10234", "OC-0042", null], summaries.Select(item => item.SourceNumber));
+        var orders = Assert.Single(world.OutboundNumberReads);
+        Assert.Equal(2, orders.Count);
+        Assert.True(new HashSet<Guid> { orderA, orderB }.SetEquals(orders));
+        Assert.Equal([receiptId], Assert.Single(world.ReceiptNumberReads).ToArray());
+    }
+
     [Fact]
     public async Task UrgencyShowsInTheEffectivePriority()
     {

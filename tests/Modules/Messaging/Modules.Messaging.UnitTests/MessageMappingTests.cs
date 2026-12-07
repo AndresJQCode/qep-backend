@@ -28,6 +28,27 @@ public sealed class MessageMappingTests
     }
 
     [Fact]
+    public void AMediaCarriesItsStoredSizeAndNullWhenUnknown()
+    {
+        var row = Row(MessageDirection.Inbound, MessageKind.Document) with
+        {
+            Caption = "Factura de mayo",
+            Media = new MessageMediaRow("application/pdf", "Factura_10233.pdf", null, 225280),
+        };
+
+        var known = MessageMapping.ToDto(row, TenantId, Names, NoTargets).Media!;
+        var unknown = MessageMapping.ToDto(row with { Media = row.Media! with { SizeBytes = null } }, TenantId, Names, NoTargets).Media!;
+
+        Assert.Equal(225280L, known.SizeBytes);
+        Assert.Null(unknown.SizeBytes);
+        foreach (var media in new[] { known, unknown })
+        {
+            Assert.Equal(MessageMapping.MediaUrl(TenantId, row.Id), media.Url);
+            Assert.Equal(("application/pdf", "Factura_10233.pdf", "Factura de mayo"), (media.MimeType, media.FileName, media.Caption));
+        }
+    }
+
+    [Fact]
     public void AnEventCarriesItsMembersAndNothingElse()
     {
         var details = ConversationEventJson.Serialize(new ConversationEvent(ConversationEventType.Transferred, Actor: Andres, Target: Gone));

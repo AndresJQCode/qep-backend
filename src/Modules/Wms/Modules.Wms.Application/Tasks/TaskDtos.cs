@@ -46,7 +46,11 @@ public sealed record PutawayTaskLineRequest(Guid VariantId, Guid? LotId, decimal
 /// del estado.
 /// <para>T6 §6.3: <c>QuantityInHand</c> es lo que la tarea tiene en <c>HANDLING</c> (tomado y no entregado), sumado de sus líneas; cero
 /// fuera de un tipo de dos pasos. Lo calcula el servidor: la pantalla no sabe qué tipo es de dos pasos, y la lista y el tablero marcan
-/// con esto lo que está en la mano de alguien.</para></summary>
+/// con esto lo que está en la mano de alguien.</para>
+/// <para>BFF: <c>SourceNumber</c> es el número legible del documento de origen: el del pedido de salida (<c>OutboundOrder</c>) o el del
+/// documento de entrada de la recepción (<c>Receipt</c>), para dibujar «Pedido 10233» sin que la app pida la ficha del documento por cada
+/// fila (con permisos que el operario no tiene). <c>null</c> si la tarea no viene de un documento (<c>Manual</c>, <c>Incident</c>) o si el
+/// documento no existe.</para></summary>
 public sealed record TaskSummaryDto(
     Guid Id,
     string Number,
@@ -70,7 +74,8 @@ public sealed record TaskSummaryDto(
     long Version,
     IReadOnlyList<string> AllowedActions,
     string? BlockedReason = null,
-    decimal QuantityInHand = 0);
+    decimal QuantityInHand = 0,
+    string? SourceNumber = null);
 
 /// <summary>Una ubicación que el servidor sugiere para un <c>Putaway</c>. <c>Reason</c> viaja por nombre
 /// (<c>HoldsSameProduct</c>, <c>MatchesStorageClass</c>, <c>Default</c>): dice por qué se sugirió, para que la pantalla no derive nada.</summary>
@@ -147,6 +152,8 @@ public sealed record TaskEventDto(
 /// es el aviso temprano de que Quotations cambió el pedido (no decide: lo decide <c>finish</c>), y <c>CanFinish</c>/<c>FinishBlockers</c> dicen
 /// qué falta para terminar con los códigos de error de <c>finish</c>, para que la app no tenga que saber qué es «suelto en la estación» ni contar
 /// placas abiertas. <c>TaskLineDto.QuantityPacked</c> es lo que la línea metió en placas.</para>
+/// <para>BFF: <c>SourceNumber</c> es el número legible del documento de origen (pedido de salida o documento de entrada de la recepción), el
+/// mismo del resumen: la app dibuja «Pedido 10233» sin pedir la ficha del documento. <c>null</c> si la tarea no viene de un documento.</para>
 /// </summary>
 public sealed record TaskDto(
     Guid Id,
@@ -184,7 +191,8 @@ public sealed record TaskDto(
     IReadOnlyList<HandlingUnitDto>? HandlingUnits = null,
     bool OrderChanged = false,
     bool CanFinish = false,
-    IReadOnlyList<string>? FinishBlockers = null);
+    IReadOnlyList<string>? FinishBlockers = null,
+    string? SourceNumber = null);
 
 /// <summary>
 /// Cuántas tareas hay en cada estado con los filtros de la lista salvo <c>status</c>, para las pestañas (G-9). Mismo estilo que

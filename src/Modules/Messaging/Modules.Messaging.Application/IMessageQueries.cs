@@ -27,8 +27,10 @@ public sealed record MessageRow(
     bool RetryDisabled = false,
     Guid? SentByAgentId = null);
 
-/// <summary>Spec 2026-11-18: <c>PublicUrl</c> sólo en el archivo de un chatbot, que se dibuja desde Storage y no desde R2 de Mensajería.</summary>
-public sealed record MessageMediaRow(string MimeType, string? FileName, string? PublicUrl = null);
+/// <summary>Spec 2026-11-18: <c>PublicUrl</c> sólo en el archivo de un chatbot, que se dibuja desde Storage y no desde R2 de Mensajería.
+/// Spec 2026-12-06: <c>SizeBytes</c> es <c>message_media.size_bytes</c>; <c>null</c> mientras el entrante no se copió. Ningún campo lleva
+/// valor por defecto: así el compilador marca cada sitio que arma la fila y no sale un <c>null</c> por olvido.</summary>
+public sealed record MessageMediaRow(string MimeType, string? FileName, string? PublicUrl, long? SizeBytes);
 
 /// <summary>Spec 2026-10-10 §8.6: lo justo del mensaje citado para la burbuja y para validar un <c>replyTo</c> saliente.</summary>
 public sealed record ReplyTargetRow(Guid Id, Guid ConversationId, MessageDirection Direction, MessageKind Kind, string? Text, string? Caption, string? Wamid);

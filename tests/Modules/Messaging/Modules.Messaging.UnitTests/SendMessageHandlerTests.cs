@@ -39,7 +39,7 @@ public sealed class SendMessageHandlerTests
     {
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 30); // ventana cerrada: no importa, ya salió.
-        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "la primera vez");
+        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Delivered, bed.Now.AddMinutes(-5), bed.MemberId, "la primera vez", null);
 
         var message = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "otra vez"), Ct);
 
@@ -93,7 +93,7 @@ public sealed class SendMessageHandlerTests
     {
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
-        bed.Outbound.Existing = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "la primera vez");
+        bed.Outbound.Existing = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-1), bed.MemberId, "la primera vez", null);
 
         var message = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "otra vez"), Ct);
 
@@ -178,7 +178,7 @@ public sealed class SendMessageHandlerTests
     {
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 30, assignedTo: Guid.CreateVersion7());
-        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-5), bed.MemberId, "ya salió");
+        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-5), bed.MemberId, "ya salió", null);
 
         var message = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "otra vez"), Ct);
 
@@ -209,7 +209,7 @@ public sealed class SendMessageHandlerTests
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1, assignedTo: bed.MemberId);
         var stored = Guid.CreateVersion7();
         bed.Messages.Targets[stored] = new ReplyTargetRow(stored, conversation.Id, MessageDirection.Inbound, MessageKind.Text, "¿Tienen?", null, "wamid.q");
-        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-5), bed.MemberId, "Sí", stored);
+        bed.Outbound.Committed = new ExistingOutbound(Guid.CreateVersion7(), MessageStatus.Sent, bed.Now.AddMinutes(-5), bed.MemberId, "Sí", null, stored);
 
         var message = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "Sí", Guid.CreateVersion7()), Ct);
 
@@ -268,7 +268,7 @@ public sealed class SendMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         var existingId = Guid.CreateVersion7();
-        bed.Outbound.Existing = new ExistingOutbound(existingId, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo");
+        bed.Outbound.Existing = new ExistingOutbound(existingId, MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo", null);
         bed.Meta.NextSend = new SendResult(SendOutcome.Sent, "wamid.again", null, null);
 
         var message = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "de nuevo"), Ct);
@@ -285,7 +285,7 @@ public sealed class SendMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         bed.Outbound.Committed = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo", RetryDisabled: true);
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo", null, RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() =>
             bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "de nuevo"), Ct));
@@ -301,7 +301,7 @@ public sealed class SendMessageHandlerTests
         var bed = new MessagingTestBed();
         var conversation = bed.OpenConversation(lastInboundHoursAgo: 1);
         bed.Outbound.Existing = new ExistingOutbound(
-            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo", RetryDisabled: true);
+            Guid.CreateVersion7(), MessageStatus.Failed, bed.Now.AddMinutes(-5), bed.MemberId, "de nuevo", null, RetryDisabled: true);
 
         var error = await Assert.ThrowsAsync<ResourceConflictException>(() =>
             bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "de nuevo"), Ct));
@@ -346,7 +346,7 @@ public sealed class SendMessageHandlerTests
         Assert.Equal("committed-sent:wamid.aborted", Assert.Single(bed.Outbound.Claims).Outcome);
 
         bed.Meta.DuringSend = null;
-        bed.Outbound.Existing = new ExistingOutbound(message.Id, MessageStatus.Sent, message.At, bed.MemberId, "x");
+        bed.Outbound.Existing = new ExistingOutbound(message.Id, MessageStatus.Sent, message.At, bed.MemberId, "x", null);
         var retry = await bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, bed.ClientId, "x"), Ct);
 
         Assert.Equal(message.Id, retry.Id);
